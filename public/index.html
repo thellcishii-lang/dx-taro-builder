@@ -147,7 +147,7 @@
 <script type="module">
 import { initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
-import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, orderBy, serverTimestamp } from "firebase/firestore";
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, where, orderBy, serverTimestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 
 const MAX_SITES = 5, MAX_PAGES = 200;
@@ -166,7 +166,7 @@ onAuthStateChanged(auth, async u => {
   user = u;
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
-  if(u){ await loadSites(); show("sitesView"); }
+  if(u){ try{ await loadSites(); }catch(e){ console.error(e); } show("sitesView"); }
   else show("authView");
 });
 
@@ -185,11 +185,11 @@ $("signupBtn").onclick = async () => {
 $("logoutBtn").onclick = () => signOut(auth);
 
 async function loadSites(){
-  const snap = await getDocs(query(collection(db, "sites"), orderBy("createdAt", "asc")));
+  const snap = await getDocs(query(collection(db, "sites"), where("ownerId", "==", user.uid)));
   sites = [];
   let totalPages = 0;
-  for(const d of snap.docs){
-    if(d.data().ownerId !== user.uid) continue;
+  const docs = snap.docs.slice().sort((a,b) => (a.data().createdAt?.seconds||0) - (b.data().createdAt?.seconds||0));
+  for(const d of docs){
     const pagesSnap = await getDocs(collection(db, "sites", d.id, "pages"));
     totalPages += pagesSnap.size;
     sites.push({ id: d.id, ...d.data(), pageCount: pagesSnap.size });
