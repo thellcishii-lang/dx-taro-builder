@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DX-taro じぶんでサイト作成 — 管理画面</title>
+<style>
+  :root{ --navy:#0b1e3a; --navy2:#12294d; --orange:#ff7a1a; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
+  header{ background:var(--navy); color:#fff; padding:14px 20px; display:flex; align-items:center; gap:14px; }
+  header .logo{ font-size:20px; font-weight:800; letter-spacing:.02em; }
+  header .logo .dot{ color:var(--orange); }
+  header .spacer{ flex:1; }
+  header .user{ font-size:13px; color:#c8d3e6; }
+  button{ font:inherit; cursor:pointer; border:none; border-radius:8px; padding:9px 16px; background:var(--navy); color:#fff; font-weight:700; }
+  button.orange{ background:var(--orange); }
+  button.ghost{ background:#fff; color:var(--navy); border:1px solid var(--line); }
+  button.small{ padding:5px 10px; font-size:13px; }
+  button:disabled{ opacity:.45; cursor:not-allowed; }
+  main{ max-width:960px; margin:0 auto; padding:24px 16px 64px; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+  .auth{ max-width:420px; margin:8vh auto 0; }
+  label{ display:block; font-size:13px; font-weight:700; margin:14px 0 6px; }
+  input, textarea{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  textarea{ min-height:220px; font-family:ui-monospace,Menlo,monospace; font-size:13px; line-height:1.6; }
+  .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .muted{ color:var(--muted); font-size:13px; }
+  .site-item, .page-item, .ver-item{ display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--line); }
+  .site-item:last-child, .page-item:last-child, .ver-item:last-child{ border-bottom:none; }
+  .grow{ flex:1; min-width:0; }
+  .name{ font-weight:800; }
+  .badge{ font-size:11px; font-weight:800; padding:2px 8px; border-radius:99px; background:#e8edf5; color:var(--navy); }
+  .badge.pub{ background:var(--orange); color:#fff; }
+  .meter{ height:8px; background:#e8edf5; border-radius:99px; overflow:hidden; }
+  .meter > div{ height:100%; background:var(--orange); }
+  iframe.preview{ width:100%; height:520px; border:1px solid var(--line); border-radius:12px; background:#fff; }
+  .hidden{ display:none !important; }
+  .err{ color:#c0392b; font-size:13px; margin-top:10px; white-space:pre-wrap; }
+  h1{ font-size:20px; margin:0 0 4px; }
+  h2{ font-size:16px; margin:0 0 10px; }
+  .backlink{ color:var(--navy); font-weight:700; cursor:pointer; font-size:14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">DX-taro<span class="dot">.</span></div>
+  <div class="muted" style="color:#c8d3e6">じぶんでサイト作成</div>
+  <div class="spacer"></div>
+  <div class="user" id="userInfo"></div>
+  <button class="ghost small hidden" id="logoutBtn">ログアウト</button>
+</header>
+
+<main>
+  <!-- 認証 -->
+  <section id="authView" class="card auth hidden">
+    <h1>ログイン</h1>
+    <p class="muted">アカウントをお持ちでない方は、そのまま新規登録できます。</p>
+    <label>メールアドレス</label>
+    <input type="email" id="email" autocomplete="email">
+    <label>パスワード</label>
+    <input type="password" id="password" autocomplete="current-password">
+    <div class="row" style="margin-top:18px">
+      <button class="orange" id="loginBtn">ログイン</button>
+      <button class="ghost" id="signupBtn">新規登録</button>
+    </div>
+    <div class="err" id="authErr"></div>
+  </section>
+
+  <!-- サイト一覧 -->
+  <section id="sitesView" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div class="grow">
+          <h1>あなたのサイト</h1>
+          <div class="muted"><span id="siteCount">0</span> / 5 サイト ・ 全ページ <span id="pageCount">0</span> / 200 ページ</div>
+        </div>
+        <button class="orange" id="addSiteBtn">＋ サイトを作る</button>
+      </div>
+      <div class="meter" style="margin-top:14px"><div id="pageMeter" style="width:0%"></div></div>
+      <div id="siteList" style="margin-top:8px"></div>
+      <p class="muted" id="noSites">まだサイトがありません。「サイトを作る」から始めましょう。作り方は、あなたのAIに話すだけです。</p>
+    </div>
+  </section>
+
+  <!-- サイト詳細 -->
+  <section id="siteView" class="hidden">
+    <span class="backlink" id="backBtn">← サイト一覧へ</span>
+    <div class="card" style="margin-top:12px">
+      <div class="row">
+        <div class="grow">
+          <h1 id="siteName"></h1>
+          <div class="muted">ページ <span id="sitePageCount">0</span> 件 ・ 状態 <span id="siteStatus"></span></div>
+        </div>
+        <button class="orange" id="publishBtn">公開する</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <h2 class="grow" style="margin:0">ページ</h2>
+        <button id="addPageBtn">＋ ページ追加</button>
+      </div>
+      <div id="pageList"></div>
+    </div>
+
+    <div class="card hidden" id="editorCard">
+      <h2 id="editorTitle">ページ編集</h2>
+      <label>ページタイトル</label>
+      <input type="text" id="pgTitle">
+      <label>パス（例: / ・ /menu/ ・ /access/）</label>
+      <input type="text" id="pgPath">
+      <label>HTML</label>
+      <textarea id="pgHtml"></textarea>
+      <div class="row" style="margin-top:14px">
+        <button class="orange" id="savePageBtn">保存する</button>
+        <button class="ghost" id="cancelEditBtn">閉じる</button>
+        <button class="ghost" id="deletePageBtn" style="color:#c0392b">このページを削除</button>
+      </div>
+      <div class="err" id="pageErr"></div>
+    </div>
+
+    <div class="card">
+      <h2>プレビュー</h2>
+      <div class="row" style="margin-bottom:10px">
+        <span class="muted">表示するページ:</span>
+        <span id="previewTabs" class="row"></span>
+      </div>
+      <iframe class="preview" id="previewFrame" title="プレビュー"></iframe>
+    </div>
+
+    <div class="card">
+      <h2>バージョン履歴</h2>
+      <div id="versionList"></div>
+      <p class="muted" id="noVersions">まだ公開履歴がありません。「公開する」を押すと、その時点の内容が履歴に残ります。</p>
+    </div>
+  </section>
+</main>
+
+<script type="importmap">
+{ "imports": {
+  "firebase/app": "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js",
+  "firebase/auth": "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js",
+  "firebase/firestore": "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"
+} }
+</script>
+<script type="module">
+import { initializeApp } from "firebase/app";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, orderBy, serverTimestamp } from "firebase/firestore";
+import { firebaseConfig } from "./firebase-config.js";
+
+const MAX_SITES = 5, MAX_PAGES = 200;
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const $ = id => document.getElementById(id);
+let user = null, sites = [], currentSite = null, currentPages = [], editingPageId = null;
+
+function show(view){
+  ["authView","sitesView","siteView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
+}
+
+onAuthStateChanged(auth, async u => {
+  user = u;
+  $("logoutBtn").classList.toggle("hidden", !u);
+  $("userInfo").textContent = u ? u.email : "";
+  if(u){ await loadSites(); show("sitesView"); }
+  else show("authView");
+});
+
+$("loginBtn").onclick = async () => {
+  $("authErr").textContent = "";
+  try{ await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value); }
+  catch(e){ $("authErr").textContent = "ログインできませんでした: " + e.message; }
+};
+$("signupBtn").onclick = async () => {
+  $("authErr").textContent = "";
+  try{
+    const cred = await createUserWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
+    await setDoc(doc(db, "users", cred.user.uid), { email: cred.user.email, plan: "standard", createdAt: serverTimestamp() });
+  }catch(e){ $("authErr").textContent = "登録できませんでした: " + e.message; }
+};
+$("logoutBtn").onclick = () => signOut(auth);
+
+async function loadSites(){
+  const snap = await getDocs(query(collection(db, "sites"), orderBy("createdAt", "asc")));
+  sites = [];
+  let totalPages = 0;
+  for(const d of snap.docs){
+    if(d.data().ownerId !== user.uid) continue;
+    const pagesSnap = await getDocs(collection(db, "sites", d.id, "pages"));
+    totalPages += pagesSnap.size;
+    sites.push({ id: d.id, ...d.data(), pageCount: pagesSnap.size });
+  }
+  $("siteCount").textContent = sites.length;
+  $("pageCount").textContent = totalPages;
+  $("pageMeter").style.width = Math.min(100, totalPages / MAX_PAGES * 100) + "%";
+  $("addSiteBtn").disabled = sites.length >= MAX_SITES;
+  $("noSites").classList.toggle("hidden", sites.length > 0);
+  $("siteList").innerHTML = sites.map(s => `
+    <div class="site-item">
+      <div class="grow">
+        <span class="name">${escapeHtml(s.name)}</span>
+        <span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>
+        <div class="muted">${s.pageCount} ページ</div>
+      </div>
+      <button class="small" data-open="${s.id}">開く</button>
+    </div>`).join("");
+  document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSite(b.dataset.open));
+}
+
+$("addSiteBtn").onclick = async () => {
+  const name = prompt("サイトの名前（お店の名前など）");
+  if(!name) return;
+  await addDoc(collection(db, "sites"), { ownerId: user.uid, name, status: "draft", createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  await loadSites();
+};
+
+async function openSite(siteId){
+  const s = sites.find(x => x.id === siteId);
+  if(!s) return;
+  currentSite = s;
+  await loadPages();
+  $("siteName").textContent = s.name;
+  $("siteStatus").textContent = s.status === "published" ? "公開中" : "下書き";
+  show("siteView");
+}
+$("backBtn").onclick = async () => { await loadSites(); show("sitesView"); };
+
+async function loadPages(){
+  const snap = await getDocs(query(collection(db, "sites", currentSite.id, "pages"), orderBy("createdAt", "asc")));
+  currentPages = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  $("sitePageCount").textContent = currentPages.length;
+  $("pageList").innerHTML = currentPages.length ? currentPages.map(p => `
+    <div class="page-item">
+      <div class="grow"><span class="name">${escapeHtml(p.title || "(無題)")}</span> <span class="muted">${escapeHtml(p.path || "/")}</span></div>
+      <button class="small ghost" data-edit="${p.id}">編集</button>
+    </div>`).join("") : `<p class="muted">ページがまだありません。</p>`;
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editPage(b.dataset.edit));
+  $("previewTabs").innerHTML = currentPages.map((p,i) => `<button class="small ${i===0?"orange":"ghost"}" data-pv="${p.id}">${escapeHtml(p.title || p.path || "/")}</button>`).join("");
+  document.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => setPreview(b.dataset.pv));
+  if(currentPages.length) setPreview(currentPages[0].id);
+  await loadVersions();
+}
+
+function setPreview(pageId){
+  const p = currentPages.find(x => x.id === pageId);
+  if(!p) return;
+  $("previewFrame").srcdoc = p.html || "";
+  document.querySelectorAll("[data-pv]").forEach(b => {
+    const on = b.dataset.pv === pageId;
+    b.className = "small " + (on ? "orange" : "ghost");
+  });
+}
+
+$("addPageBtn").onclick = () => editPage(null);
+
+function editPage(pageId){
+  editingPageId = pageId;
+  const p = currentPages.find(x => x.id === pageId);
+  $("editorTitle").textContent = p ? "ページ編集" : "ページ追加";
+  $("pgTitle").value = p ? (p.title || "") : "";
+  $("pgPath").value = p ? (p.path || "") : "/";
+  $("pgHtml").value = p ? (p.html || "") : "<!DOCTYPE html>\n<html lang=\"ja\">\n<head><meta charset=\"UTF-8\"><title></title></head>\n<body>\n\n</body>\n</html>";
+  $("deletePageBtn").classList.toggle("hidden", !p);
+  $("pageErr").textContent = "";
+  $("editorCard").classList.remove("hidden");
+  $("editorCard").scrollIntoView({ behavior: "smooth" });
+}
+$("cancelEditBtn").onclick = () => $("editorCard").classList.add("hidden");
+
+$("savePageBtn").onclick = async () => {
+  const data = { title: $("pgTitle").value.trim(), path: $("pgPath").value.trim() || "/", html: $("pgHtml").value, updatedAt: serverTimestamp() };
+  try{
+    if(editingPageId) await updateDoc(doc(db, "sites", currentSite.id, "pages", editingPageId), data);
+    else await addDoc(collection(db, "sites", currentSite.id, "pages"), { ...data, createdAt: serverTimestamp() });
+    $("editorCard").classList.add("hidden");
+    await loadPages();
+  }catch(e){ $("pageErr").textContent = "保存できませんでした: " + e.message; }
+};
+$("deletePageBtn").onclick = async () => {
+  if(!editingPageId || !confirm("このページを削除しますか？")) return;
+  await deleteDoc(doc(db, "sites", currentSite.id, "pages", editingPageId));
+  $("editorCard").classList.add("hidden");
+  await loadPages();
+};
+
+$("publishBtn").onclick = async () => {
+  if(!currentPages.length){ alert("ページがありません。先にページを追加してください。"); return; }
+  const snapshot = currentPages.map(p => ({ title: p.title, path: p.path, html: p.html }));
+  await addDoc(collection(db, "sites", currentSite.id, "versions"), { pages: snapshot, publishedAt: serverTimestamp() });
+  await updateDoc(doc(db, "sites", currentSite.id), { status: "published", updatedAt: serverTimestamp() });
+  currentSite.status = "published";
+  $("siteStatus").textContent = "公開中";
+  await loadVersions();
+  alert("公開しました。この時点の内容をバージョン履歴に保存しました。");
+};
+
+async function loadVersions(){
+  const snap = await getDocs(query(collection(db, "sites", currentSite.id, "versions"), orderBy("publishedAt", "desc")));
+  const vers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  $("noVersions").classList.toggle("hidden", vers.length > 0);
+  $("versionList").innerHTML = vers.map(v => `
+    <div class="ver-item">
+      <div class="grow"><span class="name">${v.publishedAt?.toDate ? v.publishedAt.toDate().toLocaleString("ja-JP") : ""}</span> <span class="muted">${(v.pages||[]).length} ページ</span></div>
+      <button class="small ghost" data-restore="${v.id}">この版に戻す</button>
+    </div>`).join("");
+  document.querySelectorAll("[data-restore]").forEach(b => b.onclick = () => restoreVersion(b.dataset.restore, vers));
+}
+
+async function restoreVersion(versionId, vers){
+  const v = vers.find(x => x.id === versionId);
+  if(!v || !confirm("この版の内容に戻しますか？（現在のページは置き換わります）")) return;
+  for(const p of currentPages) await deleteDoc(doc(db, "sites", currentSite.id, "pages", p.id));
+  for(const p of v.pages) await addDoc(collection(db, "sites", currentSite.id, "pages"), { title: p.title, path: p.path, html: p.html, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  await loadPages();
+}
+
+function escapeHtml(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
+</script>
+</body>
+</html>

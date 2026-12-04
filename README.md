@@ -1,0 +1,36 @@
+# DX-taro じぶんでサイト作成 — 土台
+
+Firebase プロジェクト `dx-taro` 用の管理画面（土台）。
+ログイン / サイト一覧（最大5サイト）/ ページ管理 / プレビュー / 公開 / バージョン履歴。
+
+## 石井さんの作業（初回のみ）
+
+1. Firebaseコンソール → プロジェクト「DX-taro」→ プロジェクトの概要で「</> ウェブ」アプリを追加
+   → 表示される `firebaseConfig` の値を `public/firebase-config.js` に貼る
+   （apiKey などは公開してよい設定値です。そのままチャットに貼って大丈夫です）
+2. 左メニュー「構築 → Authentication」→ メール/パスワードを有効にする
+3. 左メニュー「構築 → Firestore Database」→ データベースを作成する（本番環境モードで開始）
+
+## デプロイ（ターミナル / Codespaces）
+
+```bash
+npm install -g firebase-tools
+firebase login
+cd dx-taro-builder
+firebase deploy
+```
+
+公開URL: https://dx-taro.web.app
+
+## データ構造（Firestore）
+
+- `users/{uid}` — アカウント（プラン等）
+- `sites/{siteId}` — サイト（ownerId, name, status: draft/published）
+- `sites/{siteId}/pages/{pageId}` — ページ（title, path, html）
+- `sites/{siteId}/versions/{versionId}` — 公開時点のスナップショット（戻す用）
+
+## 未実装（次の段階）
+
+- 公開サイトの本番配信（各サイトの公開URL）
+- AI窓口（AGNOSTIC AI）: APIキー発行と Functions 経由のページ作成・更新
+- 課金（Stripe）とプラン別上限の強制

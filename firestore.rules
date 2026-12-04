@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(siteId) {
+      return request.auth != null
+        && get(/databases/$(database)/documents/sites/$(siteId)).data.ownerId == request.auth.uid;
+    }
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /sites/{siteId} {
+      allow read, update, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      match /pages/{pageId} {
+        allow read, write: if isOwner(siteId);
+      }
+      match /versions/{versionId} {
+        allow read, write: if isOwner(siteId);
+      }
+    }
+  }
+}
