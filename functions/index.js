@@ -79,6 +79,11 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       const siteSnap = await siteRef.get();
       if (!siteSnap.exists || siteSnap.data().ownerId !== uid) return send(404, { error: "site_not_found" });
 
+      if (r.length === 2 && req.method === "DELETE") {
+        await db.recursiveDelete(siteRef);
+        return send(200, { ok: true });
+      }
+
       if (r[2] === "pages" && r.length === 3) {
         if (req.method === "GET") {
           const snap = await db.collection(`sites/${r[1]}/pages`).get();

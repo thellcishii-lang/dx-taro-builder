@@ -109,6 +109,7 @@
           <div class="muted hidden" id="publicUrlRow">公開URL: <a id="publicUrl" href="#" target="_blank" rel="noopener"></a></div>
         </div>
         <button class="orange" id="publishBtn">公開する</button>
+        <button class="ghost" id="deleteSiteBtn" style="color:#c0392b">サイトを削除</button>
       </div>
     </div>
 
@@ -302,6 +303,22 @@ $("deletePageBtn").onclick = async () => {
   await deleteDoc(doc(db, "sites", currentSite.id, "pages", editingPageId));
   $("editorCard").classList.add("hidden");
   await loadPages();
+};
+
+$("deleteSiteBtn").onclick = async () => {
+  if(!currentSite) return;
+  if(!confirm(`サイト「${currentSite.name}」を削除しますか？\nページと公開履歴もすべて消えます。元に戻せません。`)) return;
+  if(!confirm("本当に削除しますか？")) return;
+  try{
+    const pagesSnap = await getDocs(collection(db, "sites", currentSite.id, "pages"));
+    for(const d of pagesSnap.docs) await deleteDoc(d.ref);
+    const versSnap = await getDocs(collection(db, "sites", currentSite.id, "versions"));
+    for(const d of versSnap.docs) await deleteDoc(d.ref);
+    await deleteDoc(doc(db, "sites", currentSite.id));
+    currentSite = null;
+    await loadSites();
+    show("sitesView");
+  }catch(e){ alert("削除できませんでした: " + e.message); }
 };
 
 $("publishBtn").onclick = async () => {
