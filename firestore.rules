@@ -1,21 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function siteData(siteId) {
+      return get(/databases/$(database)/documents/sites/$(siteId)).data;
+    }
     function isOwner(siteId) {
-      return request.auth != null
-        && get(/databases/$(database)/documents/sites/$(siteId)).data.ownerId == request.auth.uid;
+      return request.auth != null && siteData(siteId).ownerId == request.auth.uid;
+    }
+    function isPublished(siteId) {
+      return siteData(siteId).status == "published";
     }
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
+    match /apiKeys/{keyId} {
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow read, update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
     match /sites/{siteId} {
       allow read, update, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      allow get: if resource.data.status == "published";
       match /pages/{pageId} {
-        allow read, write: if isOwner(siteId);
+        allow read: if isOwner(siteId) || isPublished(siteId);
+        allow write: if isOwner(siteId);
       }
       match /versions/{versionId} {
-        allow read, write: if isOwner(siteId);
+        allow read: if isOwner(siteId) || isPublished(siteId);
+        allow write: if isOwner(siteId);
       }
     }
   }

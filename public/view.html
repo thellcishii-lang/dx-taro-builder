@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>読み込み中…</title>
+<style>body{font-family:sans-serif;color:#445;padding:40px 20px;text-align:center}</style>
+</head>
+<body>
+<p id="msg">読み込み中…</p>
+<script type="importmap">
+{ "imports": {
+  "firebase/app": "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js",
+  "firebase/firestore": "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"
+} }
+</script>
+<script type="module">
+import { initializeApp } from "firebase/app";
+import { getFirestore, doc, getDoc, collection, query, orderBy, limit, getDocs } from "firebase/firestore";
+import { firebaseConfig } from "./firebase-config.js";
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const msg = document.getElementById("msg");
+
+const m = location.pathname.match(/^\/s\/([^/]+)(\/.*)?$/);
+if(!m){ msg.textContent = "URLが正しくありません。"; }
+else {
+  const siteId = m[1];
+  let pagePath = (m[2] || "/");
+  if(pagePath.length > 1 && pagePath.endsWith("/")) pagePath = pagePath.slice(0, -1);
+  try {
+    const siteSnap = await getDoc(doc(db, "sites", siteId));
+    if(!siteSnap.exists() || siteSnap.data().status !== "published"){
+      msg.textContent = "このサイトはまだ公開されていません。";
+    } else {
+      const vSnap = await getDocs(query(collection(db, "sites", siteId, "versions"), orderBy("publishedAt", "desc"), limit(1)));
+      if(vSnap.empty){ msg.textContent = "公開されたページがありません。"; }
+      else {
+        const pages = vSnap.docs[0].data().pages || [];
+        const page = pages.find(p => {
+          let pp = p.path || "/";
+          if(pp.length > 1 && pp.endsWith("/")) pp = pp.slice(0, -1);
+          return pp === pagePath;
+        }) || (pagePath === "/" ? pages[0] : null);
+        if(!page){ msg.textContent = "ページが見つかりません。"; }
+        else {
+          const fix = `<script>document.querySelectorAll('a[href^="\\\/"]').forEach(a=>{const h=a.getAttribute('href');if(!h.startsWith('\\\/s\\\/'))a.href='\/s\/${siteId}'+h;});<\/script>`;
+          const html = page.html || "";
+          const out = html.includes("</body>") ? html.replace("</body>", fix + "</body>") : html + fix;
+          document.open(); document.write(out); document.close();
+        }
+      }
+    }
+  } catch(e){
+    msg.textContent = "読み込みに失敗しました。";
+    console.error(e);
+  }
+}
+</script>
+</body>
+</html>

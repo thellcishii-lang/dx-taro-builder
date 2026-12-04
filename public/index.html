@@ -81,6 +81,21 @@
       <div id="siteList" style="margin-top:8px"></div>
       <p class="muted" id="noSites">まだサイトがありません。「サイトを作る」から始めましょう。作り方は、あなたのAIに話すだけです。</p>
     </div>
+
+    <div class="card">
+      <h2>AI-DXシステム（AI窓口）</h2>
+      <p class="muted">あなたのAIに、APIキーと説明書のURLを渡すと、AIがサイトを作れるようになります。</p>
+      <label class="row" style="gap:8px; margin-top:10px"><input type="checkbox" id="apiEnabled" style="width:auto"> AI窓口をONにする</label>
+      <div class="row" style="margin-top:14px">
+        <button id="issueKeyBtn">APIキーを発行</button>
+        <span class="muted">説明書: https://dx-taro.web.app/ai-manual.html</span>
+      </div>
+      <div id="newKeyBox" class="hidden" style="margin-top:12px">
+        <label>発行されたキー（この画面でしか表示されません。大切に保管してください）</label>
+        <input type="text" id="newKey" readonly>
+      </div>
+      <div id="keyList" style="margin-top:8px"></div>
+    </div>
   </section>
 
   <!-- サイト詳細 -->
@@ -91,6 +106,7 @@
         <div class="grow">
           <h1 id="siteName"></h1>
           <div class="muted">ページ <span id="sitePageCount">0</span> 件 ・ 状態 <span id="siteStatus"></span></div>
+          <div class="muted hidden" id="publicUrlRow">公開URL: <a id="publicUrl" href="#" target="_blank" rel="noopener"></a></div>
         </div>
         <button class="orange" id="publishBtn">公開する</button>
       </div>
@@ -166,7 +182,7 @@ onAuthStateChanged(auth, async u => {
   user = u;
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
-  if(u){ try{ await loadSites(); }catch(e){ console.error(e); } show("sitesView"); }
+  if(u){ try{ await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
   else show("authView");
 });
 
@@ -225,6 +241,7 @@ async function openSite(siteId){
   await loadPages();
   $("siteName").textContent = s.name;
   $("siteStatus").textContent = s.status === "published" ? "公開中" : "下書き";
+  updatePublicUrl();
   show("siteView");
 }
 $("backBtn").onclick = async () => { await loadSites(); show("sitesView"); };
@@ -294,6 +311,7 @@ $("publishBtn").onclick = async () => {
   await updateDoc(doc(db, "sites", currentSite.id), { status: "published", updatedAt: serverTimestamp() });
   currentSite.status = "published";
   $("siteStatus").textContent = "公開中";
+  updatePublicUrl();
   await loadVersions();
   alert("公開しました。この時点の内容をバージョン履歴に保存しました。");
 };
@@ -317,6 +335,53 @@ async function restoreVersion(versionId, vers){
   for(const p of v.pages) await addDoc(collection(db, "sites", currentSite.id, "pages"), { title: p.title, path: p.path, html: p.html, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   await loadPages();
 }
+
+function updatePublicUrl(){
+  const pub = currentSite && currentSite.status === "published";
+  $("publicUrlRow").classList.toggle("hidden", !pub);
+  if(pub){
+    const url = `https://dx-taro.web.app/s/${currentSite.id}/`;
+    $("publicUrl").href = url;
+    $("publicUrl").textContent = url;
+  }
+}
+
+// ---- AI-DXシステム（AI窓口） ----
+async function sha256hex(text){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function loadAiSettings(){
+  const userSnap = await getDoc(doc(db, "users", user.uid));
+  $("apiEnabled").checked = userSnap.exists() && userSnap.data().apiEnabled === true;
+  const snap = await getDocs(query(collection(db, "apiKeys"), where("uid", "==", user.uid)));
+  const keys = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(k => !k.revoked);
+  $("keyList").innerHTML = keys.map(k => `
+    <div class="ver-item">
+      <div class="grow"><span class="name">${escapeHtml(k.label || "APIキー")}</span> <span class="muted">${k.createdAt?.toDate ? k.createdAt.toDate().toLocaleString("ja-JP") : ""}</span></div>
+      <button class="small ghost" data-revoke="${k.id}">無効にする</button>
+    </div>`).join("");
+  document.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+    if(!confirm("このキーを無効にしますか？")) return;
+    await updateDoc(doc(db, "apiKeys", b.dataset.revoke), { revoked: true });
+    await loadAiSettings();
+  });
+}
+
+$("apiEnabled").onchange = async () => {
+  await setDoc(doc(db, "users", user.uid), { apiEnabled: $("apiEnabled").checked }, { merge: true });
+};
+
+$("issueKeyBtn").onclick = async () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const token = "dxk_" + [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+  const digest = await sha256hex(token);
+  await setDoc(doc(db, "apiKeys", digest), { uid: user.uid, label: "APIキー", revoked: false, createdAt: serverTimestamp(), lastUsedAt: null });
+  $("newKey").value = token;
+  $("newKeyBox").classList.remove("hidden");
+  await loadAiSettings();
+};
 
 function escapeHtml(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 </script>

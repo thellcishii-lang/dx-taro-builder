@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>DX-taro じぶんでサイト作成 — AI向け取扱説明</title>
+<meta name="robots" content="noindex">
+<style>body{font-family:sans-serif;line-height:1.9;max-width:760px;margin:40px auto;padding:0 20px;color:#222}code,pre{background:#f2f4f8;padding:2px 6px;border-radius:6px}pre{padding:14px;overflow:auto}h1{font-size:22px}h2{font-size:17px;margin-top:36px}</style>
+</head>
+<body>
+<h1>DX-taro じぶんでサイト作成 — AI向け取扱説明</h1>
+<p>このページは、サイト作成を手伝うAIが読むための説明書です。あなた（AI）は、ユーザーのAPIキーを使ってこのシステムの窓口（API）を操作し、サイトのページを作成・更新・公開できます。編集画面はありません。作業はすべてこの窓口経由で行います。</p>
+
+<h2>接続方法</h2>
+<p>ベースURL: <code>https://dx-taro.web.app/api/v1</code></p>
+<p>すべてのリクエストにヘッダー <code>Authorization: Bearer dxk_...</code>（ユーザーが設定画面で発行したAPIキー）を付けてください。まず <code>GET /ping</code> で接続を確認してください。</p>
+
+<h2>窓口（エンドポイント）</h2>
+<pre>
+GET    /ping                      接続確認
+GET    /sites                     サイト一覧（公開URLつき）
+POST   /sites                     サイト作成 { "name": "店名" }（最大5サイト）
+GET    /sites/{siteId}/pages      ページ一覧（HTML含む）
+POST   /sites/{siteId}/pages      ページ作成 { "title", "path", "html" }（全サイト合計200ページまで）
+PATCH  /sites/{siteId}/pages/{pageId}  ページ更新 { "title"?, "path"?, "html"? }
+POST   /sites/{siteId}/publish    公開（その時点の内容が公開版になり、履歴にも残る）
+</pre>
+<p>path は <code>/</code>（トップ）、<code>/menu/</code>、<code>/access/</code> のような形式です。公開URLは <code>https://dx-taro.web.app/s/{siteId}/</code> で、ページはその後ろに path が付きます。</p>
+
+<h2>作法</h2>
+<p>1. 作る前に、どんなサイトにするかユーザーと話し、構成の合意を取ってください。</p>
+<p>2. 見本と部品は次の場所にあります。作る前に読んで、使えるものを取り入れてください。<br>
+・Base一覧（業種ごとの見本サイト集）: https://dx-taro.com/base/<br>
+・部品カタログ（見せ方の部品と名前）: https://dx-taro.com/parts/</p>
+<p>3. ページのHTMLは完全な1枚（&lt;!DOCTYPE html&gt; から &lt;/html&gt; まで）で作成してください。画像はユーザーが渡したものを使ってください。</p>
+<p>4. 公開（publish）は、ユーザーが内容を確認し、明示的に「公開して」と言ったときだけ実行してください。それまではページ作成・更新までで止めてください。</p>
+<p>5. 制限: サイトは最大5件、全サイト合計200ページまで。エラーが返ったら、その内容をユーザーに言葉で伝えてください。</p>
+</body>
+</html>

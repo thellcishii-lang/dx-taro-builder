@@ -1,0 +1,120 @@
+// DX-taro じぶんでサイト作成 — AI窓口（AGNOSTIC AI）
+// Bearer dxk_ キーで認証。キーは SHA-256 ダイジェストのみを apiKeys/{digest} に保存。
+const { onRequest } = require("firebase-functions/v2/https");
+const admin = require("firebase-admin");
+const crypto = require("crypto");
+
+admin.initializeApp();
+const db = admin.firestore();
+
+const MAX_SITES = 5;
+const MAX_PAGES = 200;
+
+function sha256(s) {
+  return crypto.createHash("sha256").update(s).digest("hex");
+}
+
+async function authenticate(req) {
+  const m = (req.headers.authorization || "").match(/^Bearer\s+(dxk_[A-Za-z0-9]+)$/);
+  if (!m) return null;
+  const keySnap = await db.doc(`apiKeys/${sha256(m[1])}`).get();
+  if (!keySnap.exists || keySnap.data().revoked) return null;
+  const uid = keySnap.data().uid;
+  const userSnap = await db.doc(`users/${uid}`).get();
+  if (!userSnap.exists || userSnap.data().apiEnabled !== true) return null;
+  keySnap.ref.update({ lastUsedAt: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
+  return uid;
+}
+
+async function totalPages(uid) {
+  const sites = await db.collection("sites").where("ownerId", "==", uid).get();
+  let n = 0;
+  for (const s of sites.docs) {
+    const c = await db.collection(`sites/${s.id}/pages`).count().get();
+    n += c.data().count;
+  }
+  return { sites, total: n };
+}
+
+exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
+  res.set("Content-Type", "application/json");
+  const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const uid = await authenticate(req);
+  if (!uid) return send(401, { error: "unauthorized", message: "APIキーが無効か、AI窓口がOFFです。" });
+
+  const seg = req.path.split("/").filter(Boolean); // api v1 ...
+  if (seg[0] !== "api" || seg[1] !== "v1") return send(404, { error: "not_found" });
+  const r = seg.slice(2);
+  const body = req.body || {};
+
+  try {
+    // GET /api/v1/ping
+    if (req.method === "GET" && r.length === 1 && r[0] === "ping") {
+      return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 AI窓口" });
+    }
+
+    // /api/v1/sites
+    if (r[0] === "sites" && r.length === 1) {
+      if (req.method === "GET") {
+        const snap = await db.collection("sites").where("ownerId", "==", uid).get();
+        const list = [];
+        for (const d of snap.docs) {
+          const c = await db.collection(`sites/${d.id}/pages`).count().get();
+          list.push({ id: d.id, name: d.data().name, status: d.data().status, pages: c.data().count, publicUrl: `https://dx-taro.web.app/s/${d.id}/` });
+        }
+        return send(200, { sites: list });
+      }
+      if (req.method === "POST") {
+        const { sites } = await totalPages(uid);
+        if (sites.size >= MAX_SITES) return send(409, { error: "site_limit", message: `サイトは最大${MAX_SITES}件です。` });
+        if (!body.name) return send(400, { error: "name_required" });
+        const ref = await db.collection("sites").add({ ownerId: uid, name: body.name, status: "draft", createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        return send(201, { id: ref.id, name: body.name, status: "draft" });
+      }
+    }
+
+    // /api/v1/sites/:id/...
+    if (r[0] === "sites" && r.length >= 2) {
+      const siteRef = db.doc(`sites/${r[1]}`);
+      const siteSnap = await siteRef.get();
+      if (!siteSnap.exists || siteSnap.data().ownerId !== uid) return send(404, { error: "site_not_found" });
+
+      if (r[2] === "pages" && r.length === 3) {
+        if (req.method === "GET") {
+          const snap = await db.collection(`sites/${r[1]}/pages`).get();
+          return send(200, { pages: snap.docs.map(d => ({ id: d.id, title: d.data().title, path: d.data().path, html: d.data().html })) });
+        }
+        if (req.method === "POST") {
+          const { total } = await totalPages(uid);
+          if (total >= MAX_PAGES) return send(409, { error: "page_limit", message: `全サイト合計で最大${MAX_PAGES}ページです。` });
+          if (!body.html) return send(400, { error: "html_required" });
+          const ref = await db.collection(`sites/${r[1]}/pages`).add({ title: body.title || "", path: body.path || "/", html: body.html, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+          return send(201, { id: ref.id });
+        }
+      }
+      if (r[2] === "pages" && r.length === 4 && req.method === "PATCH") {
+        const pageRef = db.doc(`sites/${r[1]}/pages/${r[3]}`);
+        if (!(await pageRef.get()).exists) return send(404, { error: "page_not_found" });
+        const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+        if (body.title !== undefined) patch.title = body.title;
+        if (body.path !== undefined) patch.path = body.path;
+        if (body.html !== undefined) patch.html = body.html;
+        await pageRef.update(patch);
+        return send(200, { ok: true });
+      }
+      if (r[2] === "publish" && r.length === 3 && req.method === "POST") {
+        const snap = await db.collection(`sites/${r[1]}/pages`).get();
+        if (snap.empty) return send(409, { error: "no_pages", message: "ページがありません。" });
+        const pages = snap.docs.map(d => ({ title: d.data().title, path: d.data().path, html: d.data().html }));
+        await db.collection(`sites/${r[1]}/versions`).add({ pages, publishedAt: admin.firestore.FieldValue.serverTimestamp() });
+        await siteRef.update({ status: "published", updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        return send(200, { ok: true, publicUrl: `https://dx-taro.web.app/s/${r[1]}/` });
+      }
+    }
+
+    return send(404, { error: "not_found" });
+  } catch (e) {
+    console.error(e);
+    return send(500, { error: "internal", message: String(e && e.message || e) });
+  }
+});

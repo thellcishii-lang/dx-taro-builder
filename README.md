@@ -32,5 +32,6 @@ firebase deploy
 ## 未実装（次の段階）
 
 - 公開サイトの本番配信（各サイトの公開URL）
-- AI窓口（AGNOSTIC AI）: APIキー発行と Functions 経由のページ作成・更新
+- 公開サイトの本番配信: `/s/{siteId}/` で公開版を表示（Hosting rewrite + view.html）
+- AI窓口（AGNOSTIC AI）: コンソールでキー発行（dxk_、ダイジェスト保存）、Functions に ping/sites/pages/publish を実装済み。**Functions のデプロイには Blaze プランが必要**
 - 課金（Stripe）とプラン別上限の強制
