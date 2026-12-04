@@ -1,10 +1,23 @@
 {
   "hosting": {
     "public": "public",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
     "rewrites": [
-      { "source": "/s/**", "destination": "/view.html" },
-      { "source": "/api/**", "function": { "functionId": "api", "region": "asia-northeast1" } }
+      {
+        "source": "/s/**",
+        "destination": "/view.html"
+      },
+      {
+        "source": "/api/**",
+        "function": {
+          "functionId": "api",
+          "region": "asia-northeast1"
+        }
+      }
     ]
   },
   "firestore": {
@@ -15,7 +28,10 @@
     {
       "source": "functions",
       "codebase": "default",
-      "runtime": "nodejs22"
+      "runtime": "nodejs22",
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" install"
+      ]
     }
   ]
 }
