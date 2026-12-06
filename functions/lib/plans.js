@@ -1,6 +1,7 @@
 // プラン定義と課金まわりの設定。
 // 金額（Stripe price ID）は未決定のため、すべて環境変数から読む。
-// price ID が未設定のプランは「決済未設定」として扱い、申し込み受付だけを行う。
+// price ID が未設定のプランは申し込み画面に出さず、申し込みも受け付けない。
+// price ID を設定すれば、そのプランは自動で申し込み画面に現れる。
 //
 // 環境変数（functions/.env に書く。秘密ではないが .env はコミットしない）:
 //   STRIPE_PRICE_ID_STANDARD  通常プランの price ID (price_...)
@@ -61,8 +62,21 @@ function checkoutConfigured(planId) {
   return !!(stripeSecretKey() && priceId(planId));
 }
 
+// 申し込み画面に出せるプランの一覧（決済設定が済んでいるものだけ）。
+// 申し込みページはこの一覧だけを描画するので、未設定プランは表示されない。
+function availablePlans() {
+  return Object.values(PLANS)
+    .filter((plan) => checkoutConfigured(plan.id))
+    .map((plan) => ({
+      id: plan.id,
+      name: plan.name,
+      description: plan.description,
+      priceLabel: priceLabel(plan.id),
+    }));
+}
+
 function publicBaseUrl() {
   return (process.env.PUBLIC_BASE_URL || "https://dx-taro.web.app").replace(/\/+$/, "");
 }
 
-module.exports = { PLANS, getPlan, priceId, priceLabel, planIdForPrice, stripeSecretKey, checkoutConfigured, publicBaseUrl };
+module.exports = { PLANS, getPlan, priceId, priceLabel, planIdForPrice, stripeSecretKey, checkoutConfigured, availablePlans, publicBaseUrl };

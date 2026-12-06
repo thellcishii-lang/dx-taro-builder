@@ -54,10 +54,21 @@ function validateSignup(body) {
   return { data, errors };
 }
 
+// GET /billing/plans — 申し込み画面に出せるプラン（決済設定済み）だけを返す。
+// price ID 未設定のプランは含まれない。設定すれば自動で含まれる。
+async function handlePlans(req, res) {
+  return res.status(200).send(JSON.stringify({ plans: plans.availablePlans() }));
+}
+
 async function handleSignup(req, res) {
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
   const { data, errors } = validateSignup(req.body || {});
   if (errors.length) return send(422, { error: "validation", messages: errors });
+
+  // 決済設定が済んでいないプランは受け付けない（申し込み画面にも出していない）
+  if (!plans.checkoutConfigured(data.plan)) {
+    return send(422, { error: "plan_unavailable", messages: ["選択されたプランは現在お申し込みを受け付けておりません。"] });
+  }
 
   // 既にアカウントがあるメールアドレスは受け付けない
   try {
@@ -280,6 +291,7 @@ async function handleWebhook(req, res) {
 exports.billing = onRequest({ region: "asia-northeast1", secrets: BILLING_SECRETS }, async (req, res) => {
   res.set("Content-Type", "application/json");
   try {
+    if (req.method === "GET" && req.path.endsWith("/plans")) return await handlePlans(req, res);
     if (req.method === "POST" && req.path.endsWith("/signup")) return await handleSignup(req, res);
     if (req.method === "POST" && req.path.endsWith("/webhook")) return await handleWebhook(req, res);
     return res.status(404).send(JSON.stringify({ error: "not_found" }));

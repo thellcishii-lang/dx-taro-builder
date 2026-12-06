@@ -74,22 +74,39 @@
 </main>
 
 <script>
-  // プラン定義（金額は正式リリース時に確定。ここを書き換えれば表示が変わります）
-  const PLANS = [
-    { id: "standard", name: "通常プラン", description: "5サイト・合計200ページまで", priceLabel: "料金は正式リリース時に確定します" },
-    { id: "ec", name: "ECプラン", description: "5サイト・合計500ページまで（販売サイト向け）", priceLabel: "料金は正式リリース時に確定します" },
-  ];
-
+  // プラン一覧はサーバー（GET /billing/plans）から取得して描画する。
+  // 返ってくるのは決済設定（Stripe price ID）が済んだプランだけなので、
+  // 未設定のプランは表示されず、設定すれば自動で現れる。
   const planList = document.getElementById("planList");
-  planList.innerHTML = PLANS.map((p, i) => `
-    <label class="plan">
-      <input type="radio" name="plan" value="${p.id}" ${i === 0 ? "checked" : ""}>
-      <span>
-        <span class="pname">${p.name}</span><br>
-        <span class="muted">${p.description}</span><br>
-        <span class="muted">${p.priceLabel}・初期費用0円・最低契約期間はありません</span>
-      </span>
-    </label>`).join("");
+  const submitBtn = document.getElementById("submitBtn");
+  submitBtn.disabled = true;
+  planList.innerHTML = '<p class="muted">プランを読み込んでいます…</p>';
+
+  fetch("/billing/plans")
+    .then((res) => {
+      if (!res.ok) throw new Error("plans_load_failed");
+      return res.json();
+    })
+    .then((data) => {
+      const plans = (data && data.plans) || [];
+      if (!plans.length) {
+        planList.innerHTML = '<p class="err">現在お申し込みを受け付けているプランがありません。</p>';
+        return;
+      }
+      planList.innerHTML = plans.map((p, i) => `
+        <label class="plan">
+          <input type="radio" name="plan" value="${p.id}" ${i === 0 ? "checked" : ""}>
+          <span>
+            <span class="pname">${p.name}</span><br>
+            <span class="muted">${p.description}</span><br>
+            <span class="muted">${p.priceLabel}・初期費用0円・最低契約期間はありません</span>
+          </span>
+        </label>`).join("");
+      submitBtn.disabled = false;
+    })
+    .catch(() => {
+      planList.innerHTML = '<p class="err">プランの読み込みに失敗しました。ページを再読み込みしてください。</p>';
+    });
 
   if (new URLSearchParams(location.search).get("canceled")) {
     document.getElementById("canceledNotice").classList.remove("hidden");
@@ -102,9 +119,14 @@
     const okBox = document.getElementById("formOk");
     errBox.textContent = "";
     okBox.classList.add("hidden");
+    const planInput = document.querySelector('input[name="plan"]:checked');
+    if (!planInput) {
+      errBox.textContent = "プランを選択してください。";
+      return;
+    }
+    const plan = planInput.value;
     btn.disabled = true;
     btn.textContent = "送信中…";
-    const plan = document.querySelector('input[name="plan"]:checked').value;
     try {
       const res = await fetch("/billing/signup", {
         method: "POST",
