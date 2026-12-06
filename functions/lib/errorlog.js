@@ -38,7 +38,23 @@ async function claimAlertSlot(type) {
 }
 
 const ADMIN_URL = "https://dx-taro.web.app/admin/";
-const ALERT_RED = "#dc2626"; // エラー通知専用の赤（通常メールの紺×オレンジとは分ける）
+
+// エラー通知専用レイアウト（push-taro のシステムエラーメールに寄せたダーク基調）。
+// 通常メール（lib/mail.js の layout）とは全く違う見た目にして、
+// 開いた瞬間に異常系だと分かるようにする。
+// ダーク背景が効かないクライアントでも読めるよう、文字色は全て明示する。
+const DARK = {
+  pageBg: "#14100e", // ほぼ黒に近いダークブラウン
+  cardBg: "#26201d",
+  border: "#dc2626", // カードを囲む赤枠
+  heading: "#ff6b5e", // 見出し・エラーメッセージ用の明るい赤
+  labelBg: "#3a332e",
+  labelText: "#d6d3d1",
+  valueText: "#f5f5f4",
+  subText: "#a8a29e",
+  codeBg: "#171310", // 追加情報ボックス
+  codeText: "#d6d3d1",
+};
 
 function escHtml(s) {
   return String(s == null ? "" : s)
@@ -48,55 +64,63 @@ function escHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
-// エラー通知専用レイアウト。通常メール（lib/mail.js の layout）と混同しないよう、
-// 赤いヘッダーバンドで開いた瞬間に異常系だと分かる見た目にする。
 function alertLayout(bodyHtml) {
   return `<!DOCTYPE html>
 <html lang="ja">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="margin:0;padding:0;background-color:#fef2f2;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#fef2f2;">
+<body style="margin:0;padding:0;background-color:${DARK.pageBg};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${DARK.pageBg};">
 <tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:8px;border:1px solid #fecaca;">
-<tr><td style="padding:20px 28px;background-color:${ALERT_RED};border-radius:8px 8px 0 0;color:#ffffff;"><div style="font-size:22px;font-weight:bold;">⚠ エラーが発生しました</div><div style="font-size:13px;margin-top:4px;">DX-taro じぶんでサイト作成（運営者アラート）</div></td></tr>
-<tr><td style="padding:24px 28px;font-size:15px;line-height:1.8;color:#292524;">${bodyHtml}</td></tr>
-<tr><td style="padding:16px 28px;background-color:#fafaf9;font-size:12px;color:#78716c;">Everyone's合同会社</td></tr>
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background-color:${DARK.cardBg};border:2px solid ${DARK.border};border-radius:10px;">
+<tr><td style="padding:24px 28px;">${bodyHtml}</td></tr>
 </table>
+<div style="max-width:600px;margin:12px auto 0;font-size:12px;color:${DARK.subText};">Everyone's合同会社</div>
 </td></tr>
 </table>
 </body>
 </html>`;
 }
 
+// rows: [ラベル, 値, エラーメッセージ列なら true（赤字・太字にする）]
 function alertDetailTable(rows) {
   const trs = rows
-    .map(
-      ([label, value]) =>
-        `<tr><td style="padding:8px 12px;background-color:#fef2f2;font-size:14px;color:#991b1b;white-space:nowrap;">${escHtml(label)}</td><td style="padding:8px 12px;font-size:14px;color:#292524;">${escHtml(value)}</td></tr>`
-    )
+    .map(([label, value, isError]) => {
+      const valueStyle = isError
+        ? `color:${DARK.heading};font-weight:bold;`
+        : `color:${DARK.valueText};`;
+      return `<tr><td style="padding:10px 14px;background-color:${DARK.labelBg};font-size:14px;color:${DARK.labelText};white-space:nowrap;width:130px;">${escHtml(label)}</td><td style="padding:10px 14px;font-size:14px;${valueStyle}">${escHtml(value)}</td></tr>`;
+    })
     .join("");
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px;border-collapse:collapse;">${trs}</table>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 20px;border-collapse:separate;border-spacing:0 4px;">${trs}</table>`;
 }
 
 function alertHtml(entry, label) {
   const occurredAt = new Date().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
   const rows = [
-    ["発生時刻", `${occurredAt}（日本時間）`],
+    ["発生日時", `${occurredAt}（日本時間）`],
     ["種別", `${label}（${entry.type}）`],
     ["発生箇所", entry.source || "-"],
-    ["概要", entry.summary || "-"],
+    ["エラーメッセージ", entry.summary || "-", true],
   ];
-  if (entry.detail) rows.push(["詳細", entry.detail]);
   if (entry.applicationId) rows.push(["申し込みID", entry.applicationId]);
   if (entry.uid) rows.push(["ユーザーID", entry.uid]);
   if (entry.email) rows.push(["メール", entry.email]);
   if (entry.stripeEventType) rows.push(["Stripeイベント", entry.stripeEventType]);
-  return alertLayout(
-    `<p style="margin:0 0 8px;">種別: <strong style="font-size:17px;color:${ALERT_RED};">${escHtml(label)}</strong></p>` +
-      `<p style="margin:0 0 16px;">DX-taro じぶんでサイト作成でエラーが発生しました。内容を確認してください。</p>` +
-      alertDetailTable(rows) +
-      `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;"><tr><td style="background-color:${ALERT_RED};border-radius:6px;"><a href="${ADMIN_URL}" style="display:inline-block;padding:12px 28px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;">管理画面を開く</a></td></tr></table>`
-  );
+
+  let body =
+    `<div style="font-size:22px;font-weight:bold;color:${DARK.heading};margin:0 0 18px;">🚨 DX-taro サイト作成 システムエラー発生</div>` +
+    alertDetailTable(rows);
+
+  if (entry.detail) {
+    const detailHtml = escHtml(entry.detail).replace(/\n/g, "<br>");
+    body +=
+      `<div style="font-size:15px;font-weight:bold;color:${DARK.valueText};margin:0 0 8px;">📋 追加情報</div>` +
+      `<div style="background-color:${DARK.codeBg};border-radius:6px;padding:14px 16px;font-family:Menlo,Consolas,'Courier New',monospace;font-size:13px;line-height:1.7;color:${DARK.codeText};word-break:break-all;">${detailHtml}</div>`;
+  }
+
+  body += `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 0;"><tr><td style="background-color:${DARK.border};border-radius:6px;"><a href="${ADMIN_URL}" style="display:inline-block;padding:12px 28px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;">管理画面を開く</a></td></tr></table>`;
+
+  return alertLayout(body);
 }
 
 async function sendAlert(entry) {
