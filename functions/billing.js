@@ -16,6 +16,7 @@ const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const plans = require("./lib/plans");
 const mail = require("./lib/mail");
+const errorlog = require("./lib/errorlog");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -168,6 +169,13 @@ async function handleCheckoutCompleted(session) {
   }
   if (!app) {
     console.error(`[billing] checkout completed but application not found: session=${session.id}`);
+    await errorlog.logError({
+      type: "webhook",
+      source: "billing.webhook checkout.session.completed",
+      summary: "決済完了イベントに対応する申し込みが見つかりません",
+      detail: `checkout session: ${session.id}`,
+      stripeEventType: "checkout.session.completed",
+    });
     return;
   }
   if (app.status === "completed") return; // Webhook の再送に対して冪等にする
@@ -236,6 +244,15 @@ async function handleInvoice(invoice, failed) {
   if (current === "cancelled") return;
   if (failed) {
     await userDoc.ref.update({ billingStatus: "suspended" });
+    await errorlog.logError({
+      type: "payment",
+      source: "billing.webhook invoice.payment_failed",
+      summary: "請求の支払いに失敗し、契約を停止しました",
+      detail: `invoice: ${invoice.id || "-"}`,
+      uid: userDoc.id,
+      email: userDoc.data().email || null,
+      stripeEventType: "invoice.payment_failed",
+    });
   } else if (current === "suspended") {
     // 支払いが回復したら有効に戻す（見積・請求書システムの invoice.paid と同じ）
     const patch = { billingStatus: "active" };
@@ -251,6 +268,11 @@ async function handleWebhook(req, res) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!stripe || !secret) {
     console.error("[billing] webhook called but stripe is not configured");
+    await errorlog.logError({
+      type: "webhook",
+      source: "billing.webhook",
+      summary: "Webhookが呼ばれましたが Stripe が未設定です",
+    });
     return res.status(500).send("stripe not configured");
   }
   let event;
@@ -258,6 +280,12 @@ async function handleWebhook(req, res) {
     event = stripe.webhooks.constructEvent(req.rawBody, req.headers["stripe-signature"], secret);
   } catch (e) {
     console.error("[billing] webhook signature verification failed", e);
+    await errorlog.logError({
+      type: "webhook",
+      source: "billing.webhook",
+      summary: "Webhookの署名検証に失敗しました",
+      detail: String((e && e.message) || e),
+    });
     return res.status(400).send("invalid signature");
   }
 
@@ -283,6 +311,13 @@ async function handleWebhook(req, res) {
     }
   } catch (e) {
     console.error(`[billing] webhook handler failed: type=${event.type}`, e);
+    await errorlog.logError({
+      type: "webhook",
+      source: "billing.webhook",
+      summary: `Webhook処理に失敗しました（${event.type}）`,
+      detail: String((e && e.message) || e),
+      stripeEventType: event.type,
+    });
     return res.status(500).send("handler failed");
   }
   return res.status(200).send(JSON.stringify({ received: true }));
@@ -297,6 +332,13 @@ exports.billing = onRequest({ region: "asia-northeast1", secrets: BILLING_SECRET
     return res.status(404).send(JSON.stringify({ error: "not_found" }));
   } catch (e) {
     console.error(e);
+    await errorlog.logError({
+      type: req.path && req.path.endsWith("/signup") ? "signup" : "internal",
+      source: `billing ${req.method} ${req.path}`,
+      summary: "申し込み・課金処理で予期しないエラーが発生しました",
+      detail: String((e && e.message) || e),
+      email: (req.body && req.body.email) || null,
+    });
     return res.status(500).send(JSON.stringify({ error: "internal", message: String((e && e.message) || e) }));
   }
 });

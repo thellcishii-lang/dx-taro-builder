@@ -43,6 +43,9 @@ service cloud.firestore {
     match /operatorKeys/{keyId} {
       allow read, write: if false;
     }
+    match /errorLogs/{logId} {
+      allow read, write: if false;
+    }
     match /settings/{docId} {
       allow read, write: if false;
     }

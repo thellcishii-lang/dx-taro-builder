@@ -251,6 +251,33 @@ exports.operatorApi = onRequest({ region: "asia-northeast1", secrets: [OPERATOR_
       });
     }
 
+    // エラー記録の一覧（新しい順。lib/errorlog.js が errorLogs に記録する）
+    if (req.method === "GET" && r.length === 1 && r[0] === "errors") {
+      let q = db().collection("errorLogs");
+      if (req.query.type) q = q.where("type", "==", String(req.query.type));
+      const snap = await q.get();
+      const list = snap.docs
+        .map((d) => {
+          const x = d.data();
+          return {
+            id: d.id,
+            type: x.type || "internal",
+            source: x.source || null,
+            summary: x.summary || "",
+            detail: x.detail || null,
+            applicationId: x.applicationId || null,
+            uid: x.uid || null,
+            email: x.email || null,
+            stripeEventType: x.stripeEventType || null,
+            alertSent: x.alertSent === true,
+            createdAt: x.createdAt ? x.createdAt.toDate().toISOString() : null,
+          };
+        })
+        .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+        .slice(0, 100);
+      return send(200, { errors: list });
+    }
+
     // 運営キーの発行・一覧・無効化
     if (r[0] === "keys") {
       if (req.method === "POST" && r.length === 1) {

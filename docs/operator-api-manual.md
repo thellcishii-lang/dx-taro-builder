@@ -51,6 +51,7 @@ POST /operator-api/v1/keys/{digest}/revoke   無効化
 | POST | `/users/{uid}/suspend` | 契約を停止（`billingStatus` を `suspended` に）。サイト作成・公開が止まる |
 | GET | `/sites` | 全サイト一覧（所有者のメールアドレス・ページ数・公開URLつき） |
 | GET | `/stats` | 集計: ユーザー数（契約状態別）、申し込み数（状態別）、サイト数（公開数つき）、総ページ数 |
+| GET | `/errors` | エラー記録の一覧（新しい順・最大100件。`?type=webhook` 等で絞り込み可） |
 | POST | `/keys` | 運営キーの追加発行 |
 | GET | `/keys` | 運営キーの一覧 |
 | POST | `/keys/{digest}/revoke` | 運営キーの無効化 |
@@ -62,6 +63,18 @@ POST /operator-api/v1/keys/{digest}/revoke   無効化
 - `suspended` — 停止中（支払い失敗時など。作成・公開不可）
 - `cancelled` — 解約済み（作成・公開不可）
 - `legacy` — 申し込み経由でない既存アカウント（運営者本人を含む）。課金ゲートの対象外で、常に利用可能
+
+## エラー記録とアラート
+
+- 決済・Webhook・メール送信などの失敗は `functions/lib/errorlog.js` が Firestore の `errorLogs` に記録します（種別: `webhook` / `mail` / `payment` / `signup` / `internal`、概要・詳細・関連する申し込みID/uid/メール・発生時刻・メール通知済みかどうか）。
+- 同時に運営者（admin@agent-partners.space）へアラートメールを送ります。同一種別は15分に1通までに抑制されます（`settings/errorAlerts` に最終送信時刻を保持）。
+- 記録・アラートの失敗で本処理は止まりません。
+
+## 運営管理画面（Web）
+
+- URL: `https://dx-taro.web.app/admin/`（`public/admin.html`。公開ページからはリンクしません）
+- この運営APIにブラウザから接続する画面です。キーは画面で入力し、ブラウザの localStorage にのみ保存します。
+- 申し込み・契約（有効化/停止）・サイト・集計・エラー・キーの管理ができます。
 
 ## 作法（AI へのお願い）
 

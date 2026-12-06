@@ -13,7 +13,8 @@ function mailConfigured() {
   return !!(process.env.INFOMAIL_USER && process.env.INFOMAIL_PASS);
 }
 
-async function sendMail({ to, subject, text, html }) {
+// opts.skipErrorLog: アラートメール自身の送信など、失敗をエラー記録しない場合に使う
+async function sendMail({ to, subject, text, html }, opts = {}) {
   if (!mailConfigured()) {
     console.log(`[mail] skipped (INFOMAIL_USER/PASS not set): to=${to} subject=${subject}`);
     return { sent: false, reason: "not_configured" };
@@ -34,6 +35,19 @@ async function sendMail({ to, subject, text, html }) {
   } catch (e) {
     // 送信失敗でも申し込み・課金処理は止めない
     console.error(`[mail] failed: to=${to} subject=${subject}`, e);
+    if (!opts.skipErrorLog) {
+      // エラー記録（管理画面で見られるように）。記録の失敗でも戻り値は変えない。
+      // errorlog は mail を参照するため、循環参照を避けて遅延 require する。
+      try {
+        await require("./errorlog").logError({
+          type: "mail",
+          source: "lib/mail.sendMail",
+          summary: `メール送信に失敗しました（件名: ${subject}）`,
+          detail: String((e && e.message) || e),
+          email: to,
+        });
+      } catch (_) {}
+    }
     return { sent: false, reason: String((e && e.message) || e) };
   }
 }
