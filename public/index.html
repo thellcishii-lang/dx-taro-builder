@@ -69,6 +69,12 @@
 
   <!-- サイト一覧 -->
   <section id="sitesView" class="hidden">
+    <div class="card hidden" id="billingCard">
+      <h2>ご契約の状態: <span id="billingStatusLabel"></span></h2>
+      <p class="muted" id="billingText"></p>
+      <p class="muted hidden" id="billingHelp">お支払いが完了するまで、サイトの作成・公開はできません。お支払いのご案内メールをご確認ください。まだお申し込みでない方は <a href="/signup.html">お申し込みページ</a> からどうぞ。</p>
+    </div>
+
     <div class="card">
       <div class="row">
         <div class="grow">
@@ -174,6 +180,7 @@ const db = getFirestore(app);
 
 const $ = id => document.getElementById(id);
 let user = null, sites = [], currentSite = null, currentPages = [], editingPageId = null;
+let billingRestricted = false;
 
 function show(view){
   ["authView","sitesView","siteView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
@@ -183,9 +190,32 @@ onAuthStateChanged(auth, async u => {
   user = u;
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
-  if(u){ try{ await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
+  if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
   else show("authView");
 });
+
+// 契約状態の表示とゲート。
+// billingStatus が無いアカウントはレガシー（申し込み経由でない）として制限しない。
+const BILLING_LABELS = { pending: "お支払い待ち", active: "契約中", suspended: "停止中", cancelled: "解約済み" };
+async function loadBilling(){
+  billingRestricted = false;
+  const snap = await getDoc(doc(db, "users", user.uid));
+  const d = snap.exists() ? snap.data() : {};
+  if(!("billingStatus" in d)){
+    $("billingCard").classList.add("hidden");
+    return;
+  }
+  const status = d.billingStatus;
+  billingRestricted = status !== "active";
+  $("billingCard").classList.remove("hidden");
+  $("billingStatusLabel").textContent = BILLING_LABELS[status] || status;
+  $("billingText").textContent =
+    status === "active" ? "ご契約は有効です。" :
+    status === "pending" ? "お申し込みを受け付けています。お支払いが完了すると、サイトの作成・公開ができるようになります。" :
+    status === "suspended" ? "お支払いが確認できていないため、サイトの作成・公開を停止しています。" :
+    "ご契約は終了しています。サイトの作成・公開はできません。";
+  $("billingHelp").classList.toggle("hidden", status === "active");
+}
 
 $("loginBtn").onclick = async () => {
   $("authErr").textContent = "";
@@ -214,7 +244,7 @@ async function loadSites(){
   $("siteCount").textContent = sites.length;
   $("pageCount").textContent = totalPages;
   $("pageMeter").style.width = Math.min(100, totalPages / MAX_PAGES * 100) + "%";
-  $("addSiteBtn").disabled = sites.length >= MAX_SITES;
+  $("addSiteBtn").disabled = sites.length >= MAX_SITES || billingRestricted;
   $("noSites").classList.toggle("hidden", sites.length > 0);
   $("siteList").innerHTML = sites.map(s => `
     <div class="site-item">
@@ -240,6 +270,8 @@ async function openSite(siteId){
   if(!s) return;
   currentSite = s;
   await loadPages();
+  $("publishBtn").disabled = billingRestricted;
+  $("addPageBtn").disabled = billingRestricted;
   $("siteName").textContent = s.name;
   $("siteStatus").textContent = s.status === "published" ? "公開中" : "下書き";
   updatePublicUrl();
@@ -283,6 +315,7 @@ function editPage(pageId){
   $("pgPath").value = p ? (p.path || "") : "/";
   $("pgHtml").value = p ? (p.html || "") : "<!DOCTYPE html>\n<html lang=\"ja\">\n<head><meta charset=\"UTF-8\"><title></title></head>\n<body>\n\n</body>\n</html>";
   $("deletePageBtn").classList.toggle("hidden", !p);
+  $("savePageBtn").disabled = billingRestricted;
   $("pageErr").textContent = "";
   $("editorCard").classList.remove("hidden");
   $("editorCard").scrollIntoView({ behavior: "smooth" });

@@ -17,6 +17,24 @@
           "functionId": "api",
           "region": "asia-northeast1"
         }
+      },
+      {
+        "source": "/billing/**",
+        "function": {
+          "functionId": "billing",
+          "region": "asia-northeast1"
+        }
+      },
+      {
+        "source": "/operator-api/**",
+        "function": {
+          "functionId": "operatorApi",
+          "region": "asia-northeast1"
+        }
+      },
+      {
+        "source": "/signup",
+        "destination": "/signup.html"
       }
     ]
   },

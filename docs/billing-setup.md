@@ -1,0 +1,120 @@
+# 課金まわりのセットアップ手順（石井さんの作業）
+
+申し込み → 決済 → 有効化 → メール の仕組みは実装済みです。
+金額を決めたら、以下の手順で Stripe と接続すれば公開できます。
+**まずは Stripe のテストモードで全手順を確認するのがおすすめです**
+（テストモードのキー・料金で設定し、テストカード `4242 4242 4242 4242` で申し込みを通してから、本番キーに差し替えます）。
+
+---
+
+## 1. Stripe で商品と料金を作る
+
+Stripe ダッシュボード（対象モード: テスト or 本番）→「商品カタログ」→「商品を作成」
+
+- 商品名: `DX-taro じぶんでサイト作成（通常プラン）`
+- 料金: 金額を入力 →「定期」（月次）→ 作成
+- 作成後に表示される **price ID（`price_` で始まる文字列）** を控える
+- ECプランも同様に作り、price ID を控える
+
+※ price ID は秘密情報ではないので、そのまま控えて大丈夫です。
+
+## 2. Stripe のキーを Firebase に設定する
+
+ターミナル（Codespaces）で `dx-taro-builder` フォルダに移動して実行します。
+入力を求められるので、Stripe ダッシュボード「開発者 → APIキー」の値を貼ります。
+
+```bash
+# Stripe のシークレットキー（sk_test_... または sk_live_...）
+firebase functions:secrets:set STRIPE_SECRET_KEY
+
+# メール送信用（Zoho SMTP。他製品と同じ INFOMAIL_USER / INFOMAIL_PASS）
+firebase functions:secrets:set INFOMAIL_USER
+firebase functions:secrets:set INFOMAIL_PASS
+```
+
+price ID は秘密ではないので、ファイルに書きます（このファイルは Git に含まれません）。
+
+`functions/.env` を作って、以下を記入:
+
+```
+STRIPE_PRICE_ID_STANDARD=price_（通常プランの price ID）
+STRIPE_PRICE_ID_EC=price_（ECプランの price ID）
+```
+
+任意: 申し込み画面の料金表記を変えたい場合は次も書けます。
+
+```
+PLAN_PRICE_LABEL_STANDARD=月額 12,800円（税別）
+PLAN_PRICE_LABEL_EC=月額 16,800円（税別）
+```
+
+## 3. Webhook を登録する
+
+Stripe ダッシュボード →「開発者 → Webhook」→「エンドポイントを追加」
+
+- エンドポイント URL: `https://dx-taro.web.app/billing/webhook`
+- イベント: 次の5つを選択
+  - `checkout.session.completed`
+  - `customer.subscription.updated`
+  - `customer.subscription.deleted`
+  - `invoice.paid`
+  - `invoice.payment_failed`
+- 作成後に表示される **署名シークレット（`whsec_` で始まる文字列）** を使って設定:
+
+```bash
+firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
+```
+
+※ 署名シークレットは秘密情報です。チャット等に貼らないでください。
+
+## 4. 運営用窓口のセットアップトークンを設定する
+
+運営用 API（申し込み管理・契約操作を AI から行う窓口）の初回キー発行に使います。
+任意の長い文字列を決めて設定してください（これも秘密情報です）。
+
+```bash
+firebase functions:secrets:set OPERATOR_SETUP_TOKEN
+```
+
+## 5. デプロイ
+
+```bash
+cd dx-taro-builder
+git pull
+firebase deploy
+```
+
+## 6. 動作確認（テストモード時）
+
+1. `https://dx-taro.web.app/signup` を開き、テスト用の内容で申し込む
+2. 受付メール → 決済案内メールが届くことを確認
+3. 決済案内リンクから Stripe のテスト決済画面へ進み、テストカード `4242 4242 4242 4242`（有効期限は未来の日付、CVCは任意の3桁）で支払う
+4. 利用開始メールが届くこと、管理画面（`https://dx-taro.web.app/`）にログインしてサイトが作れることを確認
+5. Stripe ダッシュボードでサブスクリプションが作成されていることを確認
+
+## 7. 運営キーの発行（初回のみ）
+
+デプロイ後、ターミナルから1回だけ実行します（`OPERATOR_SETUP_TOKEN` に手順4で決めた文字列）。
+
+```bash
+curl -X POST https://dx-taro.web.app/operator-api/v1/bootstrap \
+  -H "Content-Type: application/json" \
+  -d '{"setupToken":"（手順4の文字列）","label":"運営キー（初回）"}'
+```
+
+返ってきた `apiKey`（`opk_` で始まる文字列）は **この1回しか表示されません**。
+大切に保管してください。使い方は `docs/operator-api-manual.md` を参照。
+
+---
+
+## 本番に切り替えるとき
+
+- Stripe を本番モードにして、手順1〜3を本番の商品・キー・Webhook でやり直す
+  （Webhook はテスト用と本番用で別々に登録します）
+- `firebase deploy` を再実行する
+
+## 備考
+
+- メール送信（Zoho SMTP）が未設定でも、申し込み・決済・有効化の処理は止まりません（メールだけ送られず、ログに残ります）。
+- 申し込み経由でない既存アカウント（運営者本人のアカウントを含む）は、課金ゲートの対象外で今まで通り使えます。
+- 解約・支払い失敗は Webhook で自動的に契約状態へ反映されます（解約=cancelled、支払い失敗=停止中、回復=有効）。

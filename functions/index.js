@@ -1,5 +1,6 @@
 // DX-taro じぶんでサイト作成 — AI窓口（AGNOSTIC AI）
 // Bearer dxk_ キーで認証。キーは SHA-256 ダイジェストのみを apiKeys/{digest} に保存。
+// 申し込み・課金は ./billing.js、運営用窓口は ./operator.js を参照。
 const { onRequest } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
@@ -24,6 +25,17 @@ async function authenticate(req) {
   if (!userSnap.exists || userSnap.data().apiEnabled !== true) return null;
   keySnap.ref.update({ lastUsedAt: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
   return uid;
+}
+
+// 課金ゲート: users/{uid}.billingStatus が存在し "active" でないアカウントは
+// サイト作成・公開などの書き込み操作を止める。
+// billingStatus 自体が無いアカウントはレガシー（申し込み経由でない）として対象外。
+async function billingBlockedStatus(uid) {
+  const userSnap = await db.doc(`users/${uid}`).get();
+  if (!userSnap.exists) return null;
+  const d = userSnap.data();
+  if (!("billingStatus" in d)) return null;
+  return d.billingStatus === "active" ? null : d.billingStatus;
 }
 
 async function totalPages(uid) {
@@ -65,6 +77,8 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         return send(200, { sites: list });
       }
       if (req.method === "POST") {
+        const blocked = await billingBlockedStatus(uid);
+        if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、サイトを作成できません。" });
         const { sites } = await totalPages(uid);
         if (sites.size >= MAX_SITES) return send(409, { error: "site_limit", message: `サイトは最大${MAX_SITES}件です。` });
         if (!body.name) return send(400, { error: "name_required" });
@@ -90,6 +104,8 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
           return send(200, { pages: snap.docs.map(d => ({ id: d.id, title: d.data().title, path: d.data().path, html: d.data().html })) });
         }
         if (req.method === "POST") {
+          const blocked = await billingBlockedStatus(uid);
+          if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、ページを作成できません。" });
           const { total } = await totalPages(uid);
           if (total >= MAX_PAGES) return send(409, { error: "page_limit", message: `全サイト合計で最大${MAX_PAGES}ページです。` });
           if (!body.html) return send(400, { error: "html_required" });
@@ -98,6 +114,8 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         }
       }
       if (r[2] === "pages" && r.length === 4 && req.method === "PATCH") {
+        const blocked = await billingBlockedStatus(uid);
+        if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、ページを編集できません。" });
         const pageRef = db.doc(`sites/${r[1]}/pages/${r[3]}`);
         if (!(await pageRef.get()).exists) return send(404, { error: "page_not_found" });
         const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
@@ -108,6 +126,8 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         return send(200, { ok: true });
       }
       if (r[2] === "publish" && r.length === 3 && req.method === "POST") {
+        const blocked = await billingBlockedStatus(uid);
+        if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、公開できません。" });
         const snap = await db.collection(`sites/${r[1]}/pages`).get();
         if (snap.empty) return send(409, { error: "no_pages", message: "ページがありません。" });
         const pages = snap.docs.map(d => ({ title: d.data().title, path: d.data().path, html: d.data().html }));
@@ -123,3 +143,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
     return send(500, { error: "internal", message: String(e && e.message || e) });
   }
 });
+
+// 申し込み・課金（/billing/**）と運営用窓口（/operator-api/**）
+exports.billing = require("./billing").billing;
+exports.operatorApi = require("./operator").operatorApi;

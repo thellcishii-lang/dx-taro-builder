@@ -10,24 +10,56 @@ service cloud.firestore {
     function isPublished(siteId) {
       return siteData(siteId).status == "published";
     }
+    // 課金ゲート: users/{uid}.billingStatus が存在し "active" でない場合は書き込み不可。
+    // billingStatus が無いアカウントはレガシー（申し込み経由でない）として対象外にする。
+    function billingOk(ownerId) {
+      return !exists(/databases/$(database)/documents/users/$(ownerId))
+        || !("billingStatus" in get(/databases/$(database)/documents/users/$(ownerId)).data)
+        || get(/databases/$(database)/documents/users/$(ownerId)).data.billingStatus == "active";
+    }
+    // 課金まわりのフィールドは本人が書き換えられないようにする（Functions のみが変更する）
+    function touchesBillingFields() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(["billingStatus", "stripeCustomerId", "stripeSubscriptionId", "applicationId"]);
+    }
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId
+        && !("billingStatus" in request.resource.data)
+        && !("stripeCustomerId" in request.resource.data)
+        && !("stripeSubscriptionId" in request.resource.data)
+        && !("applicationId" in request.resource.data);
+      allow update: if request.auth != null && request.auth.uid == userId && !touchesBillingFields();
+      allow delete: if false;
     }
     match /apiKeys/{keyId} {
       allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
       allow read, update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
+    // 申し込み・課金・設定・運営キーはクライアントから一切触れない（Functions の Admin SDK のみ）
+    match /applications/{applicationId} {
+      allow read, write: if false;
+    }
+    match /operatorKeys/{keyId} {
+      allow read, write: if false;
+    }
+    match /settings/{docId} {
+      allow read, write: if false;
+    }
     match /sites/{siteId} {
-      allow read, update, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      allow read, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
+        && billingOk(resource.data.ownerId);
+      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid
+        && billingOk(request.resource.data.ownerId);
       allow get: if resource.data.status == "published";
       match /pages/{pageId} {
         allow read: if isOwner(siteId) || isPublished(siteId);
-        allow write: if isOwner(siteId);
+        allow write: if isOwner(siteId) && billingOk(siteData(siteId).ownerId);
       }
       match /versions/{versionId} {
         allow read: if isOwner(siteId) || isPublished(siteId);
-        allow write: if isOwner(siteId);
+        allow write: if isOwner(siteId) && billingOk(siteData(siteId).ownerId);
       }
     }
   }

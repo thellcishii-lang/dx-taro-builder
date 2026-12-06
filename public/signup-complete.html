@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>お申し込みを受け付けました — DX-taro じぶんでサイト作成</title>
+<style>
+  :root{ --navy:#0b1e3a; --orange:#ff7a1a; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
+  header{ background:var(--navy); color:#fff; padding:14px 20px; display:flex; align-items:center; gap:14px; }
+  header .logo{ font-size:20px; font-weight:800; letter-spacing:.02em; }
+  header .logo .dot{ color:var(--orange); }
+  main{ max-width:560px; margin:0 auto; padding:24px 16px 64px; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:24px 20px; }
+  h1{ font-size:22px; margin:0 0 8px; }
+  .muted{ color:var(--muted); font-size:13px; }
+  a.btn{ display:inline-block; margin-top:18px; background:var(--navy); color:#fff; font-weight:700; text-decoration:none; border-radius:8px; padding:11px 20px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">DX-taro<span class="dot">.</span></div>
+  <div style="color:#c8d3e6; font-size:13px">じぶんでサイト作成</div>
+</header>
+
+<main>
+  <div class="card">
+    <h1>お申し込みを受け付けました</h1>
+    <p>お支払いが完了すると、ご登録のメールアドレス宛にご利用開始のご案内をお送りします。</p>
+    <p class="muted">メールが届きましたら、ご登録のメールアドレスと、お申し込み時に設定したパスワードでログインしてください。</p>
+    <a class="btn" href="/">ログイン画面へ</a>
+  </div>
+</main>
+</body>
+</html>
