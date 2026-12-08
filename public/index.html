@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DX-taro じぶんでサイト作成 — 管理画面</title>
 <style>
-  :root{ --navy:#0b1e3a; --navy2:#12294d; --orange:#ff7a1a; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; }
+  :root{ --navy:#0b1e3a; --navy2:#12294d; --orange:#ff7a1a; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; --header-h:56px; }
   *{ box-sizing:border-box; }
   body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
-  header{ background:var(--navy); color:#fff; padding:14px 20px; display:flex; align-items:center; gap:14px; }
-  header .logo{ font-size:20px; font-weight:800; letter-spacing:.02em; }
+  header{ height:var(--header-h); background:var(--navy); color:#fff; padding:0 20px; display:flex; align-items:center; gap:14px; position:sticky; top:0; z-index:50; }
+  header .logo{ font-size:20px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
   header .logo .dot{ color:var(--orange); }
   header .spacer{ flex:1; }
-  header .user{ font-size:13px; color:#c8d3e6; }
+  header .user{ font-size:13px; color:#c8d3e6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   button{ font:inherit; cursor:pointer; border:none; border-radius:8px; padding:9px 16px; background:var(--navy); color:#fff; font-weight:700; }
   button.orange{ background:var(--orange); }
   button.ghost{ background:#fff; color:var(--navy); border:1px solid var(--line); }
@@ -34,7 +34,32 @@
   .badge.pub{ background:var(--orange); color:#fff; }
   .meter{ height:8px; background:#e8edf5; border-radius:99px; overflow:hidden; }
   .meter > div{ height:100%; background:var(--orange); }
-  iframe.preview{ width:100%; height:520px; border:1px solid var(--line); border-radius:12px; background:#fff; }
+  iframe.preview{ width:100%; height:520px; border:1px solid var(--line); border-radius:12px; background:#fff; display:block; }
+  /* 大きいプレビュー（ヘッダー下の全画面） */
+  .large-preview{ position:fixed; left:0; right:0; top:var(--header-h); bottom:0; z-index:40; background:var(--bg); display:flex; flex-direction:column; }
+  .large-bar{ flex:none; display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); }
+  .large-bar h2{ margin:0; }
+  .large-stage{ position:relative; flex:1; min-height:0; }
+  iframe.large-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
+  .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; }
+  .range-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }
+  .range-rect{ position:absolute; border:2px solid var(--orange); background:rgba(255,122,26,.16); box-shadow:0 0 0 1px #fff inset; display:none; }
+  .range-chip{ position:absolute; left:12px; bottom:12px; z-index:6; max-width:min(92vw,560px); background:var(--navy); color:#fff; border-radius:10px; padding:10px 12px; font-size:13px; display:none; align-items:center; gap:8px; flex-wrap:wrap; }
+  .range-chip.show{ display:flex; }
+  .color-popup{ position:absolute; top:12px; right:12px; z-index:7; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
+  .color-popup.show{ display:block; }
+  .color-wheel{ position:relative; width:180px; height:180px; margin:10px auto; border-radius:50%; cursor:crosshair; touch-action:none;
+    background:radial-gradient(circle, #fff 0%, rgba(255,255,255,0) 70%), conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
+  .color-marker{ position:absolute; width:16px; height:16px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 0 1px rgba(0,0,0,.45); transform:translate(-50%,-50%); pointer-events:none; }
+  .swatches{ display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+  .swatch{ width:28px; height:28px; border-radius:8px; border:1px solid var(--line); padding:0; }
+  .color-now{ display:flex; align-items:center; gap:10px; }
+  .color-now .box{ width:38px; height:38px; border-radius:9px; border:1px solid var(--line); }
+  .tool-text{ background:#f2f4f8; border-radius:8px; padding:8px 10px; font-size:13px; margin:10px 0; word-break:break-all; }
+  @media (max-width:640px){
+    header{ padding:0 12px; gap:8px; }
+    header .muted, header .user{ display:none; }
+  }
   .hidden{ display:none !important; }
   .err{ color:#c0392b; font-size:13px; margin-top:10px; white-space:pre-wrap; }
   h1{ font-size:20px; margin:0 0 4px; }
@@ -144,12 +169,15 @@
     </div>
 
     <div class="card">
-      <h2>プレビュー</h2>
-      <div class="row" style="margin-bottom:10px">
+      <div class="row">
+        <h2 class="grow" style="margin:0">プレビュー</h2>
+        <button class="orange" id="openLargePreviewBtn">大きいプレビューを見る</button>
+      </div>
+      <div class="row" style="margin:10px 0">
         <span class="muted">表示するページ:</span>
         <span id="previewTabs" class="row"></span>
       </div>
-      <iframe class="preview" id="previewFrame" title="プレビュー"></iframe>
+      <iframe class="preview" id="previewFrame" title="プレビュー" sandbox="allow-scripts allow-modals"></iframe>
     </div>
 
     <div class="card">
@@ -159,6 +187,55 @@
     </div>
   </section>
 </main>
+
+<!-- 大きいプレビュー（ヘッダー下の全画面・下書き表示） -->
+<section id="largePreview" class="large-preview hidden" aria-label="大きいプレビュー">
+  <div class="large-bar">
+    <h2>大きいプレビュー</h2>
+    <span class="muted" id="largePreviewTitle"></span>
+    <span id="largePreviewTabs" class="row"></span>
+    <div class="spacer" style="flex:1"></div>
+    <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
+    <span class="muted hidden" id="pickHint"></span>
+    <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
+    <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
+    <button class="small" id="closeLargePreviewBtn">閉じる</button>
+  </div>
+  <div class="large-stage" id="largeStage">
+    <iframe class="large-frame" id="largePreviewFrame" title="大きいプレビュー" sandbox="allow-scripts allow-modals"></iframe>
+    <div class="range-layer" id="rangeLayer">
+      <div class="range-rect" id="rangeRect"></div>
+    </div>
+    <div class="range-chip" id="selectionChip">
+      <span id="selectionText"></span>
+      <button class="small orange" id="copySelectionBtn">AIへの文をコピー</button>
+      <button class="small ghost" id="clearSelectionBtn">解除</button>
+    </div>
+    <div class="color-popup" id="colorPopup">
+      <div class="row">
+        <h2 class="grow" style="margin:0">カラー</h2>
+        <button class="small ghost" id="closeColorBtn">閉じる</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="small orange" id="colorWholeBtn">全体</button>
+        <button class="small ghost" id="colorPartBtn">部分</button>
+        <span class="muted">言葉で言えない色はここで</span>
+      </div>
+      <div class="color-wheel" id="colorWheel"><div class="color-marker" id="colorMarker"></div></div>
+      <label style="margin:0">明るさ <input type="range" id="colorLight" min="10" max="90" value="55"></label>
+      <div class="swatches" id="colorSwatches"></div>
+      <div class="color-now">
+        <div class="box" id="colorBox"></div>
+        <div>
+          <div class="name" id="colorHex">#ff7a1a</div>
+          <div class="muted" id="colorModeLabel">全体の色</div>
+        </div>
+      </div>
+      <div class="tool-text" id="colorText"></div>
+      <button class="orange" id="copyColorBtn" style="width:100%">AIへの文をコピー</button>
+    </div>
+  </div>
+</section>
 
 <script type="importmap">
 { "imports": {
@@ -180,6 +257,13 @@ const db = getFirestore(app);
 
 const $ = id => document.getElementById(id);
 let user = null, sites = [], currentSite = null, currentPages = [], editingPageId = null;
+let currentPreviewPageId = null;
+let previewLoadExpected = { previewFrame: false, largePreviewFrame: false };
+let previewRestoreTimes = [];
+let largePreviewOpen = false;
+let pickMode = false, rangeMode = false;
+let elementSelection = [], rangeSelection = null;
+let colorMode = "whole", currentColor = "#ff7a1a", colorHue = 24, colorSat = 100, colorLight = 55;
 let billingRestricted = false;
 
 function show(view){
@@ -191,7 +275,7 @@ onAuthStateChanged(auth, async u => {
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
   if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
-  else show("authView");
+  else { if(largePreviewOpen) closeLargePreview(); show("authView"); }
 });
 
 // 契約状態の表示とゲート。
@@ -289,21 +373,460 @@ async function loadPages(){
       <button class="small ghost" data-edit="${p.id}">編集</button>
     </div>`).join("") : `<p class="muted">ページがまだありません。</p>`;
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editPage(b.dataset.edit));
-  $("previewTabs").innerHTML = currentPages.map((p,i) => `<button class="small ${i===0?"orange":"ghost"}" data-pv="${p.id}">${escapeHtml(p.title || p.path || "/")}</button>`).join("");
+  const tabsHtml = currentPages.map((p,i) => `<button class="small ${i===0?"orange":"ghost"}" data-pv="${p.id}">${escapeHtml(p.title || p.path || "/")}</button>`).join("");
+  $("previewTabs").innerHTML = tabsHtml;
+  $("largePreviewTabs").innerHTML = tabsHtml;
   document.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => setPreview(b.dataset.pv));
+  $("openLargePreviewBtn").disabled = !currentPages.length;
   if(currentPages.length) setPreview(currentPages[0].id);
+  else {
+    currentPreviewPageId = null;
+    $("previewFrame").srcdoc = "";
+    $("largePreviewFrame").srcdoc = "";
+  }
   await loadVersions();
 }
+
+// プレビューは常に編集中の下書き（sites/{id}/pages）を表示する。
+// 公開版（versions のスナップショット / /s/{siteId}/）は決して読み込まない。
+// ページ内のリンク・フォーム遷移は横取りし、下書きページ間だけを移動させる。
+const PREVIEW_NAV_MESSAGE = "dx-taro-preview-nav";
+
+function normalizePreviewPath(path){
+  let p = String(path || "/");
+  try{ p = decodeURIComponent(p); }catch{}
+  if(!p.startsWith("/")) p = "/" + p;
+  if(p.endsWith("/index.html")) p = p.slice(0, -"index.html".length);
+  if(p.length > 1 && p.endsWith("/")) p = p.slice(0, -1);
+  return p || "/";
+}
+
+function previewHtml(html){
+  const guard = `<script>(function(){
+    function send(href){ window.parent.postMessage({ type: "${PREVIEW_NAV_MESSAGE}", href: String(href || "") }, "*"); }
+    var pickMode = false, picked = [], prevStyles = new WeakMap();
+    function describe(el){
+      var r = el.getBoundingClientRect();
+      var cls = (typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : []);
+      var text = (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
+      return {
+        label: el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (cls.length ? "." + cls.join(".") : ""),
+        tag: el.tagName.toLowerCase(), id: el.id || "", classes: cls, text: text,
+        x: Math.round(r.left / innerWidth * 100), y: Math.round(r.top / innerHeight * 100),
+        w: Math.round(r.width / innerWidth * 100), h: Math.round(r.height / innerHeight * 100)
+      };
+    }
+    function highlight(el, on){
+      if(on){
+        if(!prevStyles.has(el)) prevStyles.set(el, { outline: el.style.outline, outlineOffset: el.style.outlineOffset });
+        el.style.outline = "3px solid #ff7a1a"; el.style.outlineOffset = "-3px";
+      }else{
+        var p = prevStyles.get(el);
+        if(p){ el.style.outline = p.outline; el.style.outlineOffset = p.outlineOffset; }
+      }
+    }
+    function clearPicked(){ picked.forEach(function(el){ highlight(el, false); }); picked = []; }
+    function sendPicked(){ window.parent.postMessage({ type: "dx-taro-preview-elements", elements: picked.map(describe) }, "*"); }
+    window.addEventListener("message", function(e){
+      var d = e.data || {};
+      if(d.type === "dx-taro-preview-pick-mode") pickMode = !!d.enabled;
+      if(d.type === "dx-taro-preview-clear-selection"){ clearPicked(); sendPicked(); }
+    });
+    function onClick(e){
+      if(pickMode){
+        e.preventDefault(); e.stopPropagation();
+        var el = e.target;
+        if(!el || el.nodeType !== 1) return;
+        var multi = e.metaKey || e.shiftKey || e.ctrlKey;
+        var idx = picked.indexOf(el);
+        if(multi){
+          if(idx >= 0){ picked.splice(idx, 1); highlight(el, false); }
+          else{ picked.push(el); highlight(el, true); }
+        }else{
+          clearPicked(); picked = [el]; highlight(el, true);
+        }
+        sendPicked();
+        return;
+      }
+      var nodes = e.composedPath ? e.composedPath() : [e.target];
+      var a = null;
+      for(var i = 0; i < nodes.length; i++){
+        if(nodes[i] && nodes[i].tagName === "A" && nodes[i].getAttribute("href") !== null){ a = nodes[i]; break; }
+      }
+      if(!a) return;
+      var href = a.getAttribute("href") || "";
+      if(href.charAt(0) === "#") return;
+      e.preventDefault(); e.stopPropagation(); send(href);
+    }
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("auxclick", onClick, true);
+    document.addEventListener("selectstart", function(e){ if(pickMode) e.preventDefault(); }, true);
+    document.addEventListener("submit", function(e){
+      e.preventDefault(); e.stopPropagation();
+      send(e.target.getAttribute("action") || "");
+    }, true);
+    window.open = function(url){ if(url) send(url); return null; };
+    window.__dxPreviewNav = send;
+    if(window.HTMLFormElement){
+      HTMLFormElement.prototype.submit = function(){ send(this.getAttribute("action") || ""); };
+      if(HTMLFormElement.prototype.requestSubmit){
+        HTMLFormElement.prototype.requestSubmit = function(){ send(this.getAttribute("action") || ""); };
+      }
+    }
+    function memoryStorage(){
+      var data = {};
+      return {
+        getItem: function(k){ return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+        setItem: function(k, v){ data[k] = String(v); },
+        removeItem: function(k){ delete data[k]; },
+        clear: function(){ data = {}; },
+        key: function(i){ return Object.keys(data)[i] || null; },
+        get length(){ return Object.keys(data).length; }
+      };
+    }
+    ["localStorage", "sessionStorage"].forEach(function(name){
+      try{ window[name].getItem("__dx_preview__"); }
+      catch(e){ try{ Object.defineProperty(window, name, { value: memoryStorage() }); }catch(_){} }
+    });
+  })();<\/script>`;
+  let out = String(html || "").replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, "");
+  // ボタン等の location 遷移も本番へ飛ばさず、下書きページ間ナビゲーションに変換する
+  out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location\.(?:assign|replace)\s*\(/g, "__dxPreviewNav(");
+  out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location\.reload\s*\([^)]*\)/g, "void 0");
+  out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location(?:\.href|\.pathname)?\s*=\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g, "__dxPreviewNav($1$2$1)");
+  out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location(?:\.href)?\s*=\s*([^;\n]+);/g, "__dxPreviewNav($1);");
+  if(/<head\b[^>]*>/i.test(out)) return out.replace(/<head\b[^>]*>/i, m => m + guard);
+  if(/<html\b[^>]*>/i.test(out)) return out.replace(/<html\b[^>]*>/i, m => m + "<head>" + guard + "</head>");
+  return guard + out;
+}
+
+function navigatePreview(href){
+  if(!currentSite || !href || href.startsWith("#")) return;
+  const current = currentPages.find(p => p.id === currentPreviewPageId);
+  const currentPath = normalizePreviewPath(current?.path || "/");
+  const basePath = currentPath === "/" ? "/" : currentPath + "/";
+  let url;
+  try{ url = new URL(href, `https://dx-taro.web.app/s/${currentSite.id}${basePath}`); }
+  catch{ return; }
+  if(url.protocol !== "http:" && url.protocol !== "https:") return;
+  let path = url.pathname;
+  const publicPrefix = `/s/${currentSite.id}`;
+  if(path === publicPrefix) path = "/";
+  else if(path.startsWith(publicPrefix + "/")) path = path.slice(publicPrefix.length);
+  else if(url.origin !== "https://dx-taro.web.app" && url.origin !== location.origin) return;
+  const targetPath = normalizePreviewPath(path);
+  const target = currentPages.find(p => normalizePreviewPath(p.path || "/") === targetPath);
+  if(target) setPreview(target.id);
+}
+
+window.addEventListener("message", e => {
+  const fromSmall = e.source === $("previewFrame").contentWindow;
+  const fromLarge = e.source === $("largePreviewFrame").contentWindow;
+  if(!fromSmall && !fromLarge) return;
+  if(!e.data) return;
+  if(e.data.type === PREVIEW_NAV_MESSAGE) navigatePreview(e.data.href);
+  if(e.data.type === "dx-taro-preview-elements"){
+    elementSelection = Array.isArray(e.data.elements) ? e.data.elements : [];
+    if(elementSelection.length) rangeSelection = null;
+    updateSelectionChip();
+    updateColorUI();
+  }
+});
+
+function loadFrame(frame, page){
+  previewLoadExpected[frame.id] = true;
+  frame.srcdoc = previewHtml(page.html || "");
+}
+
+// 想定外の遷移（外部スクリプト等）が起きたら、下書き表示へ即座に戻す
+["previewFrame", "largePreviewFrame"].forEach(id => {
+  $(id).addEventListener("load", () => {
+    if(previewLoadExpected[id]){
+      previewLoadExpected[id] = false;
+      if(id === "largePreviewFrame" && pickMode) sendPickMode();
+      return;
+    }
+    if(!currentPreviewPageId) return;
+    const now = Date.now();
+    previewRestoreTimes = previewRestoreTimes.filter(t => now - t < 3000);
+    previewRestoreTimes.push(now);
+    if(previewRestoreTimes.length > 3) return;
+    const p = currentPages.find(x => x.id === currentPreviewPageId);
+    if(p) loadFrame($(id), p);
+  });
+});
 
 function setPreview(pageId){
   const p = currentPages.find(x => x.id === pageId);
   if(!p) return;
-  $("previewFrame").srcdoc = p.html || "";
+  const changed = pageId !== currentPreviewPageId;
+  currentPreviewPageId = pageId;
+  loadFrame($("previewFrame"), p);
+  if(largePreviewOpen) loadFrame($("largePreviewFrame"), p);
+  $("largePreviewTitle").textContent = (p.title || p.path || "/") + "（下書き）";
   document.querySelectorAll("[data-pv]").forEach(b => {
     const on = b.dataset.pv === pageId;
     b.className = "small " + (on ? "orange" : "ghost");
   });
+  if(changed) clearSelectionState();
 }
+
+// ---- 大きいプレビューと道具（場所指定 / 自由範囲指定 / カラー） ----
+// 道具は「変える道具」ではなく、AIに「ここ」「この色」と伝えるためのもの。
+const isMac = /Mac|iPhone|iPad/.test(`${navigator.platform || ""} ${navigator.userAgent || ""}`);
+$("pickHint").textContent = isMac
+  ? "⌘+クリック（またはShift+クリック）で複数選択"
+  : "Ctrl+クリック（またはShift+クリック）で複数選択";
+
+function sendPickMode(){
+  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode }, "*");
+}
+
+function setPickMode(on){
+  pickMode = on;
+  if(on && rangeMode){
+    rangeMode = false;
+    $("rangeLayer").classList.remove("active");
+    $("rangeModeBtn").className = "ghost small";
+    $("rangeModeBtn").setAttribute("aria-pressed", "false");
+  }
+  $("pickModeBtn").className = (on ? "orange" : "ghost") + " small";
+  $("pickModeBtn").setAttribute("aria-pressed", String(on));
+  $("pickHint").classList.toggle("hidden", !on);
+  sendPickMode();
+}
+
+function setRangeMode(on){
+  rangeMode = on;
+  if(on && pickMode){
+    pickMode = false;
+    $("pickModeBtn").className = "ghost small";
+    $("pickModeBtn").setAttribute("aria-pressed", "false");
+    $("pickHint").classList.add("hidden");
+    sendPickMode();
+  }
+  $("rangeLayer").classList.toggle("active", on);
+  $("rangeModeBtn").className = (on ? "orange" : "ghost") + " small";
+  $("rangeModeBtn").setAttribute("aria-pressed", String(on));
+}
+
+$("pickModeBtn").onclick = () => setPickMode(!pickMode);
+$("rangeModeBtn").onclick = () => setRangeMode(!rangeMode);
+
+function openLargePreview(){
+  const p = currentPages.find(x => x.id === currentPreviewPageId);
+  if(!p) return;
+  largePreviewOpen = true;
+  $("largePreview").classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  $("largePreviewTitle").textContent = (p.title || p.path || "/") + "（下書き）";
+  loadFrame($("largePreviewFrame"), p);
+}
+function closeLargePreview(){
+  largePreviewOpen = false;
+  $("largePreview").classList.add("hidden");
+  document.body.style.overflow = "";
+  setPickMode(false);
+  setRangeMode(false);
+  $("colorPopup").classList.remove("show");
+  $("colorModeBtn").className = "ghost small";
+  $("colorModeBtn").setAttribute("aria-pressed", "false");
+}
+$("openLargePreviewBtn").onclick = openLargePreview;
+$("closeLargePreviewBtn").onclick = closeLargePreview;
+document.addEventListener("keydown", e => {
+  if(e.key === "Escape" && largePreviewOpen) closeLargePreview();
+});
+
+function selectionDescription(){
+  if(elementSelection.length){
+    return elementSelection.map((el, i) =>
+      `${i + 1}) ${el.label}${el.text ? `「${el.text}」` : ""}（表示範囲の左から${el.x}%、上から${el.y}%、幅${el.w}%、高さ${el.h}%）`
+    ).join("、");
+  }
+  if(rangeSelection){
+    const r = rangeSelection;
+    return `自由範囲（表示範囲の左から${r.x}%、上から${r.y}%、幅${r.w}%、高さ${r.h}%）`;
+  }
+  return "";
+}
+
+function updateSelectionChip(){
+  const desc = selectionDescription();
+  $("selectionChip").classList.toggle("show", !!desc);
+  $("selectionText").textContent = desc ? `指定した場所: ${desc}` : "";
+}
+
+function clearSelectionState(){
+  elementSelection = [];
+  rangeSelection = null;
+  $("rangeRect").style.display = "none";
+  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
+  updateSelectionChip();
+  updateColorUI();
+}
+$("clearSelectionBtn").onclick = clearSelectionState;
+
+async function copyText(text, btn){
+  const original = btn.textContent;
+  try{
+    if(navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else{
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+    }
+    btn.textContent = "コピーしました";
+  }catch{
+    btn.textContent = "コピーできませんでした";
+  }
+  setTimeout(() => { btn.textContent = original; }, 1400);
+}
+$("copySelectionBtn").onclick = e => {
+  const desc = selectionDescription();
+  if(desc) copyText(`指定した場所: ${desc}。ここを直して。`, e.currentTarget);
+};
+
+// 自由範囲指定（Photoshop式の自由な四角）
+let rangeDragStart = null;
+$("rangeLayer").addEventListener("pointerdown", e => {
+  if(!rangeMode) return;
+  const rect = $("rangeLayer").getBoundingClientRect();
+  rangeDragStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  $("rangeLayer").setPointerCapture(e.pointerId);
+  const box = $("rangeRect");
+  box.style.display = "block";
+  box.style.left = rangeDragStart.x + "px";
+  box.style.top = rangeDragStart.y + "px";
+  box.style.width = "0px";
+  box.style.height = "0px";
+});
+$("rangeLayer").addEventListener("pointermove", e => {
+  if(!rangeMode || !rangeDragStart) return;
+  const rect = $("rangeLayer").getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  const box = $("rangeRect");
+  box.style.left = Math.min(rangeDragStart.x, x) + "px";
+  box.style.top = Math.min(rangeDragStart.y, y) + "px";
+  box.style.width = Math.abs(x - rangeDragStart.x) + "px";
+  box.style.height = Math.abs(y - rangeDragStart.y) + "px";
+});
+$("rangeLayer").addEventListener("pointerup", e => {
+  if(!rangeMode || !rangeDragStart) return;
+  const rect = $("rangeLayer").getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  const left = Math.min(rangeDragStart.x, x), top = Math.min(rangeDragStart.y, y);
+  const width = Math.abs(x - rangeDragStart.x), height = Math.abs(y - rangeDragStart.y);
+  rangeDragStart = null;
+  if(width < 8 || height < 8){
+    rangeSelection = null;
+    $("rangeRect").style.display = "none";
+  }else{
+    rangeSelection = {
+      x: Math.round(left / rect.width * 100),
+      y: Math.round(top / rect.height * 100),
+      w: Math.round(width / rect.width * 100),
+      h: Math.round(height / rect.height * 100),
+    };
+    elementSelection = [];
+    $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
+  }
+  updateSelectionChip();
+  updateColorUI();
+});
+
+// カラー（カラーホイール＋パレット、全体/部分モード）
+function hslToHex(h, s, l){
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const to = x => Math.round(255 * x).toString(16).padStart(2, "0");
+  return `#${to(f(0))}${to(f(8))}${to(f(4))}`;
+}
+function hexToHsl(hex){
+  const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0; const l = (max + min) / 2, d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if(d !== 0){
+    if(max === r) h = 60 * (((g - b) / d) % 6);
+    else if(max === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+  }
+  return { h: (h + 360) % 360, s: s * 100, l: l * 100 };
+}
+function colorInstruction(){
+  if(colorMode === "whole") return `全体の色は ${currentColor} にして。`;
+  const desc = selectionDescription();
+  return desc ? `${desc}の色は ${currentColor} にして。` : `部分の色は ${currentColor} にして（範囲はこれから指定）。`;
+}
+function updateColorUI(){
+  currentColor = hslToHex(colorHue, colorSat, colorLight);
+  $("colorBox").style.background = currentColor;
+  $("colorHex").textContent = currentColor;
+  $("colorModeLabel").textContent = colorMode === "whole" ? "全体の色" : "部分の色";
+  $("colorText").textContent = colorInstruction();
+  $("colorWholeBtn").className = "small " + (colorMode === "whole" ? "orange" : "ghost");
+  $("colorPartBtn").className = "small " + (colorMode === "part" ? "orange" : "ghost");
+  const wheel = $("colorWheel"), marker = $("colorMarker");
+  const radius = wheel.clientWidth / 2;
+  const rad = (colorHue - 90) * Math.PI / 180;
+  marker.style.left = (radius + Math.cos(rad) * colorSat / 100 * radius) + "px";
+  marker.style.top = (radius + Math.sin(rad) * colorSat / 100 * radius) + "px";
+  marker.style.background = currentColor;
+}
+function pickColor(e){
+  const rect = $("colorWheel").getBoundingClientRect();
+  const dx = e.clientX - (rect.left + rect.width / 2);
+  const dy = e.clientY - (rect.top + rect.height / 2);
+  const dist = Math.hypot(dx, dy), radius = rect.width / 2;
+  colorHue = (Math.atan2(dy, dx) * 180 / Math.PI + 90 + 360) % 360;
+  colorSat = Math.min(100, dist / radius * 100);
+  updateColorUI();
+}
+let colorDragging = false;
+$("colorWheel").addEventListener("pointerdown", e => {
+  colorDragging = true;
+  $("colorWheel").setPointerCapture(e.pointerId);
+  pickColor(e);
+});
+$("colorWheel").addEventListener("pointermove", e => { if(colorDragging) pickColor(e); });
+$("colorWheel").addEventListener("pointerup", () => { colorDragging = false; });
+$("colorLight").addEventListener("input", e => { colorLight = Number(e.target.value); updateColorUI(); });
+$("colorWholeBtn").onclick = () => { colorMode = "whole"; updateColorUI(); };
+$("colorPartBtn").onclick = () => {
+  colorMode = "part";
+  updateColorUI();
+  if(!selectionDescription()) setRangeMode(true);
+};
+$("colorModeBtn").onclick = () => {
+  const show = !$("colorPopup").classList.contains("show");
+  $("colorPopup").classList.toggle("show", show);
+  $("colorModeBtn").className = (show ? "orange" : "ghost") + " small";
+  $("colorModeBtn").setAttribute("aria-pressed", String(show));
+  if(show) updateColorUI();
+};
+$("closeColorBtn").onclick = () => {
+  $("colorPopup").classList.remove("show");
+  $("colorModeBtn").className = "ghost small";
+  $("colorModeBtn").setAttribute("aria-pressed", "false");
+};
+$("copyColorBtn").onclick = e => copyText(colorInstruction(), e.currentTarget);
+["#0b1e3a", "#ff7a1a", "#e63946", "#f4a261", "#e9c46a", "#2a9d8f", "#277da1", "#6d597a", "#ffffff", "#f4f6fa", "#6b7686", "#1c2733"].forEach(hex => {
+  const b = document.createElement("button");
+  b.className = "swatch";
+  b.style.background = hex;
+  b.title = hex;
+  b.onclick = () => {
+    const hsl = hexToHsl(hex);
+    colorHue = hsl.h; colorSat = hsl.s; colorLight = Math.round(hsl.l);
+    $("colorLight").value = String(colorLight);
+    updateColorUI();
+  };
+  $("colorSwatches").appendChild(b);
+});
+updateColorUI();
 
 $("addPageBtn").onclick = () => editPage(null);
 
