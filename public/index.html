@@ -48,6 +48,23 @@
   .range-chip.show{ display:flex; }
   .color-popup{ position:absolute; top:12px; right:12px; z-index:7; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
   .color-popup.show{ display:block; }
+  .color-drag{ cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; padding:2px 0 6px; }
+  .color-drag:active{ cursor:grabbing; }
+  button.pv-btn.selected{ background:var(--orange); color:#fff; border-color:var(--orange); }
+  /* ページ数が多い・階層があるサイトのツリー選択 */
+  .page-tree-wrap{ position:relative; display:inline-block; }
+  .page-tree-menu > summary{ cursor:pointer; list-style:none; display:inline-flex; align-items:center; gap:8px; background:#fff; color:var(--navy); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font-weight:700; font-size:14px; }
+  .page-tree-menu > summary::-webkit-details-marker{ display:none; }
+  .page-tree-panel{ position:absolute; left:0; top:calc(100% + 6px); z-index:60; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:8px; min-width:270px; max-width:min(92vw,440px); max-height:62vh; overflow:auto; }
+  .tree-row{ display:flex; align-items:center; gap:2px; }
+  .tree-toggle{ flex:none; width:26px; height:26px; padding:0; background:transparent; color:var(--muted); font-size:12px; }
+  .tree-spacer{ flex:none; width:26px; }
+  .tree-page{ flex:1; min-width:0; text-align:left; background:transparent; color:var(--text); font-weight:600; padding:6px 8px; border-radius:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tree-page:hover{ background:#eef2f8; }
+  .tree-page.selected{ background:var(--orange); color:#fff; }
+  .tree-folder{ flex:1; min-width:0; font-weight:800; color:var(--navy); padding:6px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tree-path{ color:var(--muted); font-size:12px; font-weight:400; margin-left:6px; }
+  .tree-page.selected .tree-path{ color:#ffe3cf; }
   .color-wheel{ position:relative; width:180px; height:180px; margin:10px auto; border-radius:50%; cursor:crosshair; touch-action:none;
     background:radial-gradient(circle, #fff 0%, rgba(255,255,255,0) 70%), conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
   .color-marker{ position:absolute; width:16px; height:16px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 0 1px rgba(0,0,0,.45); transform:translate(-50%,-50%); pointer-events:none; }
@@ -55,7 +72,6 @@
   .swatch{ width:28px; height:28px; border-radius:8px; border:1px solid var(--line); padding:0; }
   .color-now{ display:flex; align-items:center; gap:10px; }
   .color-now .box{ width:38px; height:38px; border-radius:9px; border:1px solid var(--line); }
-  .tool-text{ background:#f2f4f8; border-radius:8px; padding:8px 10px; font-size:13px; margin:10px 0; word-break:break-all; }
   @media (max-width:640px){
     header{ padding:0 12px; gap:8px; }
     header .muted, header .user{ display:none; }
@@ -208,11 +224,10 @@
     </div>
     <div class="range-chip" id="selectionChip">
       <span id="selectionText"></span>
-      <button class="small orange" id="copySelectionBtn">AIへの文をコピー</button>
       <button class="small ghost" id="clearSelectionBtn">解除</button>
     </div>
     <div class="color-popup" id="colorPopup">
-      <div class="row">
+      <div class="row color-drag" id="colorDragHandle" title="ドラッグで自由に動かせます">
         <h2 class="grow" style="margin:0">カラー</h2>
         <button class="small ghost" id="closeColorBtn">閉じる</button>
       </div>
@@ -231,8 +246,8 @@
           <div class="muted" id="colorModeLabel">全体の色</div>
         </div>
       </div>
-      <div class="tool-text" id="colorText"></div>
-      <button class="orange" id="copyColorBtn" style="width:100%">AIへの文をコピー</button>
+      <p class="muted" style="margin:10px 0">試しの色です。サイトには保存されません。連携中のAIが、今の指定と色を読めます。</p>
+      <button class="ghost" id="resetTrialBtn" style="width:100%">試しの色を戻す</button>
     </div>
   </div>
 </section>
@@ -263,7 +278,14 @@ let previewRestoreTimes = [];
 let largePreviewOpen = false;
 let pickMode = false, rangeMode = false;
 let elementSelection = [], rangeSelection = null;
-let colorMode = "whole", currentColor = "#ff7a1a", colorHue = 24, colorSat = 100, colorLight = 55;
+let colorMode = "whole", currentColor = "#ff7a1a", colorHue = 24, colorSat = 100, colorLight = 55, exactColor = null;
+// 試しの色（プレビューだけの表示。ページには一切保存しない）と、AIが読む共有状態
+let trialColors = {}; // 要素path -> { color, label, text }
+let rangeTrialColor = null;
+let themeColor = null;
+let previewStateTimer = null;
+let expandedTreePaths = null; // null = 全部開いている
+let lastFolderKeys = [];
 let billingRestricted = false;
 
 function show(view){
@@ -373,10 +395,8 @@ async function loadPages(){
       <button class="small ghost" data-edit="${p.id}">編集</button>
     </div>`).join("") : `<p class="muted">ページがまだありません。</p>`;
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editPage(b.dataset.edit));
-  const tabsHtml = currentPages.map((p,i) => `<button class="small ${i===0?"orange":"ghost"}" data-pv="${p.id}">${escapeHtml(p.title || p.path || "/")}</button>`).join("");
-  $("previewTabs").innerHTML = tabsHtml;
-  $("largePreviewTabs").innerHTML = tabsHtml;
-  document.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => setPreview(b.dataset.pv));
+  expandedTreePaths = null;
+  renderPreviewSelectors();
   $("openLargePreviewBtn").disabled = !currentPages.length;
   if(currentPages.length) setPreview(currentPages[0].id);
   else {
@@ -385,6 +405,82 @@ async function loadPages(){
     $("largePreviewFrame").srcdoc = "";
   }
   await loadVersions();
+}
+
+// ページ選択: 少なければタブ、多い（8ページ超）か階層があればツリー表示
+function pagePathSegments(p){
+  return String(p.path || "/").split("/").filter(Boolean);
+}
+function usePageTree(){
+  return currentPages.length > 8 || currentPages.some(p => pagePathSegments(p).length >= 2);
+}
+function buildPageTree(){
+  const root = { segment: "", key: "/", page: null, children: new Map() };
+  for(const p of currentPages){
+    const segs = pagePathSegments(p);
+    if(!segs.length){ root.page = p; continue; }
+    let node = root;
+    segs.forEach((seg, i) => {
+      if(!node.children.has(seg)){
+        node.children.set(seg, { segment: seg, key: "/" + segs.slice(0, i + 1).join("/"), page: null, children: new Map() });
+      }
+      node = node.children.get(seg);
+    });
+    node.page = p;
+  }
+  return root;
+}
+function treeNodeHtml(node, depth){
+  const hasChildren = node.children.size > 0;
+  if(hasChildren) lastFolderKeys.push(node.key);
+  const expanded = !expandedTreePaths || expandedTreePaths.has(node.key);
+  const label = node.page ? (node.page.title || node.segment) : node.segment;
+  const pathLabel = node.page ? `<span class="tree-path">${escapeHtml(node.page.path || "/")}</span>` : "";
+  let html = `<div class="tree-row" style="padding-left:${depth * 18}px">`;
+  html += hasChildren
+    ? `<button class="tree-toggle" data-tree-toggle="${escapeHtml(node.key)}" aria-label="開閉">${expanded ? "▾" : "▸"}</button>`
+    : `<span class="tree-spacer"></span>`;
+  html += node.page
+    ? `<button class="tree-page pv-btn${node.page.id === currentPreviewPageId ? " selected" : ""}" data-pv="${node.page.id}">${escapeHtml(label)}${pathLabel}</button>`
+    : `<span class="tree-folder">${escapeHtml(label)}</span>`;
+  html += `</div>`;
+  if(hasChildren && expanded){
+    for(const child of node.children.values()) html += treeNodeHtml(child, depth + 1);
+  }
+  return html;
+}
+function renderPreviewSelectors(){
+  let html;
+  if(usePageTree()){
+    lastFolderKeys = [];
+    const root = buildPageTree();
+    let rows = "";
+    if(root.page){
+      rows += `<div class="tree-row"><span class="tree-spacer"></span><button class="tree-page pv-btn${root.page.id === currentPreviewPageId ? " selected" : ""}" data-pv="${root.page.id}">${escapeHtml(root.page.title || "トップ")}<span class="tree-path">/</span></button></div>`;
+    }
+    for(const child of root.children.values()) rows += treeNodeHtml(child, 0);
+    const current = currentPages.find(p => p.id === currentPreviewPageId);
+    html = `<span class="page-tree-wrap"><details class="page-tree-menu"><summary>ページを選ぶ: <span data-tree-current>${escapeHtml(current ? (current.title || current.path || "/") : "")}</span> ▾</summary><div class="page-tree-panel">${rows}</div></details></span>`;
+  }else{
+    html = currentPages.map(p => `<button class="small ghost pv-btn${p.id === currentPreviewPageId ? " selected" : ""}" data-pv="${p.id}">${escapeHtml(p.title || p.path || "/")}</button>`).join("");
+  }
+  $("previewTabs").innerHTML = html;
+  $("largePreviewTabs").innerHTML = html;
+  document.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => {
+    setPreview(b.dataset.pv);
+    document.querySelectorAll(".page-tree-menu").forEach(d => d.removeAttribute("open"));
+  });
+  document.querySelectorAll("[data-tree-toggle]").forEach(b => b.onclick = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if(!expandedTreePaths) expandedTreePaths = new Set(lastFolderKeys);
+    const key = b.dataset.treeToggle;
+    if(expandedTreePaths.has(key)) expandedTreePaths.delete(key);
+    else expandedTreePaths.add(key);
+    const openMenus = [...document.querySelectorAll(".page-tree-menu")].map(d => d.hasAttribute("open"));
+    renderPreviewSelectors();
+    document.querySelectorAll(".page-tree-menu").forEach((d, i) => { if(openMenus[i]) d.setAttribute("open", ""); });
+  });
 }
 
 // プレビューは常に編集中の下書き（sites/{id}/pages）を表示する。
@@ -405,13 +501,29 @@ function previewHtml(html){
   const guard = `<script>(function(){
     function send(href){ window.parent.postMessage({ type: "${PREVIEW_NAV_MESSAGE}", href: String(href || "") }, "*"); }
     var pickMode = false, picked = [], prevStyles = new WeakMap();
+    function elPath(el){
+      var parts = [];
+      var node = el;
+      while(node && node.nodeType === 1 && node !== document.documentElement){
+        var tag = node.tagName.toLowerCase();
+        var parent = node.parentElement;
+        if(parent){
+          var same = Array.prototype.filter.call(parent.children, function(c){ return c.tagName === node.tagName; });
+          if(same.length > 1) tag += ":nth-of-type(" + (same.indexOf(node) + 1) + ")";
+        }
+        parts.unshift(tag);
+        node = parent;
+      }
+      return "html > " + parts.join(" > ");
+    }
     function describe(el){
       var r = el.getBoundingClientRect();
-      var cls = (typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : []);
-      var text = (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
+      var cls = (typeof el.className === "string" ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 3) : []);
+      var text = (el.innerText || el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 40);
       return {
         label: el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (cls.length ? "." + cls.join(".") : ""),
         tag: el.tagName.toLowerCase(), id: el.id || "", classes: cls, text: text,
+        path: elPath(el),
         x: Math.round(r.left / innerWidth * 100), y: Math.round(r.top / innerHeight * 100),
         w: Math.round(r.width / innerWidth * 100), h: Math.round(r.height / innerHeight * 100)
       };
@@ -426,11 +538,139 @@ function previewHtml(html){
       }
     }
     function clearPicked(){ picked.forEach(function(el){ highlight(el, false); }); picked = []; }
-    function sendPicked(){ window.parent.postMessage({ type: "dx-taro-preview-elements", elements: picked.map(describe) }, "*"); }
+    function sendPicked(cleared){
+      window.parent.postMessage({ type: "dx-taro-preview-elements", elements: picked.map(describe), cleared: !!cleared }, "*");
+    }
+    // ---- 試しの色（プレビューだけ。元のHTML・保存データは一切変えない） ----
+    var trialOriginals = new WeakMap(); // 要素 -> 元のインラインstyle
+    var themeOriginals = null; // [{el, props:{prop:{inline, computed}}}]
+    function rgbToHsl(r, g, b){
+      r /= 255; g /= 255; b /= 255;
+      var max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min, h = 0;
+      var s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+      if(d !== 0){
+        if(max === r) h = 60 * (((g - b) / d) % 6);
+        else if(max === g) h = 60 * ((b - r) / d + 2);
+        else h = 60 * ((r - g) / d + 4);
+      }
+      return { h: (h + 360) % 360, s: s * 100, l: l * 100 };
+    }
+    function hslCss(h, s, l){ return "hsl(" + ((h % 360 + 360) % 360) + "," + s + "%," + l + "%)"; }
+    function parseRgb(v){
+      var m = String(v || "").match(/rgba?\\(([^)]+)\\)/);
+      if(!m) return null;
+      var p = m[1].split(",").map(function(x){ return parseFloat(x); });
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    }
+    var THEME_PROPS = ["backgroundColor", "color", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor"];
+    function snapshotTheme(){
+      themeOriginals = [];
+      var els = document.body ? document.body.querySelectorAll("*") : [];
+      Array.prototype.forEach.call(els, function(el){
+        var cs = getComputedStyle(el), props = {}, any = false;
+        THEME_PROPS.forEach(function(prop){
+          var c = parseRgb(cs[prop]);
+          if(c && c.a > 0){ props[prop] = { inline: el.style[prop] || "", computed: cs[prop] }; any = true; }
+        });
+        if(any) themeOriginals.push({ el: el, props: props });
+      });
+      // body 自体の背景も対象にする
+      if(document.body){
+        var bcs = getComputedStyle(document.body), bprops = {}, bany = false;
+        THEME_PROPS.forEach(function(prop){
+          var c = parseRgb(bcs[prop]);
+          if(c && c.a > 0){ bprops[prop] = { inline: document.body.style[prop] || "", computed: bcs[prop] }; bany = true; }
+        });
+        if(bany) themeOriginals.push({ el: document.body, props: bprops });
+      }
+    }
+    function restoreTheme(){
+      if(!themeOriginals) return;
+      themeOriginals.forEach(function(rec){
+        Object.keys(rec.props).forEach(function(prop){ rec.el.style[prop] = rec.props[prop].inline; });
+      });
+    }
+    function dominantHue(){
+      // 面積の大きい、彩度のある背景色から全体の色相を推定する
+      var sums = new Array(36).fill(0), total = 0;
+      (themeOriginals || []).forEach(function(rec){
+        var bg = rec.props.backgroundColor;
+        if(!bg) return;
+        var c = parseRgb(bg.computed);
+        if(!c || c.a === 0) return;
+        var hsl = rgbToHsl(c.r, c.g, c.b);
+        if(hsl.s < 18 || hsl.l < 4 || hsl.l > 96) return;
+        var r = rec.el.getBoundingClientRect();
+        var area = Math.max(1, Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight));
+        sums[Math.floor(hsl.h / 10) % 36] += area * hsl.s;
+        total += area * hsl.s;
+      });
+      if(!total) return null;
+      var best = 0;
+      for(var i = 1; i < 36; i++) if(sums[i] > sums[best]) best = i;
+      return best * 10 + 5;
+    }
+    function applyTheme(hex){
+      restoreTheme();
+      if(!hex) return;
+      if(!themeOriginals) snapshotTheme();
+      var target = parseRgb(hex) || (function(){
+        var m = String(hex).match(/^#([0-9a-f]{6})$/i);
+        return m ? { r: parseInt(m[1].slice(0,2),16), g: parseInt(m[1].slice(2,4),16), b: parseInt(m[1].slice(4,6),16), a: 1 } : null;
+      })();
+      if(!target) return;
+      var t = rgbToHsl(target.r, target.g, target.b);
+      var base = dominantHue();
+      var delta = base === null ? 0 : t.h - base;
+      themeOriginals.forEach(function(rec){
+        Object.keys(rec.props).forEach(function(prop){
+          var c = parseRgb(rec.props[prop].computed);
+          if(!c || c.a === 0) return;
+          var hsl = rgbToHsl(c.r, c.g, c.b);
+          if(hsl.s < 8) return; // 白・黒・グレーはそのまま
+          rec.el.style[prop] = hslCss(hsl.h + delta, hsl.s, hsl.l);
+        });
+      });
+    }
+    function applyTrials(trials){
+      // 前回の試し色を戻してから付け直す
+      document.querySelectorAll("[data-dx-trial]").forEach(function(el){
+        var o = trialOriginals.get(el);
+        if(o){ el.style.backgroundColor = o.bg; el.style.color = o.color; el.style.borderColor = o.border; }
+        trialOriginals.delete(el);
+        el.removeAttribute("data-dx-trial");
+      });
+      (trials || []).forEach(function(t){
+        if(!t.path || !t.color) return;
+        var el = null;
+        try{ el = document.querySelector(t.path); }catch(_){}
+        if(!el) return;
+        if(!trialOriginals.has(el)){
+          trialOriginals.set(el, { bg: el.style.backgroundColor || "", color: el.style.color || "", border: el.style.borderColor || "" });
+        }
+        el.setAttribute("data-dx-trial", "1");
+        var cs = getComputedStyle(el);
+        var bg = parseRgb(cs.backgroundColor);
+        var tag = el.tagName.toLowerCase();
+        if(tag === "button" || tag === "a" || tag === "input" || (bg && bg.a > 0)){
+          el.style.backgroundColor = t.color;
+          if(parseFloat(cs.borderTopWidth) > 0) el.style.borderColor = t.color;
+        }else{
+          el.style.color = t.color;
+        }
+      });
+    }
     window.addEventListener("message", function(e){
       var d = e.data || {};
       if(d.type === "dx-taro-preview-pick-mode") pickMode = !!d.enabled;
-      if(d.type === "dx-taro-preview-clear-selection"){ clearPicked(); sendPicked(); }
+      if(d.type === "dx-taro-preview-clear-selection"){ clearPicked(); sendPicked(!d.keepRange); }
+      if(d.type === "dx-taro-preview-appearance"){
+        applyTrials([]); // 試し色をいったん戻してからテーマを計算する
+        applyTheme(d.themeColor || null);
+        applyTrials(d.trials || []);
+        // 選択中の枠線は試し色の上でも見えるように付け直す
+        picked.forEach(function(el){ highlight(el, true); });
+      }
     });
     function onClick(e){
       if(pickMode){
@@ -438,14 +678,23 @@ function previewHtml(html){
         var el = e.target;
         if(!el || el.nodeType !== 1) return;
         var multi = e.metaKey || e.shiftKey || e.ctrlKey;
+        // 空クリック（背景そのもの）で選択を解除する
+        if(!multi && (el === document.body || el === document.documentElement)){
+          clearPicked(); sendPicked(true);
+          return;
+        }
         var idx = picked.indexOf(el);
         if(multi){
           if(idx >= 0){ picked.splice(idx, 1); highlight(el, false); }
           else{ picked.push(el); highlight(el, true); }
+          sendPicked(picked.length === 0);
+        }else if(idx >= 0 && picked.length === 1){
+          // 選択中の要素をもう一度素クリックしたら解除
+          clearPicked(); sendPicked(true);
         }else{
           clearPicked(); picked = [el]; highlight(el, true);
+          sendPicked();
         }
-        sendPicked();
         return;
       }
       var nodes = e.composedPath ? e.composedPath() : [e.target];
@@ -527,9 +776,11 @@ window.addEventListener("message", e => {
   if(e.data.type === PREVIEW_NAV_MESSAGE) navigatePreview(e.data.href);
   if(e.data.type === "dx-taro-preview-elements"){
     elementSelection = Array.isArray(e.data.elements) ? e.data.elements : [];
-    if(elementSelection.length) rangeSelection = null;
+    if(elementSelection.length || e.data.cleared) rangeSelection = null;
+    if(e.data.cleared) $("rangeRect").style.display = "none";
     updateSelectionChip();
     updateColorUI();
+    schedulePreviewStateWrite();
   }
 });
 
@@ -544,6 +795,7 @@ function loadFrame(frame, page){
     if(previewLoadExpected[id]){
       previewLoadExpected[id] = false;
       if(id === "largePreviewFrame" && pickMode) sendPickMode();
+      sendAppearance();
       return;
     }
     if(!currentPreviewPageId) return;
@@ -565,10 +817,18 @@ function setPreview(pageId){
   if(largePreviewOpen) loadFrame($("largePreviewFrame"), p);
   $("largePreviewTitle").textContent = (p.title || p.path || "/") + "（下書き）";
   document.querySelectorAll("[data-pv]").forEach(b => {
-    const on = b.dataset.pv === pageId;
-    b.className = "small " + (on ? "orange" : "ghost");
+    b.classList.toggle("selected", b.dataset.pv === pageId);
   });
-  if(changed) clearSelectionState();
+  document.querySelectorAll("[data-tree-current]").forEach(el => {
+    el.textContent = p.title || p.path || "/";
+  });
+  if(changed){
+    trialColors = {};
+    rangeTrialColor = null;
+    clearSelectionState();
+    sendAppearance();
+    schedulePreviewStateWrite();
+  }
 }
 
 // ---- 大きいプレビューと道具（場所指定 / 自由範囲指定 / カラー） ----
@@ -580,6 +840,50 @@ $("pickHint").textContent = isMac
 
 function sendPickMode(){
   $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode }, "*");
+}
+
+// 試しの色・テーマ色をプレビュー表示だけに反映する（ページのHTMLは変えない）
+function sendAppearance(){
+  const trials = Object.entries(trialColors).map(([path, t]) => ({ path, color: t.color }));
+  const msg = { type: "dx-taro-preview-appearance", trials, themeColor };
+  $("previewFrame").contentWindow?.postMessage(msg, "*");
+  $("largePreviewFrame").contentWindow?.postMessage(msg, "*");
+  const rect = $("rangeRect");
+  if(rangeSelection && rangeTrialColor){
+    rect.style.background = rangeTrialColor + "55";
+    rect.style.borderColor = rangeTrialColor;
+  }else{
+    rect.style.background = "";
+    rect.style.borderColor = "";
+  }
+}
+
+// 指定した場所・試しの色・テーマ色を、連携中のAIが読めるよう共有する。
+// これは「伝える」ための状態で、サイトの内容そのものは一切変更しない。
+function schedulePreviewStateWrite(){
+  if(!user || !currentSite) return;
+  clearTimeout(previewStateTimer);
+  previewStateTimer = setTimeout(writePreviewState, 300);
+}
+async function writePreviewState(){
+  if(!user || !currentSite) return;
+  const page = currentPages.find(p => p.id === currentPreviewPageId);
+  const state = {
+    siteId: currentSite.id,
+    pageId: currentPreviewPageId || null,
+    pageTitle: page ? (page.title || "") : null,
+    pagePath: page ? (page.path || "/") : null,
+    elements: elementSelection,
+    range: rangeSelection,
+    trialColors: Object.entries(trialColors).map(([path, t]) => ({ path, color: t.color, label: t.label || "", text: t.text || "" })),
+    rangeTrialColor,
+    themeColor,
+    colorMode,
+    updatedAt: serverTimestamp(),
+  };
+  try{
+    await setDoc(doc(db, "sites", currentSite.id, "previewState", "current"), state);
+  }catch(e){ console.error("preview state write failed", e); }
 }
 
 function setPickMode(on){
@@ -621,6 +925,7 @@ function openLargePreview(){
   document.body.style.overflow = "hidden";
   $("largePreviewTitle").textContent = (p.title || p.path || "/") + "（下書き）";
   loadFrame($("largePreviewFrame"), p);
+  schedulePreviewStateWrite();
 }
 function closeLargePreview(){
   largePreviewOpen = false;
@@ -664,28 +969,9 @@ function clearSelectionState(){
   $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
   updateSelectionChip();
   updateColorUI();
+  schedulePreviewStateWrite();
 }
 $("clearSelectionBtn").onclick = clearSelectionState;
-
-async function copyText(text, btn){
-  const original = btn.textContent;
-  try{
-    if(navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-    else{
-      const ta = document.createElement("textarea");
-      ta.value = text; document.body.appendChild(ta); ta.select();
-      document.execCommand("copy"); ta.remove();
-    }
-    btn.textContent = "コピーしました";
-  }catch{
-    btn.textContent = "コピーできませんでした";
-  }
-  setTimeout(() => { btn.textContent = original; }, 1400);
-}
-$("copySelectionBtn").onclick = e => {
-  const desc = selectionDescription();
-  if(desc) copyText(`指定した場所: ${desc}。ここを直して。`, e.currentTarget);
-};
 
 // 自由範囲指定（Photoshop式の自由な四角）
 let rangeDragStart = null;
@@ -719,8 +1005,9 @@ $("rangeLayer").addEventListener("pointerup", e => {
   const width = Math.abs(x - rangeDragStart.x), height = Math.abs(y - rangeDragStart.y);
   rangeDragStart = null;
   if(width < 8 || height < 8){
-    rangeSelection = null;
-    $("rangeRect").style.display = "none";
+    // 空クリックで選択を解除する
+    clearSelectionState();
+    return;
   }else{
     rangeSelection = {
       x: Math.round(left / rect.width * 100),
@@ -729,10 +1016,13 @@ $("rangeLayer").addEventListener("pointerup", e => {
       h: Math.round(height / rect.height * 100),
     };
     elementSelection = [];
-    $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
+    $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection", keepRange: true }, "*");
+    if(colorMode === "part") rangeTrialColor = currentColor;
   }
   updateSelectionChip();
   updateColorUI();
+  sendAppearance();
+  schedulePreviewStateWrite();
 });
 
 // カラー（カラーホイール＋パレット、全体/部分モード）
@@ -756,17 +1046,27 @@ function hexToHsl(hex){
   }
   return { h: (h + 360) % 360, s: s * 100, l: l * 100 };
 }
-function colorInstruction(){
-  if(colorMode === "whole") return `全体の色は ${currentColor} にして。`;
-  const desc = selectionDescription();
-  return desc ? `${desc}の色は ${currentColor} にして。` : `部分の色は ${currentColor} にして（範囲はこれから指定）。`;
+// 色を選んだら、プレビューだけに試し表示する。サイトには保存しない。
+// 全体モード＝テーマカラーを回して全体色を合わせる。部分モード＝指定した場所だけ試す。
+function applyPickedColor(){
+  currentColor = exactColor || hslToHex(colorHue, colorSat, colorLight);
+  if(colorMode === "whole"){
+    themeColor = currentColor;
+  }else if(elementSelection.length){
+    elementSelection.forEach(el => {
+      if(el.path) trialColors[el.path] = { color: currentColor, label: el.label, text: el.text };
+    });
+  }else if(rangeSelection){
+    rangeTrialColor = currentColor;
+  }
+  sendAppearance();
+  schedulePreviewStateWrite();
 }
 function updateColorUI(){
-  currentColor = hslToHex(colorHue, colorSat, colorLight);
+  currentColor = exactColor || hslToHex(colorHue, colorSat, colorLight);
   $("colorBox").style.background = currentColor;
   $("colorHex").textContent = currentColor;
-  $("colorModeLabel").textContent = colorMode === "whole" ? "全体の色" : "部分の色";
-  $("colorText").textContent = colorInstruction();
+  $("colorModeLabel").textContent = colorMode === "whole" ? "全体のテーマカラー（試し）" : "指定した場所の色（試し）";
   $("colorWholeBtn").className = "small " + (colorMode === "whole" ? "orange" : "ghost");
   $("colorPartBtn").className = "small " + (colorMode === "part" ? "orange" : "ghost");
   const wheel = $("colorWheel"), marker = $("colorMarker");
@@ -783,7 +1083,9 @@ function pickColor(e){
   const dist = Math.hypot(dx, dy), radius = rect.width / 2;
   colorHue = (Math.atan2(dy, dx) * 180 / Math.PI + 90 + 360) % 360;
   colorSat = Math.min(100, dist / radius * 100);
+  exactColor = null;
   updateColorUI();
+  applyPickedColor();
 }
 let colorDragging = false;
 $("colorWheel").addEventListener("pointerdown", e => {
@@ -793,11 +1095,12 @@ $("colorWheel").addEventListener("pointerdown", e => {
 });
 $("colorWheel").addEventListener("pointermove", e => { if(colorDragging) pickColor(e); });
 $("colorWheel").addEventListener("pointerup", () => { colorDragging = false; });
-$("colorLight").addEventListener("input", e => { colorLight = Number(e.target.value); updateColorUI(); });
-$("colorWholeBtn").onclick = () => { colorMode = "whole"; updateColorUI(); };
+$("colorLight").addEventListener("input", e => { colorLight = Number(e.target.value); exactColor = null; updateColorUI(); applyPickedColor(); });
+$("colorWholeBtn").onclick = () => { colorMode = "whole"; updateColorUI(); schedulePreviewStateWrite(); };
 $("colorPartBtn").onclick = () => {
   colorMode = "part";
   updateColorUI();
+  schedulePreviewStateWrite();
   if(!selectionDescription()) setRangeMode(true);
 };
 $("colorModeBtn").onclick = () => {
@@ -812,7 +1115,43 @@ $("closeColorBtn").onclick = () => {
   $("colorModeBtn").className = "ghost small";
   $("colorModeBtn").setAttribute("aria-pressed", "false");
 };
-$("copyColorBtn").onclick = e => copyText(colorInstruction(), e.currentTarget);
+$("resetTrialBtn").onclick = () => {
+  trialColors = {};
+  rangeTrialColor = null;
+  themeColor = null;
+  sendAppearance();
+  schedulePreviewStateWrite();
+};
+// カラーパレットは自由に動かせる（画面からはみ出してもよい。位置の制限はしない）
+let paletteDrag = null;
+$("colorDragHandle").addEventListener("pointerdown", e => {
+  if(e.target.closest("button")) return;
+  const popup = $("colorPopup"), stage = $("largeStage");
+  const pr = popup.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+  popup.style.right = "auto";
+  popup.style.left = (pr.left - sr.left) + "px";
+  popup.style.top = (pr.top - sr.top) + "px";
+  paletteDrag = { dx: e.clientX - pr.left, dy: e.clientY - pr.top };
+  // ドラッグ中はiframeにポインタを奪われないようにする（画面外へのはみ出しも可）
+  $("largePreviewFrame").style.pointerEvents = "none";
+  $("rangeLayer").style.pointerEvents = "none";
+  e.preventDefault();
+});
+window.addEventListener("pointermove", e => {
+  if(!paletteDrag) return;
+  const popup = $("colorPopup"), stage = $("largeStage");
+  const sr = stage.getBoundingClientRect();
+  popup.style.left = (e.clientX - paletteDrag.dx - sr.left) + "px";
+  popup.style.top = (e.clientY - paletteDrag.dy - sr.top) + "px";
+});
+function endPaletteDrag(){
+  if(!paletteDrag) return;
+  paletteDrag = null;
+  $("largePreviewFrame").style.pointerEvents = "";
+  $("rangeLayer").style.pointerEvents = "";
+}
+window.addEventListener("pointerup", endPaletteDrag);
+window.addEventListener("pointercancel", endPaletteDrag);
 ["#0b1e3a", "#ff7a1a", "#e63946", "#f4a261", "#e9c46a", "#2a9d8f", "#277da1", "#6d597a", "#ffffff", "#f4f6fa", "#6b7686", "#1c2733"].forEach(hex => {
   const b = document.createElement("button");
   b.className = "swatch";
@@ -820,9 +1159,10 @@ $("copyColorBtn").onclick = e => copyText(colorInstruction(), e.currentTarget);
   b.title = hex;
   b.onclick = () => {
     const hsl = hexToHsl(hex);
-    colorHue = hsl.h; colorSat = hsl.s; colorLight = Math.round(hsl.l);
+    colorHue = hsl.h; colorSat = hsl.s; colorLight = Math.round(hsl.l); exactColor = hex;
     $("colorLight").value = String(colorLight);
     updateColorUI();
+    applyPickedColor();
   };
   $("colorSwatches").appendChild(b);
 });

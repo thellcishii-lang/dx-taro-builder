@@ -64,6 +64,10 @@ service cloud.firestore {
         allow read: if isOwner(siteId) || isPublished(siteId);
         allow write: if isOwner(siteId) && billingOk(siteData(siteId).ownerId);
       }
+      // プレビューの指定・試しの色の共有状態（サイトの内容ではないので課金ゲート対象外）
+      match /previewState/{docId} {
+        allow read, write: if isOwner(siteId);
+      }
     }
   }
 }

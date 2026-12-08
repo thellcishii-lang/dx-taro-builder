@@ -98,6 +98,30 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         return send(200, { ok: true });
       }
 
+      // GET /api/v1/sites/:id/preview-state
+      // ユーザーがコンソールのプレビューで指定した場所・試しの色・テーマカラーを読む。
+      // これは「ここ」「この感じで」を伝えるための共有状態で、サイトの内容ではない。
+      if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
+        const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
+        if (!snap.exists) {
+          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, updatedAt: null });
+        }
+        const d = snap.data();
+        return send(200, {
+          siteId: r[1],
+          pageId: d.pageId ?? null,
+          pageTitle: d.pageTitle ?? null,
+          pagePath: d.pagePath ?? null,
+          elements: Array.isArray(d.elements) ? d.elements : [],
+          range: d.range ?? null,
+          trialColors: Array.isArray(d.trialColors) ? d.trialColors : [],
+          rangeTrialColor: d.rangeTrialColor ?? null,
+          themeColor: d.themeColor ?? null,
+          colorMode: d.colorMode ?? null,
+          updatedAt: d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null,
+        });
+      }
+
       if (r[2] === "pages" && r.length === 3) {
         if (req.method === "GET") {
           const snap = await db.collection(`sites/${r[1]}/pages`).get();

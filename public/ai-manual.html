@@ -24,7 +24,9 @@ POST   /sites/{siteId}/pages      ページ作成 { "title", "path", "html" }（
 PATCH  /sites/{siteId}/pages/{pageId}  ページ更新 { "title"?, "path"?, "html"? }
 POST   /sites/{siteId}/publish    公開（その時点の内容が公開版になり、履歴にも残る）
 DELETE /sites/{siteId}            サイト削除（ページ・公開履歴もすべて消える。ユーザーの明示の指示があるときだけ）
+GET    /sites/{siteId}/preview-state  プレビューの指定・試しの色・テーマカラーを読む
 </pre>
+<p><code>GET /sites/{siteId}/preview-state</code> は、ユーザーがコンソールのプレビューで指している場所と、試しに付けている色を返します。返る内容: <code>pageId / pageTitle / pagePath</code>（見ている下書きページ）、<code>elements</code>（場所指定で選んだ要素。label・tag・id・classes・text・path・表示範囲に対する％位置）、<code>range</code>（自由範囲指定の％座標、無ければ null）、<code>trialColors</code>（要素ごとに試している色）、<code>rangeTrialColor</code>（範囲に試している色）、<code>themeColor</code>（全体のテーマカラーの試し色）、<code>colorMode</code>（whole / part）、<code>updatedAt</code>。試しの色はプレビュー表示だけのもので、ページには保存されていません。</p>
 <p>path は <code>/</code>（トップ）、<code>/menu/</code>、<code>/access/</code> のような形式です。公開URLは <code>https://dx-taro.web.app/s/{siteId}/</code> で、ページはその後ろに path が付きます。</p>
 
 <h2>作法</h2>
@@ -36,5 +38,6 @@ DELETE /sites/{siteId}            サイト削除（ページ・公開履歴も�
 <p>3. ページのHTMLは完全な1枚（&lt;!DOCTYPE html&gt; から &lt;/html&gt; まで）で作成してください。画像はユーザーが渡したものを使ってください。</p>
 <p>4. 公開（publish）は、ユーザーが内容を確認し、明示的に「公開して」と言ったときだけ実行してください。それまではページ作成・更新までで止めてください。</p>
 <p>5. 制限: サイトは最大5件、全サイト合計200ページまで。エラーが返ったら、その内容をユーザーに言葉で伝えてください。</p>
+<p>6. ユーザーが「ここ」「このボタン」「この感じで」のように場所や色を指して話したら、まず <code>GET /sites/{siteId}/preview-state</code> を読んでください。ユーザーはスマホで話しながらプレビューを指し、色を試しています。指定した要素・範囲と試しの色・テーマカラーがそこにあります。それを踏まえて、実際の変更はページ更新（PATCH）で行ってください。試しの色自体は保存されていないので、ユーザーが「この色で」と言ったら、その色をページに反映してください。</p>
 </body>
 </html>
