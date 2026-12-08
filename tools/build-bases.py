@@ -398,6 +398,16 @@ EXTRACT_JS = r"""
         "<style>\n" + css +
         "html,body{margin:0;padding:0}\n" +
         ".gpage,.esx-page,.roadside-gpage,.estate-gpage{display:block!important}\n" +
+        // 公開Base一覧では上部backbar（約49px）の下にサイトヘッダーが
+        // stickyする前提で top:48〜50px が付いている。抽出ページには
+        // backbarが無いので、そのままだとヘッダーが48px下にずれ、
+        // ヒーローに重なる。単体サイトとして先頭に付くよう戻す。
+        ".bnav,.esx-nav,header.bankin-site,header.curry-site," +
+        "header.estate-site,header.ramen-site,header.roadside-site," +
+        "header.soba-site,header.sushi-site-head,header.yaoya-site," +
+        ".usedcar-topbar,#view-bicycle .bicycle-root header," +
+        "#view-tuning .tuning-root header{top:0!important}\n" +
+        "#view-estate .estate-root .estate-sticky-cta{top:72px!important}\n" +
         "</style>\n</head>\n<body>\n" + wrap.outerHTML + "\n" + engine + "</body>\n</html>";
       return { key: p.key, path: keyToPath[p.key], title, html };
     }

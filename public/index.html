@@ -1296,14 +1296,22 @@ function previewHtml(html){
     });
   })();<\/script>`;
   let out = String(html || "").replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, "");
+  // 旧Base採用ページは、公開Base一覧の上部backbar分（top:48〜50px）を
+  // 前提にしたstickyヘッダーを持つ。backbarの無いプレビューでは
+  // ヘッダーが下にずれてヒーローに重なるため、先頭に付け直す。
+  // （新規採用分は build-bases.py 側でも同じ補正済み）
+  const baseHeaderFix = /base-view/.test(out)
+    ? `<style>.bnav,.esx-nav,header.bankin-site,header.curry-site,header.estate-site,header.ramen-site,header.roadside-site,header.soba-site,header.sushi-site-head,header.yaoya-site,.usedcar-topbar,#view-bicycle .bicycle-root header,#view-tuning .tuning-root header{top:0!important}#view-estate .estate-root .estate-sticky-cta{top:72px!important}</style>`
+    : "";
+  const previewGuard = baseHeaderFix + guard;
   // ボタン等の location 遷移も本番へ飛ばさず、下書きページ間ナビゲーションに変換する
   out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location\.(?:assign|replace)\s*\(/g, "__dxPreviewNav(");
   out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location\.reload\s*\([^)]*\)/g, "void 0");
   out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location(?:\.href|\.pathname)?\s*=\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g, "__dxPreviewNav($1$2$1)");
   out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location(?:\.href)?\s*=\s*([^;\n]+);/g, "__dxPreviewNav($1);");
-  if(/<head\b[^>]*>/i.test(out)) return out.replace(/<head\b[^>]*>/i, m => m + guard);
-  if(/<html\b[^>]*>/i.test(out)) return out.replace(/<html\b[^>]*>/i, m => m + "<head>" + guard + "</head>");
-  return guard + out;
+  if(/<head\b[^>]*>/i.test(out)) return out.replace(/<head\b[^>]*>/i, m => m + previewGuard);
+  if(/<html\b[^>]*>/i.test(out)) return out.replace(/<html\b[^>]*>/i, m => m + "<head>" + previewGuard + "</head>");
+  return previewGuard + out;
 }
 
 function navigatePreview(href){
