@@ -2,13 +2,13 @@
 // 金額（Stripe price ID）は環境変数から読む。
 // price ID が未設定のプランは申し込み画面に出さず、申し込みも受け付けない。
 // price ID を設定すれば、そのプランは自動で申し込み画面に現れる。
-// ただし comingSoon: true のプラン（ECプラン。販売サイトの枠が未実装）は、
+// ただし comingSoon: true のプラン（会員予約付きプラン。会員登録・予約の枠が未実装）は、
 // price ID が設定されていても申し込み画面では「近日リリース」で選択不可とし、
 // サーバー側でも申し込みを受け付けない。公開時は comingSoon を外すだけでよい。
 //
 // 環境変数（functions/.env に書く。秘密ではないが .env はコミットしない）:
 //   STRIPE_PRICE_ID_STANDARD  通常プランの price ID (price_...)
-//   STRIPE_PRICE_ID_EC        ECプランの price ID (price_...)
+//   STRIPE_PRICE_ID_EC        会員予約付きプランの price ID（内部IDは ec のまま） (price_...)
 //   PLAN_PRICE_LABEL_STANDARD 申し込み画面に出す料金表記（任意）
 //   PLAN_PRICE_LABEL_EC       同上
 //   PUBLIC_BASE_URL           公開側の基底URL（既定: https://dx-taro.web.app）
@@ -24,8 +24,8 @@ const PLANS = {
   },
   ec: {
     id: "ec",
-    name: "ECプラン",
-    description: "5サイト・合計500ページまで（販売サイト向け）",
+    name: "会員予約付きプラン",
+    description: "5サイト・合計200ページまで＋会員登録・予約ページ（予約が命の店向け）",
     priceEnv: "STRIPE_PRICE_ID_EC",
     priceLabelEnv: "PLAN_PRICE_LABEL_EC",
     defaultPriceLabel: "料金は正式リリース時に確定します",

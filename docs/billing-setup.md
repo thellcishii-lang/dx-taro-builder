@@ -14,7 +14,7 @@ Stripe ダッシュボード（対象モード: テスト or 本番）→「商�
 - 商品名: `DX-taro じぶんでサイト作成（通常プラン）`
 - 料金: 金額を入力 →「定期」（月次）→ 作成
 - 作成後に表示される **price ID（`price_` で始まる文字列）** を控える
-- ECプランも同様に作り、price ID を控える
+- 会員予約付きプランも同様に作り、price ID を控える
 
 ※ price ID は秘密情報ではないので、そのまま控えて大丈夫です。
 
@@ -38,7 +38,7 @@ price ID は秘密ではないので、ファイルに書きます（このフ�
 
 ```
 STRIPE_PRICE_ID_STANDARD=price_（通常プランの price ID）
-STRIPE_PRICE_ID_EC=price_（ECプランの price ID）
+STRIPE_PRICE_ID_EC=price_（会員予約付きプランの price ID。内部IDは ec）
 ```
 
 任意: 申し込み画面の料金表記を変えたい場合は次も書けます。

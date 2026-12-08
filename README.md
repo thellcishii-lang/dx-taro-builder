@@ -36,4 +36,4 @@ firebase deploy
 - AI窓口（AGNOSTIC AI）: コンソールでキー発行（dxk_、ダイジェスト保存）、Functions に ping/sites/pages/publish を実装済み。**Functions のデプロイには Blaze プランが必要**
 - 課金（Stripe）: 申し込み（`/signup`）→ Checkout → Webhook で有効化、契約状態ゲートまで実装済み。Stripe の設定とデプロイは `docs/billing-setup.md` 参照
 - 運営用 AI 窓口: 申し込み・契約・サイトの運営操作用 API（`opk_` キー）。`docs/operator-api-manual.md` 参照
-- プラン別上限の強制（ECプランの500ページ等）は未実装
+- プラン別上限の強制は未実装（会員予約付きプランの会員登録・予約枠も未実装で近日リリース）
