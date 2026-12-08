@@ -47,8 +47,8 @@ EXTRACT_JS = r"""
   var soba = cont.classList.contains('soba-hero-scrub');
   if(soba) cont.classList.add('scrub-on');
   if(cont.offsetHeight < innerHeight * 1.8) cont.style.height = '340vh';
-  var frames = [].slice.call(cont.querySelectorAll('.scrub-img,[class*="-scrub-frame"],.tuning-frame,.bicycle-scrub-scene,.ramen-scrub-scene,.sushi-scene'));
-  var caps = [].slice.call(cont.querySelectorAll('[data-cap],[class*="-scrub-cap"],.tuning-cap,.sushi-scene-cap'));
+  var frames = [].slice.call(cont.querySelectorAll('.scrub-img,[class*="-scrub-frame"],.tuning-frame,.bicycle-scrub-scene,.ramen-scrub-scene,.sushi-scene,.soba-scene'));
+  var caps = [].slice.call(cont.querySelectorAll('[data-cap],[class*="-scrub-cap"],.tuning-cap,.sushi-scene-cap,.soba-scene-cap'));
   var curryStep = cont.querySelector('.curry-scrub-step');
   var curryTitle = cont.querySelector('.curry-scrub-cap-title');
   var curryText = cont.querySelector('.curry-scrub-cap-text');
@@ -56,7 +56,7 @@ EXTRACT_JS = r"""
   var finals = [].slice.call(cont.querySelectorAll('[class*="-scrub-final"],.tuning-hero-final,.sushi-final,[data-scrub-hero]'));
   var dots = [].slice.call(cont.querySelectorAll('[class*="-scrub-dots"] i,[class*="-scrub-prog"] i'));
   var bars = [].slice.call(cont.querySelectorAll('[data-scrub-bar],[class*="-scrub-bar"] i,[class*="-scrub-bar"] span,.ramen-scrub-fill,[class*="-scrub-progress"] i,[class*="-scrub-progress"] span'));
-  var hints = [].slice.call(cont.querySelectorAll('[data-scrub-hint],[class*="-scrub-hint"]'));
+  var hints = [].slice.call(cont.querySelectorAll('[data-scrub-hint],[class*="-scrub-hint"],.soba-scroll-hint'));
   var counts = [].slice.call(cont.querySelectorAll('[class*="-scrub-count"]'));
   var capsWrap = cont.querySelector('.scrub-caps');
   function clamp(v){ return Math.max(0, Math.min(1, v)); }
@@ -71,12 +71,33 @@ EXTRACT_JS = r"""
     var p = total > 0 ? clamp(-rect.top / total) : 1;
     if(reduced) p = 1;
     if(soba){
+      // 公開側の蕎麦専用スクラブと同じ駆動: 6シーンのクロスフェード+
+      // キャプションはシーンの見頃だけ、ヒーローは最終シーン遷移で開く。
+      var nS = frames.length;
+      var pos = p * (nS - 1);
+      frames.forEach(function(f, i){
+        var d = Math.abs(pos - i);
+        var o = clamp(1 - (d - 0.55) / 0.45);
+        f.style.opacity = o.toFixed(3);
+        f.style.zIndex = String(1 + i);
+        f.style.visibility = o <= 0 ? 'hidden' : 'visible';
+        var local = clamp(1 - d);
+        var img = f.querySelector('img');
+        if(img) img.style.transform = 'scale(' + (1.14 - 0.14 * local).toFixed(4) + ')';
+        if(caps[i]){
+          var co = clamp((local - 0.35) / 0.45);
+          caps[i].style.opacity = co.toFixed(3);
+          caps[i].style.transform = 'translateY(' + (14 * (1 - co)).toFixed(1) + 'px)';
+        }
+      });
       var heroIn = cont.querySelector('.soba-hero-in');
       if(heroIn){
-        heroIn.style.clipPath = 'inset(' + ((1 - clamp(p / 0.9)) * 100) + '% 0 0 0)';
-        heroIn.style.pointerEvents = p > 0.9 ? 'auto' : 'none';
-        heroIn.style.transform = 'none';
+        var fo = clamp((pos - ((nS - 1) - 0.45)) / 0.45);
+        heroIn.style.clipPath = 'inset(' + ((1 - fo) * 100).toFixed(2) + '% 0 0 0)';
+        heroIn.style.pointerEvents = fo > 0.6 ? 'auto' : 'none';
+        heroIn.style.transform = 'translateY(' + (16 * (1 - fo)).toFixed(1) + 'px)';
       }
+      hints.forEach(function(h){ h.style.opacity = p > 0.02 ? '0' : '1'; });
       bars.forEach(function(b){ b.style.width = (p * 100) + '%'; });
       return;
     }
@@ -367,7 +388,18 @@ EXTRACT_JS = r"""
       // スクラブがページ外（セクション直下やroot直下）にあるBaseは、
       // ページの前にスクラブ本体を入れる。ページ内にあるBaseは保持で足りる。
       if (scrubMode && scrubCont && !p.el.contains(scrubCont)) {
-        host.appendChild(cleanClone(scrubCont, true));
+        const scrubClone = cleanClone(scrubCont, true);
+        if (rootClass && host.className !== rootClass) {
+          // スクラブCSSが .<id>-root 配下前提のBase（ラーメン等）は、
+          // rootの外に置くとステージ/シーン/キャプションのCSSが全て
+          // 効かなくなる。公開側の祖先関係どおりrootで包む。
+          const rootWrap = document.createElement("div");
+          rootWrap.className = rootClass;
+          rootWrap.appendChild(scrubClone);
+          host.appendChild(rootWrap);
+        } else {
+          host.appendChild(scrubClone);
+        }
       }
       const pageClone = cleanClone(p.el, scrubMode);
       pageClone.removeAttribute("hidden");
