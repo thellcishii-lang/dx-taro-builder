@@ -157,11 +157,26 @@
     padding:10px 14px; font-size:.98rem; font-family:inherit; cursor:pointer; width:100%; }
   #baseView .bl-open:hover{ filter:brightness(1.07); }
   #baseView .bl-card.selected .bl-open{ background:var(--bl-navy); }
-  /* 公開側「お問い合わせ」ボタンの位置・見た目。コンソールでは「このサイトで作る」 */
-  #baseView .bl-make{ display:flex; align-items:center; justify-content:center; gap:8px; margin-top:2px;
-    background:transparent; border:1.5px solid var(--bl-accent); color:#b34d00; font-weight:800;
-    border-radius:10px; padding:10px 14px; font-size:.98rem; font-family:inherit; cursor:pointer; width:100%; }
-  #baseView .bl-make:hover{ background:#fff4ec; }
+  /* Base詳細ヘッダー — 公開側詳細のbackbarと同じ感じ。
+     「このサイトで作り始める」は一覧カードではなく、このヘッダーに置く。
+     公開ページ側には出さない（コンソールの中だけ）。 */
+  #baseView .bl-detail-bar{ display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+    padding:8px 16px; border-bottom:1px solid var(--bl-line); background:#faf6f0; }
+  #baseView .bl-detail-back{ display:inline-flex; align-items:center; gap:6px; font-weight:800;
+    padding:6px 14px; border-radius:999px; font-size:.9rem; white-space:nowrap; border:none;
+    background:#7a2434; color:#fff; font-family:inherit; cursor:pointer; min-height:2rem; }
+  #baseView .bl-detail-barname{ font-weight:800; font-size:.92rem; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; }
+  #baseView .bl-verbtn{ display:inline-flex; align-items:center; font-weight:800; font-size:.8rem;
+    padding:5px 13px; border-radius:999px; white-space:nowrap; border:1.5px solid currentColor;
+    background:transparent; color:inherit; font-family:inherit; cursor:pointer; min-height:2rem; }
+  #baseView .bl-detail-barno{ margin-left:auto; font-family:"Archivo",sans-serif; font-size:.75rem;
+    letter-spacing:.14em; opacity:.75; white-space:nowrap; }
+  #baseView .bl-adopt{ display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    background:var(--bl-accent); color:#fff; font-weight:800; border:none; border-radius:999px;
+    padding:8px 18px; font-size:.95rem; font-family:inherit; cursor:pointer; white-space:nowrap;
+    min-height:2.4rem; }
+  #baseView .bl-adopt:hover{ filter:brightness(1.07); }
   /* Base詳細（ページ一覧＋プレビュー）もサイトと同じトーンで */
   #baseView .bl-detail{ background:var(--bl-surface); border:1px solid var(--bl-line); border-radius:18px;
     box-shadow:var(--bl-shadow); overflow:hidden; margin-top:28px; }
@@ -172,11 +187,7 @@
   #baseView .bl-detail-body h2{ font-size:1.6rem; margin:2px 0 0; line-height:1.35; }
   #baseView .bl-genre{ font-family:"Archivo",sans-serif; font-weight:800; font-size:.78rem;
     letter-spacing:.14em; color:var(--bl-accent); }
-  #baseView .bl-adopt{ display:flex; align-items:center; justify-content:center; gap:8px; margin-top:auto;
-    background:var(--bl-accent); color:#fff; font-weight:800; border:none; border-radius:10px;
-    padding:13px 18px; font-size:1.05rem; font-family:inherit; cursor:pointer; }
-  #baseView .bl-adopt:hover{ filter:brightness(1.07); }
-  #baseView .bl-adopt-note{ font-size:.82rem; color:var(--bl-ink2); margin:0; text-align:center; }
+  #baseView .bl-adopt-note{ font-size:.82rem; color:var(--bl-ink2); margin:0; }
   #baseView .bl-pages{ display:flex; gap:8px; flex-wrap:wrap; padding:16px 20px 4px; }
   #baseView .bl-page-tab{ padding:6px 14px; border-radius:999px; border:1.5px solid var(--bl-line);
     background:var(--bl-surface); color:var(--bl-ink2); font-weight:700; font-size:.88rem;
@@ -193,6 +204,8 @@
     #baseView .bl-detail-thumb{ min-height:0; aspect-ratio:16/9; }
     #baseView iframe.bl-preview{ height:520px; }
     #baseView .bl-wrap{ padding:0 16px; }
+    #baseView .bl-detail-barno{ display:none; }
+    #baseView .bl-adopt{ margin-left:auto; }
   }
   @media (prefers-reduced-motion: reduce){
     #baseView .bl-tape-inner, #baseView .bl-thumb img{ animation:none !important; }
@@ -376,6 +389,13 @@
       <div class="bl-cards" id="baseGrid"></div>
 
       <div class="bl-detail hidden" id="baseDetailCard">
+        <div class="bl-detail-bar" id="baseDetailBar">
+          <button type="button" class="bl-detail-back" id="baseDetailBackBtn">← Base一覧</button>
+          <span class="bl-detail-barname" id="baseDetailBarName"></span>
+          <button type="button" class="bl-verbtn hidden" id="baseScrubToggleBtn">動画スクラブ版で見る</button>
+          <span class="bl-detail-barno" id="baseDetailBarNo"></span>
+          <button type="button" class="bl-adopt" id="baseAdoptBtn">このサイトで作り始める</button>
+        </div>
         <div class="bl-detail-head">
           <div class="bl-detail-thumb">
             <img id="baseDetailThumb" alt="">
@@ -388,13 +408,14 @@
             <p class="bl-catch" id="baseDetailCatch"></p>
             <p class="bl-desc" id="baseDetailDesc"></p>
             <p class="bl-meta" id="baseDetailMeta"></p>
-            <button class="bl-adopt" id="baseAdoptBtn">このサイトで作り始める</button>
             <p class="bl-adopt-note" id="baseAdoptNote"></p>
           </div>
         </div>
         <div class="bl-pages" id="basePageTabs"></div>
         <div class="bl-preview-wrap">
-          <iframe class="bl-preview" id="basePreviewFrame" title="Baseプレビュー" sandbox=""></iframe>
+          <!-- スクラブ駆動のスクリプトだけ許可する（同一オリジン権限は与えない）。
+               sandbox属性を動的に切り替えるとsrcdocの再読み込みが壊れるため固定する -->
+          <iframe class="bl-preview" id="basePreviewFrame" title="Baseプレビュー" sandbox="allow-scripts"></iframe>
         </div>
       </div>
     </div>
@@ -499,6 +520,12 @@ let lastFolderKeys = [];
 let billingRestricted = false;
 
 function show(view){
+  // Base詳細を離れるときは、表示中にプレビューを空にする。
+  // display:none の中で読み込まれたiframeは再表示してもレイアウトが0のままになる。
+  if(view !== "baseView" && !$("baseView").classList.contains("hidden")
+     && !$("baseDetailCard").classList.contains("hidden")){
+    $("basePreviewFrame").srcdoc = "";
+  }
   ["authView","sitesView","siteView","baseView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
 }
 
@@ -1550,6 +1577,7 @@ let basesIndex = null;          // [{id,name,genre,pages:[{path,title}]}]
 let baseContext = null;         // {mode:"whole"|"single", siteId, pageId}
 let selectedBase = null;        // 選択中のBase（ページHTML入り）
 let selectedBasePage = 0;
+let baseScrubOn = false;        // 詳細プレビューが動画スクラブ版かどうか
 
 async function fetchBasesIndex(){
   if(basesIndex) return basesIndex;
@@ -1583,7 +1611,6 @@ function baseCardHtml(b){
         ${c.desc ? `<p class="bl-desc">${escapeHtml(c.desc)}</p>` : ""}
         <p class="bl-meta">${meta}</p>
         <button type="button" class="bl-open">このBaseを開く →</button>
-        <button type="button" class="bl-make" data-make="${b.id}">${baseContext && baseContext.mode === "single" ? "このページで作成する" : "このサイトで作る"} →</button>
       </div>
     </article>`;
 }
@@ -1598,15 +1625,7 @@ function renderBaseCards(bases){
     card.classList.toggle("selected", !!selectedBase && card.dataset.base === selectedBase.id);
     card.onclick = () => selectBase(card.dataset.base);
   });
-  // 「このサイトで作る」: 全体採用の確認へ直接入る。
-  // 1ページ採用モードでは、ページを見てから選べるよう詳細を開く（採用は詳細のボタン）。
-  document.querySelectorAll("[data-make]").forEach(btn => btn.onclick = async ev => {
-    ev.stopPropagation();
-    await selectBase(btn.dataset.make,
-      baseContext && baseContext.mode === "whole" ? { scroll: false } : undefined);
-    if(!selectedBase || selectedBase.id !== btn.dataset.make) return;
-    if(baseContext && baseContext.mode === "whole") confirmWholeAdoption();
-  });
+  // 採用ボタンは一覧カードには置かない。開いた先の詳細ヘッダーにある。
 }
 
 document.querySelectorAll("[data-base-filter]").forEach(chip => chip.onclick = async () => {
@@ -1620,6 +1639,7 @@ async function openBaseList(context){
   baseContext = context;
   selectedBase = null;
   selectedBasePage = 0;
+  baseScrubOn = false;
   $("baseErr").textContent = "";
   $("baseDetailCard").classList.add("hidden");
   const site = sites.find(x => x.id === context.siteId) || currentSite;
@@ -1659,10 +1679,22 @@ async function selectBase(baseId, opts){
     selectedBase = await res.json();
   }catch(e){ $("baseErr").textContent = e.message; return; }
   selectedBasePage = 0;
+  baseScrubOn = false;
   const c = selectedBase.card || {};
   $("baseDetailName").textContent = selectedBase.name;
   $("baseDetailGenre").textContent = `${selectedBase.genre || ""} ・ ${selectedBase.pages.length} ページ`;
   $("baseDetailNo").textContent = c.no || "";
+  // 詳細ヘッダーは公開側詳細のbackbarと同じ感じ（色もBaseごとに合わせる）
+  $("baseDetailBarName").textContent = selectedBase.name;
+  $("baseDetailBarNo").textContent = selectedBase.genre || "";
+  const bar = selectedBase.bar || {};
+  $("baseDetailBar").style.background = bar.bg || "";
+  $("baseDetailBar").style.color = bar.color || "";
+  $("baseDetailBackBtn").style.background = bar.btnBg || "";
+  $("baseDetailBackBtn").style.color = bar.btnColor || "";
+  const scrubBtn = $("baseScrubToggleBtn");
+  scrubBtn.classList.toggle("hidden", !selectedBase.scrubHtml);
+  scrubBtn.textContent = "動画スクラブ版で見る";
   const thumb = $("baseDetailThumb");
   thumb.src = c.thumb || "";
   thumb.alt = c.thumbAlt || "";
@@ -1690,10 +1722,45 @@ function renderBasePageTabs(){
     `<button type="button" class="bl-page-tab${i === selectedBasePage ? " selected" : ""}" data-base-page="${i}">${escapeHtml(p.title)}<span class="path">${escapeHtml(p.path)}</span></button>`).join("");
   document.querySelectorAll("[data-base-page]").forEach(b => b.onclick = () => {
     selectedBasePage = Number(b.dataset.basePage);
+    // 子ページは通常版だけ（公開側でもスクラブはトップの演出）
+    if(baseScrubOn){
+      baseScrubOn = false;
+      $("baseScrubToggleBtn").textContent = "動画スクラブ版で見る";
+    }
     renderBasePageTabs();
   });
-  $("basePreviewFrame").srcdoc = selectedBase.pages[selectedBasePage].html;
+  const frame = $("basePreviewFrame");
+  if(baseScrubOn && selectedBasePage === 0 && selectedBase.scrubHtml){
+    frame.srcdoc = selectedBase.scrubHtml;
+  }else{
+    frame.srcdoc = selectedBase.pages[selectedBasePage].html;
+  }
 }
+
+// 詳細ヘッダーの通常版／動画スクラブ版の切り替え（公開側と同じ文言）
+$("baseScrubToggleBtn").onclick = () => {
+  if(!selectedBase || !selectedBase.scrubHtml) return;
+  baseScrubOn = !baseScrubOn;
+  if(baseScrubOn) selectedBasePage = 0;
+  $("baseScrubToggleBtn").textContent = baseScrubOn ? "通常版で見る" : "動画スクラブ版で見る";
+  renderBasePageTabs();
+};
+
+// 詳細ヘッダーの「← Base一覧」: 詳細を閉じて一覧へ戻る。
+// 隠す前にプレビューを空にする（display:none の中で読み込まれたiframeは
+// 再表示してもレイアウトが0のままになるため）。
+$("baseDetailBackBtn").onclick = () => {
+  selectedBase = null;
+  baseScrubOn = false;
+  $("basePreviewFrame").srcdoc = "";
+  $("baseDetailCard").classList.add("hidden");
+  document.querySelectorAll("[data-base]").forEach(card => {
+    card.classList.remove("selected");
+    const btn = card.querySelector(".bl-open");
+    if(btn) btn.textContent = "このBaseを開く →";
+  });
+  $("baseFilters").scrollIntoView({ behavior: "smooth" });
+};
 
 function totalPagesExcept(siteId){
   return sites.filter(s => s.id !== siteId).reduce((n, s) => n + (s.pageCount || 0), 0);
