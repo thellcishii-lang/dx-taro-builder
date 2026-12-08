@@ -16,6 +16,8 @@ CSSだけを抜き出して自己完結した1ページHTMLにする。
 使い方:
   ~/workspace/.tools/pw-venv/bin/python tools/build-bases.py [base/index.html のパス]
 """
+import glob
+import hashlib
 import json
 import os
 import re
@@ -479,7 +481,31 @@ def main():
 
     with open(os.path.join(OUT_DIR, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"bases": index}, f, ensure_ascii=False)
+
+    # デプロイ後にブラウザが古い bases/*.json を掴まないよう、生成データの
+    # ハッシュをコンソールの取得URLバージョンへ反映する。
+    digest = hashlib.sha256()
+    for path in sorted(glob.glob(os.path.join(OUT_DIR, "*.json"))):
+        digest.update(os.path.basename(path).encode("utf-8"))
+        with open(path, "rb") as f:
+            digest.update(f.read())
+    version = digest.hexdigest()[:12]
+    console_path = os.path.join(HERE, "..", "public", "index.html")
+    with open(console_path, encoding="utf-8") as f:
+        console_html = f.read()
+    console_html, replaced = re.subn(
+        r'const BASES_DATA_VERSION = "[^"]*";',
+        f'const BASES_DATA_VERSION = "{version}";',
+        console_html,
+        count=1,
+    )
+    if replaced != 1:
+        raise RuntimeError("BASES_DATA_VERSION が public/index.html に見つかりません")
+    with open(console_path, "w", encoding="utf-8") as f:
+        f.write(console_html)
+
     print(f"\n{len(bases)} bases, total {total_bytes/1024/1024:.1f} MB -> {os.path.normpath(OUT_DIR)}")
+    print(f"BASES_DATA_VERSION={version}")
 
 
 if __name__ == "__main__":

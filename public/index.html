@@ -151,6 +151,9 @@
   #baseView .bl-no{ position:absolute; top:12px; left:12px; background:rgba(10,16,24,.78); color:#fff;
     font-family:"Archivo",sans-serif; font-weight:800; font-size:.78rem; letter-spacing:.12em;
     padding:4px 10px; border-radius:6px; }
+  #baseView .bl-no-static{ align-self:flex-start; background:rgba(10,16,24,.78); color:#fff;
+    font-family:"Archivo",sans-serif; font-weight:800; font-size:.78rem; letter-spacing:.12em;
+    padding:4px 10px; border-radius:6px; }
   #baseView .bl-body{ padding:18px 20px 20px; display:flex; flex-direction:column; gap:8px; flex:1; }
   #baseView .bl-tags{ display:flex; flex-wrap:wrap; gap:6px; }
   #baseView .bl-tag{ font-size:.74rem; font-weight:700; padding:2px 9px; border-radius:999px;
@@ -1851,11 +1854,38 @@ let selectedBase = null;        // 選択中のBase（ページHTML入り）
 let selectedBasePage = 0;
 let baseScrubOn = false;        // 詳細プレビューが動画スクラブ版かどうか
 
+// bases/*.json はデプロイ直後に古いブラウザキャッシュを掴むと、写真・タグ・
+// スクラブ有無が欠けた不完全なカードになる。データ生成時のハッシュをURLに付け、
+// さらに毎回再検証する。build-bases.py が再生成時にこの値を更新する。
+const BASES_DATA_VERSION = "2c997c50062c";
+
+async function fetchBasesJson(path, isComplete){
+  const url = `${path}?v=${encodeURIComponent(BASES_DATA_VERSION)}`;
+  const res = await fetch(url, { cache: "no-cache" });
+  if(!res.ok) throw new Error("Baseデータを読み込めませんでした");
+  const data = await res.json();
+  if(!isComplete || isComplete(data)) return data;
+  // 万一、古い形のJSONが返ってきたらキャッシュを迂回して一度だけ取り直す。
+  try{
+    const retry = await fetch(`${url}&retry=${Date.now()}`, { cache: "reload" });
+    if(retry.ok) return await retry.json();
+  }catch(e){ /* 最初のデータで表示を続ける */ }
+  return data;
+}
+
+function basesIndexIsComplete(data){
+  const bases = data && Array.isArray(data.bases) ? data.bases : [];
+  if(!bases.length) return false;
+  const complete = bases.filter(b =>
+    b && b.card && b.card.thumb && Array.isArray(b.card.tags) &&
+    b.card.catch && b.card.desc && b.card.metaHtml &&
+    typeof b.hasScrub === "boolean").length;
+  return complete >= Math.ceil(bases.length * 0.9);
+}
+
 async function fetchBasesIndex(){
   if(basesIndex) return basesIndex;
-  const res = await fetch("bases/index.json");
-  if(!res.ok) throw new Error("Base一覧を読み込めませんでした");
-  basesIndex = (await res.json()).bases;
+  basesIndex = (await fetchBasesJson("bases/index.json", basesIndexIsComplete)).bases;
   return basesIndex;
 }
 
@@ -1868,18 +1898,20 @@ function baseCardHtml(b){
   const tags = (c.tags || []).map(t =>
     `<span class="bl-tag${t.hot ? " hot" : ""}">${escapeHtml(t.text)}</span>`).join("");
   const meta = c.metaHtml || "";
+  const no = c.no || b.genre || "";
   return `
-    <article class="bl-card" data-base="${b.id}" data-cat="${escapeHtml(c.cat || "")}">
-      <div class="bl-thumb">
-        ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" alt="${escapeHtml(c.thumbAlt || "")}" loading="lazy">` : ""}
-        <span class="bl-no">${escapeHtml(c.no || b.genre || "")}</span>
-      </div>
+    <article class="bl-card${c.thumb ? "" : " bl-card--no-thumb"}" data-base="${b.id}" data-cat="${escapeHtml(c.cat || "")}">
+      ${c.thumb ? `<div class="bl-thumb">
+        <img src="${escapeHtml(c.thumb)}" alt="${escapeHtml(c.thumbAlt || "")}" loading="lazy" onerror="this.closest('.bl-thumb')?.remove()">
+        ${no ? `<span class="bl-no">${escapeHtml(no)}</span>` : ""}
+      </div>` : ""}
       <div class="bl-body">
-        <div class="bl-tags">${tags}</div>
-        <h2>${escapeHtml(b.name)}</h2>
+        ${!c.thumb && no ? `<span class="bl-no-static">${escapeHtml(no)}</span>` : ""}
+        ${tags ? `<div class="bl-tags">${tags}</div>` : ""}
+        <h2>${escapeHtml(b.name || b.id || "Base")}</h2>
         ${c.catch ? `<p class="bl-catch">${escapeHtml(c.catch)}</p>` : ""}
         ${c.desc ? `<p class="bl-desc">${escapeHtml(c.desc)}</p>` : ""}
-        <p class="bl-meta">${meta}</p>
+        ${meta ? `<p class="bl-meta">${meta}</p>` : ""}
         ${b.hasScrub
           ? `<button type="button" class="bl-open" data-open-mode="normal">通常版を開く →</button>
         <button type="button" class="bl-open ghost" data-open-mode="scrub">動画スクラブ版を開く →</button>`
@@ -1948,9 +1980,9 @@ $("baseForPageBtn").onclick = () => {
 async function selectBase(baseId, opts){
   $("baseErr").textContent = "";
   try{
-    const res = await fetch(`bases/${baseId}.json`);
-    if(!res.ok) throw new Error("Baseを読み込めませんでした");
-    selectedBase = await res.json();
+    selectedBase = await fetchBasesJson(`bases/${baseId}.json`, data =>
+      !!(data && Array.isArray(data.pages) && data.pages.length &&
+        (!(opts && opts.scrub) || data.scrubHtml)));
   }catch(e){ $("baseErr").textContent = e.message; return; }
   selectedBasePage = 0;
   baseScrubOn = !!(opts && opts.scrub && selectedBase.scrubHtml);
