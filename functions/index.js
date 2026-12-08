@@ -38,6 +38,10 @@ async function billingBlockedStatus(uid) {
   return d.billingStatus === "active" ? null : d.billingStatus;
 }
 
+function isoTime(value) {
+  return value && value.toDate ? value.toDate().toISOString() : null;
+}
+
 async function totalPages(uid) {
   const sites = await db.collection("sites").where("ownerId", "==", uid).get();
   let n = 0;
@@ -63,6 +67,94 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
     // GET /api/v1/ping
     if (req.method === "GET" && r.length === 1 && r[0] === "ping") {
       return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 AI窓口" });
+    }
+
+    // GET /api/v1/archive
+    // マイ書庫に保管中のサイト一覧。保管中は5サイト・全200ページの上限に数えず、
+    // 公開もされない。書庫への出し入れ自体はコンソールの操作。
+    if (r[0] === "archive" && r.length === 1 && req.method === "GET") {
+      const snap = await db.collection("archivedSites").where("ownerId", "==", uid).get();
+      const list = [];
+      for (const d of snap.docs) {
+        const data = d.data();
+        let pages = Number.isFinite(data.pageCount) ? data.pageCount : null;
+        if (pages === null) {
+          const c = await db.collection(`archivedSites/${d.id}/pages`).count().get();
+          pages = c.data().count;
+        }
+        list.push({
+          id: d.id,
+          name: data.name || "",
+          pages,
+          statusBeforeArchive: data.statusBeforeArchive || "draft",
+          archivedAt: isoTime(data.archivedAt),
+        });
+      }
+      list.sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")));
+      return send(200, { archivedSites: list });
+    }
+
+    // /api/v1/parts — マイ書庫のパーツ保管。
+    // 他のサイトを見て作った機能など、また使いたい部分を名前付きで残し、次に取り出して使う。
+    if (r[0] === "parts" && (r.length === 1 || r.length === 2)) {
+      const partShape = (id, d, includeHtml) => {
+        const shaped = {
+          id,
+          name: d.name || "",
+          note: d.note || "",
+          createdAt: isoTime(d.createdAt),
+          updatedAt: isoTime(d.updatedAt),
+          updatedBy: d.updatedBy ?? null,
+        };
+        if (includeHtml) shaped.html = d.html || "";
+        return shaped;
+      };
+
+      if (r.length === 1 && req.method === "GET") {
+        const snap = await db.collection("parts").where("ownerId", "==", uid).get();
+        const list = snap.docs.map(d => partShape(d.id, d.data(), false));
+        list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+        return send(200, { parts: list });
+      }
+
+      if (r.length === 1 && req.method === "POST") {
+        const blocked = await billingBlockedStatus(uid);
+        if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、パーツを保管できません。" });
+        if (typeof body.name !== "string" || !body.name.trim()) {
+          return send(400, { error: "part_name_required", message: "パーツの名前（name）を送ってください。" });
+        }
+        if (typeof body.html !== "string" || !body.html) {
+          return send(400, { error: "part_html_required", message: "パーツのHTML（html）を送ってください。" });
+        }
+        if (body.note !== undefined && typeof body.note !== "string") {
+          return send(400, { error: "part_note_not_string", message: "note は文字列で送ってください。" });
+        }
+        if (body.name.length > 200) return send(400, { error: "part_name_too_long", message: "名前が長すぎます（200字まで）。" });
+        if ((body.note || "").length > 5000) return send(400, { error: "part_note_too_long", message: "note が長すぎます（5000字まで）。" });
+        if (body.html.length > 500000) return send(400, { error: "part_html_too_long", message: "HTMLが長すぎます（500000字まで）。" });
+        const ref = await db.collection("parts").add({
+          ownerId: uid,
+          name: body.name.trim(),
+          html: body.html,
+          note: body.note || "",
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedBy: "ai",
+        });
+        const snap = await ref.get();
+        return send(201, partShape(ref.id, snap.exists ? snap.data() : body, true));
+      }
+
+      if (r.length === 2 && (req.method === "GET" || req.method === "DELETE")) {
+        const partRef = db.doc(`parts/${r[1]}`);
+        const partSnap = await partRef.get();
+        if (!partSnap.exists || partSnap.data().ownerId !== uid) {
+          return send(404, { error: "part_not_found", message: "パーツが見つかりません。" });
+        }
+        if (req.method === "GET") return send(200, partShape(r[1], partSnap.data(), true));
+        await partRef.delete();
+        return send(200, { ok: true });
+      }
     }
 
     // /api/v1/sites
@@ -123,9 +215,9 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       }
 
       // GET / PUT /api/v1/sites/:id/memo
-      // マイ書庫のメモ。進捗・次にやること・決めたこと・決めてないことを
-      // AIが書き、再接続したときに読み直して続きから作業するための引き継ぎ。
-      // サイトの内容ではないので課金ゲート対象外（preview-state と同じ扱い）。
+      // 裏側の進捗メモ。進捗・次にやること・決めたこと・決めてないことを
+      // AIが作業終了時に書き、再接続したときに読み直して続きから作業するための引き継ぎ。
+      // コンソールには表示しない。サイトの内容ではないので課金ゲート対象外。
       if (r[2] === "memo" && r.length === 3 && (req.method === "GET" || req.method === "PUT")) {
         const MEMO_FIELDS = ["progress", "nextSteps", "decided", "undecided"];
         const memoRef = db.doc(`sites/${r[1]}/memo/current`);

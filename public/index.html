@@ -84,11 +84,19 @@
   h1{ font-size:20px; margin:0 0 4px; }
   h2{ font-size:16px; margin:0 0 10px; }
   .backlink{ color:var(--navy); font-weight:700; cursor:pointer; font-size:14px; }
-  /* マイ書庫（サイトごとのメモ。AIが書いて、再接続時に読み直す引き継ぎ） */
-  .memo-grid{ display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
-  @media (max-width:700px){ .memo-grid{ grid-template-columns:1fr; } }
-  textarea.memo-text{ min-height:110px; font-family:inherit; font-size:14px; line-height:1.7; resize:vertical; }
-  .memo-saved{ color:#1c7a3d; font-size:13px; font-weight:700; }
+  /* マイ書庫（保管中のサイトとパーツ。5サイト・200ページの上限には数えない） */
+  .archive-section-title{ margin:22px 0 4px; font-size:15px; }
+  .archive-item, .part-item{ display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--line); }
+  .archive-item:last-child, .part-item:last-child{ border-bottom:none; }
+  .part-preview{ margin-top:14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .part-preview-head{ display:flex; align-items:center; gap:10px; padding:10px 12px; background:#f8fafc; border-bottom:1px solid var(--line); }
+  iframe.part-frame{ width:100%; height:360px; border:none; background:#fff; display:block; }
+  pre.part-code{ margin:0; padding:14px; max-height:360px; overflow:auto; background:#0b1e3a; color:#e8f0fb;
+    font-family:ui-monospace,Menlo,monospace; font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-word; }
+  @media (max-width:700px){
+    .site-item, .archive-item, .part-item{ align-items:flex-start; flex-wrap:wrap; }
+    .site-item .grow, .archive-item .grow, .part-item .grow{ flex-basis:100%; }
+  }
   /* コンソール内Base一覧 — 公開Base一覧（dx-taro.com/base/）と同じ見た目・同じ感じで。
      利用者がサイトで見た印象のまま、コンソールの中でもイメージが湧くようにする。
      色・余白・動きは公開側のCSSに合わせ、クラス名は bl- 接頭辞で衝突を避ける。 */
@@ -384,38 +392,29 @@
       <p class="muted" id="noSites">まだサイトがありません。「サイトを作る」から始めましょう。作り方は、あなたのAIに話すだけです。</p>
     </div>
 
-    <div class="card" id="memoCard">
+    <div class="card" id="archiveCard">
       <h2>マイ書庫</h2>
-      <p class="muted">サイトごとのメモです。AIが作業の進捗や決めたことをここに書きます。再接続したらAIが読み直して、続きからやれます。あなたもここで直せます。</p>
-      <div class="row" id="memoSiteTabs" style="margin-top:12px"></div>
-      <p class="muted hidden" id="memoNoSites">まだサイトがありません。サイトを作ると、ここにメモができます。</p>
-      <div id="memoBody" class="hidden">
-        <p class="muted hidden" id="memoEmpty">まだメモがありません。AIが作業の進捗や決めたことをここに書きます。再接続したらAIが読み直して続きからやれます。</p>
-        <div class="memo-grid">
-          <div>
-            <label>進捗</label>
-            <textarea class="memo-text" id="memoProgress" placeholder="どこまで作ったか"></textarea>
-          </div>
-          <div>
-            <label>次にやること</label>
-            <textarea class="memo-text" id="memoNextSteps" placeholder="次にやること"></textarea>
-          </div>
-          <div>
-            <label>決めたこと</label>
-            <textarea class="memo-text" id="memoDecided" placeholder="決めたこと"></textarea>
-          </div>
-          <div>
-            <label>決めてないこと</label>
-            <textarea class="memo-text" id="memoUndecided" placeholder="決めてないこと"></textarea>
-          </div>
+      <p class="muted">今は使わないけれど残しておきたいサイトと、また使いたいパーツの保管場所です。書庫の中は、5サイト・全200ページの上限には数えません。</p>
+
+      <h3 class="archive-section-title">保管中のサイト</h3>
+      <p class="muted">取り出すと、そのページで新規サイト（下書き）を作れます。保管中は公開されません。</p>
+      <div id="archivedSiteList"></div>
+      <p class="muted" id="noArchivedSites">保管中のサイトはありません。サイト一覧の「書庫に入れる」から保管できます。</p>
+
+      <h3 class="archive-section-title">パーツ</h3>
+      <p class="muted">他のサイトを見て作った機能など、また使いたい部分をAIがここに保管します。サイトを作るときに、AIが取り出して使えます。</p>
+      <div id="partList"></div>
+      <p class="muted" id="noParts">保管中のパーツはありません。</p>
+      <div class="part-preview hidden" id="partPreview">
+        <div class="part-preview-head">
+          <strong class="grow" id="partPreviewName"></strong>
+          <button class="small ghost" id="partPreviewModeBtn">コードを見る</button>
+          <button class="small ghost" id="partPreviewCloseBtn">閉じる</button>
         </div>
-        <div class="row" style="margin-top:14px">
-          <button class="orange" id="memoSaveBtn">メモを保存する</button>
-          <span class="muted" id="memoUpdated"></span>
-          <span class="memo-saved hidden" id="memoSaved">保存しました</span>
-        </div>
-        <div class="err" id="memoErr"></div>
+        <iframe class="part-frame" id="partPreviewFrame" title="パーツプレビュー" sandbox=""></iframe>
+        <pre class="part-code hidden" id="partPreviewCode"></pre>
       </div>
+      <div class="err" id="archiveErr"></div>
     </div>
 
     <div class="card">
@@ -824,7 +823,7 @@ let previewStateTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
 let lastFolderKeys = [];
 let billingRestricted = false;
-let memoSiteId = null, memoDirty = false, memoLoadedSiteId = null;
+let archivedSites = [], parts = [], previewPartId = null, partPreviewShowsCode = false;
 
 function show(view){
   // Base詳細を離れるときは、表示中にプレビューを空にする。
@@ -841,7 +840,7 @@ onAuthStateChanged(auth, async u => {
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
   if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
-  else { if(largePreviewOpen) closeLargePreview(); memoSiteId = null; memoLoadedSiteId = null; memoDirty = false; show("authView"); }
+  else { if(largePreviewOpen) closeLargePreview(); archivedSites = []; parts = []; previewPartId = null; show("authView"); }
 });
 
 // 契約状態の表示とゲート。
@@ -903,81 +902,259 @@ async function loadSites(){
         <span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>
         <div class="muted">${s.pageCount} ページ</div>
       </div>
+      <button class="small ghost" data-archive-site="${s.id}">書庫に入れる</button>
       <button class="small ghost" data-base-for="${s.id}" ${billingRestricted ? "disabled" : ""}>Base一覧</button>
       <button class="small" data-open="${s.id}">開く</button>
     </div>`).join("");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSite(b.dataset.open));
   document.querySelectorAll("[data-base-for]").forEach(b => b.onclick = () => openBaseList({ mode: "whole", siteId: b.dataset.baseFor }));
-  renderMemoSites();
+  document.querySelectorAll("[data-archive-site]").forEach(b => b.onclick = () => archiveSite(b.dataset.archiveSite));
+  await loadStorage();
 }
 
-// マイ書庫: サイトごとのメモ（進捗・次にやること・決めたこと・決めてないこと）。
-// 主に書くのは連携中のAIで、再接続時にAIが読み直して続きから作業する。
-// 所有者もここで読んで直せる。
-const MEMO_FIELDS = [["progress", "memoProgress"], ["nextSteps", "memoNextSteps"], ["decided", "memoDecided"], ["undecided", "memoUndecided"]];
-function renderMemoSites(){
-  const tabs = $("memoSiteTabs");
-  $("memoNoSites").classList.toggle("hidden", sites.length > 0);
-  $("memoBody").classList.toggle("hidden", !sites.length);
-  tabs.innerHTML = sites.map(s =>
-    `<button class="small ghost pv-btn ${s.id === memoSiteId ? "selected" : ""}" data-memo-site="${s.id}">${escapeHtml(s.name)}</button>`).join("");
-  tabs.querySelectorAll("[data-memo-site]").forEach(b => b.onclick = () => selectMemoSite(b.dataset.memoSite));
-  if(!sites.length){ memoSiteId = null; memoLoadedSiteId = null; return; }
-  if(!sites.some(s => s.id === memoSiteId)){
-    memoSiteId = sites[0].id;
-    memoLoadedSiteId = null;
-    renderMemoSites();
-  } else if(memoLoadedSiteId !== memoSiteId){
-    void loadMemo();
-  }
+// マイ書庫: 保管中のサイトとパーツの置き場所。
+// 保管中のサイトは sites とは別コレクション（archivedSites）に移すので、
+// 5サイト・全200ページの上限には数えない。取り出すときは新規サイト（下書き）を作る。
+// 進捗メモは表に出さず、AIが裏で読み書きする引き継ぎとしてだけ残す。
+function formatStoredDate(value){
+  return value?.toDate ? value.toDate().toLocaleString("ja-JP") : "";
 }
-async function selectMemoSite(siteId){
-  if(siteId === memoSiteId) return;
-  if(memoDirty && !confirm("メモの変更が保存されていません。保存せずに切り替えますか？")) return;
-  memoSiteId = siteId;
-  memoLoadedSiteId = null;
-  renderMemoSites();
-}
-async function loadMemo(){
-  if(!memoSiteId) return;
-  const siteId = memoSiteId;
-  $("memoErr").textContent = "";
-  $("memoSaved").classList.add("hidden");
+
+async function loadStorage(){
+  $("archiveErr").textContent = "";
   try{
-    const snap = await getDoc(doc(db, "sites", siteId, "memo", "current"));
-    if(memoSiteId !== siteId) return; // 読み込み中に切り替わっていたら捨てる
-    const d = snap.exists() ? snap.data() : {};
-    for(const [field, id] of MEMO_FIELDS) $(id).value = typeof d[field] === "string" ? d[field] : "";
-    const isEmpty = MEMO_FIELDS.every(([field]) => !d[field]);
-    $("memoEmpty").classList.toggle("hidden", !isEmpty);
-    const when = d.updatedAt?.toDate ? d.updatedAt.toDate().toLocaleString("ja-JP") : "";
-    const who = d.updatedBy === "ai" ? "AIが更新" : d.updatedBy === "user" ? "あなたが更新" : "";
-    $("memoUpdated").textContent = when ? `最終更新: ${when}${who ? "（" + who + "）" : ""}` : "";
-    memoDirty = false;
-    memoLoadedSiteId = siteId;
+    const [archiveSnap, partsSnap] = await Promise.all([
+      getDocs(query(collection(db, "archivedSites"), where("ownerId", "==", user.uid))),
+      getDocs(query(collection(db, "parts"), where("ownerId", "==", user.uid))),
+    ]);
+    archivedSites = [];
+    for(const d of archiveSnap.docs){
+      const data = d.data();
+      let pageCount = Number.isFinite(data.pageCount) ? data.pageCount : null;
+      if(pageCount === null){
+        const pagesSnap = await getDocs(collection(db, "archivedSites", d.id, "pages"));
+        pageCount = pagesSnap.size;
+      }
+      archivedSites.push({ id: d.id, ...data, pageCount });
+    }
+    archivedSites.sort((a,b) => (b.archivedAt?.seconds || 0) - (a.archivedAt?.seconds || 0));
+    parts = partsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    parts.sort((a,b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
   }catch(e){
-    $("memoErr").textContent = "メモを読み込めませんでした: " + e.message;
+    archivedSites = [];
+    parts = [];
+    $("archiveErr").textContent = "マイ書庫を読み込めませんでした: " + e.message;
   }
+  renderStorage();
 }
-for(const [, id] of MEMO_FIELDS){
-  const el = document.getElementById(id);
-  if(el) el.addEventListener("input", () => { memoDirty = true; $("memoSaved").classList.add("hidden"); });
+
+function renderStorage(){
+  $("noArchivedSites").classList.toggle("hidden", archivedSites.length > 0);
+  $("archivedSiteList").innerHTML = archivedSites.map(s => `
+    <div class="archive-item">
+      <div class="grow">
+        <span class="name">${escapeHtml(s.name || "(無題のサイト)")}</span>
+        <span class="badge">保管中</span>
+        <div class="muted">${s.pageCount || 0} ページ${formatStoredDate(s.archivedAt) ? " ・ " + escapeHtml(formatStoredDate(s.archivedAt)) + "に保管" : ""}</div>
+      </div>
+      <button class="small orange" data-restore-archive="${s.id}" ${billingRestricted ? "disabled" : ""}>取り出して新規サイトを作る</button>
+      <button class="small ghost" data-delete-archive="${s.id}" style="color:#c0392b">削除</button>
+    </div>`).join("");
+  document.querySelectorAll("[data-restore-archive]").forEach(b => b.onclick = () => restoreArchivedSite(b.dataset.restoreArchive));
+  document.querySelectorAll("[data-delete-archive]").forEach(b => b.onclick = () => deleteArchivedSite(b.dataset.deleteArchive));
+
+  $("noParts").classList.toggle("hidden", parts.length > 0);
+  $("partList").innerHTML = parts.map(p => `
+    <div class="part-item">
+      <div class="grow">
+        <span class="name">${escapeHtml(p.name || "(無題のパーツ)")}</span>
+        ${p.note ? `<div class="muted">${escapeHtml(p.note)}</div>` : ""}
+        <div class="muted">${formatStoredDate(p.createdAt) ? escapeHtml(formatStoredDate(p.createdAt)) + "に保管" : ""}${p.updatedBy === "ai" ? " ・ AIが保管" : ""}</div>
+      </div>
+      <button class="small ghost" data-preview-part="${p.id}">プレビュー</button>
+      <button class="small ghost" data-delete-part="${p.id}" style="color:#c0392b">削除</button>
+    </div>`).join("");
+  document.querySelectorAll("[data-preview-part]").forEach(b => b.onclick = () => previewPart(b.dataset.previewPart));
+  document.querySelectorAll("[data-delete-part]").forEach(b => b.onclick = () => deletePart(b.dataset.deletePart));
+  if(previewPartId && !parts.some(p => p.id === previewPartId)) closePartPreview();
 }
-$("memoSaveBtn").onclick = async () => {
-  if(!memoSiteId) return;
-  $("memoErr").textContent = "";
-  const data = { updatedAt: serverTimestamp(), updatedBy: "user" };
-  for(const [field, id] of MEMO_FIELDS) data[field] = $(id).value;
+
+async function copySubcollection(fromSegments, toSegments, preserveIds = false){
+  const snap = await getDocs(collection(db, ...fromSegments));
+  for(const d of snap.docs){
+    if(preserveIds) await setDoc(doc(db, ...toSegments, d.id), d.data());
+    else await addDoc(collection(db, ...toSegments), d.data());
+  }
+  return snap.size;
+}
+
+async function deleteSubcollection(segments){
+  const snap = await getDocs(collection(db, ...segments));
+  for(const d of snap.docs) await deleteDoc(d.ref);
+}
+
+async function deleteSiteTree(collectionName, siteId){
+  for(const sub of ["pages", "versions", "memo", "previewState"]){
+    await deleteSubcollection([collectionName, siteId, sub]);
+  }
+  await deleteDoc(doc(db, collectionName, siteId));
+}
+
+async function archiveSite(siteId){
+  const site = sites.find(s => s.id === siteId);
+  if(!site) return;
+  const message =
+    `サイト「${site.name}」をマイ書庫に入れますか？\n\n` +
+    `・5サイト・全200ページの上限には数えなくなります\n` +
+    `・現在の公開URLは止まり、保管中は公開されません\n` +
+    `・ページと公開履歴は書庫に残ります\n` +
+    `・取り出すときは、新規サイト（下書き）として作られます。公開するには改めて「公開する」が必要です`;
+  if(!confirm(message)) return;
+
+  $("archiveErr").textContent = "";
+  let archiveRef = null;
+  let copied = false;
   try{
-    await setDoc(doc(db, "sites", memoSiteId, "memo", "current"), data, { merge: true });
-    memoDirty = false;
-    $("memoEmpty").classList.toggle("hidden", MEMO_FIELDS.some(([field]) => data[field]));
-    $("memoUpdated").textContent = `最終更新: ${new Date().toLocaleString("ja-JP")}（あなたが更新）`;
-    $("memoSaved").classList.remove("hidden");
+    archiveRef = await addDoc(collection(db, "archivedSites"), {
+      ownerId: user.uid,
+      name: site.name || "",
+      originalSiteId: site.id,
+      statusBeforeArchive: site.status || "draft",
+      pageCount: site.pageCount || 0,
+      originalCreatedAt: site.createdAt || null,
+      archivedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const pageCount = await copySubcollection(["sites", site.id, "pages"], ["archivedSites", archiveRef.id, "pages"]);
+    await copySubcollection(["sites", site.id, "versions"], ["archivedSites", archiveRef.id, "versions"]);
+    await copySubcollection(["sites", site.id, "memo"], ["archivedSites", archiveRef.id, "memo"], true);
+    if(pageCount !== (site.pageCount || 0)){
+      await updateDoc(doc(db, "archivedSites", archiveRef.id), { pageCount });
+    }
+    copied = true;
+    // コピーが終わってから元サイトを消す。ここで公開URLが止まる。
+    // previewState はプレビューの一時的な指定なので、書庫には持ち込まない。
+    await deleteSiteTree("sites", site.id);
+    await loadSites();
   }catch(e){
-    $("memoErr").textContent = "メモを保存できませんでした: " + e.message;
+    if(archiveRef && !copied){
+      try{ await deleteSiteTree("archivedSites", archiveRef.id); }catch(_){ /* 元のエラーを優先して表示する */ }
+    }
+    $("archiveErr").textContent = copied
+      ? "書庫への保管はできましたが、元サイトの削除が途中で止まりました。サイト一覧とマイ書庫を確認してください: " + e.message
+      : "書庫に入れられませんでした: " + e.message;
+    try{ await loadSites(); }catch(_){ /* 表示中のエラーを残す */ }
   }
+}
+
+async function restoreArchivedSite(archiveId){
+  const archived = archivedSites.find(s => s.id === archiveId);
+  if(!archived) return;
+  if(billingRestricted){
+    alert("ご契約が有効でないため、書庫から取り出してサイトを作ることはできません。");
+    return;
+  }
+  const activePages = sites.reduce((n, s) => n + (s.pageCount || 0), 0);
+  if(sites.length >= MAX_SITES){
+    alert(`サイトが上限の${MAX_SITES}件に達しているため、取り出せません。今のサイトを書庫に入れるか削除してからお試しください。`);
+    return;
+  }
+  if(activePages + (archived.pageCount || 0) > MAX_PAGES){
+    alert(`取り出すと全ページが上限の${MAX_PAGES}ページを超えるため、取り出せません。今のサイトのページを減らすか、書庫に入れてからお試しください。`);
+    return;
+  }
+  const message =
+    `保管中の「${archived.name}」を取り出して、新規サイトを作りますか？\n\n` +
+    `・${archived.pageCount || 0}ページが新規サイトに入り、上限に数えられます\n` +
+    `・新規サイトは下書きです。元の公開URLは戻りません\n` +
+    `・公開履歴も一緒に取り出しますが、公開するには改めて「公開する」が必要です`;
+  if(!confirm(message)) return;
+
+  $("archiveErr").textContent = "";
+  let siteRef = null;
+  let copied = false;
+  try{
+    siteRef = await addDoc(collection(db, "sites"), {
+      ownerId: user.uid,
+      name: archived.name || "",
+      status: "draft",
+      restoredFromArchiveId: archived.id,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await copySubcollection(["archivedSites", archived.id, "pages"], ["sites", siteRef.id, "pages"]);
+    await copySubcollection(["archivedSites", archived.id, "versions"], ["sites", siteRef.id, "versions"]);
+    await copySubcollection(["archivedSites", archived.id, "memo"], ["sites", siteRef.id, "memo"], true);
+    copied = true;
+    await deleteSiteTree("archivedSites", archived.id);
+    await loadSites();
+    await openSite(siteRef.id);
+  }catch(e){
+    if(siteRef && !copied){
+      try{ await deleteSiteTree("sites", siteRef.id); }catch(_){ /* 元のエラーを優先して表示する */ }
+    }
+    $("archiveErr").textContent = copied
+      ? "新規サイトは作れましたが、書庫側の削除が途中で止まりました。サイト一覧とマイ書庫を確認してください: " + e.message
+      : "書庫から取り出せませんでした: " + e.message;
+    try{ await loadSites(); }catch(_){ /* 表示中のエラーを残す */ }
+  }
+}
+
+async function deleteArchivedSite(archiveId){
+  const archived = archivedSites.find(s => s.id === archiveId);
+  if(!archived) return;
+  if(!confirm(`保管中のサイト「${archived.name}」を削除しますか？\nページと公開履歴もすべて消えます。元に戻せません。`)) return;
+  if(!confirm("本当に削除しますか？")) return;
+  try{
+    await deleteSiteTree("archivedSites", archiveId);
+    await loadStorage();
+  }catch(e){
+    $("archiveErr").textContent = "保管中のサイトを削除できませんでした: " + e.message;
+  }
+}
+
+function previewPart(partId){
+  const part = parts.find(p => p.id === partId);
+  if(!part) return;
+  previewPartId = partId;
+  partPreviewShowsCode = false;
+  $("partPreviewName").textContent = part.name || "(無題のパーツ)";
+  $("partPreviewFrame").srcdoc = part.html || "";
+  $("partPreviewCode").textContent = part.html || "";
+  $("partPreviewFrame").classList.remove("hidden");
+  $("partPreviewCode").classList.add("hidden");
+  $("partPreviewModeBtn").textContent = "コードを見る";
+  $("partPreview").classList.remove("hidden");
+  $("partPreview").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closePartPreview(){
+  previewPartId = null;
+  $("partPreview").classList.add("hidden");
+  $("partPreviewFrame").srcdoc = "";
+  $("partPreviewCode").textContent = "";
+}
+
+$("partPreviewCloseBtn").onclick = closePartPreview;
+$("partPreviewModeBtn").onclick = () => {
+  partPreviewShowsCode = !partPreviewShowsCode;
+  $("partPreviewFrame").classList.toggle("hidden", partPreviewShowsCode);
+  $("partPreviewCode").classList.toggle("hidden", !partPreviewShowsCode);
+  $("partPreviewModeBtn").textContent = partPreviewShowsCode ? "プレビューを見る" : "コードを見る";
 };
+
+async function deletePart(partId){
+  const part = parts.find(p => p.id === partId);
+  if(!part) return;
+  if(!confirm(`パーツ「${part.name || "(無題のパーツ)"}」を削除しますか？元に戻せません。`)) return;
+  try{
+    await deleteDoc(doc(db, "parts", partId));
+    if(previewPartId === partId) closePartPreview();
+    await loadStorage();
+  }catch(e){
+    $("archiveErr").textContent = "パーツを削除できませんでした: " + e.message;
+  }
+}
 
 $("addSiteBtn").onclick = async () => {
   const name = prompt("サイトの名前（お店の名前など）");
@@ -1899,11 +2076,7 @@ $("deleteSiteBtn").onclick = async () => {
   if(!confirm(`サイト「${currentSite.name}」を削除しますか？\nページと公開履歴もすべて消えます。元に戻せません。`)) return;
   if(!confirm("本当に削除しますか？")) return;
   try{
-    const pagesSnap = await getDocs(collection(db, "sites", currentSite.id, "pages"));
-    for(const d of pagesSnap.docs) await deleteDoc(d.ref);
-    const versSnap = await getDocs(collection(db, "sites", currentSite.id, "versions"));
-    for(const d of versSnap.docs) await deleteDoc(d.ref);
-    await deleteDoc(doc(db, "sites", currentSite.id));
+    await deleteSiteTree("sites", currentSite.id);
     currentSite = null;
     await loadSites();
     show("sitesView");
