@@ -94,10 +94,17 @@
     background:var(--bl-bg); color:var(--bl-ink); padding-bottom:64px;
     font-family:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
     line-height:1.75; -webkit-font-smoothing:antialiased; }
+  @media (prefers-color-scheme: dark){
+    #baseView{ --bl-bg:#0c1219; --bl-surface:#151e29; --bl-surface2:#1c2836;
+      --bl-ink:#eef2f7; --bl-ink2:#a7b3c2; --bl-line:#2a3748;
+      --bl-shadow:0 10px 30px rgba(0,0,0,.45); }
+    #baseView .bl-tag.hot{ background:#4a2c10; color:#ffb27a; }
+    #baseView .bl-open.ghost{ border-color:#7fa8cc; color:#cfe0f0; }
+  }
   #baseView .bl-wrap{ max-width:1120px; margin:0 auto; padding:0 20px; }
   #baseView .bl-latin{ font-family:"Archivo","Zen Kaku Gothic New",sans-serif; letter-spacing:.08em; }
   #baseView .bl-head{ background:var(--bl-navy); color:#fff; overflow:hidden; }
-  #baseView .bl-head .bl-wrap{ padding-top:26px; }
+  #baseView .bl-head .bl-wrap{ padding-top:44px; }
   #baseView .bl-back{ display:inline-block; color:#ffd9b8; font-weight:800; font-size:.92rem; cursor:pointer; margin-bottom:22px; }
   #baseView .bl-back:hover{ color:#fff; }
   #baseView .bl-kicker{ font-size:.8rem; font-weight:700; letter-spacing:.22em; color:#ffb27a; margin:0 0 10px; }
@@ -105,11 +112,8 @@
   #baseView .bl-kicker .lg-dot{ color:#ff6a00; font-weight:900; font-size:1.12em; }
   #baseView .bl-head h1{ font-size:clamp(2rem,6vw,3.2rem); line-height:1.2; margin:0 0 14px; font-weight:900; }
   #baseView .bl-head h1 .o{ color:var(--bl-accent); }
-  #baseView .bl-lead{ max-width:44em; color:#d7e0ea; margin:0 0 18px; font-size:1rem; }
+  #baseView .bl-lead{ max-width:44em; color:#d7e0ea; margin:0 0 26px; font-size:1rem; }
   #baseView .bl-lead strong{ color:#fff; }
-  #baseView .bl-mode{ max-width:44em; margin:0 0 26px; background:rgba(255,106,0,.14);
-    border:1.5px solid rgba(255,178,122,.65); border-radius:12px; padding:12px 16px;
-    color:#ffe8d6; font-weight:700; font-size:.95rem; }
   #baseView .bl-tape{ background:var(--bl-accent); color:#fff; white-space:nowrap; overflow:hidden;
     transform:rotate(-1.2deg) scale(1.03); margin:6px -10px 0; box-shadow:0 6px 18px rgba(0,0,0,.25); }
   #baseView .bl-tape-inner{ display:inline-block; padding:7px 0; font-weight:800; font-size:.85rem;
@@ -122,18 +126,23 @@
   #baseView .bl-flow-step .n{ font-family:"Archivo",sans-serif; font-weight:800; color:var(--bl-accent); font-size:1.3rem; line-height:1; }
   #baseView .bl-flow-step h3{ margin:6px 0 4px; font-size:1rem; }
   #baseView .bl-flow-step p{ margin:0; font-size:.88rem; color:var(--bl-ink2); }
+  #baseView .bl-idx-more{ display:inline-flex; align-items:center; gap:8px; margin:0 0 30px;
+    background:transparent; border:1.5px solid #ffb27a; color:#ffd9b8;
+    font-weight:800; font-size:.92rem; padding:9px 20px; border-radius:999px; cursor:pointer; font-family:inherit; }
+  #baseView .bl-idx-more:hover{ background:rgba(255,106,0,.18); color:#fff; }
+  #baseView .bl-flow-more{ display:flex; justify-content:flex-end; margin:0 0 14px; }
+  #baseView .bl-flow-more .bl-idx-more{ margin:0; }
   #baseView .bl-filters{ display:flex; flex-wrap:wrap; gap:8px; margin:30px 0 18px; }
   #baseView .bl-chip{ display:inline-flex; align-items:center; padding:6px 16px; border-radius:999px;
     border:1.5px solid var(--bl-line); background:var(--bl-surface); color:var(--bl-ink2);
     font-weight:700; font-size:.9rem; cursor:pointer; font-family:inherit; }
   #baseView .bl-chip[aria-pressed="true"]{ background:var(--bl-navy); border-color:var(--bl-navy); color:#fff; }
   #baseView .bl-count{ color:var(--bl-ink2); font-size:.9rem; margin:0 0 14px; }
-  #baseView .bl-cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); gap:22px; padding-bottom:10px; }
+  #baseView .bl-cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:22px; padding-bottom:10px; }
   #baseView .bl-card{ background:var(--bl-surface); border:1px solid var(--bl-line); border-radius:18px;
     overflow:hidden; box-shadow:var(--bl-shadow); display:flex; flex-direction:column;
-    transition:transform .25s ease, box-shadow .25s ease; cursor:pointer; text-align:left; }
+    transition:transform .25s ease; }
   #baseView .bl-card:hover{ transform:translateY(-4px); }
-  #baseView .bl-card.selected{ border-color:var(--bl-accent); box-shadow:0 0 0 3px rgba(255,106,0,.45), var(--bl-shadow); }
   #baseView .bl-thumb{ position:relative; aspect-ratio:16/9; overflow:hidden; background:var(--bl-surface2); }
   #baseView .bl-thumb img{ width:100%; height:100%; object-fit:cover; display:block; animation:bl-drift 9s ease-in-out infinite; }
   #baseView .bl-card:nth-child(2n) .bl-thumb img{ animation-delay:-3s; }
@@ -156,12 +165,13 @@
     background:var(--bl-accent); color:#fff; font-weight:800; border:none; border-radius:10px;
     padding:10px 14px; font-size:.98rem; font-family:inherit; cursor:pointer; width:100%; }
   #baseView .bl-open:hover{ filter:brightness(1.07); }
-  #baseView .bl-card.selected .bl-open{ background:var(--bl-navy); }
+  #baseView .bl-open.ghost{ background:transparent; border:1.5px solid var(--bl-navy); color:var(--bl-navy); }
   /* Base詳細ヘッダー — 公開側詳細のbackbarと同じ感じ。
      「このサイトで作り始める」は一覧カードではなく、このヘッダーに置く。
      公開ページ側には出さない（コンソールの中だけ）。 */
-  #baseView .bl-detail-bar{ display:flex; align-items:center; gap:12px; flex-wrap:wrap;
-    padding:8px 16px; border-bottom:1px solid var(--bl-line); background:#faf6f0; }
+  #baseView .bl-detail-bar{ position:sticky; top:var(--header-h); z-index:30;
+    display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+    padding:8px 16px; backdrop-filter:blur(8px); background:#faf6f0; }
   #baseView .bl-detail-back{ display:inline-flex; align-items:center; gap:6px; font-weight:800;
     padding:6px 14px; border-radius:999px; font-size:.9rem; white-space:nowrap; border:none;
     background:#7a2434; color:#fff; font-family:inherit; cursor:pointer; min-height:2rem; }
@@ -178,39 +188,142 @@
     min-height:2.4rem; }
   #baseView .bl-adopt:hover{ filter:brightness(1.07); }
   /* Base詳細（ページ一覧＋プレビュー）もサイトと同じトーンで */
-  #baseView .bl-detail{ background:var(--bl-surface); border:1px solid var(--bl-line); border-radius:18px;
-    box-shadow:var(--bl-shadow); overflow:hidden; margin-top:28px; }
-  #baseView .bl-detail-head{ display:grid; grid-template-columns:minmax(0,380px) 1fr; }
-  #baseView .bl-detail-thumb{ position:relative; min-height:220px; background:var(--bl-surface2); }
-  #baseView .bl-detail-thumb img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
-  #baseView .bl-detail-body{ padding:22px 24px; display:flex; flex-direction:column; gap:8px; }
-  #baseView .bl-detail-body h2{ font-size:1.6rem; margin:2px 0 0; line-height:1.35; }
-  #baseView .bl-genre{ font-family:"Archivo",sans-serif; font-weight:800; font-size:.78rem;
-    letter-spacing:.14em; color:var(--bl-accent); }
+  #baseView .bl-detail{ width:100vw; margin-left:calc(50% - 50vw); margin-top:28px;
+    background:var(--bl-surface); }
   #baseView .bl-adopt-note{ font-size:.82rem; color:var(--bl-ink2); margin:0; }
-  #baseView .bl-pages{ display:flex; gap:8px; flex-wrap:wrap; padding:16px 20px 4px; }
+  #baseView .bl-pages{ display:flex; gap:8px; flex-wrap:wrap; align-items:center;
+    padding:10px 16px; border-bottom:1px solid var(--bl-line); background:var(--bl-surface); }
   #baseView .bl-page-tab{ padding:6px 14px; border-radius:999px; border:1.5px solid var(--bl-line);
     background:var(--bl-surface); color:var(--bl-ink2); font-weight:700; font-size:.88rem;
     font-family:inherit; cursor:pointer; }
   #baseView .bl-page-tab .path{ font-weight:500; font-size:.78rem; opacity:.75; margin-left:4px; }
   #baseView .bl-page-tab.selected{ background:var(--bl-navy); border-color:var(--bl-navy); color:#fff; }
-  #baseView .bl-preview-wrap{ padding:14px 20px 20px; }
-  #baseView iframe.bl-preview{ width:100%; height:640px; border:1px solid var(--bl-line);
-    border-radius:12px; background:#fff; display:block; }
+  #baseView .bl-preview-wrap{ padding:0; }
+  #baseView iframe.bl-preview{ width:100%; height:calc(100svh - var(--header-h) - 49px);
+    min-height:520px; border:none; background:#fff; display:block; }
   @media (max-width:700px){
     #baseView .bl-flow{ grid-template-columns:1fr; }
     #baseView .bl-cards{ grid-template-columns:1fr; }
-    #baseView .bl-detail-head{ grid-template-columns:1fr; }
-    #baseView .bl-detail-thumb{ min-height:0; aspect-ratio:16/9; }
-    #baseView iframe.bl-preview{ height:520px; }
-    #baseView .bl-wrap{ padding:0 16px; }
+    #baseView iframe.bl-preview{ height:calc(100svh - var(--header-h) - 49px); }
+    #baseView .bl-cards{ grid-template-columns:1fr; }
     #baseView .bl-detail-barno{ display:none; }
     #baseView .bl-adopt{ margin-left:auto; }
   }
   @media (prefers-reduced-motion: reduce){
-    #baseView .bl-tape-inner, #baseView .bl-thumb img{ animation:none !important; }
+    #baseView .bl-tape-inner, .bl-thumb img{ animation:none !important; }
     #baseView .bl-card{ transition:none; }
   }
+  /* 公開Base一覧の下部セクション（進め方・共有プレビュー・メール・導入・脚注）のCSSをそのまま移植（#baseView配下に限定） */
+/* ---------- how it works ---------- */
+      #baseView .how{ margin:56px 0 10px; }
+      #baseView .how h2{ font-size:1.6rem; margin:0 0 6px; }
+      #baseView .how .sub{ color:var(--bl-ink2); margin:0 0 20px; max-width:46em; }
+      #baseView .how-grid{ display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:16px; }
+      #baseView .how-card{ background:var(--bl-surface); border:1px solid var(--bl-line); border-radius:14px; padding:18px 20px; }
+      #baseView .how-card h3{ margin:0 0 6px; font-size:1.02rem; }
+      #baseView .how-card p{ margin:0; font-size:.9rem; color:var(--bl-ink2); }
+      #baseView .idx-foot{ color:var(--bl-ink2); font-size:.85rem; padding:34px 0 46px; }
+      #baseView .idx-more{
+        display:inline-flex; align-items:center; gap:8px; margin:0 0 30px;
+        background:transparent; border:1.5px solid #ffb27a; color:#ffd9b8;
+        font-weight:800; font-size:.92rem; padding:9px 20px; border-radius:999px; cursor:pointer; font-family:inherit;
+      }
+      #baseView .idx-more:hover{ background:rgba(255, 106, 0, .18); color:#fff; }
+      #baseView .flow-more{ display:flex; justify-content:flex-end; margin:0 0 14px; }
+      #baseView .flow-more .idx-more{ margin:0; }
+
+      /* ---------- shared preview section ---------- */
+      #baseView .preview-sec{
+        margin:56px 0 10px; background:var(--bl-navy); color:#eef3f9; border-radius:20px;
+        padding:clamp(28px,5vw,52px); box-shadow:var(--bl-shadow); overflow:hidden;
+      }
+      #baseView .pv-grid{ display:grid; grid-template-columns:minmax(0, 1.02fr) minmax(0, .98fr); gap:clamp(26px, 4vw, 50px); align-items:center; }
+      #baseView .pv-copy, #baseView .pv-mock, #baseView .pv-body>*{ min-width:0; }
+      #baseView .pv-kick{ font-family:"Archivo", sans-serif; font-size:.78rem; letter-spacing:.24em; font-weight:700; color:#ffb27a; margin:0 0 8px; }
+      #baseView .preview-sec h2{ font-size:clamp(1.65rem,4.6vw,2.35rem); line-height:1.42; margin:0 0 14px; }
+      #baseView .preview-sec h2 .o{ color:#ff8a2a; }
+      #baseView .pv-lead{ color:#cfdce9; margin:0 0 22px; }
+      #baseView .pv-lead strong{ color:#fff; }
+      #baseView .pv-points{ list-style:none; margin:0; padding:0; display:grid; gap:16px; }
+      #baseView .pv-points li{ display:flex; gap:13px; }
+      #baseView .pv-points .dot{ flex:none; width:27px; height:27px; border-radius:50%; background:var(--bl-accent); color:#fff; display:grid; place-items:center; font-family:"Archivo", sans-serif; font-weight:800; font-size:.82rem; margin-top:2px; }
+      #baseView .pv-points b{ display:block; font-size:1rem; margin-bottom:2px; }
+      #baseView .pv-points .tx{ color:#b9cbdd; font-size:.9rem; }
+      #baseView .pv-mock{ margin:0; }
+      #baseView .pv-frame{ background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 20px 44px rgba(0, 0, 0, .38); }
+      #baseView .pv-bar{ display:flex; align-items:center; gap:6px; background:#e8ebef; padding:8px 12px; }
+      #baseView .pv-bar i{ width:10px; height:10px; border-radius:50%; background:#c3cbd4; flex:none; }
+      #baseView .pv-bar .url{ margin-left:6px; background:#fff; border-radius:999px; font-size:.68rem; padding:3px 12px; color:#5a6b7c; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      #baseView .pv-body{ padding:16px 14px 14px; display:grid; gap:12px; background:#faf5ec; }
+      #baseView .pv-hero{ height:76px; border-radius:8px; background:linear-gradient(120deg, #8a5a2b, #c98d4e); position:relative; }
+      #baseView .pv-hero::after{ content:"ひだまり珈琲"; position:absolute; left:12px; bottom:9px; color:#fff; font-weight:900; font-size:.88rem; letter-spacing:.12em; }
+      #baseView .pv-sel{ position:relative; border:2px dashed var(--bl-accent); border-radius:6px; padding:6px; background:rgba(255, 106, 0, .08); margin-top:8px; }
+      #baseView .pv-sel .band{ background:#241611; color:#e9dcc4; font-family:"Archivo", sans-serif; font-size:.6rem; letter-spacing:.26em; padding:8px 10px; white-space:nowrap; overflow:hidden; border-radius:3px; }
+      #baseView .pv-sel .tag{ position:absolute; top:-12px; left:10px; background:var(--bl-accent); color:#fff; font-size:.66rem; font-weight:800; padding:2px 10px; border-radius:999px; }
+      #baseView .pv-sel .h{ position:absolute; width:10px; height:10px; background:#fff; border:2px solid var(--bl-accent); border-radius:2px; }
+      #baseView .pv-sel .h.tl{ top:-6px; left:-6px; } .pv-sel .h.tr{ top:-6px; right:-6px; }
+      #baseView .pv-sel .h.bl{ bottom:-6px; left:-6px; } .pv-sel .h.br{ bottom:-6px; right:-6px; }
+      #baseView .pv-lines i{ display:block; height:8px; border-radius:4px; background:#e3d7c0; margin-bottom:7px; }
+      #baseView .pv-lines i:last-child{ margin-bottom:0; }
+      #baseView .pv-pal{ display:flex; align-items:center; gap:9px; background:#fff; border:1px solid #e8dcc4; border-radius:999px; padding:6px 14px 6px 6px; }
+      #baseView .pv-pal .wheel{ width:30px; height:30px; border-radius:50%; flex:none; background:conic-gradient(#f4432f, #f7b500, #39d353, #22b8f0, #3b6fe0, #a34fe0, #f4432f); box-shadow:inset 0 0 0 3px #fff, 0 0 0 1px #d8cfc0; }
+      #baseView .pv-pal .pal-txt{ font-size:.72rem; font-weight:700; color:#5a4632; white-space:nowrap; }
+      #baseView .pv-pal .pal-txt b{ color:#b34d00; margin-left:5px; font-family:"Archivo", sans-serif; letter-spacing:.04em; }
+      #baseView .pv-pal .pal-sws{ margin-left:auto; display:flex; gap:5px; }
+      #baseView .pv-pal .pal-sw{ width:15px; height:15px; border-radius:50%; box-shadow:inset 0 0 0 1px rgba(0, 0, 0, .12); }
+      #baseView .pv-chat{ margin-top:16px; display:grid; gap:8px; }
+      #baseView .pv-msg{ font-size:.83rem; line-height:1.65; padding:9px 13px; border-radius:12px; max-width:94%; margin:0; }
+      #baseView .pv-msg.me{ background:#fff; color:#22303e; justify-self:end; border-bottom-right-radius:3px; font-weight:700; }
+      #baseView .pv-msg.ai{ background:#17334f; color:#dbe7f2; justify-self:start; border-bottom-left-radius:3px; border:1px solid #274a6e; }
+      #baseView .pv-msg.ai b{ color:#ffb27a; }
+      @media (max-width:860px){ #baseView .pv-grid{ grid-template-columns:minmax(0,1fr); } }
+
+      /* ---------- mail section ---------- */
+      #baseView .mail-sec{
+        margin:56px 0 10px; background:var(--bl-surface); border:1px solid var(--bl-line); border-radius:20px;
+        padding:clamp(28px,5vw,52px); box-shadow:var(--bl-shadow); overflow:hidden;
+      }
+      #baseView .mail-grid{ display:grid; grid-template-columns:minmax(0, 1.02fr) minmax(0, .98fr); gap:clamp(26px, 4vw, 50px); align-items:center; }
+      #baseView .mail-copy, #baseView .ml-mock, #baseView .ml-body>*{ min-width:0; }
+      #baseView .mail-kick{ font-family:"Archivo", sans-serif; font-size:.78rem; letter-spacing:.24em; font-weight:700; color:var(--bl-accent); margin:0 0 8px; }
+      #baseView .mail-sec h2{ font-size:clamp(1.65rem,4.6vw,2.35rem); line-height:1.42; margin:0 0 14px; }
+      #baseView .mail-sec h2 .o{ color:var(--bl-accent); }
+      #baseView .mail-lead{ color:var(--bl-ink2); margin:0 0 22px; }
+      #baseView .mail-lead strong{ color:var(--bl-ink); }
+      #baseView .mail-points{ list-style:none; margin:0; padding:0; display:grid; gap:16px; }
+      #baseView .mail-points li{ display:flex; gap:13px; }
+      #baseView .mail-points .dot{ flex:none; width:27px; height:27px; border-radius:50%; background:var(--bl-accent); color:#fff; display:grid; place-items:center; font-family:"Archivo", sans-serif; font-weight:800; font-size:.82rem; margin-top:2px; }
+      #baseView .mail-points b{ display:block; font-size:1rem; margin-bottom:2px; }
+      #baseView .mail-points .tx{ color:var(--bl-ink2); font-size:.9rem; }
+      #baseView .ml-mock{ margin:0; }
+      #baseView .ml-frame{ background:#fff; border:1px solid #e2e6ec; border-radius:12px; overflow:hidden; box-shadow:0 20px 44px rgba(15, 39, 64, .16); }
+      #baseView .ml-bar{ display:flex; align-items:center; gap:6px; background:#e8ebef; padding:8px 12px; }
+      #baseView .ml-bar i{ width:10px; height:10px; border-radius:50%; background:#c3cbd4; flex:none; }
+      #baseView .ml-bar .url{ margin-left:6px; background:#fff; border-radius:999px; font-size:.68rem; padding:3px 12px; color:#5a6b7c; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      #baseView .ml-body{ padding:14px; display:grid; gap:12px; background:#f6f8fa; }
+      #baseView .ml-imap{ display:flex; align-items:center; gap:9px; background:#e9f7ee; border:1px solid #bfe6cc; color:#1c5c33; border-radius:10px; padding:9px 12px; font-size:.78rem; font-weight:800; line-height:1.5; }
+      #baseView .ml-imap .ck{ flex:none; width:20px; height:20px; border-radius:50%; background:#2e9e57; color:#fff; display:grid; place-items:center; font-size:.72rem; }
+      #baseView .ml-imap small{ display:block; font-weight:700; color:#3f7a55; }
+      #baseView .ml-row{ display:flex; gap:10px; align-items:flex-start; background:#fff; border:1px solid #e6eaef; border-radius:10px; padding:10px 12px; }
+      #baseView .ml-row .av{ flex:none; width:30px; height:30px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:900; font-size:.78rem; }
+      #baseView .ml-row .sb{ font-size:.8rem; font-weight:800; color:#22303e; line-height:1.45; margin:0; }
+      #baseView .ml-row .sn{ font-size:.72rem; color:#7c8a99; line-height:1.5; margin:0; }
+      #baseView .ml-row .tm{ margin-left:auto; flex:none; font-size:.66rem; color:#9aa7b5; font-weight:700; }
+      #baseView .ml-html{ border:1px solid #e6eaef; border-radius:10px; overflow:hidden; background:#fff; }
+      #baseView .ml-html .hd{ background:linear-gradient(120deg, #8a5a2b, #c98d4e); color:#fff; padding:12px 14px; }
+      #baseView .ml-html .hd b{ display:block; font-size:.86rem; letter-spacing:.06em; }
+      #baseView .ml-html .hd span{ font-size:.7rem; opacity:.9; }
+      #baseView .ml-html .bd{ padding:10px 14px 12px; display:flex; align-items:center; gap:10px; }
+      #baseView .ml-html .bd p{ margin:0; font-size:.74rem; color:#5a6b7c; line-height:1.55; flex:1; }
+      #baseView .ml-html .bd .bt{ flex:none; background:var(--bl-accent); color:#fff; font-size:.72rem; font-weight:800; border-radius:999px; padding:6px 13px; }
+      #baseView .ml-html .tagrow{ display:flex; align-items:center; gap:8px; padding:0 14px 11px; }
+      #baseView .ml-html .tagrow .tg{ background:#fff3e6; color:#b34d00; font-size:.66rem; font-weight:800; padding:2px 9px; border-radius:999px; }
+      #baseView .ml-html .tagrow .tg2{ font-size:.68rem; color:#7c8a99; font-weight:700; }
+      #baseView .ml-chat{ margin-top:16px; display:grid; gap:8px; }
+      #baseView .ml-chat .pv-msg.me{ border:1px solid var(--bl-line); }
+      @media (max-width:860px){ #baseView .mail-grid{ grid-template-columns:minmax(0,1fr); } }
+
+
   .modal-overlay{ position:fixed; inset:0; z-index:80; background:rgba(11,30,58,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
   .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
   .modal-box h2{ font-size:18px; }
@@ -350,9 +463,8 @@
         <h1>Base<span class="o">一覧</span>｜見本サイトの書庫</h1>
         <p class="bl-lead">
           ここにあるのは、実際に作ってきた<strong>見本サイト（Base）</strong>です。フェスから美容室、エステ、カフェ、会社、サービス紹介、マルシェ、クリニック、旅館・料亭、レストラン、居酒屋、そしてデイサービス・老人ホーム・グループホームといった介護、運送会社、歯科医院、スーパー、道の駅、不動産、中古車、板金塗装、チューニング、自転車、八百屋、ラーメン、寿司、蕎麦、カレーまで、かなりの幅が揃いました。
-          カードを開くと、<strong>そのBaseのページがそのまま開きます</strong>。まずは、どんなサイトが作れるのか、目で見て確かめてみてください。
+          カードをクリックすると、<strong>そのBaseのページがそのまま開きます</strong>。まずは、どんなサイトが作れるのか、目で見て確かめてみてください。
         </p>
-        <p class="bl-mode" id="baseModeText"></p>
       </div>
       <div class="bl-tape" aria-hidden="true"><span class="bl-tape-inner bl-latin">FESTIVAL ✕ HAIR SALON ✕ ESTHETIC ✕ CAFÉ ✕ COMPANY ✕ SERVICE LP ✕ MARCHÉ ✕ CLINIC ✕ RYOKAN ✕ RYOTEI ✕ FRENCH ✕ DINER ✕ ITALIAN ✕ IZAKAYA ✕ OSTERIA ✕ DAY SERVICE ✕ CARE HOME ✕ LOGISTICS ✕ GROUP HOME ✕ DENTAL ✕ SUPERMARKET ✕ ROADSIDE ✕ REAL ESTATE ✕ USED CAR ✕ BODY REPAIR ✕ TUNING ✕ BICYCLE ✕ GREENGROCER ✕ RAMEN ✕ SUSHI ✕ SOBA ✕ CURRY ✕ FESTIVAL ✕ HAIR SALON ✕ ESTHETIC ✕ CAFÉ ✕ COMPANY ✕ SERVICE LP ✕ MARCHÉ ✕ CLINIC ✕ RYOKAN ✕ RYOTEI ✕ FRENCH ✕ DINER ✕ ITALIAN ✕ IZAKAYA ✕ OSTERIA ✕ DAY SERVICE ✕ CARE HOME ✕ LOGISTICS ✕ GROUP HOME ✕ DENTAL ✕ SUPERMARKET ✕ ROADSIDE ✕ REAL ESTATE ✕ USED CAR ✕ BODY REPAIR ✕ TUNING ✕ BICYCLE ✕ GREENGROCER ✕ RAMEN ✕ SUSHI ✕ SOBA ✕ CURRY ✕ </span></div>
       <div class="bl-head-space"></div>
@@ -377,6 +489,10 @@
         </div>
       </div>
 
+      <div class="bl-flow-more">
+        <button type="button" class="bl-idx-more" id="baseHowBtn">詳しくはこちら ↓</button>
+      </div>
+
       <nav class="bl-filters" aria-label="Baseの絞り込み" id="baseFilters">
         <button type="button" class="bl-chip" data-base-filter="all" aria-pressed="true">すべて</button>
         <button type="button" class="bl-chip" data-base-filter="shop" aria-pressed="false">お店・サロン</button>
@@ -384,7 +500,7 @@
         <button type="button" class="bl-chip" data-base-filter="company" aria-pressed="false">企業</button>
         <button type="button" class="bl-chip" data-base-filter="service" aria-pressed="false">サービス・LP</button>
       </nav>
-      <p class="bl-count" id="baseCountNote">Base 32件</p>
+      <p class="bl-count" id="baseCountNote">Base 32件 — フェスとDX-taro以外は「通常版」と「動画スクラブ版」の両方を開けます</p>
       <div class="err" id="baseErr"></div>
       <div class="bl-cards" id="baseGrid"></div>
 
@@ -396,28 +512,176 @@
           <span class="bl-detail-barno" id="baseDetailBarNo"></span>
           <button type="button" class="bl-adopt" id="baseAdoptBtn">このサイトで作り始める</button>
         </div>
-        <div class="bl-detail-head">
-          <div class="bl-detail-thumb">
-            <img id="baseDetailThumb" alt="">
-            <span class="bl-no" id="baseDetailNo"></span>
-          </div>
-          <div class="bl-detail-body">
-            <div class="bl-genre" id="baseDetailGenre"></div>
-            <div class="bl-tags" id="baseDetailTags"></div>
-            <h2 id="baseDetailName"></h2>
-            <p class="bl-catch" id="baseDetailCatch"></p>
-            <p class="bl-desc" id="baseDetailDesc"></p>
-            <p class="bl-meta" id="baseDetailMeta"></p>
-            <p class="bl-adopt-note" id="baseAdoptNote"></p>
-          </div>
-        </div>
-        <div class="bl-pages" id="basePageTabs"></div>
+        <div class="bl-pages"><span id="basePageTabs" style="display:contents"></span><span class="bl-adopt-note" id="baseAdoptNote"></span></div>
         <div class="bl-preview-wrap">
           <!-- スクラブ駆動のスクリプトだけ許可する（同一オリジン権限は与えない）。
                sandbox属性を動的に切り替えるとsrcdocの再読み込みが壊れるため固定する -->
           <iframe class="bl-preview" id="basePreviewFrame" title="Baseプレビュー" sandbox="allow-scripts"></iframe>
         </div>
       </div>
+<section class="how" id="bl-how-detail">
+          <h2>進め方 — 内容からでも、デザインからでも</h2>
+          <p class="sub">基本的には、どんな業種で、どんなサイトにしたいかをAIと話しながら決めていきます。入り方に決まりはありません。内容を先に決めてから入っても、デザインを先に決めてから入っても、どちらでも進められます。</p>
+          <div class="how-grid">
+            <div class="how-card">
+              <h3>デザインは「参照」できる</h3>
+              <p>ネットで見た「こんなサイトがいい」や、今お使いのご自身のサイトを参照にできます。今のサイトがあれば、AIが読みに行って、内容と雰囲気を引き継げます。</p>
+            </div>
+            <div class="how-card">
+              <h3>決まっていなければ、一番近いBaseから</h3>
+              <p>デザインがまだ決まっていない場合は、この書庫の中で一番イメージに近いBaseを選んで、そこから変更していく作り方もできます。</p>
+            </div>
+            <div class="how-card">
+              <h3>Baseは「完成型」ではありません</h3>
+              <p>ここにあるBaseは、頭の中のイメージを固めるための土台です。そのまま完成ではなく、話しながらあなたのお店の形に変えていくための出発点です。</p>
+            </div>
+            <div class="how-card">
+              <h3>中の画像は、そのまま使えます</h3>
+              <p>Baseの中で使われている画像も、気に入ったものはそのままご利用いただけます。もちろん、お店の写真や動画をAIに渡して差し替えることもできます。</p>
+            </div>
+            <div class="how-card">
+              <h3>Base同士の「いいとこ取り」もできます</h3>
+              <p>たとえばカフェのページを土台に作りながら、「フェスの、あの帯が流れる幅を入れたい」という付け足しもできます。他のBaseの一部を持ってきて組み合わせることも可能です。土台は1つに決めなくて大丈夫です。</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="preview-sec" aria-label="共有プレビューについて">
+          <div class="pv-grid">
+            <div class="pv-copy">
+              <p class="pv-kick bl-latin">SHARED PREVIEW</p>
+              <h2>話すだけじゃない。<br /><span class="o">共有プレビュー</span>の凄さ。</h2>
+              <p class="pv-lead">サイト作りで一番難しいのは、「ここから、ここを、こうしたい」という<strong>位置の話を、言葉で伝えること</strong>です。共有プレビューがあるから、<strong>意思の疎通が劇的に変わります</strong>。実際の画面を一緒に見ながら進められるので、イメージの行き違いがほとんど起きません。</p>
+              <ul class="pv-points">
+                <li>
+                  <span class="dot bl-latin">1</span>
+                  <div><b>範囲選択で、「ここ」をそのまま指させる</b><span class="tx">直したい場所を、プレビュー上でドラッグして範囲を選ぶだけ。選んだ範囲がAIにそのまま共有されるので、「この辺の、この部分」といった曖昧な言い回しが要らなくなります。</span></div>
+                </li>
+                <li>
+                  <span class="dot bl-latin">2</span>
+                  <div><b>色も、丸いパレットで選べる</b><span class="tx">色の指定も言葉いらずです。丸いカラーパレット（カラーホイール）から、どの色でも選べます。「もう少し明るい青」ではなく、見た色そのものを指して決められます。</span></div>
+                </li>
+                <li>
+                  <span class="dot bl-latin">3</span>
+                  <div><b>部品庫と、他の見本も、その場で開ける</b><span class="tx">プレビューの左下からは、「部品庫」と「サイト一覧」もポップアップで開けます。部品庫には、作ってきたサイトの見せ方が名前付きで貯まっていて（P-01「スクラブヒーロー」、P-03「コース・シーケンス」など）、気になったものは番号と名前でそのまま指定できます。他の見本サイトも一覧からその場で開けます。開いた先でも道具は前面に残り、範囲選択と色プレビューで「あのサイトの、この部分がいい」をそのまま指せます（参照中の色変更は保存されず、パレットを閉じると元に戻ります）。「編集プレビューに戻る」ボタンで、いつでも編集中のサイトへ戻れます。</span></div>
+                </li>
+                <li>
+                  <span class="dot bl-latin">4</span>
+                  <div><b>AIと同じ画面・同じ場所を見ている</b><span class="tx">あなたが見ているプレビューと、AIが見ているものは同じもの。場所も色も共有した状態で話せるから、伝わらなかったイメージが、その場で形になっていきます。</span></div>
+                </li>
+              </ul>
+            </div>
+            <figure class="pv-mock" aria-hidden="true">
+              <div class="pv-frame">
+                <div class="pv-bar"><i></i><i></i><i></i><span class="url">共有プレビュー — ひだまり珈琲（編集中）</span></div>
+                <div class="pv-body">
+                  <div class="pv-hero"></div>
+                  <div class="pv-sel">
+                    <span class="tag">選択中：この帯の部分</span>
+                    <span class="h tl"></span><span class="h tr"></span><span class="h bl"></span><span class="h br"></span>
+                    <div class="band">HIDAMARI COFFEE ✕ FRESH BEANS ✕ HIDAMARI COFFEE ✕</div>
+                  </div>
+                  <div class="pv-lines"><i style="width:92%"></i><i style="width:76%"></i><i style="width:60%"></i></div>
+                  <div class="pv-pal">
+                    <span class="wheel"></span>
+                    <span class="pal-txt">帯の色<b>#FF6A00</b></span>
+                    <span class="pal-sws"><span class="pal-sw" style="background:#ff6a00"></span><span class="pal-sw" style="background:#14508c"></span><span class="pal-sw" style="background:#8a5a2b"></span><span class="pal-sw" style="background:#2e7d4f"></span></span>
+                  </div>
+                </div>
+              </div>
+              <div class="pv-chat">
+                <p class="pv-msg me">この帯、フェスのBaseみたいに「流れる幅」で入れて。色はパレットで選んだオレンジで</p>
+                <p class="pv-msg ai"><b>AI</b> — 了解です。選択中の範囲に、流れる帯をその色で入れます。</p>
+              </div>
+            </figure>
+          </div>
+        </section>
+
+        <section class="mail-sec" aria-label="メールについて">
+          <div class="mail-grid">
+            <div class="mail-copy">
+              <p class="mail-kick bl-latin">MAIL</p>
+              <h2>メール編 — サイトだけじゃなく、<br /><span class="o">メール</span>も「話すだけ」で。</h2>
+              <p class="mail-lead">サイトを作って終わりではありません。お店のメールも、同じ作法で揃います。<strong>今お使いのメールはそのまま活かせて</strong>、サーバー設定のような面倒な入力画面はありません。<strong>AIに話せば、使える状態まで進みます</strong>。</p>
+              <ul class="mail-points">
+                <li>
+                  <span class="dot bl-latin">1</span>
+                  <div><b>IMAPで繋げば、今のメールがすぐ使える</b><span class="tx">今お使いのメールは、IMAPで接続するだけ。過去のメールもフォルダ構成もそのまま引き継げるので、移行作業で止まることがありません。メールアドレスも、今のものをそのまま使えます。</span></div>
+                </li>
+                <li>
+                  <span class="dot bl-latin">2</span>
+                  <div><b>HTMLメールで送りたいときは、HTMLメールと繋ぐ</b><span class="tx">お知らせやキャンペーンを、写真やボタン入りの綺麗なメールで送りたいときは、兄弟製品のHTMLメールと連携します。サイトと同じ世界観のまま、メールでも届けられます。</span></div>
+                </li>
+                <li>
+                  <span class="dot bl-latin">3</span>
+                  <div><b>設定も、AIに話せば終わる</b><span class="tx">サーバー名やポート番号を入力する画面はありません。「今のメールを使えるようにして」「HTMLメールで送れるようにして」と話せば、AIが接続と設定まで進めます。サイト作りと同じで、話すだけです。</span></div>
+                </li>
+              </ul>
+            </div>
+            <figure class="ml-mock" aria-hidden="true">
+              <div class="ml-frame">
+                <div class="ml-bar"><i></i><i></i><i></i><span class="url">メール — ひだまり珈琲</span></div>
+                <div class="ml-body">
+                  <div class="ml-imap">
+                    <span class="ck">✓</span>
+                    <span>IMAP接続済み<small>既存のメール・フォルダをそのまま移行</small></span>
+                  </div>
+                  <div class="ml-row">
+                    <span class="av" style="background:#8a5a2b">豆</span>
+                    <div><p class="sb">今月の焙煎スケジュールについて</p><p class="sn">来週の焙煎は、火曜と金曜を予定しています…</p></div>
+                    <span class="tm">9:12</span>
+                  </div>
+                  <div class="ml-row">
+                    <span class="av" style="background:#14508c">予</span>
+                    <div><p class="sb">貸切のご予約を承りました</p><p class="sn">12月12日（金）18:00〜、8名様で承りました…</p></div>
+                    <span class="tm">昨日</span>
+                  </div>
+                  <div class="ml-html">
+                    <div class="hd"><b>新豆入荷のお知らせ</b><span>HTMLメールで送信</span></div>
+                    <div class="bd">
+                      <p>エチオピア産の新豆が入荷しました。店頭と通販で販売中です。</p>
+                      <span class="bt">通販を見る</span>
+                    </div>
+                    <div class="tagrow"><span class="tg">HTMLメール連携</span><span class="tg2">写真・ボタン入りのメールが送れます</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="ml-chat">
+                <p class="pv-msg me">今使ってるメール、そのまま使えるようにして。お知らせはHTMLメールで送りたい</p>
+                <p class="pv-msg ai"><b>AI</b> — 了解です。IMAPで接続して既存のメールを引き継ぎ、HTMLメールと連携します。</p>
+              </div>
+            </figure>
+          </div>
+        </section>
+
+        <section class="how">
+          <h2>導入すると、書庫がそのまま使えます</h2>
+          <p class="sub">この一覧のBaseは、導入した人の書庫にも同じように入ります。作り方は「ゼロから考える」ではなく「選んで、手直しする」です。</p>
+          <div class="how-grid">
+            <div class="how-card">
+              <h3>AIがタイプを聞く</h3>
+              <p>書庫のBaseを見ながら、AIが「どのタイプが良いですか」と聞きます。話を聞いて、お店に合う全体像を組み立てます。</p>
+            </div>
+            <div class="how-card">
+              <h3>材料は3つの渡し方</h3>
+              <p>差し込みたい画像・動画はAIに渡す。資料があればそれも渡す。今の自分のサイトがあれば、AIが読みに行きます。</p>
+            </div>
+            <div class="how-card">
+              <h3>各Baseが独立ページ＝SEO</h3>
+              <p>Baseの一つひとつが独立したページとして出るので、フェスならフェスの、美容室なら美容室の検索に効く形で公開できます。</p>
+            </div>
+            <div class="how-card">
+              <h3>契約・規約ページまで、業種別に揃う</h3>
+              <p>どのBaseにも、その業種に合わせた契約方法・申し込み一覧・利用規約・プライバシーポリシー・特定商取引法に基づく表記が入っています。エステならクーリング・オフ、カフェなら豆の通販と定期便、会社なら発注と支払条件という具合に、中身は業種ごとに変えてあります。</p>
+            </div>
+            <div class="how-card">
+              <h3>書庫は増え続ける</h3>
+              <p>新しいサイトを作るたびに、Baseと部品が書庫に貯まります。見本が増えるほど、次に作る人の「これがいい」が増えます。</p>
+            </div>
+          </div>
+        </section>
+
+        <p class="idx-foot">※ このページに並ぶBaseは、すべて架空のお店・イベントの見本サイトです。実在の店舗・団体とは関係ありません。</p>
     </div>
   </section>
 </main>
@@ -1595,9 +1859,7 @@ function baseCardHtml(b){
   const c = b.card || {};
   const tags = (c.tags || []).map(t =>
     `<span class="bl-tag${t.hot ? " hot" : ""}">${escapeHtml(t.text)}</span>`).join("");
-  const meta = c.metaHtml
-    ? `${c.metaHtml} ／ <b>ページ：</b>${b.pages.length}ページ`
-    : `<b>ページ：</b>${b.pages.length}ページ`;
+  const meta = c.metaHtml || "";
   return `
     <article class="bl-card" data-base="${b.id}" data-cat="${escapeHtml(c.cat || "")}">
       <div class="bl-thumb">
@@ -1610,20 +1872,23 @@ function baseCardHtml(b){
         ${c.catch ? `<p class="bl-catch">${escapeHtml(c.catch)}</p>` : ""}
         ${c.desc ? `<p class="bl-desc">${escapeHtml(c.desc)}</p>` : ""}
         <p class="bl-meta">${meta}</p>
-        <button type="button" class="bl-open">このBaseを開く →</button>
+        ${b.hasScrub
+          ? `<button type="button" class="bl-open" data-open-mode="normal">通常版を開く →</button>
+        <button type="button" class="bl-open ghost" data-open-mode="scrub">動画スクラブ版を開く →</button>`
+          : `<button type="button" class="bl-open" data-open-mode="normal">このBaseを開く →</button>`}
       </div>
     </article>`;
 }
 
 function renderBaseCards(bases){
   const shown = bases.filter(b => baseFilter === "all" || (b.card && b.card.cat === baseFilter));
-  $("baseCountNote").textContent = baseFilter === "all"
-    ? `Base ${bases.length}件 — カードを開くと、そのBaseのページをそのまま見られます`
-    : `Base ${shown.length}件（全${bases.length}件中） — カードを開くと、そのBaseのページをそのまま見られます`;
+  $("baseCountNote").textContent =
+    `Base ${shown.length}件 — フェスとDX-taro以外は「通常版」と「動画スクラブ版」の両方を開けます`;
   $("baseGrid").innerHTML = shown.map(baseCardHtml).join("");
   document.querySelectorAll("[data-base]").forEach(card => {
-    card.classList.toggle("selected", !!selectedBase && card.dataset.base === selectedBase.id);
-    card.onclick = () => selectBase(card.dataset.base);
+    card.querySelectorAll("[data-open-mode]").forEach(btn => {
+      btn.onclick = () => selectBase(card.dataset.base, { scrub: btn.dataset.openMode === "scrub" });
+    });
   });
   // 採用ボタンは一覧カードには置かない。開いた先の詳細ヘッダーにある。
 }
@@ -1643,12 +1908,9 @@ async function openBaseList(context){
   $("baseErr").textContent = "";
   $("baseDetailCard").classList.add("hidden");
   const site = sites.find(x => x.id === context.siteId) || currentSite;
-  $("baseModeText").textContent = context.mode === "whole"
-    ? `「${site ? site.name : ""}」に、選んだBaseの全ページを反映します。今のページはすべて置き換わります（消したくない場合は、サイトを開いてページ編集から1ページずつ選んでください）。`
-    : "見ているページだけを、編集中のページに反映します。他のページは変わりません。";
   $("baseAdoptBtn").textContent = context.mode === "whole" ? "このサイトで作り始める" : "このページで作成する";
   $("baseAdoptNote").textContent = context.mode === "whole"
-    ? "このBaseの全ページが反映されます。今のページはすべて置き換わります（確認が出ます）。"
+    ? `「${site ? site.name : ""}」にこのBaseの全ページが反映されます。今のページはすべて置き換わります（確認が出ます）。`
     : "見ているページだけが、編集中のページに反映されます。他のページは変わりません。";
   baseFilter = "all";
   document.querySelectorAll("[data-base-filter]").forEach(c =>
@@ -1666,6 +1928,10 @@ $("baseBackBtn").onclick = () => {
   if(baseContext && baseContext.mode === "single") show("siteView");
   else show("sitesView");
 };
+$("baseHowBtn").onclick = () => {
+  const t = $("bl-how-detail");
+  if(t) t.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+};
 $("baseForPageBtn").onclick = () => {
   if(!currentSite) return;
   openBaseList({ mode: "single", siteId: currentSite.id, pageId: editingPageId });
@@ -1679,11 +1945,8 @@ async function selectBase(baseId, opts){
     selectedBase = await res.json();
   }catch(e){ $("baseErr").textContent = e.message; return; }
   selectedBasePage = 0;
-  baseScrubOn = false;
+  baseScrubOn = !!(opts && opts.scrub && selectedBase.scrubHtml);
   const c = selectedBase.card || {};
-  $("baseDetailName").textContent = selectedBase.name;
-  $("baseDetailGenre").textContent = `${selectedBase.genre || ""} ・ ${selectedBase.pages.length} ページ`;
-  $("baseDetailNo").textContent = c.no || "";
   // 詳細ヘッダーは公開側詳細のbackbarと同じ感じ（色もBaseごとに合わせる）
   $("baseDetailBarName").textContent = selectedBase.name;
   $("baseDetailBarNo").textContent = selectedBase.genre || "";
@@ -1694,24 +1957,7 @@ async function selectBase(baseId, opts){
   $("baseDetailBackBtn").style.color = bar.btnColor || "";
   const scrubBtn = $("baseScrubToggleBtn");
   scrubBtn.classList.toggle("hidden", !selectedBase.scrubHtml);
-  scrubBtn.textContent = "動画スクラブ版で見る";
-  const thumb = $("baseDetailThumb");
-  thumb.src = c.thumb || "";
-  thumb.alt = c.thumbAlt || "";
-  thumb.style.display = c.thumb ? "" : "none";
-  $("baseDetailTags").innerHTML = (c.tags || []).map(t =>
-    `<span class="bl-tag${t.hot ? " hot" : ""}">${escapeHtml(t.text)}</span>`).join("");
-  $("baseDetailCatch").textContent = c.catch || "";
-  $("baseDetailDesc").textContent = c.desc || "";
-  $("baseDetailMeta").innerHTML = c.metaHtml
-    ? `${c.metaHtml} ／ <b>ページ：</b>${selectedBase.pages.length}ページ`
-    : `<b>ページ：</b>${selectedBase.pages.length}ページ`;
-  document.querySelectorAll("[data-base]").forEach(card => {
-    const on = card.dataset.base === baseId;
-    card.classList.toggle("selected", on);
-    const btn = card.querySelector(".bl-open");
-    if(btn) btn.textContent = on ? "このBaseを開いています ↓" : "このBaseを開く →";
-  });
+  scrubBtn.textContent = baseScrubOn ? "通常版で見る" : "動画スクラブ版で見る";
   $("baseDetailCard").classList.remove("hidden");
   renderBasePageTabs();
   if(!opts || opts.scroll !== false) $("baseDetailCard").scrollIntoView({ behavior: "smooth" });
@@ -1754,11 +2000,6 @@ $("baseDetailBackBtn").onclick = () => {
   baseScrubOn = false;
   $("basePreviewFrame").srcdoc = "";
   $("baseDetailCard").classList.add("hidden");
-  document.querySelectorAll("[data-base]").forEach(card => {
-    card.classList.remove("selected");
-    const btn = card.querySelector(".bl-open");
-    if(btn) btn.textContent = "このBaseを開く →";
-  });
   $("baseFilters").scrollIntoView({ behavior: "smooth" });
 };
 
@@ -1772,13 +2013,20 @@ $("baseAdoptBtn").onclick = () => {
   else confirmWholeAdoption();
 };
 
+// スクラブ版で開いて採用したら、出来るサイトのトップもスクラブ版にする。
+// scrubHtml はエンジン・フレーム・キャプション入りの自己完結したトップページHTML。
+function adoptedBasePages(){
+  return selectedBase.pages.map((p, i) =>
+    (i === 0 && baseScrubOn && selectedBase.scrubHtml) ? { ...p, html: selectedBase.scrubHtml } : p);
+}
+
 function confirmWholeAdoption(){
   const site = sites.find(x => x.id === baseContext.siteId);
   const currentCount = site ? (site.pageCount || 0) : 0;
   $("baseConfirmErr").textContent = "";
   $("baseConfirmText").innerHTML =
     `サイト「<strong>${escapeHtml(site ? site.name : "")}</strong>」の今のページ <strong>${currentCount} 件はすべて消えて</strong>、` +
-    `Base「<strong>${escapeHtml(selectedBase.name)}</strong>」の <strong>${selectedBase.pages.length} ページ</strong>に置き換わります。` +
+    `Base「<strong>${escapeHtml(selectedBase.name)}</strong>」${baseScrubOn && selectedBase.scrubHtml ? "（動画スクラブ版）" : ""}の <strong>${selectedBase.pages.length} ページ</strong>に置き換わります。` +
     `<br>元に戻せません。公開済みのバージョン履歴は残ります。`;
   $("baseConfirmModal").classList.remove("hidden");
 }
@@ -1798,8 +2046,9 @@ $("baseConfirmOkBtn").onclick = async () => {
     const pagesSnap = await getDocs(collection(db, "sites", siteId, "pages"));
     for(const d of pagesSnap.docs) await deleteDoc(d.ref);
     const base = Date.now();
-    for(let i = 0; i < selectedBase.pages.length; i++){
-      const p = selectedBase.pages[i];
+    const adoptPages = adoptedBasePages();
+    for(let i = 0; i < adoptPages.length; i++){
+      const p = adoptPages[i];
       await addDoc(collection(db, "sites", siteId, "pages"), {
         title: p.title, path: p.path, html: p.html,
         createdAt: Timestamp.fromMillis(base + i), updatedAt: serverTimestamp(),
@@ -1817,7 +2066,9 @@ $("baseConfirmOkBtn").onclick = async () => {
 };
 
 function adoptSinglePage(){
-  const page = selectedBase.pages[selectedBasePage];
+  const basePage = selectedBase.pages[selectedBasePage];
+  const page = (selectedBasePage === 0 && baseScrubOn && selectedBase.scrubHtml)
+    ? { ...basePage, html: selectedBase.scrubHtml } : basePage;
   // 新規ページ追加の場合は全ページ上限を見る（既存ページの置き換えは増えない）
   if(!baseContext.pageId){
     const total = sites.reduce((n, s) => n + (s.pageCount || 0), 0);
