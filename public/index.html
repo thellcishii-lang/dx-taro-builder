@@ -4,10 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DX-taro じぶんでサイト作成 — 管理画面</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
   :root{ --navy:#0b1e3a; --navy2:#12294d; --orange:#ff7a1a; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; --header-h:56px; }
   *{ box-sizing:border-box; }
-  body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
+  body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); overflow-x:clip; }
   header{ height:var(--header-h); background:var(--navy); color:#fff; padding:0 20px; display:flex; align-items:center; gap:14px; position:sticky; top:0; z-index:50; }
   header .logo{ font-size:20px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
   header .logo .dot{ color:var(--orange); }
@@ -81,13 +84,120 @@
   h1{ font-size:20px; margin:0 0 4px; }
   h2{ font-size:16px; margin:0 0 10px; }
   .backlink{ color:var(--navy); font-weight:700; cursor:pointer; font-size:14px; }
-  /* コンソール内Base一覧 */
-  .base-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; }
-  .base-card{ text-align:left; background:#fff; color:var(--text); border:1px solid var(--line); border-radius:12px; padding:14px; font-weight:400; }
-  .base-card:hover{ border-color:var(--orange); }
-  .base-card.selected{ border-color:var(--orange); box-shadow:0 0 0 2px rgba(255,122,26,.35); }
-  .base-card .name{ font-size:15px; }
-  .base-pages{ display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  /* コンソール内Base一覧 — 公開Base一覧（dx-taro.com/base/）と同じ見た目・同じ感じで。
+     利用者がサイトで見た印象のまま、コンソールの中でもイメージが湧くようにする。
+     色・余白・動きは公開側のCSSに合わせ、クラス名は bl- 接頭辞で衝突を避ける。 */
+  #baseView{ --bl-bg:#f4f5f7; --bl-surface:#ffffff; --bl-surface2:#eceef1;
+    --bl-ink:#161a21; --bl-ink2:#4c5563; --bl-line:#dde1e7;
+    --bl-accent:#ff6a00; --bl-navy:#0f2740; --bl-shadow:0 10px 30px rgba(15,39,64,.10);
+    width:100vw; margin-left:calc(50% - 50vw); margin-top:-24px; margin-bottom:-64px;
+    background:var(--bl-bg); color:var(--bl-ink); padding-bottom:64px;
+    font-family:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
+    line-height:1.75; -webkit-font-smoothing:antialiased; }
+  #baseView .bl-wrap{ max-width:1120px; margin:0 auto; padding:0 20px; }
+  #baseView .bl-latin{ font-family:"Archivo","Zen Kaku Gothic New",sans-serif; letter-spacing:.08em; }
+  #baseView .bl-head{ background:var(--bl-navy); color:#fff; overflow:hidden; }
+  #baseView .bl-head .bl-wrap{ padding-top:26px; }
+  #baseView .bl-back{ display:inline-block; color:#ffd9b8; font-weight:800; font-size:.92rem; cursor:pointer; margin-bottom:22px; }
+  #baseView .bl-back:hover{ color:#fff; }
+  #baseView .bl-kicker{ font-size:.8rem; font-weight:700; letter-spacing:.22em; color:#ffb27a; margin:0 0 10px; }
+  #baseView .bl-kicker .lg-o{ color:#ff6a00; }
+  #baseView .bl-kicker .lg-dot{ color:#ff6a00; font-weight:900; font-size:1.12em; }
+  #baseView .bl-head h1{ font-size:clamp(2rem,6vw,3.2rem); line-height:1.2; margin:0 0 14px; font-weight:900; }
+  #baseView .bl-head h1 .o{ color:var(--bl-accent); }
+  #baseView .bl-lead{ max-width:44em; color:#d7e0ea; margin:0 0 18px; font-size:1rem; }
+  #baseView .bl-lead strong{ color:#fff; }
+  #baseView .bl-mode{ max-width:44em; margin:0 0 26px; background:rgba(255,106,0,.14);
+    border:1.5px solid rgba(255,178,122,.65); border-radius:12px; padding:12px 16px;
+    color:#ffe8d6; font-weight:700; font-size:.95rem; }
+  #baseView .bl-tape{ background:var(--bl-accent); color:#fff; white-space:nowrap; overflow:hidden;
+    transform:rotate(-1.2deg) scale(1.03); margin:6px -10px 0; box-shadow:0 6px 18px rgba(0,0,0,.25); }
+  #baseView .bl-tape-inner{ display:inline-block; padding:7px 0; font-weight:800; font-size:.85rem;
+    letter-spacing:.14em; animation:bl-tape 30s linear infinite; }
+  @keyframes bl-tape{ from{ transform:translateX(0); } to{ transform:translateX(-50%); } }
+  #baseView .bl-head-space{ height:34px; background:var(--bl-navy); }
+  #baseView .bl-flow{ display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:-8px 0 8px; }
+  #baseView .bl-flow-step{ background:var(--bl-surface); border:1px solid var(--bl-line);
+    border-radius:14px; padding:16px 18px; box-shadow:var(--bl-shadow); }
+  #baseView .bl-flow-step .n{ font-family:"Archivo",sans-serif; font-weight:800; color:var(--bl-accent); font-size:1.3rem; line-height:1; }
+  #baseView .bl-flow-step h3{ margin:6px 0 4px; font-size:1rem; }
+  #baseView .bl-flow-step p{ margin:0; font-size:.88rem; color:var(--bl-ink2); }
+  #baseView .bl-filters{ display:flex; flex-wrap:wrap; gap:8px; margin:30px 0 18px; }
+  #baseView .bl-chip{ display:inline-flex; align-items:center; padding:6px 16px; border-radius:999px;
+    border:1.5px solid var(--bl-line); background:var(--bl-surface); color:var(--bl-ink2);
+    font-weight:700; font-size:.9rem; cursor:pointer; font-family:inherit; }
+  #baseView .bl-chip[aria-pressed="true"]{ background:var(--bl-navy); border-color:var(--bl-navy); color:#fff; }
+  #baseView .bl-count{ color:var(--bl-ink2); font-size:.9rem; margin:0 0 14px; }
+  #baseView .bl-cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); gap:22px; padding-bottom:10px; }
+  #baseView .bl-card{ background:var(--bl-surface); border:1px solid var(--bl-line); border-radius:18px;
+    overflow:hidden; box-shadow:var(--bl-shadow); display:flex; flex-direction:column;
+    transition:transform .25s ease, box-shadow .25s ease; cursor:pointer; text-align:left; }
+  #baseView .bl-card:hover{ transform:translateY(-4px); }
+  #baseView .bl-card.selected{ border-color:var(--bl-accent); box-shadow:0 0 0 3px rgba(255,106,0,.45), var(--bl-shadow); }
+  #baseView .bl-thumb{ position:relative; aspect-ratio:16/9; overflow:hidden; background:var(--bl-surface2); }
+  #baseView .bl-thumb img{ width:100%; height:100%; object-fit:cover; display:block; animation:bl-drift 9s ease-in-out infinite; }
+  #baseView .bl-card:nth-child(2n) .bl-thumb img{ animation-delay:-3s; }
+  #baseView .bl-card:nth-child(3n) .bl-thumb img{ animation-delay:-6s; }
+  @keyframes bl-drift{ 0%,100%{ transform:scale(1) translateY(0); } 50%{ transform:scale(1.06) translateY(-4px); } }
+  #baseView .bl-no{ position:absolute; top:12px; left:12px; background:rgba(10,16,24,.78); color:#fff;
+    font-family:"Archivo",sans-serif; font-weight:800; font-size:.78rem; letter-spacing:.12em;
+    padding:4px 10px; border-radius:6px; }
+  #baseView .bl-body{ padding:18px 20px 20px; display:flex; flex-direction:column; gap:8px; flex:1; }
+  #baseView .bl-tags{ display:flex; flex-wrap:wrap; gap:6px; }
+  #baseView .bl-tag{ font-size:.74rem; font-weight:700; padding:2px 9px; border-radius:999px;
+    background:var(--bl-surface2); color:var(--bl-ink2); }
+  #baseView .bl-tag.hot{ background:#ffe8d6; color:#b34d00; }
+  #baseView .bl-card h2{ font-size:1.3rem; margin:2px 0 0; line-height:1.35; }
+  #baseView .bl-catch{ font-weight:700; margin:0; }
+  #baseView .bl-desc{ color:var(--bl-ink2); font-size:.9rem; margin:0; flex:1; }
+  #baseView .bl-meta{ font-size:.82rem; color:var(--bl-ink2); border-top:1px dashed var(--bl-line); padding-top:10px; margin:0; }
+  #baseView .bl-meta b{ color:var(--bl-ink); }
+  #baseView .bl-open{ display:flex; align-items:center; justify-content:center; gap:8px; margin-top:6px;
+    background:var(--bl-accent); color:#fff; font-weight:800; border:none; border-radius:10px;
+    padding:10px 14px; font-size:.98rem; font-family:inherit; cursor:pointer; width:100%; }
+  #baseView .bl-open:hover{ filter:brightness(1.07); }
+  #baseView .bl-card.selected .bl-open{ background:var(--bl-navy); }
+  /* 公開側「お問い合わせ」ボタンの位置・見た目。コンソールでは「このサイトで作る」 */
+  #baseView .bl-make{ display:flex; align-items:center; justify-content:center; gap:8px; margin-top:2px;
+    background:transparent; border:1.5px solid var(--bl-accent); color:#b34d00; font-weight:800;
+    border-radius:10px; padding:10px 14px; font-size:.98rem; font-family:inherit; cursor:pointer; width:100%; }
+  #baseView .bl-make:hover{ background:#fff4ec; }
+  /* Base詳細（ページ一覧＋プレビュー）もサイトと同じトーンで */
+  #baseView .bl-detail{ background:var(--bl-surface); border:1px solid var(--bl-line); border-radius:18px;
+    box-shadow:var(--bl-shadow); overflow:hidden; margin-top:28px; }
+  #baseView .bl-detail-head{ display:grid; grid-template-columns:minmax(0,380px) 1fr; }
+  #baseView .bl-detail-thumb{ position:relative; min-height:220px; background:var(--bl-surface2); }
+  #baseView .bl-detail-thumb img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  #baseView .bl-detail-body{ padding:22px 24px; display:flex; flex-direction:column; gap:8px; }
+  #baseView .bl-detail-body h2{ font-size:1.6rem; margin:2px 0 0; line-height:1.35; }
+  #baseView .bl-genre{ font-family:"Archivo",sans-serif; font-weight:800; font-size:.78rem;
+    letter-spacing:.14em; color:var(--bl-accent); }
+  #baseView .bl-adopt{ display:flex; align-items:center; justify-content:center; gap:8px; margin-top:auto;
+    background:var(--bl-accent); color:#fff; font-weight:800; border:none; border-radius:10px;
+    padding:13px 18px; font-size:1.05rem; font-family:inherit; cursor:pointer; }
+  #baseView .bl-adopt:hover{ filter:brightness(1.07); }
+  #baseView .bl-adopt-note{ font-size:.82rem; color:var(--bl-ink2); margin:0; text-align:center; }
+  #baseView .bl-pages{ display:flex; gap:8px; flex-wrap:wrap; padding:16px 20px 4px; }
+  #baseView .bl-page-tab{ padding:6px 14px; border-radius:999px; border:1.5px solid var(--bl-line);
+    background:var(--bl-surface); color:var(--bl-ink2); font-weight:700; font-size:.88rem;
+    font-family:inherit; cursor:pointer; }
+  #baseView .bl-page-tab .path{ font-weight:500; font-size:.78rem; opacity:.75; margin-left:4px; }
+  #baseView .bl-page-tab.selected{ background:var(--bl-navy); border-color:var(--bl-navy); color:#fff; }
+  #baseView .bl-preview-wrap{ padding:14px 20px 20px; }
+  #baseView iframe.bl-preview{ width:100%; height:640px; border:1px solid var(--bl-line);
+    border-radius:12px; background:#fff; display:block; }
+  @media (max-width:700px){
+    #baseView .bl-flow{ grid-template-columns:1fr; }
+    #baseView .bl-cards{ grid-template-columns:1fr; }
+    #baseView .bl-detail-head{ grid-template-columns:1fr; }
+    #baseView .bl-detail-thumb{ min-height:0; aspect-ratio:16/9; }
+    #baseView iframe.bl-preview{ height:520px; }
+    #baseView .bl-wrap{ padding:0 16px; }
+  }
+  @media (prefers-reduced-motion: reduce){
+    #baseView .bl-tape-inner, #baseView .bl-thumb img{ animation:none !important; }
+    #baseView .bl-card{ transition:none; }
+  }
   .modal-overlay{ position:fixed; inset:0; z-index:80; background:rgba(11,30,58,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
   .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
   .modal-box h2{ font-size:18px; }
@@ -217,25 +327,76 @@
     </div>
   </section>
 
-  <!-- コンソール内Base一覧（公開Base一覧とは別。ここでだけ採用できる） -->
+  <!-- コンソール内Base一覧（公開Base一覧とは別。ここでだけ採用できる。
+       見た目は公開Base一覧 dx-taro.com/base/ と同じにして、イメージが湧くようにする） -->
   <section id="baseView" class="hidden">
-    <span class="backlink" id="baseBackBtn">← 戻る</span>
-    <div class="card" style="margin-top:12px">
-      <h1>Base一覧</h1>
-      <p class="muted" id="baseModeText"></p>
-      <div class="err" id="baseErr"></div>
-      <div class="base-grid" id="baseGrid" style="margin-top:14px"></div>
-    </div>
-    <div class="card hidden" id="baseDetailCard">
-      <div class="row">
-        <div class="grow">
-          <h2 id="baseDetailName" style="margin:0"></h2>
-          <div class="muted" id="baseDetailGenre"></div>
-        </div>
-        <button class="orange" id="baseAdoptBtn">このサイトで作り始める</button>
+    <div class="bl-head">
+      <div class="bl-wrap">
+        <span class="bl-back" id="baseBackBtn">← 戻る</span>
+        <p class="bl-kicker bl-latin">DX<span class="lg-o">-</span>taro<span class="lg-dot">.</span> — SITE BASE LIBRARY</p>
+        <h1>Base<span class="o">一覧</span>｜見本サイトの書庫</h1>
+        <p class="bl-lead">
+          ここにあるのは、実際に作ってきた<strong>見本サイト（Base）</strong>です。フェスから美容室、エステ、カフェ、会社、サービス紹介、マルシェ、クリニック、旅館・料亭、レストラン、居酒屋、そしてデイサービス・老人ホーム・グループホームといった介護、運送会社、歯科医院、スーパー、道の駅、不動産、中古車、板金塗装、チューニング、自転車、八百屋、ラーメン、寿司、蕎麦、カレーまで、かなりの幅が揃いました。
+          カードを開くと、<strong>そのBaseのページがそのまま開きます</strong>。まずは、どんなサイトが作れるのか、目で見て確かめてみてください。
+        </p>
+        <p class="bl-mode" id="baseModeText"></p>
       </div>
-      <div class="base-pages" id="basePageTabs"></div>
-      <iframe class="preview" id="basePreviewFrame" title="Baseプレビュー" sandbox=""></iframe>
+      <div class="bl-tape" aria-hidden="true"><span class="bl-tape-inner bl-latin">FESTIVAL ✕ HAIR SALON ✕ ESTHETIC ✕ CAFÉ ✕ COMPANY ✕ SERVICE LP ✕ MARCHÉ ✕ CLINIC ✕ RYOKAN ✕ RYOTEI ✕ FRENCH ✕ DINER ✕ ITALIAN ✕ IZAKAYA ✕ OSTERIA ✕ DAY SERVICE ✕ CARE HOME ✕ LOGISTICS ✕ GROUP HOME ✕ DENTAL ✕ SUPERMARKET ✕ ROADSIDE ✕ REAL ESTATE ✕ USED CAR ✕ BODY REPAIR ✕ TUNING ✕ BICYCLE ✕ GREENGROCER ✕ RAMEN ✕ SUSHI ✕ SOBA ✕ CURRY ✕ FESTIVAL ✕ HAIR SALON ✕ ESTHETIC ✕ CAFÉ ✕ COMPANY ✕ SERVICE LP ✕ MARCHÉ ✕ CLINIC ✕ RYOKAN ✕ RYOTEI ✕ FRENCH ✕ DINER ✕ ITALIAN ✕ IZAKAYA ✕ OSTERIA ✕ DAY SERVICE ✕ CARE HOME ✕ LOGISTICS ✕ GROUP HOME ✕ DENTAL ✕ SUPERMARKET ✕ ROADSIDE ✕ REAL ESTATE ✕ USED CAR ✕ BODY REPAIR ✕ TUNING ✕ BICYCLE ✕ GREENGROCER ✕ RAMEN ✕ SUSHI ✕ SOBA ✕ CURRY ✕ </span></div>
+      <div class="bl-head-space"></div>
+    </div>
+
+    <div class="bl-wrap">
+      <div class="bl-flow" aria-label="使い方の流れ">
+        <div class="bl-flow-step">
+          <div class="n bl-latin">01</div>
+          <h3>話す</h3>
+          <p>どんな業種で、どんなサイトにしたいかをAIと話します。内容からでも、デザインからでも、どちらからでも大丈夫です。</p>
+        </div>
+        <div class="bl-flow-step">
+          <div class="n bl-latin">02</div>
+          <h3>イメージを固める</h3>
+          <p>近いBaseを見ながら、組み合わせたり手直ししたりして全体像を作ります。言葉では伝えるのが難しい位置は、共有プレビューでそのまま指させます。</p>
+        </div>
+        <div class="bl-flow-step">
+          <div class="n bl-latin">03</div>
+          <h3>材料を渡して公開</h3>
+          <p>画像・動画・資料はAIに渡します。今のサイトがあれば、AIが読みに行きます。材料が揃えば、そのまま公開まで進められます。</p>
+        </div>
+      </div>
+
+      <nav class="bl-filters" aria-label="Baseの絞り込み" id="baseFilters">
+        <button type="button" class="bl-chip" data-base-filter="all" aria-pressed="true">すべて</button>
+        <button type="button" class="bl-chip" data-base-filter="shop" aria-pressed="false">お店・サロン</button>
+        <button type="button" class="bl-chip" data-base-filter="event" aria-pressed="false">イベント</button>
+        <button type="button" class="bl-chip" data-base-filter="company" aria-pressed="false">企業</button>
+        <button type="button" class="bl-chip" data-base-filter="service" aria-pressed="false">サービス・LP</button>
+      </nav>
+      <p class="bl-count" id="baseCountNote">Base 32件</p>
+      <div class="err" id="baseErr"></div>
+      <div class="bl-cards" id="baseGrid"></div>
+
+      <div class="bl-detail hidden" id="baseDetailCard">
+        <div class="bl-detail-head">
+          <div class="bl-detail-thumb">
+            <img id="baseDetailThumb" alt="">
+            <span class="bl-no" id="baseDetailNo"></span>
+          </div>
+          <div class="bl-detail-body">
+            <div class="bl-genre" id="baseDetailGenre"></div>
+            <div class="bl-tags" id="baseDetailTags"></div>
+            <h2 id="baseDetailName"></h2>
+            <p class="bl-catch" id="baseDetailCatch"></p>
+            <p class="bl-desc" id="baseDetailDesc"></p>
+            <p class="bl-meta" id="baseDetailMeta"></p>
+            <button class="bl-adopt" id="baseAdoptBtn">このサイトで作り始める</button>
+            <p class="bl-adopt-note" id="baseAdoptNote"></p>
+          </div>
+        </div>
+        <div class="bl-pages" id="basePageTabs"></div>
+        <div class="bl-preview-wrap">
+          <iframe class="bl-preview" id="basePreviewFrame" title="Baseプレビュー" sandbox=""></iframe>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -1398,6 +1559,63 @@ async function fetchBasesIndex(){
   return basesIndex;
 }
 
+let baseFilter = "all";
+
+// 公開Base一覧のカードと同じ見た目で描く（写真・タグ・キャッチ・説明は
+// tools/build-bases.py が公開側から取り込んだ実データ）
+function baseCardHtml(b){
+  const c = b.card || {};
+  const tags = (c.tags || []).map(t =>
+    `<span class="bl-tag${t.hot ? " hot" : ""}">${escapeHtml(t.text)}</span>`).join("");
+  const meta = c.metaHtml
+    ? `${c.metaHtml} ／ <b>ページ：</b>${b.pages.length}ページ`
+    : `<b>ページ：</b>${b.pages.length}ページ`;
+  return `
+    <article class="bl-card" data-base="${b.id}" data-cat="${escapeHtml(c.cat || "")}">
+      <div class="bl-thumb">
+        ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" alt="${escapeHtml(c.thumbAlt || "")}" loading="lazy">` : ""}
+        <span class="bl-no">${escapeHtml(c.no || b.genre || "")}</span>
+      </div>
+      <div class="bl-body">
+        <div class="bl-tags">${tags}</div>
+        <h2>${escapeHtml(b.name)}</h2>
+        ${c.catch ? `<p class="bl-catch">${escapeHtml(c.catch)}</p>` : ""}
+        ${c.desc ? `<p class="bl-desc">${escapeHtml(c.desc)}</p>` : ""}
+        <p class="bl-meta">${meta}</p>
+        <button type="button" class="bl-open">このBaseを開く →</button>
+        <button type="button" class="bl-make" data-make="${b.id}">${baseContext && baseContext.mode === "single" ? "このページで作成する" : "このサイトで作る"} →</button>
+      </div>
+    </article>`;
+}
+
+function renderBaseCards(bases){
+  const shown = bases.filter(b => baseFilter === "all" || (b.card && b.card.cat === baseFilter));
+  $("baseCountNote").textContent = baseFilter === "all"
+    ? `Base ${bases.length}件 — カードを開くと、そのBaseのページをそのまま見られます`
+    : `Base ${shown.length}件（全${bases.length}件中） — カードを開くと、そのBaseのページをそのまま見られます`;
+  $("baseGrid").innerHTML = shown.map(baseCardHtml).join("");
+  document.querySelectorAll("[data-base]").forEach(card => {
+    card.classList.toggle("selected", !!selectedBase && card.dataset.base === selectedBase.id);
+    card.onclick = () => selectBase(card.dataset.base);
+  });
+  // 「このサイトで作る」: 全体採用の確認へ直接入る。
+  // 1ページ採用モードでは、ページを見てから選べるよう詳細を開く（採用は詳細のボタン）。
+  document.querySelectorAll("[data-make]").forEach(btn => btn.onclick = async ev => {
+    ev.stopPropagation();
+    await selectBase(btn.dataset.make,
+      baseContext && baseContext.mode === "whole" ? { scroll: false } : undefined);
+    if(!selectedBase || selectedBase.id !== btn.dataset.make) return;
+    if(baseContext && baseContext.mode === "whole") confirmWholeAdoption();
+  });
+}
+
+document.querySelectorAll("[data-base-filter]").forEach(chip => chip.onclick = async () => {
+  baseFilter = chip.dataset.baseFilter;
+  document.querySelectorAll("[data-base-filter]").forEach(c =>
+    c.setAttribute("aria-pressed", String(c === chip)));
+  try{ renderBaseCards(await fetchBasesIndex()); }catch(e){ $("baseErr").textContent = e.message; }
+});
+
 async function openBaseList(context){
   baseContext = context;
   selectedBase = null;
@@ -1409,17 +1627,18 @@ async function openBaseList(context){
     ? `「${site ? site.name : ""}」に、選んだBaseの全ページを反映します。今のページはすべて置き換わります（消したくない場合は、サイトを開いてページ編集から1ページずつ選んでください）。`
     : "見ているページだけを、編集中のページに反映します。他のページは変わりません。";
   $("baseAdoptBtn").textContent = context.mode === "whole" ? "このサイトで作り始める" : "このページで作成する";
+  $("baseAdoptNote").textContent = context.mode === "whole"
+    ? "このBaseの全ページが反映されます。今のページはすべて置き換わります（確認が出ます）。"
+    : "見ているページだけが、編集中のページに反映されます。他のページは変わりません。";
+  baseFilter = "all";
+  document.querySelectorAll("[data-base-filter]").forEach(c =>
+    c.setAttribute("aria-pressed", String(c.dataset.baseFilter === "all")));
   show("baseView");
+  window.scrollTo(0, 0);
   try{
     await loadSites(); // ページ上限チェック用に最新のページ数を取る
     const bases = await fetchBasesIndex();
-    $("baseGrid").innerHTML = bases.map(b => `
-      <button class="base-card" data-base="${b.id}">
-        <div class="name">${escapeHtml(b.name)}</div>
-        <div class="muted">${escapeHtml(b.genre || "")}</div>
-        <div class="muted">${b.pages.length} ページ</div>
-      </button>`).join("");
-    document.querySelectorAll("[data-base]").forEach(btn => btn.onclick = () => selectBase(btn.dataset.base));
+    renderBaseCards(bases);
   }catch(e){ $("baseErr").textContent = e.message; }
 }
 
@@ -1432,25 +1651,43 @@ $("baseForPageBtn").onclick = () => {
   openBaseList({ mode: "single", siteId: currentSite.id, pageId: editingPageId });
 };
 
-async function selectBase(baseId){
+async function selectBase(baseId, opts){
   $("baseErr").textContent = "";
-  document.querySelectorAll("[data-base]").forEach(b => b.classList.toggle("selected", b.dataset.base === baseId));
   try{
     const res = await fetch(`bases/${baseId}.json`);
     if(!res.ok) throw new Error("Baseを読み込めませんでした");
     selectedBase = await res.json();
   }catch(e){ $("baseErr").textContent = e.message; return; }
   selectedBasePage = 0;
+  const c = selectedBase.card || {};
   $("baseDetailName").textContent = selectedBase.name;
   $("baseDetailGenre").textContent = `${selectedBase.genre || ""} ・ ${selectedBase.pages.length} ページ`;
+  $("baseDetailNo").textContent = c.no || "";
+  const thumb = $("baseDetailThumb");
+  thumb.src = c.thumb || "";
+  thumb.alt = c.thumbAlt || "";
+  thumb.style.display = c.thumb ? "" : "none";
+  $("baseDetailTags").innerHTML = (c.tags || []).map(t =>
+    `<span class="bl-tag${t.hot ? " hot" : ""}">${escapeHtml(t.text)}</span>`).join("");
+  $("baseDetailCatch").textContent = c.catch || "";
+  $("baseDetailDesc").textContent = c.desc || "";
+  $("baseDetailMeta").innerHTML = c.metaHtml
+    ? `${c.metaHtml} ／ <b>ページ：</b>${selectedBase.pages.length}ページ`
+    : `<b>ページ：</b>${selectedBase.pages.length}ページ`;
+  document.querySelectorAll("[data-base]").forEach(card => {
+    const on = card.dataset.base === baseId;
+    card.classList.toggle("selected", on);
+    const btn = card.querySelector(".bl-open");
+    if(btn) btn.textContent = on ? "このBaseを開いています ↓" : "このBaseを開く →";
+  });
   $("baseDetailCard").classList.remove("hidden");
   renderBasePageTabs();
-  $("baseDetailCard").scrollIntoView({ behavior: "smooth" });
+  if(!opts || opts.scroll !== false) $("baseDetailCard").scrollIntoView({ behavior: "smooth" });
 }
 
 function renderBasePageTabs(){
   $("basePageTabs").innerHTML = selectedBase.pages.map((p, i) =>
-    `<button class="small ghost pv-btn${i === selectedBasePage ? " selected" : ""}" data-base-page="${i}">${escapeHtml(p.title)} <span class="muted">${escapeHtml(p.path)}</span></button>`).join("");
+    `<button type="button" class="bl-page-tab${i === selectedBasePage ? " selected" : ""}" data-base-page="${i}">${escapeHtml(p.title)}<span class="path">${escapeHtml(p.path)}</span></button>`).join("");
   document.querySelectorAll("[data-base-page]").forEach(b => b.onclick = () => {
     selectedBasePage = Number(b.dataset.basePage);
     renderBasePageTabs();

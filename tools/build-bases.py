@@ -9,7 +9,8 @@ Chromiumで描画してから各ページのHTMLを取り出し、そのペー�
 CSSだけを抜き出して自己完結した1ページHTMLにする。
 
 出力:
-  public/bases/index.json   … 一覧用メタデータ（名前・ジャンル・ページ一覧）
+  public/bases/index.json   … 一覧用メタデータ（名前・ジャンル・ページ一覧＋
+                             公開Base一覧のカード情報: 写真・タグ・キャッチ・説明）
   public/bases/<id>.json    … そのBaseの全ページ（path/title/html）
 
 使い方:
@@ -131,6 +132,30 @@ EXTRACT_JS = r"""
   const fontLink = document.querySelector('link[href*="fonts.googleapis.com/css2"]');
   const fontHref = fontLink ? fontLink.getAttribute("href") : "";
 
+
+  // ---- 公開Base一覧のカード情報（写真・タグ・キャッチ・説明・カテゴリ） ----
+  // コンソール内Base一覧を公開サイトと同じ見た目にするための素材。
+  const cardById = {};
+  document.querySelectorAll("#view-index .cards .card").forEach(card => {
+    const link = card.querySelector('a.open-btn[href^="#/base/"]');
+    const m = link && (link.getAttribute("href") || "").match(/^#\/base\/([\w-]+)/);
+    if (!m) return;
+    const img = card.querySelector(".thumb img");
+    const src = img ? (img.getAttribute("src") || "") : "";
+    cardById[m[1]] = {
+      cat: card.dataset.cat || "",
+      no: (card.querySelector(".thumb .no")?.textContent || "").trim(),
+      thumb: src.startsWith("assets/") ? ASSET_BASE + src : src,
+      thumbAlt: img ? (img.getAttribute("alt") || "") : "",
+      tags: [...card.querySelectorAll(".tags .tag")].map(t => ({
+        text: t.textContent.trim(), hot: t.classList.contains("hot"),
+      })),
+      catch: (card.querySelector(".catch")?.textContent || "").trim(),
+      desc: (card.querySelector(".desc")?.textContent || "").trim(),
+      metaHtml: (card.querySelector(".meta")?.innerHTML || "").trim(),
+    };
+  });
+
   const bases = [];
   for (const sec of document.querySelectorAll("section.base-view")) {
     const baseId = sec.id.replace(/^view-/, "");
@@ -247,7 +272,7 @@ EXTRACT_JS = r"""
       return { key: p.key, path: keyToPath[p.key], title, html };
     });
 
-    bases.push({ id: baseId, name, genre, pages });
+    bases.push({ id: baseId, name, genre, card: cardById[baseId] || null, pages });
   }
   return bases;
 }
@@ -272,6 +297,7 @@ def main():
             "id": base["id"],
             "name": base["name"],
             "genre": base["genre"],
+            "card": base.get("card"),
             "pages": [
                 {"path": p["path"], "title": p["title"], "html": p["html"]}
                 for p in base["pages"]
@@ -286,6 +312,7 @@ def main():
             "id": base["id"],
             "name": base["name"],
             "genre": base["genre"],
+            "card": base.get("card"),
             "pages": [{"path": p["path"], "title": p["title"]} for p in base["pages"]],
         })
         print(f"{base['id']:12s} {base['name']}  {len(base['pages'])} pages  {size/1024:.0f} KB  "
