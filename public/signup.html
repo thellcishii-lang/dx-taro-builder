@@ -24,6 +24,8 @@
   .plan{ display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:8px; cursor:pointer; }
   .plan input{ margin-top:3px; }
   .plan .pname{ font-weight:800; }
+  .plan.disabled{ opacity:.55; cursor:not-allowed; background:#f7f9fc; }
+  .badge-soon{ display:inline-block; background:var(--orange); color:#fff; font-size:11px; font-weight:800; border-radius:999px; padding:2px 8px; margin-left:8px; vertical-align:2px; }
   .notice{ background:#fff7e8; border:1px solid #f2d5a0; border-radius:8px; padding:10px 12px; font-size:13px; margin-top:16px; }
   .hidden{ display:none !important; }
 </style>
@@ -75,8 +77,8 @@
 
 <script>
   // プラン一覧はサーバー（GET /billing/plans）から取得して描画する。
-  // 返ってくるのは決済設定（Stripe price ID）が済んだプランだけなので、
-  // 未設定のプランは表示されず、設定すれば自動で現れる。
+  // 決済設定（Stripe price ID）が済んだプランと、近日リリースのプランが返る。
+  // 近日リリース（comingSoon）のプランは表示だけして選択できない。
   const planList = document.getElementById("planList");
   const submitBtn = document.getElementById("submitBtn");
   submitBtn.disabled = true;
@@ -93,16 +95,17 @@
         planList.innerHTML = '<p class="err">現在お申し込みを受け付けているプランがありません。</p>';
         return;
       }
+      const firstSelectable = plans.findIndex((p) => !p.comingSoon);
       planList.innerHTML = plans.map((p, i) => `
-        <label class="plan">
-          <input type="radio" name="plan" value="${p.id}" ${i === 0 ? "checked" : ""}>
+        <label class="plan${p.comingSoon ? " disabled" : ""}">
+          <input type="radio" name="plan" value="${p.id}" ${i === firstSelectable ? "checked" : ""} ${p.comingSoon ? "disabled" : ""}>
           <span>
-            <span class="pname">${p.name}</span><br>
+            <span class="pname">${p.name}</span>${p.comingSoon ? '<span class="badge-soon">近日リリース</span>' : ""}<br>
             <span class="muted">${p.description}</span><br>
             <span class="muted">${p.priceLabel}・初期費用0円・最低契約期間はありません</span>
           </span>
         </label>`).join("");
-      submitBtn.disabled = false;
+      submitBtn.disabled = firstSelectable < 0;
     })
     .catch(() => {
       planList.innerHTML = '<p class="err">プランの読み込みに失敗しました。ページを再読み込みしてください。</p>';

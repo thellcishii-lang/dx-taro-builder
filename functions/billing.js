@@ -55,8 +55,8 @@ function validateSignup(body) {
   return { data, errors };
 }
 
-// GET /billing/plans — 申し込み画面に出せるプラン（決済設定済み）だけを返す。
-// price ID 未設定のプランは含まれない。設定すれば自動で含まれる。
+// GET /billing/plans — 申し込み画面に出すプランを返す。
+// 決済設定済みのプランと、近日リリースのプラン（comingSoon: true、選択不可）。
 async function handlePlans(req, res) {
   return res.status(200).send(JSON.stringify({ plans: plans.availablePlans() }));
 }
@@ -65,6 +65,12 @@ async function handleSignup(req, res) {
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
   const { data, errors } = validateSignup(req.body || {});
   if (errors.length) return send(422, { error: "validation", messages: errors });
+
+  // 近日リリースのプランは受け付けない（price ID が設定されていても不可）
+  if (plans.isComingSoon(data.plan)) {
+    const plan = plans.getPlan(data.plan);
+    return send(422, { error: "plan_coming_soon", messages: [`${plan.name}は近日リリースのため、現在お申し込みを受け付けておりません。`] });
+  }
 
   // 決済設定が済んでいないプランは受け付けない（申し込み画面にも出していない）
   if (!plans.checkoutConfigured(data.plan)) {

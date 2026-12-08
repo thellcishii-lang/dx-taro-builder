@@ -1,7 +1,10 @@
 // プラン定義と課金まわりの設定。
-// 金額（Stripe price ID）は未決定のため、すべて環境変数から読む。
+// 金額（Stripe price ID）は環境変数から読む。
 // price ID が未設定のプランは申し込み画面に出さず、申し込みも受け付けない。
 // price ID を設定すれば、そのプランは自動で申し込み画面に現れる。
+// ただし comingSoon: true のプラン（ECプラン。販売サイトの枠が未実装）は、
+// price ID が設定されていても申し込み画面では「近日リリース」で選択不可とし、
+// サーバー側でも申し込みを受け付けない。公開時は comingSoon を外すだけでよい。
 //
 // 環境変数（functions/.env に書く。秘密ではないが .env はコミットしない）:
 //   STRIPE_PRICE_ID_STANDARD  通常プランの price ID (price_...)
@@ -26,11 +29,18 @@ const PLANS = {
     priceEnv: "STRIPE_PRICE_ID_EC",
     priceLabelEnv: "PLAN_PRICE_LABEL_EC",
     defaultPriceLabel: "料金は正式リリース時に確定します",
+    comingSoon: true,
   },
 };
 
 function getPlan(planId) {
   return PLANS[planId] || null;
+}
+
+// 近日リリース（まだ申し込めない）プランか
+function isComingSoon(planId) {
+  const plan = getPlan(planId);
+  return !!(plan && plan.comingSoon);
 }
 
 function priceId(planId) {
@@ -57,21 +67,24 @@ function stripeSecretKey() {
   return process.env.STRIPE_SECRET_KEY || null;
 }
 
-// そのプランで Stripe Checkout を作れる状態か
+// そのプランで Stripe Checkout を作れる状態か。
+// 近日リリースのプランは price ID があっても不可（申し込みも受け付けない）。
 function checkoutConfigured(planId) {
-  return !!(stripeSecretKey() && priceId(planId));
+  return !isComingSoon(planId) && !!(stripeSecretKey() && priceId(planId));
 }
 
-// 申し込み画面に出せるプランの一覧（決済設定が済んでいるものだけ）。
-// 申し込みページはこの一覧だけを描画するので、未設定プランは表示されない。
+// 申し込み画面に出すプランの一覧。
+// 決済設定が済んだプランと、近日リリースのプラン（選択不可で表示）を返す。
+// price ID 未設定の通常プランは表示されない。
 function availablePlans() {
   return Object.values(PLANS)
-    .filter((plan) => checkoutConfigured(plan.id))
+    .filter((plan) => checkoutConfigured(plan.id) || plan.comingSoon)
     .map((plan) => ({
       id: plan.id,
       name: plan.name,
       description: plan.description,
       priceLabel: priceLabel(plan.id),
+      comingSoon: !!plan.comingSoon,
     }));
 }
 
@@ -79,4 +92,4 @@ function publicBaseUrl() {
   return (process.env.PUBLIC_BASE_URL || "https://dx-taro.web.app").replace(/\/+$/, "");
 }
 
-module.exports = { PLANS, getPlan, priceId, priceLabel, planIdForPrice, stripeSecretKey, checkoutConfigured, availablePlans, publicBaseUrl };
+module.exports = { PLANS, getPlan, isComingSoon, priceId, priceLabel, planIdForPrice, stripeSecretKey, checkoutConfigured, availablePlans, publicBaseUrl };
