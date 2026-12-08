@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""公開Base一覧（dx-taro-repo/base/index.html）から、コンソール内Base一覧用の
+データを生成する。
+
+各Baseは単一HTML内の <section class="base-view theme-*"> に埋め込まれ、
+ページは .gpage[data-gpage]（エステは .esx-page、道の駅/不動産は
+*-gpage）として持たれている。JSで描画されるBaseもあるため、実際に
+Chromiumで描画してから各ページのHTMLを取り出し、そのページに必要な
+CSSだけを抜き出して自己完結した1ページHTMLにする。
+
+出力:
+  public/bases/index.json   … 一覧用メタデータ（名前・ジャンル・ページ一覧）
+  public/bases/<id>.json    … そのBaseの全ページ（path/title/html）
+
+使い方:
+  ~/workspace/.tools/pw-venv/bin/python tools/build-bases.py [base/index.html のパス]
+"""
+import json
+import os
+import sys
+
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_SRC = os.path.expanduser("~/workspace/dx-taro-repo/base/index.html")
+OUT_DIR = os.path.join(HERE, "..", "public", "bases")
+CHROME = os.path.expanduser("~/workspace/.tools/chrome-linux64/chrome")
+
+EXTRACT_JS = r"""
+() => {
+  const ASSET_BASE = "https://dx-taro.com/base/";
+  const own = (sec, sel) =>
+    [...sec.querySelectorAll(sel)].filter(e => e.closest("section.base-view") === sec);
+
+  // ---- CSS抽出: ページ断片に現れるクラス/IDに関係するルールだけ残す ----
+  const allRules = [];
+  for (const sh of document.styleSheets) {
+    try { for (const r of sh.cssRules) allRules.push(r); } catch (e) {}
+  }
+  function selectorKeep(sel, classes, ids, themeClass) {
+    const cls = [...sel.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(m => m[1]);
+    // 他のBaseのテーマ配下のルールは混ぜない（同名クラスの上書き事故防止）
+    if (cls.some(c => c.startsWith("theme-") && c !== themeClass)) return false;
+    const idRefs = [...sel.matchAll(/#([\w-]+)/g)].map(m => m[1]);
+    if (idRefs.length && !idRefs.some(i => ids.has(i))) return false;
+    if (!cls.length) return true; // 要素・:root・属性セレクタ等
+    return cls.some(c => classes.has(c));
+  }
+  function extractCss(fragmentEl, themeClass, extraClasses, extraIds) {
+    const classes = new Set(["base-view", themeClass, ...(extraClasses || [])]);
+    const ids = new Set(extraIds || []);
+    fragmentEl.querySelectorAll("*").forEach(el => {
+      (el.className && typeof el.className === "string" ? el.className.split(/\s+/) : [])
+        .forEach(c => c && classes.add(c));
+      if (el.id) ids.add(el.id);
+    });
+    function walk(rules) {
+      let out = "";
+      for (const r of rules) {
+        if (r.type === 1) { // style
+          const sels = r.selectorText.split(",").map(s => s.trim()).filter(Boolean);
+          const kept = sels.filter(s => selectorKeep(s, classes, ids, themeClass));
+          if (kept.length) out += kept.join(",") + "{" + r.style.cssText + "}\n";
+        } else if (r.cssRules && (r.type === 4 || r.type === 12)) { // media / supports
+          const inner = walk(r.cssRules);
+          if (inner) out += "@" + (r.type === 4 ? "media " + r.conditionText : "supports " + r.conditionText) + "{" + inner + "}\n";
+        } else if (r.type === 7 || r.type === 5) { // keyframes / font-face
+          out += r.cssText + "\n";
+        }
+      }
+      return out;
+    }
+    return walk(allRules);
+  }
+
+  const KEY_LABELS = {
+    top: "トップ", contract: "契約・ご利用案内", applications: "申し込み一覧",
+    terms: "利用規約", privacy: "プライバシーポリシー", tokushoho: "特定商取引法に基づく表記",
+    products: "製品ページ", courses: "コース詳細", price: "料金案内", flow: "施術の流れ",
+    faq: "よくある質問", reserve: "体験予約", access: "アクセス",
+    facilities: "施設案内", market: "直売所", food: "お食事", goods: "特産品・お土産",
+    events: "イベント・体験", news: "お知らせ", contact: "お問い合わせ",
+    rent: "賃貸物件", buy: "売買物件", detail: "物件詳細", sell: "売却の相談",
+    voices: "お客様の声", company: "会社概要",
+  };
+
+  function cleanClone(el) {
+    const c = el.cloneNode(true);
+    c.querySelectorAll("script, .backbar, .base-cta").forEach(n => n.remove());
+    c.querySelectorAll("[class*='scrub']").forEach(n => {
+      // スクラブ（書庫側の演出）はサイトのページではないので外す。
+      // ただし scrub-hero 等を内包するだけの要素は残す判定が難しいため、
+      // クラス名が scrub / *-scrub / *-scrub-wrap / *-scrub-hero のものだけ外す。
+      if (/(^|\s)(scrub|[\w-]+-scrub(-wrap|-hero)?)(\s|$)/.test(n.className)) n.remove();
+    });
+    return c;
+  }
+
+  function rewriteLinks(root, baseId, keyToPath) {
+    root.querySelectorAll("a[href]").forEach(a => {
+      const href = a.getAttribute("href") || "";
+      const m = href.match(/^#\/base\/([\w-]+)(?:\/([\w-]+))?/);
+      if (m) {
+        if (m[1] === baseId || m[1] === baseId + "-scrub") {
+          const key = m[2] || "top";
+          a.setAttribute("href", keyToPath[key] || "/");
+        } else {
+          a.setAttribute("href", "/");
+        }
+      } else if (href === "#/" || href === "#") {
+        a.setAttribute("href", "/");
+      } else if (href.startsWith("assets/")) {
+        a.setAttribute("href", ASSET_BASE + href);
+      }
+    });
+    root.querySelectorAll("[src], [poster]").forEach(el => {
+      for (const attr of ["src", "poster"]) {
+        const v = el.getAttribute(attr);
+        if (v && v.startsWith("assets/")) el.setAttribute(attr, ASSET_BASE + v);
+      }
+    });
+    root.querySelectorAll("[srcset]").forEach(el => {
+      el.setAttribute("srcset", el.getAttribute("srcset").replace(/(^|[\s,])assets\//g, "$1" + ASSET_BASE + "assets/"));
+    });
+    root.querySelectorAll("[style]").forEach(el => {
+      const v = el.getAttribute("style");
+      if (v && v.includes("assets/")) el.setAttribute("style", v.replace(/url\((['"]?)assets\//g, "url($1" + ASSET_BASE + "assets/"));
+    });
+  }
+
+  const fontLink = document.querySelector('link[href*="fonts.googleapis.com/css2"]');
+  const fontHref = fontLink ? fontLink.getAttribute("href") : "";
+
+  const bases = [];
+  for (const sec of document.querySelectorAll("section.base-view")) {
+    const baseId = sec.id.replace(/^view-/, "");
+    const themeClass = [...sec.classList].find(c => c.startsWith("theme-")) || "";
+    const name = (sec.querySelector(":scope .backbar .bname")?.textContent || baseId).trim();
+    const genre = (sec.querySelector(":scope .backbar .bno")?.textContent || "").trim();
+
+    // ナビのラベル（data-gnav -> 表示名）
+    const navLabels = {};
+    own(sec, ".bnav a[data-gnav]").forEach(a => {
+      const k = a.dataset.gnav;
+      if (!(k in navLabels)) navLabels[k] = a.textContent.trim();
+    });
+
+    // ページの素（key と要素と、ページに付ける周辺パーツ）
+    const nav = own(sec, ".bnav")[0] || null;
+    const legal = own(sec, ".legal-bar")[0] || null;
+    const fesBg = own(sec, ".fesx-bg")[0] || null;
+    let rawPages = []; // {key, el, around: [els before], after: [els after]}
+
+    const gpages = own(sec, ".gpage[data-gpage]");
+    if (baseId === "esthe") {
+      const keys = ["top", "courses", "price", "flow", "faq", "reserve", "access",
+                    "contract", "applications", "terms", "privacy", "tokushoho"];
+      const esxNav = own(sec, ".esx-nav")[0] || null;
+      own(sec, ".esx-page").forEach((el, i) => {
+        rawPages.push({ key: keys[i] || ("page" + (i + 1)), el, around: [esxNav], after: [legal] });
+      });
+    } else if (baseId === "roadside" || baseId === "estate") {
+      const root = [...sec.children].find(c => /-root$/.test(c.className) && c.querySelector("main"));
+      const header = root.querySelector(":scope > header");
+      const footer = root.querySelector(":scope > footer");
+      const tabbar = root.querySelector(":scope > nav");
+      const innerSel = baseId === "roadside" ? ".roadside-gpage" : ".estate-gpage";
+      const roadKeys = ["top", "facilities", "market", "food", "goods", "events", "news", "access", "contact"];
+      [...root.querySelectorAll(":scope > main > " + innerSel)].forEach((el, i) => {
+        let key;
+        if (baseId === "roadside") key = roadKeys[i] || ("page" + (i + 1));
+        else key = (el.id || "").replace(/^estate-view-/, "") || ("page" + (i + 1));
+        if (key === "home") key = "top";
+        rawPages.push({ key, el, around: [nav, header], after: [footer, tabbar], mainWrap: true });
+      });
+      gpages.forEach(el => rawPages.push({ key: el.dataset.gpage, el, around: [nav], after: [legal] }));
+    } else {
+      gpages.forEach(el => rawPages.push({
+        key: el.dataset.gpage, el,
+        around: [fesBg, nav], after: [legal],
+      }));
+    }
+
+    const keyToPath = {};
+    rawPages.forEach(p => { keyToPath[p.key] = p.key === "top" ? "/" : "/" + p.key + "/"; });
+
+    // JS描画BaseのCSSは #view-<id> .<id>-root 配下指定が多いので、
+    // ラッパーに同じIDとrootクラスを持たせてそのまま効かせる。
+    const rootEl = [...sec.children].find(c => /-root$/.test(c.className) && c.outerHTML.length > 3000);
+    const rootClass = rootEl ? rootEl.className.trim() : "";
+    const pages = rawPages.map(p => {
+      const heading = (p.el.querySelector("h1,h2")?.textContent || "").trim().replace(/\s+/g, " ");
+      const title = p.key === "top" ? "トップ"
+        : (navLabels[p.key] || KEY_LABELS[p.key] || heading.slice(0, 40) || p.key);
+
+      const wrap = document.createElement("section");
+      wrap.className = "base-view " + themeClass;
+      wrap.id = sec.id;
+      // CSSは #view-<id> .<id>-root 配下指定なので、root要素を一段挟む。
+      // ページ本体がroot内にあるBase（カレー等）は全部root内、
+      // rootがサイト本体のBase（道の駅/不動産）はbnav・法務バーだけroot外。
+      const pageInRoot = !!(rootEl && rootEl.contains(p.el));
+      let host = wrap;
+      if (rootClass && pageInRoot) {
+        host = document.createElement("div");
+        host.className = rootClass;
+        wrap.appendChild(host);
+      }
+      const addPart = el => { if (el) host.appendChild(cleanClone(el)); };
+      const addOuter = el => { if (el) wrap.appendChild(cleanClone(el)); };
+      if (rootClass && !pageInRoot && p.mainWrap) {
+        // around = [bnav, header], after = [footer, tabbar]
+        addOuter(p.around[0]);
+        host = document.createElement("div");
+        host.className = rootClass;
+        wrap.appendChild(host);
+        addPart(p.around[1]);
+      } else {
+        p.around.forEach(addPart);
+      }
+      const pageClone = cleanClone(p.el);
+      pageClone.removeAttribute("hidden");
+      if (pageClone.style) pageClone.style.removeProperty("display");
+      if (p.mainWrap) {
+        const main = document.createElement("main");
+        main.appendChild(pageClone);
+        host.appendChild(main);
+      } else {
+        host.appendChild(pageClone);
+      }
+      if (rootClass && !pageInRoot && !p.mainWrap) {
+        p.after.forEach(addOuter);
+      } else {
+        p.after.forEach(addPart);
+      }
+      rewriteLinks(wrap, baseId, keyToPath);
+
+      const css = extractCss(wrap, themeClass, rootClass ? [rootClass] : [], [sec.id]);
+      const html = "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"UTF-8\">\n" +
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
+        "<title>" + title + " | " + name + "</title>\n" +
+        (fontHref ? "<link rel=\"stylesheet\" href=\"" + fontHref + "\">\n" : "") +
+        "<style>\n" + css +
+        "html,body{margin:0;padding:0}\n" +
+        ".gpage,.esx-page,.roadside-gpage,.estate-gpage{display:block!important}\n" +
+        "</style>\n</head>\n<body>\n" + wrap.outerHTML + "\n</body>\n</html>";
+      return { key: p.key, path: keyToPath[p.key], title, html };
+    });
+
+    bases.push({ id: baseId, name, genre, pages });
+  }
+  return bases;
+}
+"""
+
+
+def main():
+    src = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_SRC
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
+        page = browser.new_page()
+        page.goto("file://" + src)
+        page.wait_for_timeout(2500)
+        bases = page.evaluate(EXTRACT_JS)
+        browser.close()
+
+    index = []
+    total_bytes = 0
+    for base in bases:
+        payload = {
+            "id": base["id"],
+            "name": base["name"],
+            "genre": base["genre"],
+            "pages": [
+                {"path": p["path"], "title": p["title"], "html": p["html"]}
+                for p in base["pages"]
+            ],
+        }
+        path = os.path.join(OUT_DIR, base["id"] + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        size = os.path.getsize(path)
+        total_bytes += size
+        index.append({
+            "id": base["id"],
+            "name": base["name"],
+            "genre": base["genre"],
+            "pages": [{"path": p["path"], "title": p["title"]} for p in base["pages"]],
+        })
+        print(f"{base['id']:12s} {base['name']}  {len(base['pages'])} pages  {size/1024:.0f} KB  "
+              f"paths={[p['path'] for p in base['pages']]}")
+
+    with open(os.path.join(OUT_DIR, "index.json"), "w", encoding="utf-8") as f:
+        json.dump({"bases": index}, f, ensure_ascii=False)
+    print(f"\n{len(bases)} bases, total {total_bytes/1024/1024:.1f} MB -> {os.path.normpath(OUT_DIR)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -81,6 +81,17 @@
   h1{ font-size:20px; margin:0 0 4px; }
   h2{ font-size:16px; margin:0 0 10px; }
   .backlink{ color:var(--navy); font-weight:700; cursor:pointer; font-size:14px; }
+  /* コンソール内Base一覧 */
+  .base-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; }
+  .base-card{ text-align:left; background:#fff; color:var(--text); border:1px solid var(--line); border-radius:12px; padding:14px; font-weight:400; }
+  .base-card:hover{ border-color:var(--orange); }
+  .base-card.selected{ border-color:var(--orange); box-shadow:0 0 0 2px rgba(255,122,26,.35); }
+  .base-card .name{ font-size:15px; }
+  .base-pages{ display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .modal-overlay{ position:fixed; inset:0; z-index:80; background:rgba(11,30,58,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
+  .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
+  .modal-box h2{ font-size:18px; }
+  .warn{ background:#fff4ec; border:1px solid #ffd9bd; border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.7; }
 </style>
 </head>
 <body>
@@ -169,7 +180,10 @@
     </div>
 
     <div class="card hidden" id="editorCard">
-      <h2 id="editorTitle">ページ編集</h2>
+      <div class="row">
+        <h2 id="editorTitle" class="grow" style="margin:0">ページ編集</h2>
+        <button class="small ghost" id="baseForPageBtn">Base一覧から選ぶ</button>
+      </div>
       <label>ページタイトル</label>
       <input type="text" id="pgTitle">
       <label>パス（例: / ・ /menu/ ・ /access/）</label>
@@ -202,7 +216,42 @@
       <p class="muted" id="noVersions">まだ公開履歴がありません。「公開する」を押すと、その時点の内容が履歴に残ります。</p>
     </div>
   </section>
+
+  <!-- コンソール内Base一覧（公開Base一覧とは別。ここでだけ採用できる） -->
+  <section id="baseView" class="hidden">
+    <span class="backlink" id="baseBackBtn">← 戻る</span>
+    <div class="card" style="margin-top:12px">
+      <h1>Base一覧</h1>
+      <p class="muted" id="baseModeText"></p>
+      <div class="err" id="baseErr"></div>
+      <div class="base-grid" id="baseGrid" style="margin-top:14px"></div>
+    </div>
+    <div class="card hidden" id="baseDetailCard">
+      <div class="row">
+        <div class="grow">
+          <h2 id="baseDetailName" style="margin:0"></h2>
+          <div class="muted" id="baseDetailGenre"></div>
+        </div>
+        <button class="orange" id="baseAdoptBtn">このサイトで作り始める</button>
+      </div>
+      <div class="base-pages" id="basePageTabs"></div>
+      <iframe class="preview" id="basePreviewFrame" title="Baseプレビュー" sandbox=""></iframe>
+    </div>
+  </section>
 </main>
+
+<!-- 全ページ置き換えの確認 -->
+<div class="modal-overlay hidden" id="baseConfirmModal" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <h2>このサイトで作り始めますか？</h2>
+    <p class="warn" id="baseConfirmText"></p>
+    <div class="err" id="baseConfirmErr"></div>
+    <div class="row" style="margin-top:18px; justify-content:flex-end">
+      <button class="ghost" id="baseConfirmCancelBtn">キャンセル</button>
+      <button class="orange" id="baseConfirmOkBtn">作り始める</button>
+    </div>
+  </div>
+</div>
 
 <!-- 大きいプレビュー（ヘッダー下の全画面・下書き表示） -->
 <section id="largePreview" class="large-preview hidden" aria-label="大きいプレビュー">
@@ -262,7 +311,7 @@
 <script type="module">
 import { initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
-import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, where, orderBy, serverTimestamp } from "firebase/firestore";
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 
 const MAX_SITES = 5, MAX_PAGES = 200;
@@ -289,7 +338,7 @@ let lastFolderKeys = [];
 let billingRestricted = false;
 
 function show(view){
-  ["authView","sitesView","siteView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
+  ["authView","sitesView","siteView","baseView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
 }
 
 onAuthStateChanged(auth, async u => {
@@ -359,9 +408,11 @@ async function loadSites(){
         <span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>
         <div class="muted">${s.pageCount} ページ</div>
       </div>
+      <button class="small ghost" data-base-for="${s.id}" ${billingRestricted ? "disabled" : ""}>Base一覧</button>
       <button class="small" data-open="${s.id}">開く</button>
     </div>`).join("");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSite(b.dataset.open));
+  document.querySelectorAll("[data-base-for]").forEach(b => b.onclick = () => openBaseList({ mode: "whole", siteId: b.dataset.baseFor }));
 }
 
 $("addSiteBtn").onclick = async () => {
@@ -1255,6 +1306,8 @@ $("cancelEditBtn").onclick = () => $("editorCard").classList.add("hidden");
 
 $("savePageBtn").onclick = async () => {
   const data = { title: $("pgTitle").value.trim(), path: $("pgPath").value.trim() || "/", html: $("pgHtml").value, updatedAt: serverTimestamp() };
+  const dup = currentPages.find(p => p.id !== editingPageId && normalizePreviewPath(p.path || "/") === normalizePreviewPath(data.path));
+  if(dup){ $("pageErr").textContent = `パス「${data.path}」はページ「${dup.title || dup.path}」と重なっています。パスを変えてから保存してください。`; return; }
   try{
     if(editingPageId) await updateDoc(doc(db, "sites", currentSite.id, "pages", editingPageId), data);
     else await addDoc(collection(db, "sites", currentSite.id, "pages"), { ...data, createdAt: serverTimestamp() });
@@ -1325,6 +1378,160 @@ function updatePublicUrl(){
     $("publicUrl").href = url;
     $("publicUrl").textContent = url;
   }
+}
+
+// ---- コンソール内Base一覧 ----
+// 入口は2つ:
+//  (1) サイト一覧の「開く」の横 … Baseの全ページをそのサイトへ反映（今のページは全て置き換え）
+//  (2) ページ編集（編集 / ＋ページ追加）の中 … 見ている1ページだけを編集中のページへ反映
+// 公開Base一覧（dx-taro.com/base/）は見るだけ。採用はコンソールの中だけ。
+let basesIndex = null;          // [{id,name,genre,pages:[{path,title}]}]
+let baseContext = null;         // {mode:"whole"|"single", siteId, pageId}
+let selectedBase = null;        // 選択中のBase（ページHTML入り）
+let selectedBasePage = 0;
+
+async function fetchBasesIndex(){
+  if(basesIndex) return basesIndex;
+  const res = await fetch("bases/index.json");
+  if(!res.ok) throw new Error("Base一覧を読み込めませんでした");
+  basesIndex = (await res.json()).bases;
+  return basesIndex;
+}
+
+async function openBaseList(context){
+  baseContext = context;
+  selectedBase = null;
+  selectedBasePage = 0;
+  $("baseErr").textContent = "";
+  $("baseDetailCard").classList.add("hidden");
+  const site = sites.find(x => x.id === context.siteId) || currentSite;
+  $("baseModeText").textContent = context.mode === "whole"
+    ? `「${site ? site.name : ""}」に、選んだBaseの全ページを反映します。今のページはすべて置き換わります（消したくない場合は、サイトを開いてページ編集から1ページずつ選んでください）。`
+    : "見ているページだけを、編集中のページに反映します。他のページは変わりません。";
+  $("baseAdoptBtn").textContent = context.mode === "whole" ? "このサイトで作り始める" : "このページで作成する";
+  show("baseView");
+  try{
+    await loadSites(); // ページ上限チェック用に最新のページ数を取る
+    const bases = await fetchBasesIndex();
+    $("baseGrid").innerHTML = bases.map(b => `
+      <button class="base-card" data-base="${b.id}">
+        <div class="name">${escapeHtml(b.name)}</div>
+        <div class="muted">${escapeHtml(b.genre || "")}</div>
+        <div class="muted">${b.pages.length} ページ</div>
+      </button>`).join("");
+    document.querySelectorAll("[data-base]").forEach(btn => btn.onclick = () => selectBase(btn.dataset.base));
+  }catch(e){ $("baseErr").textContent = e.message; }
+}
+
+$("baseBackBtn").onclick = () => {
+  if(baseContext && baseContext.mode === "single") show("siteView");
+  else show("sitesView");
+};
+$("baseForPageBtn").onclick = () => {
+  if(!currentSite) return;
+  openBaseList({ mode: "single", siteId: currentSite.id, pageId: editingPageId });
+};
+
+async function selectBase(baseId){
+  $("baseErr").textContent = "";
+  document.querySelectorAll("[data-base]").forEach(b => b.classList.toggle("selected", b.dataset.base === baseId));
+  try{
+    const res = await fetch(`bases/${baseId}.json`);
+    if(!res.ok) throw new Error("Baseを読み込めませんでした");
+    selectedBase = await res.json();
+  }catch(e){ $("baseErr").textContent = e.message; return; }
+  selectedBasePage = 0;
+  $("baseDetailName").textContent = selectedBase.name;
+  $("baseDetailGenre").textContent = `${selectedBase.genre || ""} ・ ${selectedBase.pages.length} ページ`;
+  $("baseDetailCard").classList.remove("hidden");
+  renderBasePageTabs();
+  $("baseDetailCard").scrollIntoView({ behavior: "smooth" });
+}
+
+function renderBasePageTabs(){
+  $("basePageTabs").innerHTML = selectedBase.pages.map((p, i) =>
+    `<button class="small ghost pv-btn${i === selectedBasePage ? " selected" : ""}" data-base-page="${i}">${escapeHtml(p.title)} <span class="muted">${escapeHtml(p.path)}</span></button>`).join("");
+  document.querySelectorAll("[data-base-page]").forEach(b => b.onclick = () => {
+    selectedBasePage = Number(b.dataset.basePage);
+    renderBasePageTabs();
+  });
+  $("basePreviewFrame").srcdoc = selectedBase.pages[selectedBasePage].html;
+}
+
+function totalPagesExcept(siteId){
+  return sites.filter(s => s.id !== siteId).reduce((n, s) => n + (s.pageCount || 0), 0);
+}
+
+$("baseAdoptBtn").onclick = () => {
+  if(!selectedBase || !baseContext) return;
+  if(baseContext.mode === "single") adoptSinglePage();
+  else confirmWholeAdoption();
+};
+
+function confirmWholeAdoption(){
+  const site = sites.find(x => x.id === baseContext.siteId);
+  const currentCount = site ? (site.pageCount || 0) : 0;
+  $("baseConfirmErr").textContent = "";
+  $("baseConfirmText").innerHTML =
+    `サイト「<strong>${escapeHtml(site ? site.name : "")}</strong>」の今のページ <strong>${currentCount} 件はすべて消えて</strong>、` +
+    `Base「<strong>${escapeHtml(selectedBase.name)}</strong>」の <strong>${selectedBase.pages.length} ページ</strong>に置き換わります。` +
+    `<br>元に戻せません。公開済みのバージョン履歴は残ります。`;
+  $("baseConfirmModal").classList.remove("hidden");
+}
+$("baseConfirmCancelBtn").onclick = () => $("baseConfirmModal").classList.add("hidden");
+
+$("baseConfirmOkBtn").onclick = async () => {
+  if(!selectedBase || !baseContext) return;
+  const siteId = baseContext.siteId;
+  // 全ページ上限（200）を超える採用は、途中で切らずに止める
+  if(totalPagesExcept(siteId) + selectedBase.pages.length > MAX_PAGES){
+    $("baseConfirmErr").textContent =
+      `全ページの上限（${MAX_PAGES}ページ）を超えるため、このBaseは反映できません。他のサイトのページを減らしてからお試しください。`;
+    return;
+  }
+  $("baseConfirmOkBtn").disabled = true;
+  try{
+    const pagesSnap = await getDocs(collection(db, "sites", siteId, "pages"));
+    for(const d of pagesSnap.docs) await deleteDoc(d.ref);
+    const base = Date.now();
+    for(let i = 0; i < selectedBase.pages.length; i++){
+      const p = selectedBase.pages[i];
+      await addDoc(collection(db, "sites", siteId, "pages"), {
+        title: p.title, path: p.path, html: p.html,
+        createdAt: Timestamp.fromMillis(base + i), updatedAt: serverTimestamp(),
+      });
+    }
+    await updateDoc(doc(db, "sites", siteId), { updatedAt: serverTimestamp() });
+    $("baseConfirmModal").classList.add("hidden");
+    await loadSites();
+    await openSite(siteId);
+  }catch(e){
+    $("baseConfirmErr").textContent = "反映できませんでした: " + e.message;
+  }finally{
+    $("baseConfirmOkBtn").disabled = false;
+  }
+};
+
+function adoptSinglePage(){
+  const page = selectedBase.pages[selectedBasePage];
+  // 新規ページ追加の場合は全ページ上限を見る（既存ページの置き換えは増えない）
+  if(!baseContext.pageId){
+    const total = sites.reduce((n, s) => n + (s.pageCount || 0), 0);
+    if(total + 1 > MAX_PAGES){
+      $("baseErr").textContent = `全ページの上限（${MAX_PAGES}ページ）に達しているため、ページを追加できません。`;
+      return;
+    }
+  }
+  show("siteView");
+  $("editorCard").classList.remove("hidden");
+  $("pgTitle").value = page.title;
+  $("pgPath").value = page.path;
+  $("pgHtml").value = page.html;
+  const dup = currentPages.find(p => p.id !== editingPageId && normalizePreviewPath(p.path || "/") === normalizePreviewPath(page.path));
+  $("pageErr").textContent = dup
+    ? `パス「${page.path}」はページ「${dup.title || dup.path}」と重なっています。パスを変えてから保存してください。`
+    : "";
+  $("editorCard").scrollIntoView({ behavior: "smooth" });
 }
 
 // ---- AI-DXシステム（AI窓口） ----
