@@ -375,7 +375,12 @@ async function openSite(siteId){
   const s = sites.find(x => x.id === siteId);
   if(!s) return;
   currentSite = s;
+  trialColors = {};
+  rangeTrialColor = null;
+  themeColor = null;
   await loadPages();
+  clearTimeout(previewStateTimer);
+  void writePreviewState();
   $("publishBtn").disabled = billingRestricted;
   $("addPageBtn").disabled = billingRestricted;
   $("siteName").textContent = s.name;
@@ -555,7 +560,12 @@ function previewHtml(html){
       }
       return { h: (h + 360) % 360, s: s * 100, l: l * 100 };
     }
-    function hslCss(h, s, l){ return "hsl(" + ((h % 360 + 360) % 360) + "," + s + "%," + l + "%)"; }
+    function hslCss(h, s, l, a){
+      var hue = ((h % 360) + 360) % 360;
+      return (a === undefined || a >= 1)
+        ? "hsl(" + hue + "," + s + "%," + l + "%)"
+        : "hsla(" + hue + "," + s + "%," + l + "%," + a + ")";
+    }
     function parseRgb(v){
       var m = String(v || "").match(/rgba?\\(([^)]+)\\)/);
       if(!m) return null;
@@ -565,29 +575,39 @@ function previewHtml(html){
     var THEME_PROPS = ["backgroundColor", "color", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor"];
     function snapshotTheme(){
       themeOriginals = [];
-      var els = document.body ? document.body.querySelectorAll("*") : [];
-      Array.prototype.forEach.call(els, function(el){
+      var els = [];
+      if(document.documentElement) els.push(document.documentElement);
+      if(document.body) els.push(document.body);
+      if(document.body){
+        Array.prototype.forEach.call(document.body.querySelectorAll("*"), function(el){ els.push(el); });
+      }
+      els.forEach(function(el){
         var cs = getComputedStyle(el), props = {}, any = false;
+        var isPage = el === document.documentElement || el === document.body;
         THEME_PROPS.forEach(function(prop){
           var c = parseRgb(cs[prop]);
-          if(c && c.a > 0){ props[prop] = { inline: el.style[prop] || "", computed: cs[prop] }; any = true; }
+          if(c && (c.a > 0 || (isPage && prop === "backgroundColor"))){
+            props[prop] = { inline: el.style[prop] || "", computed: cs[prop] };
+            any = true;
+          }
         });
-        if(any) themeOriginals.push({ el: el, props: props });
+        if(any || isPage){
+          themeOriginals.push({
+            el: el,
+            props: props,
+            backgroundImageInline: el.style.backgroundImage || "",
+            backgroundImageComputed: cs.backgroundImage || "none"
+          });
+        }
       });
-      // body 自体の背景も対象にする
-      if(document.body){
-        var bcs = getComputedStyle(document.body), bprops = {}, bany = false;
-        THEME_PROPS.forEach(function(prop){
-          var c = parseRgb(bcs[prop]);
-          if(c && c.a > 0){ bprops[prop] = { inline: document.body.style[prop] || "", computed: bcs[prop] }; bany = true; }
-        });
-        if(bany) themeOriginals.push({ el: document.body, props: bprops });
-      }
     }
     function restoreTheme(){
       if(!themeOriginals) return;
       themeOriginals.forEach(function(rec){
         Object.keys(rec.props).forEach(function(prop){ rec.el.style[prop] = rec.props[prop].inline; });
+        if(rec.el === document.documentElement || rec.el === document.body){
+          rec.el.style.backgroundImage = rec.backgroundImageInline || "";
+        }
       });
     }
     function dominantHue(){
@@ -599,11 +619,12 @@ function previewHtml(html){
         var c = parseRgb(bg.computed);
         if(!c || c.a === 0) return;
         var hsl = rgbToHsl(c.r, c.g, c.b);
-        if(hsl.s < 18 || hsl.l < 4 || hsl.l > 96) return;
+        if(hsl.s < 6 || hsl.l < 2 || hsl.l > 98) return;
         var r = rec.el.getBoundingClientRect();
         var area = Math.max(1, Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight));
-        sums[Math.floor(hsl.h / 10) % 36] += area * hsl.s;
-        total += area * hsl.s;
+        var weight = area * (12 + hsl.s);
+        sums[Math.floor(hsl.h / 10) % 36] += weight;
+        total += weight;
       });
       if(!total) return null;
       var best = 0;
@@ -621,15 +642,48 @@ function previewHtml(html){
       if(!target) return;
       var t = rgbToHsl(target.r, target.g, target.b);
       var base = dominantHue();
-      var delta = base === null ? 0 : t.h - base;
+      function themed(c, prop){
+        var hsl = rgbToHsl(c.r, c.g, c.b);
+        var isBg = prop === "backgroundColor";
+        var isBorder = prop.indexOf("border") === 0;
+        // 低彩度色はテーマ色相へ直接寄せ、彩度のある色は元の色相差を少し残して圧縮する。
+        // 黒・生成り・グレー中心でも「回したら変わった」と分かるよう、彩度の下限を持たせる。
+        var hue = (hsl.s < 18 || base === null) ? t.h : t.h + (hsl.h - base) * 0.35;
+        var floor = ((isBg ? 32 : isBorder ? 22 : 16) + t.s * (isBg ? 0.34 : isBorder ? 0.22 : 0.16)) * Math.min(1, t.s / 45);
+        var satScale = Math.min(1, 0.25 + t.s / 60);
+        var sat = Math.min(90, Math.max(hsl.s * (isBg ? 1.22 : 1.12) * satScale, floor));
+        var light = isBg ? Math.max(13, Math.min(91, hsl.l)) : Math.max(9, Math.min(93, hsl.l));
+        if(isBg) light += (t.l - light) * 0.10;
+        return hslCss(hue, sat, light, c.a);
+      }
       themeOriginals.forEach(function(rec){
         Object.keys(rec.props).forEach(function(prop){
           var c = parseRgb(rec.props[prop].computed);
           if(!c || c.a === 0) return;
-          var hsl = rgbToHsl(c.r, c.g, c.b);
-          if(hsl.s < 8) return; // 白・黒・グレーはそのまま
-          rec.el.style[prop] = hslCss(hsl.h + delta, hsl.s, hsl.l);
+          rec.el.style[prop] = themed(c, prop);
         });
+      });
+      // ページ背景は html/body のどちらが透明でも、実効背景色をテーマ寄りにして両方へ付ける。
+      function pageRecord(el){
+        for(var i = 0; i < themeOriginals.length; i++){
+          if(themeOriginals[i].el === el) return themeOriginals[i];
+        }
+        return null;
+      }
+      var htmlRec = pageRecord(document.documentElement);
+      var bodyRec = document.body ? pageRecord(document.body) : null;
+      var htmlBg = htmlRec && htmlRec.props.backgroundColor ? parseRgb(htmlRec.props.backgroundColor.computed) : null;
+      var bodyBg = bodyRec && bodyRec.props.backgroundColor ? parseRgb(bodyRec.props.backgroundColor.computed) : null;
+      var effectiveBg = (bodyBg && bodyBg.a > 0) ? bodyBg : (htmlBg && htmlBg.a > 0 ? htmlBg : { r: 255, g: 255, b: 255, a: 1 });
+      var pageBg = themed({ r: effectiveBg.r, g: effectiveBg.g, b: effectiveBg.b, a: 1 }, "backgroundColor");
+      [document.documentElement, document.body].forEach(function(el){
+        if(el) el.style.backgroundColor = pageBg;
+      });
+      // 背景画像/グラデーションがあるページ背景にも、テーマ色の薄い膜を重ねて変化を見せる。
+      [htmlRec, bodyRec].forEach(function(rec){
+        if(!rec || !rec.backgroundImageComputed || rec.backgroundImageComputed === "none") return;
+        var veil = "rgba(" + target.r + "," + target.g + "," + target.b + ",0.30)";
+        rec.el.style.backgroundImage = "linear-gradient(" + veil + "," + veil + ")," + rec.backgroundImageComputed;
       });
     }
     function applyTrials(trials){
@@ -825,6 +879,7 @@ function setPreview(pageId){
   if(changed){
     trialColors = {};
     rangeTrialColor = null;
+    themeColor = null;
     clearSelectionState();
     sendAppearance();
     schedulePreviewStateWrite();
@@ -886,6 +941,18 @@ async function writePreviewState(){
   }catch(e){ console.error("preview state write failed", e); }
 }
 
+function resetTrialAppearance(){
+  trialColors = {};
+  rangeTrialColor = null;
+  themeColor = null;
+  sendAppearance();
+}
+async function clearTrialAppearance(){
+  resetTrialAppearance();
+  clearTimeout(previewStateTimer);
+  await writePreviewState();
+}
+
 function setPickMode(on){
   pickMode = on;
   if(on && rangeMode){
@@ -921,13 +988,20 @@ function openLargePreview(){
   const p = currentPages.find(x => x.id === currentPreviewPageId);
   if(!p) return;
   largePreviewOpen = true;
+  // 開くたびにサイト本来の色から始める。前回の試し色は表示にも共有状態にも残さない。
+  resetTrialAppearance();
   $("largePreview").classList.remove("hidden");
   document.body.style.overflow = "hidden";
   $("largePreviewTitle").textContent = (p.title || p.path || "/") + "（下書き）";
-  loadFrame($("largePreviewFrame"), p);
-  schedulePreviewStateWrite();
+  // 非表示中に同じsrcdocを再表示するとレイアウトが戻らないブラウザがあるため、表示後に読み込む。
+  requestAnimationFrame(() => { if(largePreviewOpen) loadFrame($("largePreviewFrame"), p); });
+  clearTimeout(previewStateTimer);
+  void writePreviewState();
 }
 function closeLargePreview(){
+  resetTrialAppearance();
+  clearTimeout(previewStateTimer);
+  void writePreviewState();
   largePreviewOpen = false;
   $("largePreview").classList.add("hidden");
   document.body.style.overflow = "";
@@ -1115,13 +1189,7 @@ $("closeColorBtn").onclick = () => {
   $("colorModeBtn").className = "ghost small";
   $("colorModeBtn").setAttribute("aria-pressed", "false");
 };
-$("resetTrialBtn").onclick = () => {
-  trialColors = {};
-  rangeTrialColor = null;
-  themeColor = null;
-  sendAppearance();
-  schedulePreviewStateWrite();
-};
+$("resetTrialBtn").onclick = () => { void clearTrialAppearance(); };
 // カラーパレットは自由に動かせる（画面からはみ出してもよい。位置の制限はしない）
 let paletteDrag = null;
 $("colorDragHandle").addEventListener("pointerdown", e => {
