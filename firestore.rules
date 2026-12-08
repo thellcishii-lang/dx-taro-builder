@@ -68,6 +68,12 @@ service cloud.firestore {
       match /previewState/{docId} {
         allow read, write: if isOwner(siteId);
       }
+      // マイ書庫のメモ（進捗・次にやること・決めたこと・決めてないこと）。
+      // AIが書いて再接続時に読み直す引き継ぎ用で、サイトの内容ではないので課金ゲート対象外。
+      // 公開サイト側からは読めない（所有者のみ）。
+      match /memo/{docId} {
+        allow read, write: if isOwner(siteId);
+      }
     }
   }
 }

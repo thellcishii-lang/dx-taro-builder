@@ -84,6 +84,11 @@
   h1{ font-size:20px; margin:0 0 4px; }
   h2{ font-size:16px; margin:0 0 10px; }
   .backlink{ color:var(--navy); font-weight:700; cursor:pointer; font-size:14px; }
+  /* マイ書庫（サイトごとのメモ。AIが書いて、再接続時に読み直す引き継ぎ） */
+  .memo-grid{ display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
+  @media (max-width:700px){ .memo-grid{ grid-template-columns:1fr; } }
+  textarea.memo-text{ min-height:110px; font-family:inherit; font-size:14px; line-height:1.7; resize:vertical; }
+  .memo-saved{ color:#1c7a3d; font-size:13px; font-weight:700; }
   /* コンソール内Base一覧 — 公開Base一覧（dx-taro.com/base/）と同じ見た目・同じ感じで。
      利用者がサイトで見た印象のまま、コンソールの中でもイメージが湧くようにする。
      色・余白・動きは公開側のCSSに合わせ、クラス名は bl- 接頭辞で衝突を避ける。 */
@@ -377,6 +382,40 @@
       <div class="meter" style="margin-top:14px"><div id="pageMeter" style="width:0%"></div></div>
       <div id="siteList" style="margin-top:8px"></div>
       <p class="muted" id="noSites">まだサイトがありません。「サイトを作る」から始めましょう。作り方は、あなたのAIに話すだけです。</p>
+    </div>
+
+    <div class="card" id="memoCard">
+      <h2>マイ書庫</h2>
+      <p class="muted">サイトごとのメモです。AIが作業の進捗や決めたことをここに書きます。再接続したらAIが読み直して、続きからやれます。あなたもここで直せます。</p>
+      <div class="row" id="memoSiteTabs" style="margin-top:12px"></div>
+      <p class="muted hidden" id="memoNoSites">まだサイトがありません。サイトを作ると、ここにメモができます。</p>
+      <div id="memoBody" class="hidden">
+        <p class="muted hidden" id="memoEmpty">まだメモがありません。AIが作業の進捗や決めたことをここに書きます。再接続したらAIが読み直して続きからやれます。</p>
+        <div class="memo-grid">
+          <div>
+            <label>進捗</label>
+            <textarea class="memo-text" id="memoProgress" placeholder="どこまで作ったか"></textarea>
+          </div>
+          <div>
+            <label>次にやること</label>
+            <textarea class="memo-text" id="memoNextSteps" placeholder="次にやること"></textarea>
+          </div>
+          <div>
+            <label>決めたこと</label>
+            <textarea class="memo-text" id="memoDecided" placeholder="決めたこと"></textarea>
+          </div>
+          <div>
+            <label>決めてないこと</label>
+            <textarea class="memo-text" id="memoUndecided" placeholder="決めてないこと"></textarea>
+          </div>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="orange" id="memoSaveBtn">メモを保存する</button>
+          <span class="muted" id="memoUpdated"></span>
+          <span class="memo-saved hidden" id="memoSaved">保存しました</span>
+        </div>
+        <div class="err" id="memoErr"></div>
+      </div>
     </div>
 
     <div class="card">
@@ -785,6 +824,7 @@ let previewStateTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
 let lastFolderKeys = [];
 let billingRestricted = false;
+let memoSiteId = null, memoDirty = false, memoLoadedSiteId = null;
 
 function show(view){
   // Base詳細を離れるときは、表示中にプレビューを空にする。
@@ -801,7 +841,7 @@ onAuthStateChanged(auth, async u => {
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
   if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
-  else { if(largePreviewOpen) closeLargePreview(); show("authView"); }
+  else { if(largePreviewOpen) closeLargePreview(); memoSiteId = null; memoLoadedSiteId = null; memoDirty = false; show("authView"); }
 });
 
 // 契約状態の表示とゲート。
@@ -868,7 +908,76 @@ async function loadSites(){
     </div>`).join("");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSite(b.dataset.open));
   document.querySelectorAll("[data-base-for]").forEach(b => b.onclick = () => openBaseList({ mode: "whole", siteId: b.dataset.baseFor }));
+  renderMemoSites();
 }
+
+// マイ書庫: サイトごとのメモ（進捗・次にやること・決めたこと・決めてないこと）。
+// 主に書くのは連携中のAIで、再接続時にAIが読み直して続きから作業する。
+// 所有者もここで読んで直せる。
+const MEMO_FIELDS = [["progress", "memoProgress"], ["nextSteps", "memoNextSteps"], ["decided", "memoDecided"], ["undecided", "memoUndecided"]];
+function renderMemoSites(){
+  const tabs = $("memoSiteTabs");
+  $("memoNoSites").classList.toggle("hidden", sites.length > 0);
+  $("memoBody").classList.toggle("hidden", !sites.length);
+  tabs.innerHTML = sites.map(s =>
+    `<button class="small ghost pv-btn ${s.id === memoSiteId ? "selected" : ""}" data-memo-site="${s.id}">${escapeHtml(s.name)}</button>`).join("");
+  tabs.querySelectorAll("[data-memo-site]").forEach(b => b.onclick = () => selectMemoSite(b.dataset.memoSite));
+  if(!sites.length){ memoSiteId = null; memoLoadedSiteId = null; return; }
+  if(!sites.some(s => s.id === memoSiteId)){
+    memoSiteId = sites[0].id;
+    memoLoadedSiteId = null;
+    renderMemoSites();
+  } else if(memoLoadedSiteId !== memoSiteId){
+    void loadMemo();
+  }
+}
+async function selectMemoSite(siteId){
+  if(siteId === memoSiteId) return;
+  if(memoDirty && !confirm("メモの変更が保存されていません。保存せずに切り替えますか？")) return;
+  memoSiteId = siteId;
+  memoLoadedSiteId = null;
+  renderMemoSites();
+}
+async function loadMemo(){
+  if(!memoSiteId) return;
+  const siteId = memoSiteId;
+  $("memoErr").textContent = "";
+  $("memoSaved").classList.add("hidden");
+  try{
+    const snap = await getDoc(doc(db, "sites", siteId, "memo", "current"));
+    if(memoSiteId !== siteId) return; // 読み込み中に切り替わっていたら捨てる
+    const d = snap.exists() ? snap.data() : {};
+    for(const [field, id] of MEMO_FIELDS) $(id).value = typeof d[field] === "string" ? d[field] : "";
+    const isEmpty = MEMO_FIELDS.every(([field]) => !d[field]);
+    $("memoEmpty").classList.toggle("hidden", !isEmpty);
+    const when = d.updatedAt?.toDate ? d.updatedAt.toDate().toLocaleString("ja-JP") : "";
+    const who = d.updatedBy === "ai" ? "AIが更新" : d.updatedBy === "user" ? "あなたが更新" : "";
+    $("memoUpdated").textContent = when ? `最終更新: ${when}${who ? "（" + who + "）" : ""}` : "";
+    memoDirty = false;
+    memoLoadedSiteId = siteId;
+  }catch(e){
+    $("memoErr").textContent = "メモを読み込めませんでした: " + e.message;
+  }
+}
+for(const [, id] of MEMO_FIELDS){
+  const el = document.getElementById(id);
+  if(el) el.addEventListener("input", () => { memoDirty = true; $("memoSaved").classList.add("hidden"); });
+}
+$("memoSaveBtn").onclick = async () => {
+  if(!memoSiteId) return;
+  $("memoErr").textContent = "";
+  const data = { updatedAt: serverTimestamp(), updatedBy: "user" };
+  for(const [field, id] of MEMO_FIELDS) data[field] = $(id).value;
+  try{
+    await setDoc(doc(db, "sites", memoSiteId, "memo", "current"), data, { merge: true });
+    memoDirty = false;
+    $("memoEmpty").classList.toggle("hidden", MEMO_FIELDS.some(([field]) => data[field]));
+    $("memoUpdated").textContent = `最終更新: ${new Date().toLocaleString("ja-JP")}（あなたが更新）`;
+    $("memoSaved").classList.remove("hidden");
+  }catch(e){
+    $("memoErr").textContent = "メモを保存できませんでした: " + e.message;
+  }
+};
 
 $("addSiteBtn").onclick = async () => {
   const name = prompt("サイトの名前（お店の名前など）");

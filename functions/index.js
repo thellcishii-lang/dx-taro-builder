@@ -122,6 +122,42 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         });
       }
 
+      // GET / PUT /api/v1/sites/:id/memo
+      // マイ書庫のメモ。進捗・次にやること・決めたこと・決めてないことを
+      // AIが書き、再接続したときに読み直して続きから作業するための引き継ぎ。
+      // サイトの内容ではないので課金ゲート対象外（preview-state と同じ扱い）。
+      if (r[2] === "memo" && r.length === 3 && (req.method === "GET" || req.method === "PUT")) {
+        const MEMO_FIELDS = ["progress", "nextSteps", "decided", "undecided"];
+        const memoRef = db.doc(`sites/${r[1]}/memo/current`);
+        const shape = (d) => ({
+          siteId: r[1],
+          progress: typeof d.progress === "string" ? d.progress : "",
+          nextSteps: typeof d.nextSteps === "string" ? d.nextSteps : "",
+          decided: typeof d.decided === "string" ? d.decided : "",
+          undecided: typeof d.undecided === "string" ? d.undecided : "",
+          updatedAt: d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null,
+          updatedBy: d.updatedBy ?? null,
+        });
+        if (req.method === "GET") {
+          const snap = await memoRef.get();
+          return send(200, shape(snap.exists ? snap.data() : {}));
+        }
+        // PUT: 渡された項目だけ更新する（部分更新可）
+        const patch = {};
+        for (const f of MEMO_FIELDS) {
+          if (body[f] === undefined) continue;
+          if (typeof body[f] !== "string") return send(400, { error: "memo_field_not_string", message: `${f} は文字列で送ってください。` });
+          if (body[f].length > 20000) return send(400, { error: "memo_field_too_long", message: `${f} が長すぎます（20000字まで）。` });
+          patch[f] = body[f];
+        }
+        if (!Object.keys(patch).length) return send(400, { error: "memo_empty", message: "progress / nextSteps / decided / undecided のどれかを送ってください。" });
+        patch.updatedAt = admin.firestore.FieldValue.serverTimestamp();
+        patch.updatedBy = "ai";
+        await memoRef.set(patch, { merge: true });
+        const snap = await memoRef.get();
+        return send(200, shape(snap.exists ? snap.data() : patch));
+      }
+
       if (r[2] === "pages" && r.length === 3) {
         if (req.method === "GET") {
           const snap = await db.collection(`sites/${r[1]}/pages`).get();
