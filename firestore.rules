@@ -99,6 +99,17 @@ service cloud.firestore {
       allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == request.auth.uid;
     }
+    // マイ書庫のフォルダ（サイト単位 unit:"site" とページ単位 unit:"page" で別々）。
+    // アイテム側の folderId で分け、フォルダ削除時は中身を未分類へ移す。
+    // 整理のための操作なので課金ゲート対象外。所有者だけ。
+    match /archiveFolders/{folderId} {
+      allow read, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.unit in ["site", "page"];
+      allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.unit == resource.data.unit;
+    }
     // マイ書庫のパーツ（また使いたい機能・部品のHTML）。
     // 読む・削除は所有者だけ。保存はサイトの内容作りと同じく課金ゲート対象。
     match /parts/{partId} {

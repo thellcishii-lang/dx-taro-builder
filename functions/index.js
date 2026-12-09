@@ -69,29 +69,165 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 AI窓口" });
     }
 
-    // GET /api/v1/archive
-    // マイ書庫に保管中のサイト一覧。保管中は5サイト・全200ページの上限に数えず、
-    // 公開もされない。書庫への出し入れ自体はコンソールの操作。
-    if (r[0] === "archive" && r.length === 1 && req.method === "GET") {
-      const snap = await db.collection("archivedSites").where("ownerId", "==", uid).get();
-      const list = [];
-      for (const d of snap.docs) {
-        const data = d.data();
-        let pages = Number.isFinite(data.pageCount) ? data.pageCount : null;
-        if (pages === null) {
-          const c = await db.collection(`archivedSites/${d.id}/pages`).count().get();
-          pages = c.data().count;
+    // マイ書庫のフォルダ。サイト単位（unit:"site"）とページ単位（unit:"page"）で別々に持ち、
+    // アイテム側の folderId（null は未分類）で分ける。
+    const archiveFolderShape = (id, d, count) => ({
+      id,
+      unit: d.unit,
+      name: d.name || "",
+      count: count ?? null,
+      createdAt: isoTime(d.createdAt),
+      updatedAt: isoTime(d.updatedAt),
+      updatedBy: d.updatedBy ?? null,
+    });
+    // folderId の検証: null（未分類）か、自分のその単位のフォルダだけ受け付ける
+    const resolveFolderId = async (unit, folderId) => {
+      if (folderId === undefined || folderId === null || folderId === "") return { ok: true, folderId: null };
+      if (typeof folderId !== "string") return { ok: false };
+      const snap = await db.doc(`archiveFolders/${folderId}`).get();
+      if (!snap.exists || snap.data().ownerId !== uid || snap.data().unit !== unit) return { ok: false };
+      return { ok: true, folderId };
+    };
+    const archiveQueryFilter = (list, fields) => {
+      const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+      const folderId = typeof req.query.folderId === "string" ? req.query.folderId : null;
+      return list.filter(item => {
+        if (folderId === "none" && item.folderId) return false;
+        if (folderId && folderId !== "none" && item.folderId !== folderId) return false;
+        if (q && !fields(item).filter(Boolean).join(" ").toLowerCase().includes(q)) return false;
+        return true;
+      });
+    };
+
+    // /api/v1/archive-folders — マイ書庫のフォルダ（サイト単位・ページ単位で別々）。
+    if (r[0] === "archive-folders" && (r.length === 1 || r.length === 2)) {
+      if (r.length === 1 && req.method === "GET") {
+        const unit = typeof req.query.unit === "string" ? req.query.unit : null;
+        if (unit !== null && unit !== "site" && unit !== "page") {
+          return send(400, { error: "archive_folder_unit_invalid", message: "unit は site か page で送ってください。" });
         }
-        list.push({
-          id: d.id,
+        const snap = await db.collection("archiveFolders").where("ownerId", "==", uid).get();
+        const [sitesSnap, pagesSnap] = await Promise.all([
+          db.collection("archivedSites").where("ownerId", "==", uid).get(),
+          db.collection("archivedPages").where("ownerId", "==", uid).get(),
+        ]);
+        const counts = {};
+        for (const d of [...sitesSnap.docs, ...pagesSnap.docs]) {
+          const fid = d.data().folderId;
+          if (fid) counts[fid] = (counts[fid] || 0) + 1;
+        }
+        let list = snap.docs.map(d => archiveFolderShape(d.id, d.data(), counts[d.id] || 0));
+        if (unit) list = list.filter(f => f.unit === unit);
+        list.sort((a, b) => a.unit.localeCompare(b.unit) || a.name.localeCompare(b.name, "ja"));
+        return send(200, { folders: list });
+      }
+      if (r.length === 1 && req.method === "POST") {
+        if (body.unit !== "site" && body.unit !== "page") {
+          return send(400, { error: "archive_folder_unit_invalid", message: "unit は site か page で送ってください。" });
+        }
+        if (typeof body.name !== "string" || !body.name.trim()) {
+          return send(400, { error: "archive_folder_name_required", message: "フォルダ名（name）を送ってください。" });
+        }
+        if (body.name.length > 100) return send(400, { error: "archive_folder_name_too_long", message: "フォルダ名が長すぎます（100字まで）。" });
+        const ref = await db.collection("archiveFolders").add({
+          ownerId: uid,
+          unit: body.unit,
+          name: body.name.trim(),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedBy: "ai",
+        });
+        const snap = await ref.get();
+        return send(201, archiveFolderShape(ref.id, snap.exists ? snap.data() : body, 0));
+      }
+      if (r.length === 2 && (req.method === "PATCH" || req.method === "DELETE")) {
+        const folderRef = db.doc(`archiveFolders/${r[1]}`);
+        const folderSnap = await folderRef.get();
+        if (!folderSnap.exists || folderSnap.data().ownerId !== uid) {
+          return send(404, { error: "archive_folder_not_found", message: "フォルダが見つかりません。" });
+        }
+        if (req.method === "PATCH") {
+          if (typeof body.name !== "string" || !body.name.trim()) {
+            return send(400, { error: "archive_folder_name_required", message: "フォルダ名（name）を送ってください。" });
+          }
+          if (body.name.length > 100) return send(400, { error: "archive_folder_name_too_long", message: "フォルダ名が長すぎます（100字まで）。" });
+          await folderRef.update({ name: body.name.trim(), updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedBy: "ai" });
+          const snap = await folderRef.get();
+          return send(200, archiveFolderShape(r[1], snap.exists ? snap.data() : { ...folderSnap.data(), name: body.name.trim() }, null));
+        }
+        // フォルダ削除: 中身は消さず未分類（folderId: null）へ移す
+        const unit = folderSnap.data().unit;
+        const itemsSnap = await db.collection(unit === "site" ? "archivedSites" : "archivedPages")
+          .where("ownerId", "==", uid).where("folderId", "==", r[1]).get();
+        for (const d of itemsSnap.docs) {
+          await d.ref.update({ folderId: null, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        }
+        await folderRef.delete();
+        return send(200, { ok: true, movedToUncategorized: itemsSnap.size });
+      }
+    }
+
+    // GET /api/v1/archive — マイ書庫に保管中のサイト一覧（サイト単位）。
+    // 保管中は5サイト・全200ページの上限に数えず、公開もされない。
+    // ?q=名前・メモ、?folderId=フォルダID（none は未分類）で絞れる。
+    // PATCH /api/v1/archive/{id} { "folderId"?, "note"? } でフォルダ移動・メモ付け。
+    // サイトを書庫へ入れる／取り出す自体はコンソールの操作。
+    if (r[0] === "archive" && (r.length === 1 || r.length === 2)) {
+      if (r.length === 1 && req.method === "GET") {
+        const snap = await db.collection("archivedSites").where("ownerId", "==", uid).get();
+        const list = [];
+        for (const d of snap.docs) {
+          const data = d.data();
+          let pages = Number.isFinite(data.pageCount) ? data.pageCount : null;
+          if (pages === null) {
+            const c = await db.collection(`archivedSites/${d.id}/pages`).count().get();
+            pages = c.data().count;
+          }
+          list.push({
+            id: d.id,
+            name: data.name || "",
+            note: data.note || "",
+            folderId: data.folderId ?? null,
+            pages,
+            statusBeforeArchive: data.statusBeforeArchive || "draft",
+            archivedAt: isoTime(data.archivedAt),
+          });
+        }
+        list.sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")));
+        return send(200, { archivedSites: archiveQueryFilter(list, i => [i.name, i.note]) });
+      }
+      if (r.length === 2 && req.method === "PATCH") {
+        const siteRef = db.doc(`archivedSites/${r[1]}`);
+        const siteSnap = await siteRef.get();
+        if (!siteSnap.exists || siteSnap.data().ownerId !== uid) {
+          return send(404, { error: "archived_site_not_found", message: "保管中のサイトが見つかりません。" });
+        }
+        const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+        if (body.folderId !== undefined) {
+          const resolved = await resolveFolderId("site", body.folderId);
+          if (!resolved.ok) return send(400, { error: "archive_folder_invalid", message: "folderId はサイト単位のフォルダIDか null（未分類）で送ってください。" });
+          patch.folderId = resolved.folderId;
+        }
+        if (body.note !== undefined) {
+          if (typeof body.note !== "string") return send(400, { error: "archived_site_note_not_string", message: "note は文字列で送ってください。" });
+          if (body.note.length > 5000) return send(400, { error: "archived_site_note_too_long", message: "note が長すぎます（5000字まで）。" });
+          patch.note = body.note;
+        }
+        if (Object.keys(patch).length === 1) {
+          return send(400, { error: "archived_site_patch_empty", message: "folderId か note を送ってください。" });
+        }
+        await siteRef.update(patch);
+        const data = { ...siteSnap.data(), ...patch };
+        return send(200, {
+          id: r[1],
           name: data.name || "",
-          pages,
+          note: data.note || "",
+          folderId: data.folderId ?? null,
+          pages: Number.isFinite(data.pageCount) ? data.pageCount : null,
           statusBeforeArchive: data.statusBeforeArchive || "draft",
           archivedAt: isoTime(data.archivedAt),
         });
       }
-      list.sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")));
-      return send(200, { archivedSites: list });
     }
 
     // /api/v1/parts — マイ書庫のパーツ保管。
@@ -172,6 +308,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
           originSiteId: d.originSiteId ?? null,
           originSiteName: d.originSiteName || "",
           originPageId: d.originPageId ?? null,
+          folderId: d.folderId ?? null,
           archivedAt: isoTime(d.archivedAt || d.createdAt),
           createdAt: isoTime(d.createdAt),
           updatedAt: isoTime(d.updatedAt),
@@ -185,7 +322,8 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         const snap = await db.collection("archivedPages").where("ownerId", "==", uid).get();
         const list = snap.docs.map(d => pageShape(d.id, d.data(), false));
         list.sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")));
-        return send(200, { archivedPages: list });
+        // ?q=名前・メモ・元のサイト、?folderId=フォルダID（none は未分類）で絞れる
+        return send(200, { archivedPages: archiveQueryFilter(list, i => [i.name, i.note, i.title, i.path, i.originSiteName]) });
       }
 
       if (r.length === 1 && req.method === "POST") {
@@ -202,6 +340,8 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         if ((body.name || "").length > 200) return send(400, { error: "archived_page_name_too_long", message: "名前が長すぎます（200字まで）。" });
         if ((body.note || "").length > 5000) return send(400, { error: "archived_page_note_too_long", message: "note が長すぎます（5000字まで）。" });
         if (body.html.length > 500000) return send(400, { error: "archived_page_html_too_long", message: "HTMLが長すぎます（500000字まで）。" });
+        const resolvedFolder = await resolveFolderId("page", body.folderId);
+        if (!resolvedFolder.ok) return send(400, { error: "archive_folder_invalid", message: "folderId はページ単位のフォルダIDか null（未分類）で送ってください。" });
         const ref = await db.collection("archivedPages").add({
           ownerId: uid,
           name: (body.name || body.title || body.path || "無題のページ").trim(),
@@ -212,6 +352,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
           originSiteId: body.originSiteId || null,
           originSiteName: body.originSiteName || "",
           originPageId: body.originPageId || null,
+          folderId: resolvedFolder.folderId,
           archivedAt: admin.firestore.FieldValue.serverTimestamp(),
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -221,13 +362,34 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         return send(201, pageShape(ref.id, snap.exists ? snap.data() : body, true));
       }
 
-      if (r.length === 2 && (req.method === "GET" || req.method === "DELETE")) {
+      if (r.length === 2 && (req.method === "GET" || req.method === "DELETE" || req.method === "PATCH")) {
         const pageRef = db.doc(`archivedPages/${r[1]}`);
         const pageSnap = await pageRef.get();
         if (!pageSnap.exists || pageSnap.data().ownerId !== uid) {
           return send(404, { error: "archived_page_not_found", message: "保管中のページが見つかりません。" });
         }
         if (req.method === "GET") return send(200, pageShape(r[1], pageSnap.data(), true));
+        if (req.method === "PATCH") {
+          // フォルダ移動・名前・メモの整理
+          const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedBy: "ai" };
+          if (body.folderId !== undefined) {
+            const resolved = await resolveFolderId("page", body.folderId);
+            if (!resolved.ok) return send(400, { error: "archive_folder_invalid", message: "folderId はページ単位のフォルダIDか null（未分類）で送ってください。" });
+            patch.folderId = resolved.folderId;
+          }
+          for (const f of ["name", "note"]) {
+            if (body[f] === undefined) continue;
+            if (typeof body[f] !== "string") return send(400, { error: "archived_page_field_not_string", message: `${f} は文字列で送ってください。` });
+            if (f === "name" && body.name.length > 200) return send(400, { error: "archived_page_name_too_long", message: "名前が長すぎます（200字まで）。" });
+            if (f === "note" && body.note.length > 5000) return send(400, { error: "archived_page_note_too_long", message: "note が長すぎます（5000字まで）。" });
+            patch[f] = f === "name" ? body.name.trim() : body.note;
+          }
+          if (Object.keys(patch).length === 2) {
+            return send(400, { error: "archived_page_patch_empty", message: "folderId / name / note のどれかを送ってください。" });
+          }
+          await pageRef.update(patch);
+          return send(200, pageShape(r[1], { ...pageSnap.data(), ...patch }, false));
+        }
         await pageRef.delete();
         return send(200, { ok: true });
       }

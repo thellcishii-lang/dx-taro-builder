@@ -101,6 +101,17 @@
   .backlink{ color:var(--navy); font-weight:700; cursor:pointer; font-size:14px; }
   /* マイ書庫（保管中のサイト・ページとパーツ。5サイト・200ページの上限には数えない） */
   .archive-section-title{ margin:22px 0 4px; font-size:15px; }
+  .archive-tabs{ display:flex; gap:8px; flex-wrap:wrap; margin:16px 0 4px; }
+  .archive-tab{ background:#fff; color:var(--navy); border:1.5px solid var(--line); border-radius:999px; padding:8px 18px; }
+  .archive-tab.selected{ background:var(--navy); border-color:var(--navy); color:#fff; }
+  .archive-tab .count{ opacity:.75; font-weight:600; margin-left:4px; }
+  .archive-tools{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:12px 0 4px; }
+  .archive-tools input[type="search"]{ width:auto; flex:1; min-width:180px; }
+  .archive-folders{ display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:8px 0 2px; }
+  .archive-folder-chip{ background:#fff; color:var(--navy); border:1.5px solid var(--line); border-radius:999px; padding:5px 13px; font-size:13px; }
+  .archive-folder-chip.selected{ background:var(--orange); border-color:var(--orange); color:#fff; }
+  .archive-folder-chip .count{ opacity:.8; font-weight:600; margin-left:3px; }
+  select.archive-folder-select{ width:auto; max-width:170px; font:inherit; font-size:13px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; }
   .archive-item, .part-item{ display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--line); }
   .archive-item:last-child, .part-item:last-child{ border-bottom:none; }
   .part-preview{ margin-top:14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
@@ -412,17 +423,34 @@
 
     <div class="card" id="archiveCard">
       <h2>マイ書庫</h2>
-      <p class="muted">今は使わないけれど残しておきたいサイト・ページと、また使いたいパーツの保管場所です。書庫の中は、5サイト・全200ページの上限には数えません。</p>
+      <p class="muted">残しておきたいものの保管場所です。「この部品」と思ったらページ単位で、編集中だけど取っておきたいときはサイトごと入れます。書庫の中は、5サイト・全200ページの上限には数えません。サイト単位とページ単位で分けて探せて、それぞれフォルダ分けもできます。</p>
 
-      <h3 class="archive-section-title">保管中のサイト</h3>
-      <p class="muted">取り出すと、そのページで新規サイト（下書き）を作れます。保管中は公開されません。</p>
-      <div id="archivedSiteList"></div>
-      <p class="muted" id="noArchivedSites">保管中のサイトはありません。サイト一覧の「書庫に入れる」から保管できます。</p>
+      <div class="archive-tabs" role="tablist">
+        <button class="archive-tab selected" id="archiveTabSite" data-archive-tab="site">サイト単位<span class="count" id="archiveSiteCount"></span></button>
+        <button class="archive-tab" id="archiveTabPage" data-archive-tab="page">ページ単位<span class="count" id="archivePageCount"></span></button>
+      </div>
 
-      <h3 class="archive-section-title">保管中のページ</h3>
-      <p class="muted">ページ単位でも書庫に入れられます。取り出すと、選んだサイトに新しいページとして入ります。取り出した後も、書庫の保管はそのまま残ります。</p>
-      <div id="archivedPageList"></div>
-      <p class="muted" id="noArchivedPages">保管中のページはありません。サイトを開いて、ページ一覧の「書庫に入れる」から保管できます。</p>
+      <div id="archiveSitePanel">
+        <p class="muted">編集中だけど取っておきたいサイトを、まるごと保管します。取り出すと、そのページで新規サイト（下書き）を作れます。保管中は公開されません。</p>
+        <div class="archive-tools">
+          <input type="search" id="archiveSiteSearch" placeholder="サイト名・メモで探す">
+          <button class="small ghost" data-archive-folder-create="site">＋ フォルダを作る</button>
+        </div>
+        <div class="archive-folders" id="archiveSiteFolders"></div>
+        <div id="archivedSiteList"></div>
+        <p class="muted" id="noArchivedSites">保管中のサイトはありません。サイト一覧の「書庫に入れる」から保管できます。</p>
+      </div>
+
+      <div id="archivePagePanel" class="hidden">
+        <p class="muted">「この部品」と思ったページを、ページ単位で保管します。取り出すと、選んだサイトに新しいページとして入ります。取り出した後も、書庫の保管はそのまま残ります。</p>
+        <div class="archive-tools">
+          <input type="search" id="archivePageSearch" placeholder="ページ名・メモ・元のサイトで探す">
+          <button class="small ghost" data-archive-folder-create="page">＋ フォルダを作る</button>
+        </div>
+        <div class="archive-folders" id="archivePageFolders"></div>
+        <div id="archivedPageList"></div>
+        <p class="muted" id="noArchivedPages">保管中のページはありません。サイトを開いて、ページ一覧の「書庫に入れる」から保管できます。</p>
+      </div>
       <div class="part-preview hidden" id="archivedPagePreview">
         <div class="part-preview-head">
           <strong class="grow" id="archivedPagePreviewName"></strong>
@@ -431,7 +459,7 @@
         <iframe class="part-frame" id="archivedPagePreviewFrame" title="保管中ページプレビュー" sandbox=""></iframe>
       </div>
 
-      <h3 class="archive-section-title">パーツ</h3>
+      <h3 class="archive-section-title" style="font-size:13px; margin-top:28px">パーツ</h3>
       <p class="muted">他のサイトを見て作った機能など、また使いたい部分をAIがここに保管します。サイトを作るときに、AIが取り出して使えます。</p>
       <div id="partList"></div>
       <p class="muted" id="noParts">保管中のパーツはありません。</p>
@@ -876,6 +904,8 @@ let expandedTreePaths = null; // null = 全部開いている
 let lastFolderKeys = [];
 let billingRestricted = false;
 let archivedSites = [], archivedPages = [], parts = [], previewPartId = null, partPreviewShowsCode = false, previewArchivedPageId = null;
+let archiveFolders = [], archiveTab = "site";
+let archiveSearch = { site: "", page: "" }, archiveFolderFilter = { site: "all", page: "all" };
 
 function show(view){
   // Base詳細を離れるときは、表示中にプレビューを空にする。
@@ -892,7 +922,7 @@ onAuthStateChanged(auth, async u => {
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
   if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
-  else { if(largePreviewOpen) closeLargePreview(); archivedSites = []; archivedPages = []; parts = []; previewPartId = null; previewArchivedPageId = null; show("authView"); }
+  else { if(largePreviewOpen) closeLargePreview(); archivedSites = []; archivedPages = []; parts = []; archiveFolders = []; previewPartId = null; previewArchivedPageId = null; show("authView"); }
 });
 
 // 契約状態の表示とゲート。
@@ -975,10 +1005,11 @@ function formatStoredDate(value){
 async function loadStorage(){
   $("archiveErr").textContent = "";
   try{
-    const [archiveSnap, archivedPagesSnap, partsSnap] = await Promise.all([
+    const [archiveSnap, archivedPagesSnap, partsSnap, foldersSnap] = await Promise.all([
       getDocs(query(collection(db, "archivedSites"), where("ownerId", "==", user.uid))),
       getDocs(query(collection(db, "archivedPages"), where("ownerId", "==", user.uid))),
       getDocs(query(collection(db, "parts"), where("ownerId", "==", user.uid))),
+      getDocs(query(collection(db, "archiveFolders"), where("ownerId", "==", user.uid))),
     ]);
     archivedSites = [];
     for(const d of archiveSnap.docs){
@@ -995,32 +1026,181 @@ async function loadStorage(){
     archivedPages.sort((a,b) => (b.archivedAt?.seconds || b.createdAt?.seconds || 0) - (a.archivedAt?.seconds || a.createdAt?.seconds || 0));
     parts = partsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     parts.sort((a,b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    archiveFolders = foldersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    archiveFolders.sort((a,b) => String(a.name || "").localeCompare(String(b.name || ""), "ja"));
   }catch(e){
     archivedSites = [];
     archivedPages = [];
     parts = [];
+    archiveFolders = [];
     $("archiveErr").textContent = "マイ書庫を読み込めませんでした: " + e.message;
   }
   renderStorage();
 }
 
+// マイ書庫のフォルダ。サイト単位とページ単位で別々に持ち、
+// アイテム側の folderId（無ければ未分類）で分ける。
+const ARCHIVE_UNITS = {
+  site: { label: "サイト", items: () => archivedSites, collectionName: "archivedSites" },
+  page: { label: "ページ", items: () => archivedPages, collectionName: "archivedPages" },
+};
+function foldersFor(unit){ return archiveFolders.filter(f => f.unit === unit); }
+function archiveItemFolderId(item){
+  // 消えたフォルダを指していたら未分類として扱う
+  return item.folderId && archiveFolders.some(f => f.id === item.folderId) ? item.folderId : null;
+}
+function archiveSearchText(unit, item){
+  return [item.name, item.note, item.title, item.path, item.originSiteName]
+    .filter(Boolean).join(" ").toLowerCase();
+}
+function visibleArchiveItems(unit){
+  const q = archiveSearch[unit].trim().toLowerCase();
+  const filter = archiveFolderFilter[unit];
+  return ARCHIVE_UNITS[unit].items().filter(item => {
+    if(filter === "none" && archiveItemFolderId(item)) return false;
+    if(filter !== "all" && filter !== "none" && archiveItemFolderId(item) !== filter) return false;
+    if(q && !archiveSearchText(unit, item).includes(q)) return false;
+    return true;
+  });
+}
+function renderArchiveFolders(unit, containerId){
+  const items = ARCHIVE_UNITS[unit].items();
+  const folders = foldersFor(unit);
+  const countIn = fid => items.filter(i => archiveItemFolderId(i) === fid).length;
+  const chip = (value, label, count) =>
+    `<button class="archive-folder-chip ${archiveFolderFilter[unit] === value ? "selected" : ""}" data-archive-folder-filter="${unit}:${value}">${escapeHtml(label)}<span class="count">${count}</span></button>`;
+  let html = chip("all", "すべて", items.length) + chip("none", "未分類", countIn(null));
+  html += folders.map(f => chip(f.id, "📁 " + (f.name || "(無題のフォルダ)"), countIn(f.id))).join("");
+  const selected = folders.find(f => f.id === archiveFolderFilter[unit]);
+  if(selected){
+    html += `<button class="small ghost" data-archive-folder-rename="${selected.id}">フォルダ名を変える</button>`;
+    html += `<button class="small ghost" data-archive-folder-delete="${selected.id}" style="color:#c0392b">フォルダを削除</button>`;
+  }
+  $(containerId).innerHTML = html;
+  document.querySelectorAll(`[data-archive-folder-filter^="${unit}:"]`).forEach(b => b.onclick = () => {
+    archiveFolderFilter[unit] = b.dataset.archiveFolderFilter.slice(unit.length + 1);
+    renderStorage();
+  });
+  document.querySelectorAll("[data-archive-folder-rename]").forEach(b => b.onclick = () => renameArchiveFolder(b.dataset.archiveFolderRename));
+  document.querySelectorAll("[data-archive-folder-delete]").forEach(b => b.onclick = () => deleteArchiveFolder(b.dataset.archiveFolderDelete));
+}
+function archiveFolderSelectHtml(unit, item){
+  const current = archiveItemFolderId(item) || "";
+  const options = [`<option value="">未分類</option>`]
+    .concat(foldersFor(unit).map(f => `<option value="${f.id}" ${f.id === current ? "selected" : ""}>📁 ${escapeHtml(f.name || "(無題のフォルダ)")}</option>`))
+    .join("");
+  return `<select class="archive-folder-select" data-archive-move="${unit}:${item.id}" title="フォルダへ移す">${options}</select>`;
+}
+function wireArchiveFolderSelects(){
+  document.querySelectorAll("[data-archive-move]").forEach(sel => sel.onchange = async () => {
+    const [unit, itemId] = sel.dataset.archiveMove.split(":");
+    try{
+      await updateDoc(doc(db, ARCHIVE_UNITS[unit].collectionName, itemId),
+        { folderId: sel.value || null, updatedAt: serverTimestamp() });
+      const item = ARCHIVE_UNITS[unit].items().find(i => i.id === itemId);
+      if(item) item.folderId = sel.value || null;
+      renderStorage();
+    }catch(e){
+      $("archiveErr").textContent = "フォルダへ移せませんでした: " + e.message;
+      renderStorage();
+    }
+  });
+}
+async function createArchiveFolder(unit){
+  const name = prompt(`${ARCHIVE_UNITS[unit].label}単位のフォルダ名`);
+  if(name === null || !name.trim()) return;
+  try{
+    const ref = await addDoc(collection(db, "archiveFolders"), {
+      ownerId: user.uid, unit, name: name.trim(),
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: "user",
+    });
+    archiveFolders.push({ id: ref.id, ownerId: user.uid, unit, name: name.trim() });
+    archiveFolders.sort((a,b) => String(a.name || "").localeCompare(String(b.name || ""), "ja"));
+    archiveFolderFilter[unit] = ref.id;
+    renderStorage();
+  }catch(e){
+    $("archiveErr").textContent = "フォルダを作れませんでした: " + e.message;
+  }
+}
+async function renameArchiveFolder(folderId){
+  const folder = archiveFolders.find(f => f.id === folderId);
+  if(!folder) return;
+  const name = prompt("フォルダ名", folder.name || "");
+  if(name === null || !name.trim()) return;
+  try{
+    await updateDoc(doc(db, "archiveFolders", folderId), { name: name.trim(), updatedAt: serverTimestamp() });
+    folder.name = name.trim();
+    renderStorage();
+  }catch(e){
+    $("archiveErr").textContent = "フォルダ名を変えられませんでした: " + e.message;
+  }
+}
+async function deleteArchiveFolder(folderId){
+  const folder = archiveFolders.find(f => f.id === folderId);
+  if(!folder) return;
+  const unit = folder.unit;
+  const inside = ARCHIVE_UNITS[unit].items().filter(i => i.folderId === folderId);
+  if(!confirm(`フォルダ「${folder.name}」を削除しますか？
+中身の${inside.length}件は消えずに「未分類」へ移ります。`)) return;
+  try{
+    for(const item of inside){
+      await updateDoc(doc(db, ARCHIVE_UNITS[unit].collectionName, item.id),
+        { folderId: null, updatedAt: serverTimestamp() });
+      item.folderId = null;
+    }
+    await deleteDoc(doc(db, "archiveFolders", folderId));
+    archiveFolders = archiveFolders.filter(f => f.id !== folderId);
+    if(archiveFolderFilter[unit] === folderId) archiveFolderFilter[unit] = "all";
+    renderStorage();
+  }catch(e){
+    $("archiveErr").textContent = "フォルダを削除できませんでした: " + e.message;
+  }
+}
+document.querySelectorAll("[data-archive-tab]").forEach(b => b.onclick = () => {
+  archiveTab = b.dataset.archiveTab;
+  renderStorage();
+});
+document.querySelectorAll("[data-archive-folder-create]").forEach(b => b.onclick = () => createArchiveFolder(b.dataset.archiveFolderCreate));
+$("archiveSiteSearch").oninput = e => { archiveSearch.site = e.target.value; renderStorage(); };
+$("archivePageSearch").oninput = e => { archiveSearch.page = e.target.value; renderStorage(); };
+
 function renderStorage(){
-  $("noArchivedSites").classList.toggle("hidden", archivedSites.length > 0);
-  $("archivedSiteList").innerHTML = archivedSites.map(s => `
+  // タブ（サイト単位／ページ単位で分けて探す）
+  document.querySelectorAll("[data-archive-tab]").forEach(b =>
+    b.classList.toggle("selected", b.dataset.archiveTab === archiveTab));
+  $("archiveSitePanel").classList.toggle("hidden", archiveTab !== "site");
+  $("archivePagePanel").classList.toggle("hidden", archiveTab !== "page");
+  $("archiveSiteCount").textContent = archivedSites.length ? `（${archivedSites.length}）` : "";
+  $("archivePageCount").textContent = archivedPages.length ? `（${archivedPages.length}）` : "";
+  renderArchiveFolders("site", "archiveSiteFolders");
+  renderArchiveFolders("page", "archivePageFolders");
+
+  const visibleSites = visibleArchiveItems("site");
+  $("noArchivedSites").classList.toggle("hidden", visibleSites.length > 0);
+  $("noArchivedSites").textContent = archivedSites.length
+    ? "条件に合う保管中のサイトはありません。検索やフォルダを変えてみてください。"
+    : "保管中のサイトはありません。サイト一覧の「書庫に入れる」から保管できます。";
+  $("archivedSiteList").innerHTML = visibleSites.map(s => `
     <div class="archive-item">
       <div class="grow">
         <span class="name">${escapeHtml(s.name || "(無題のサイト)")}</span>
         <span class="badge">保管中</span>
         <div class="muted">${s.pageCount || 0} ページ${formatStoredDate(s.archivedAt) ? " ・ " + escapeHtml(formatStoredDate(s.archivedAt)) + "に保管" : ""}</div>
+        ${s.note ? `<div class="muted">${escapeHtml(s.note)}</div>` : ""}
       </div>
+      ${archiveFolderSelectHtml("site", s)}
       <button class="small orange" data-restore-archive="${s.id}" ${billingRestricted ? "disabled" : ""}>取り出して新規サイトを作る</button>
       <button class="small ghost" data-delete-archive="${s.id}" style="color:#c0392b">削除</button>
     </div>`).join("");
   document.querySelectorAll("[data-restore-archive]").forEach(b => b.onclick = () => restoreArchivedSite(b.dataset.restoreArchive));
   document.querySelectorAll("[data-delete-archive]").forEach(b => b.onclick = () => deleteArchivedSite(b.dataset.deleteArchive));
 
-  $("noArchivedPages").classList.toggle("hidden", archivedPages.length > 0);
-  $("archivedPageList").innerHTML = archivedPages.map(p => `
+  const visiblePages = visibleArchiveItems("page");
+  $("noArchivedPages").classList.toggle("hidden", visiblePages.length > 0);
+  $("noArchivedPages").textContent = archivedPages.length
+    ? "条件に合う保管中のページはありません。検索やフォルダを変えてみてください。"
+    : "保管中のページはありません。サイトを開いて、ページ一覧の「書庫に入れる」から保管できます。";
+  $("archivedPageList").innerHTML = visiblePages.map(p => `
     <div class="archive-item">
       <div class="grow">
         <span class="name">${escapeHtml(p.name || p.title || "(無題のページ)")}</span>
@@ -1028,6 +1208,7 @@ function renderStorage(){
         <div class="muted">${escapeHtml(p.path || "/")}${p.originSiteName ? " ・ 元のサイト: " + escapeHtml(p.originSiteName) : ""}${formatStoredDate(p.archivedAt || p.createdAt) ? " ・ " + escapeHtml(formatStoredDate(p.archivedAt || p.createdAt)) + "に保管" : ""}${p.updatedBy === "ai" ? " ・ AIが保管" : ""}</div>
         ${p.note ? `<div class="muted">${escapeHtml(p.note)}</div>` : ""}
       </div>
+      ${archiveFolderSelectHtml("page", p)}
       <select data-restore-page-site="${p.id}" style="width:auto" ${sites.length ? "" : "disabled"}>
         ${sites.map(site => `<option value="${site.id}">${escapeHtml(site.name || "(無題のサイト)")}</option>`).join("")}
       </select>
@@ -1039,6 +1220,7 @@ function renderStorage(){
   document.querySelectorAll("[data-preview-archive-page]").forEach(b => b.onclick = () => previewArchivedPage(b.dataset.previewArchivePage));
   document.querySelectorAll("[data-delete-archive-page]").forEach(b => b.onclick = () => deleteArchivedPage(b.dataset.deleteArchivePage));
   if(previewArchivedPageId && !archivedPages.some(p => p.id === previewArchivedPageId)) closeArchivedPagePreview();
+  wireArchiveFolderSelects();
 
   $("noParts").classList.toggle("hidden", parts.length > 0);
   $("partList").innerHTML = parts.map(p => `
