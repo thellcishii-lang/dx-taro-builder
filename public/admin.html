@@ -28,6 +28,7 @@
   .muted{ color:var(--muted); font-size:13px; }
   .hidden{ display:none !important; }
   .err{ color:#c0392b; font-size:13px; margin-top:10px; white-space:pre-wrap; }
+  .okmsg{ color:#1e7d46; font-size:13px; margin-top:10px; white-space:pre-wrap; }
   h1{ font-size:20px; margin:0 0 4px; }
   h2{ font-size:16px; margin:0 0 12px; }
   .item{ display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
@@ -78,6 +79,15 @@
       <button class="orange" id="connectBtn">接続する</button>
     </div>
     <div class="err" id="keyErr"></div>
+    <hr style="border:none; border-top:1px solid var(--line); margin:24px 0 4px">
+    <h2 style="margin-top:16px">運営キーが手元に無い場合</h2>
+    <p class="muted">セットアップトークン（OPERATOR_SETUP_TOKEN）で新しい運営キーを発行して、そのまま接続します。トークンは Codespaces で <span class="mono">firebase functions:secrets:access OPERATOR_SETUP_TOKEN</span> を実行すると表示されます。</p>
+    <label>セットアップトークン</label>
+    <input type="password" id="setupTokenInput" autocomplete="off" placeholder="セットアップトークン">
+    <div class="row" style="margin-top:18px">
+      <button id="reissueBtn">新しい運営キーを発行して接続</button>
+    </div>
+    <div class="err" id="reissueErr"></div>
   </section>
 
   <section id="dashView" class="hidden">
@@ -92,6 +102,15 @@
         <button class="danger small" id="clearKeyBtn">キーを消す</button>
       </div>
       <div class="err" id="dashErr"></div>
+    </div>
+
+    <div class="card">
+      <h2>運営者通知メール</h2>
+      <p class="muted">申し込み通知と同じ宛先（info@dx-taro.com と everyone.s.ishii@gmail.com）に【テスト】件名のメールを送り、送信経路が生きているか確認します。</p>
+      <div class="row">
+        <button class="orange" id="testNotifyBtn">テスト通知メールを送信</button>
+      </div>
+      <div id="testNotifyResult"></div>
     </div>
 
     <div class="card">
@@ -423,6 +442,55 @@ $("issueKeyBtn").onclick = async function(){
     $("newKeyLabel").value = "";
     await loadKeys();
   }catch(e){ alert("発行できませんでした: " + e.message); }
+};
+
+$("testNotifyBtn").onclick = async function(){
+  if(!confirm("テスト通知メールを info@dx-taro.com と everyone.s.ishii@gmail.com に送信しますか？")) return;
+  var btn = $("testNotifyBtn");
+  var box = $("testNotifyResult");
+  btn.disabled = true;
+  box.className = "muted";
+  box.style.marginTop = "10px";
+  box.textContent = "送信中…";
+  try{
+    var r = await api("POST", "/test-notification", {});
+    box.className = "okmsg";
+    box.textContent = "送信しました。宛先: " + (r.to || []).join(", ") + (r.sentAt ? "（" + r.sentAt + "）" : "");
+  }catch(e){
+    box.className = "err";
+    box.textContent = "送信に失敗しました: " + e.message;
+  }finally{
+    btn.disabled = false;
+  }
+};
+$("reissueBtn").onclick = async function(){
+  var token = $("setupTokenInput").value.trim();
+  $("reissueErr").textContent = "";
+  if(!token){ $("reissueErr").textContent = "セットアップトークンを入力してください。"; return; }
+  var btn = $("reissueBtn");
+  btn.disabled = true;
+  try{
+    var res = await fetch(API_BASE + "/bootstrap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ setupToken: token, label: "運営管理画面用", reissue: true })
+    });
+    var data = {};
+    try{ data = await res.json(); }catch(e){}
+    if(!res.ok || !data.apiKey) throw new Error((data && (data.message || data.error)) || ("HTTP " + res.status));
+    $("setupTokenInput").value = "";
+    apiKey = data.apiKey;
+    localStorage.setItem(LS_KEY, apiKey);
+    await connect();
+    // 発行されたキーはこの1回しか表示されないので、キー管理欄に出して保管してもらう
+    $("newKeyValue").value = data.apiKey;
+    $("newKeyBox").classList.remove("hidden");
+    $("newKeyBox").scrollIntoView({ behavior: "smooth" });
+  }catch(e){
+    $("reissueErr").textContent = "発行できませんでした: " + e.message;
+  }finally{
+    btn.disabled = false;
+  }
 };
 
 if(apiKey){ connect(); } else { showKeyView(""); }

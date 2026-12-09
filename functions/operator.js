@@ -141,16 +141,22 @@ exports.operatorApi = onRequest(
   const body = req.body || {};
 
   try {
-    // POST /operator-api/v1/bootstrap — 最初のキー発行（セットアップトークン必須）
-    // 運営キーが1つも無いときだけキーを発行する。マスタースイッチはここで ON になる。
+    // POST /operator-api/v1/bootstrap — キー発行（セットアップトークン必須）
+    // 通常は運営キーが1つも無いときだけ発行する。reissue:true のときは、
+    // キーを紛失した場合の再発行として、既存キーがあっても新しいキーを発行する
+    // （セットアップトークンを持っている＝運営者本人。既存キーは無効化しない）。
+    // マスタースイッチはここで ON になる。
     if (req.method === "POST" && r.length === 1 && r[0] === "bootstrap") {
+      if (rateLimited(`bootstrap:${req.ip || ""}`)) return send(429, { error: "rate_limited", message: "リクエストが多すぎます。少し待ってから再試行してください。" });
       const setupToken = process.env.OPERATOR_SETUP_TOKEN;
       if (!setupToken) return send(503, { error: "setup_token_not_configured", message: "OPERATOR_SETUP_TOKEN が設定されていません。" });
       if (!body.setupToken || body.setupToken !== setupToken) return send(401, { error: "unauthorized" });
       await db().doc("settings/operatorApi").set({ enabled: true }, { merge: true });
-      const existing = await db().collection("operatorKeys").where("revoked", "==", false).limit(1).get();
-      if (!existing.empty) return send(200, { ok: true, enabled: true, keyIssued: false, message: "運営キーは発行済みです。追加発行は POST /operator-api/v1/keys で行ってください。" });
-      const { token } = await issueKey(body.label || "運営キー（初回）");
+      if (body.reissue !== true) {
+        const existing = await db().collection("operatorKeys").where("revoked", "==", false).limit(1).get();
+        if (!existing.empty) return send(200, { ok: true, enabled: true, keyIssued: false, message: "運営キーは発行済みです。追加発行は POST /operator-api/v1/keys で行ってください。" });
+      }
+      const { token } = await issueKey(body.label || (body.reissue === true ? "運営キー（再発行）" : "運営キー（初回）"));
       return send(201, { ok: true, enabled: true, keyIssued: true, apiKey: token, note: "このキーはこの画面でしか表示されません。大切に保管してください。" });
     }
 
