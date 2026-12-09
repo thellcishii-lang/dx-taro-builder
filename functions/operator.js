@@ -10,8 +10,12 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
+const mail = require("./lib/mail");
 
 const OPERATOR_SETUP_TOKEN = defineSecret("OPERATOR_SETUP_TOKEN");
+// テスト通知メール送信用（billing と同じ Zoho SMTP 認証情報）
+const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
+const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 const KEY_PREFIX = "opk_";
 const RATE_LIMIT_PER_MIN = 120;
 
@@ -126,7 +130,9 @@ function applicationView(doc) {
   };
 }
 
-exports.operatorApi = onRequest({ region: "asia-northeast1", secrets: [OPERATOR_SETUP_TOKEN] }, async (req, res) => {
+exports.operatorApi = onRequest(
+  { region: "asia-northeast1", secrets: [OPERATOR_SETUP_TOKEN, INFOMAIL_USER, INFOMAIL_PASS] },
+  async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
   const seg = req.path.split("/").filter(Boolean); // operator-api v1 ...
@@ -155,6 +161,24 @@ exports.operatorApi = onRequest({ region: "asia-northeast1", secrets: [OPERATOR_
     // GET /operator-api/v1/ping
     if (req.method === "GET" && r.length === 1 && r[0] === "ping") {
       return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 運営窓口" });
+    }
+
+    // POST /operator-api/v1/test-notification — 運営通知メールのテスト送信
+    // 申し込み通知と同じ宛先・経路で送り、結果をそのまま返す（失敗を握りつぶさない）。
+    if (req.method === "POST" && r.length === 1 && r[0] === "test-notification") {
+      const result = await mail.sendOperatorTestNotification();
+      if (!result.sent) {
+        const code = result.reason === "not_configured" ? 503 : 502;
+        return send(code, {
+          ok: false,
+          error: "mail_send_failed",
+          message: "テスト通知メールの送信に失敗しました。",
+          reason: result.reason || "unknown",
+          to: result.to,
+        });
+      }
+      console.log(`[operator] test notification sent to ${result.to.join(", ")} (by key: ${auth.label})`);
+      return send(200, { ok: true, sent: true, to: result.to, subject: result.subject, sentAt: result.sentAt });
     }
 
     // 申し込み一覧・詳細
@@ -308,4 +332,5 @@ exports.operatorApi = onRequest({ region: "asia-northeast1", secrets: [OPERATOR_
     console.error(e);
     return send(500, { error: "internal", message: String((e && e.message) || e) });
   }
-});
+  }
+);

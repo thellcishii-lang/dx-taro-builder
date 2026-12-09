@@ -265,6 +265,46 @@ function operatorSignupMail(event, app) {
   };
 }
 
+// ---- 運営者へのテスト通知（POST /operator-api/v1/test-notification） ----
+// 申し込み通知と同じ宛先・同じ送信経路（Zoho SMTP）が生きているかの確認用。
+function operatorTestMail(occurredAt) {
+  const sentAt = jstTimestamp(occurredAt);
+  const rows = [
+    ["製品", "じぶんでサイト作成"],
+    ["種別", "テスト通知"],
+    ["日時", sentAt],
+    ["宛先", OPERATOR_NOTIFY_TO.join(", ")],
+  ];
+  return {
+    to: [...OPERATOR_NOTIFY_TO],
+    subject: "【テスト】[じぶんでサイト作成] 運営通知メール",
+    text: [
+      "これはテスト送信です。実際の申し込みではありません。",
+      "",
+      ...rows.map(([label, value]) => `${label}: ${value}`),
+      "",
+      "このメールが届いていれば、じぶんでサイト作成の運営通知メールの送信経路は正常です。",
+      "",
+    ].join("\n"),
+    html: layout(
+      p("これはテスト送信です。実際の申し込みではありません。") +
+        detailTable(rows) +
+        p("このメールが届いていれば、じぶんでサイト作成の運営通知メールの送信経路は正常です。")
+    ),
+    sentAt,
+  };
+}
+
+// テスト通知の送信。申し込み通知と違い、失敗は呼び出し元（運営API）が
+// レスポンスでそのまま返すので、ここでは握りつぶさず結果を返す。
+// 結果を直接返すため、エラー記録・アラートメールは行わない
+// （テスト送信の失敗でアラートを増やさない）。
+async function sendOperatorTestNotification(occurredAt) {
+  const msg = operatorTestMail(occurredAt);
+  const r = await sendMail(msg, { skipErrorLog: true });
+  return { ...r, to: msg.to, subject: msg.subject, sentAt: msg.sentAt };
+}
+
 // 運営通知の送信。失敗しても申し込み・決済処理を絶対に止めない。
 // 送信失敗は sendMail 側でエラー記録される。組み立て等の例外もここで握りつぶし、
 // エラー記録に残す（記録自体の失敗も無視する）。
@@ -294,6 +334,8 @@ module.exports = {
   activatedMail,
   operatorSignupMail,
   notifyOperator,
+  operatorTestMail,
+  sendOperatorTestNotification,
   formatAmount,
   OPERATOR_NOTIFY_TO,
   mailConfigured,
