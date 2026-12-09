@@ -1,4 +1,4 @@
-// マイ書庫のフォルダ分け・単位別検索の静的テスト。実Firestoreには触らない。
+// MY書庫のフォルダ分け・単位別検索の静的テスト。実Firestoreには触らない。
 // コンソール（タブ・検索・フォルダ）・API・ルール・マニュアルの配線を確認する。
 const { test } = require("node:test");
 const assert = require("node:assert/strict");

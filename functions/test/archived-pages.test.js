@@ -1,4 +1,4 @@
-// マイ書庫のページ単位保管の静的テスト。実Firestoreには触らない。
+// MY書庫のページ単位保管の静的テスト。実Firestoreには触らない。
 // コンソール・API・ルール・マニュアルの配線が入っていることを確認する。
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -20,7 +20,7 @@ test("コンソール: ページ一覧とページ編集から書庫に入れら
   assert.ok(index.includes('await deleteDoc(doc(db, "sites", currentSite.id, "pages", page.id))'));
 });
 
-test("コンソール: マイ書庫に保管中のページ一覧・取り出し・プレビュー・削除がある", () => {
+test("コンソール: MY書庫に保管中のページ一覧・取り出し・プレビュー・削除がある", () => {
   for (const id of ["archivedPageList", "noArchivedPages", "archivedPagePreview", "archivedPagePreviewCloseBtn"]) {
     assert.ok(index.includes(`id="${id}"`), id);
   }

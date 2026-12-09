@@ -69,7 +69,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 AI窓口" });
     }
 
-    // マイ書庫のフォルダ。サイト単位（unit:"site"）とページ単位（unit:"page"）で別々に持ち、
+    // MY書庫のフォルダ。サイト単位（unit:"site"）とページ単位（unit:"page"）で別々に持ち、
     // アイテム側の folderId（null は未分類）で分ける。
     const archiveFolderShape = (id, d, count) => ({
       id,
@@ -99,7 +99,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       });
     };
 
-    // /api/v1/archive-folders — マイ書庫のフォルダ（サイト単位・ページ単位で別々）。
+    // /api/v1/archive-folders — MY書庫のフォルダ（サイト単位・ページ単位で別々）。
     if (r[0] === "archive-folders" && (r.length === 1 || r.length === 2)) {
       if (r.length === 1 && req.method === "GET") {
         const unit = typeof req.query.unit === "string" ? req.query.unit : null;
@@ -167,7 +167,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       }
     }
 
-    // GET /api/v1/archive — マイ書庫に保管中のサイト一覧（サイト単位）。
+    // GET /api/v1/archive — MY書庫に保管中のサイト一覧（サイト単位）。
     // 保管中は5サイト・全200ページの上限に数えず、公開もされない。
     // ?q=名前・メモ、?folderId=フォルダID（none は未分類）で絞れる。
     // PATCH /api/v1/archive/{id} { "folderId"?, "note"? } でフォルダ移動・メモ付け。
@@ -230,7 +230,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       }
     }
 
-    // /api/v1/parts — マイ書庫のパーツ保管。
+    // /api/v1/parts — MY書庫のパーツ保管。
     // 他のサイトを見て作った機能など、また使いたい部分を名前付きで残し、次に取り出して使う。
     if (r[0] === "parts" && (r.length === 1 || r.length === 2)) {
       const partShape = (id, d, includeHtml) => {
@@ -293,7 +293,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       }
     }
 
-    // /api/v1/archived-pages — マイ書庫のページ単位保管。
+    // /api/v1/archived-pages — MY書庫のページ単位保管。
     // 保管中は全200ページの上限に数えない。取り出しは GET でHTMLを読んで
     // 対象サイトへ POST /sites/{siteId}/pages する（上限・課金ゲートはそちらで効く）。
     // 取り出した後も書庫の保管は残る。
