@@ -157,6 +157,82 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       }
     }
 
+    // /api/v1/archived-pages — マイ書庫のページ単位保管。
+    // 保管中は全200ページの上限に数えない。取り出しは GET でHTMLを読んで
+    // 対象サイトへ POST /sites/{siteId}/pages する（上限・課金ゲートはそちらで効く）。
+    // 取り出した後も書庫の保管は残る。
+    if (r[0] === "archived-pages" && (r.length === 1 || r.length === 2)) {
+      const pageShape = (id, d, includeHtml) => {
+        const shaped = {
+          id,
+          name: d.name || "",
+          note: d.note || "",
+          title: d.title || "",
+          path: d.path || "/",
+          originSiteId: d.originSiteId ?? null,
+          originSiteName: d.originSiteName || "",
+          originPageId: d.originPageId ?? null,
+          archivedAt: isoTime(d.archivedAt || d.createdAt),
+          createdAt: isoTime(d.createdAt),
+          updatedAt: isoTime(d.updatedAt),
+          updatedBy: d.updatedBy ?? null,
+        };
+        if (includeHtml) shaped.html = d.html || "";
+        return shaped;
+      };
+
+      if (r.length === 1 && req.method === "GET") {
+        const snap = await db.collection("archivedPages").where("ownerId", "==", uid).get();
+        const list = snap.docs.map(d => pageShape(d.id, d.data(), false));
+        list.sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")));
+        return send(200, { archivedPages: list });
+      }
+
+      if (r.length === 1 && req.method === "POST") {
+        const blocked = await billingBlockedStatus(uid);
+        if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、ページを保管できません。" });
+        if (typeof body.html !== "string" || !body.html) {
+          return send(400, { error: "archived_page_html_required", message: "ページのHTML（html）を送ってください。" });
+        }
+        for (const f of ["name", "note", "title", "path", "originSiteId", "originSiteName", "originPageId"]) {
+          if (body[f] !== undefined && body[f] !== null && typeof body[f] !== "string") {
+            return send(400, { error: "archived_page_field_not_string", message: `${f} は文字列で送ってください。` });
+          }
+        }
+        if ((body.name || "").length > 200) return send(400, { error: "archived_page_name_too_long", message: "名前が長すぎます（200字まで）。" });
+        if ((body.note || "").length > 5000) return send(400, { error: "archived_page_note_too_long", message: "note が長すぎます（5000字まで）。" });
+        if (body.html.length > 500000) return send(400, { error: "archived_page_html_too_long", message: "HTMLが長すぎます（500000字まで）。" });
+        const ref = await db.collection("archivedPages").add({
+          ownerId: uid,
+          name: (body.name || body.title || body.path || "無題のページ").trim(),
+          note: body.note || "",
+          title: body.title || "",
+          path: body.path || "/",
+          html: body.html,
+          originSiteId: body.originSiteId || null,
+          originSiteName: body.originSiteName || "",
+          originPageId: body.originPageId || null,
+          archivedAt: admin.firestore.FieldValue.serverTimestamp(),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedBy: "ai",
+        });
+        const snap = await ref.get();
+        return send(201, pageShape(ref.id, snap.exists ? snap.data() : body, true));
+      }
+
+      if (r.length === 2 && (req.method === "GET" || req.method === "DELETE")) {
+        const pageRef = db.doc(`archivedPages/${r[1]}`);
+        const pageSnap = await pageRef.get();
+        if (!pageSnap.exists || pageSnap.data().ownerId !== uid) {
+          return send(404, { error: "archived_page_not_found", message: "保管中のページが見つかりません。" });
+        }
+        if (req.method === "GET") return send(200, pageShape(r[1], pageSnap.data(), true));
+        await pageRef.delete();
+        return send(200, { ok: true });
+      }
+    }
+
     // /api/v1/sites
     if (r[0] === "sites" && r.length === 1) {
       if (req.method === "GET") {
@@ -196,7 +272,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, updatedAt: null });
+          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, selectedPart: null, updatedAt: null });
         }
         const d = snap.data();
         return send(200, {
@@ -210,6 +286,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
           rangeTrialColor: d.rangeTrialColor ?? null,
           themeColor: d.themeColor ?? null,
           colorMode: d.colorMode ?? null,
+          selectedPart: d.selectedPart ?? null,
           updatedAt: d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null,
         });
       }

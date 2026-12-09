@@ -99,7 +99,7 @@
   h1{ font-size:20px; margin:0 0 4px; }
   h2{ font-size:16px; margin:0 0 10px; }
   .backlink{ color:var(--navy); font-weight:700; cursor:pointer; font-size:14px; }
-  /* マイ書庫（保管中のサイトとパーツ。5サイト・200ページの上限には数えない） */
+  /* マイ書庫（保管中のサイト・ページとパーツ。5サイト・200ページの上限には数えない） */
   .archive-section-title{ margin:22px 0 4px; font-size:15px; }
   .archive-item, .part-item{ display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--line); }
   .archive-item:last-child, .part-item:last-child{ border-bottom:none; }
@@ -412,12 +412,24 @@
 
     <div class="card" id="archiveCard">
       <h2>マイ書庫</h2>
-      <p class="muted">今は使わないけれど残しておきたいサイトと、また使いたいパーツの保管場所です。書庫の中は、5サイト・全200ページの上限には数えません。</p>
+      <p class="muted">今は使わないけれど残しておきたいサイト・ページと、また使いたいパーツの保管場所です。書庫の中は、5サイト・全200ページの上限には数えません。</p>
 
       <h3 class="archive-section-title">保管中のサイト</h3>
       <p class="muted">取り出すと、そのページで新規サイト（下書き）を作れます。保管中は公開されません。</p>
       <div id="archivedSiteList"></div>
       <p class="muted" id="noArchivedSites">保管中のサイトはありません。サイト一覧の「書庫に入れる」から保管できます。</p>
+
+      <h3 class="archive-section-title">保管中のページ</h3>
+      <p class="muted">ページ単位でも書庫に入れられます。取り出すと、選んだサイトに新しいページとして入ります。取り出した後も、書庫の保管はそのまま残ります。</p>
+      <div id="archivedPageList"></div>
+      <p class="muted" id="noArchivedPages">保管中のページはありません。サイトを開いて、ページ一覧の「書庫に入れる」から保管できます。</p>
+      <div class="part-preview hidden" id="archivedPagePreview">
+        <div class="part-preview-head">
+          <strong class="grow" id="archivedPagePreviewName"></strong>
+          <button class="small ghost" id="archivedPagePreviewCloseBtn">閉じる</button>
+        </div>
+        <iframe class="part-frame" id="archivedPagePreviewFrame" title="保管中ページプレビュー" sandbox=""></iframe>
+      </div>
 
       <h3 class="archive-section-title">パーツ</h3>
       <p class="muted">他のサイトを見て作った機能など、また使いたい部分をAIがここに保管します。サイトを作るときに、AIが取り出して使えます。</p>
@@ -488,6 +500,7 @@
       <div class="row" style="margin-top:14px">
         <button class="orange" id="savePageBtn">保存する</button>
         <button class="ghost" id="cancelEditBtn">閉じる</button>
+        <button class="ghost" id="archivePageBtn">このページを書庫に入れる</button>
         <button class="ghost" id="deletePageBtn" style="color:#c0392b">このページを削除</button>
       </div>
       <div class="err" id="pageErr"></div>
@@ -730,7 +743,7 @@
             </div>
             <div class="how-card">
               <h3>マイ書庫とは別です</h3>
-              <p>こちらは見本の書庫です。あなたのサイトやパーツを保管する場所は「マイ書庫」で、サイト一覧の下にあります。混ざることはありません。</p>
+              <p>こちらは見本の書庫です。あなたのサイト・ページやパーツを保管する場所は「マイ書庫」で、サイト一覧の下にあります。混ざることはありません。</p>
             </div>
             <div class="how-card">
               <h3>契約・規約ページまで、業種別に揃う</h3>
@@ -862,7 +875,7 @@ let previewStateTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
 let lastFolderKeys = [];
 let billingRestricted = false;
-let archivedSites = [], parts = [], previewPartId = null, partPreviewShowsCode = false;
+let archivedSites = [], archivedPages = [], parts = [], previewPartId = null, partPreviewShowsCode = false, previewArchivedPageId = null;
 
 function show(view){
   // Base詳細を離れるときは、表示中にプレビューを空にする。
@@ -879,7 +892,7 @@ onAuthStateChanged(auth, async u => {
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
   if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
-  else { if(largePreviewOpen) closeLargePreview(); archivedSites = []; parts = []; previewPartId = null; show("authView"); }
+  else { if(largePreviewOpen) closeLargePreview(); archivedSites = []; archivedPages = []; parts = []; previewPartId = null; previewArchivedPageId = null; show("authView"); }
 });
 
 // 契約状態の表示とゲート。
@@ -951,7 +964,7 @@ async function loadSites(){
   await loadStorage();
 }
 
-// マイ書庫: 保管中のサイトとパーツの置き場所。
+// マイ書庫: 保管中のサイト・ページとパーツの置き場所。
 // 保管中のサイトは sites とは別コレクション（archivedSites）に移すので、
 // 5サイト・全200ページの上限には数えない。取り出すときは新規サイト（下書き）を作る。
 // 進捗メモは表に出さず、AIが裏で読み書きする引き継ぎとしてだけ残す。
@@ -962,8 +975,9 @@ function formatStoredDate(value){
 async function loadStorage(){
   $("archiveErr").textContent = "";
   try{
-    const [archiveSnap, partsSnap] = await Promise.all([
+    const [archiveSnap, archivedPagesSnap, partsSnap] = await Promise.all([
       getDocs(query(collection(db, "archivedSites"), where("ownerId", "==", user.uid))),
+      getDocs(query(collection(db, "archivedPages"), where("ownerId", "==", user.uid))),
       getDocs(query(collection(db, "parts"), where("ownerId", "==", user.uid))),
     ]);
     archivedSites = [];
@@ -977,10 +991,13 @@ async function loadStorage(){
       archivedSites.push({ id: d.id, ...data, pageCount });
     }
     archivedSites.sort((a,b) => (b.archivedAt?.seconds || 0) - (a.archivedAt?.seconds || 0));
+    archivedPages = archivedPagesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    archivedPages.sort((a,b) => (b.archivedAt?.seconds || b.createdAt?.seconds || 0) - (a.archivedAt?.seconds || a.createdAt?.seconds || 0));
     parts = partsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     parts.sort((a,b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
   }catch(e){
     archivedSites = [];
+    archivedPages = [];
     parts = [];
     $("archiveErr").textContent = "マイ書庫を読み込めませんでした: " + e.message;
   }
@@ -1001,6 +1018,27 @@ function renderStorage(){
     </div>`).join("");
   document.querySelectorAll("[data-restore-archive]").forEach(b => b.onclick = () => restoreArchivedSite(b.dataset.restoreArchive));
   document.querySelectorAll("[data-delete-archive]").forEach(b => b.onclick = () => deleteArchivedSite(b.dataset.deleteArchive));
+
+  $("noArchivedPages").classList.toggle("hidden", archivedPages.length > 0);
+  $("archivedPageList").innerHTML = archivedPages.map(p => `
+    <div class="archive-item">
+      <div class="grow">
+        <span class="name">${escapeHtml(p.name || p.title || "(無題のページ)")}</span>
+        <span class="badge">保管中</span>
+        <div class="muted">${escapeHtml(p.path || "/")}${p.originSiteName ? " ・ 元のサイト: " + escapeHtml(p.originSiteName) : ""}${formatStoredDate(p.archivedAt || p.createdAt) ? " ・ " + escapeHtml(formatStoredDate(p.archivedAt || p.createdAt)) + "に保管" : ""}${p.updatedBy === "ai" ? " ・ AIが保管" : ""}</div>
+        ${p.note ? `<div class="muted">${escapeHtml(p.note)}</div>` : ""}
+      </div>
+      <select data-restore-page-site="${p.id}" style="width:auto" ${sites.length ? "" : "disabled"}>
+        ${sites.map(site => `<option value="${site.id}">${escapeHtml(site.name || "(無題のサイト)")}</option>`).join("")}
+      </select>
+      <button class="small orange" data-restore-archive-page="${p.id}" ${billingRestricted || !sites.length ? "disabled" : ""}>ページとして取り出す</button>
+      <button class="small ghost" data-preview-archive-page="${p.id}">プレビュー</button>
+      <button class="small ghost" data-delete-archive-page="${p.id}" style="color:#c0392b">削除</button>
+    </div>`).join("");
+  document.querySelectorAll("[data-restore-archive-page]").forEach(b => b.onclick = () => restoreArchivedPage(b.dataset.restoreArchivePage));
+  document.querySelectorAll("[data-preview-archive-page]").forEach(b => b.onclick = () => previewArchivedPage(b.dataset.previewArchivePage));
+  document.querySelectorAll("[data-delete-archive-page]").forEach(b => b.onclick = () => deleteArchivedPage(b.dataset.deleteArchivePage));
+  if(previewArchivedPageId && !archivedPages.some(p => p.id === previewArchivedPageId)) closeArchivedPagePreview();
 
   $("noParts").classList.toggle("hidden", parts.length > 0);
   $("partList").innerHTML = parts.map(p => `
@@ -1152,6 +1190,135 @@ async function deleteArchivedSite(archiveId){
   }
 }
 
+// ページ単位の書庫保管。サイト全体と同じく「入れる」と元サイトからは外れ、
+// 全200ページの上限に数えなくなる。取り出すときは選んだサイトに新しいページとして入り、
+// 書庫側の保管はそのまま残る（パーツと同じ保管概念。何度でも取り出せる）。
+async function archivePage(pageId){
+  const page = currentPages.find(p => p.id === pageId);
+  if(!page || !currentSite) return;
+  const name = prompt("書庫に入れる名前", page.title || page.path || "無題のページ");
+  if(name === null) return;
+  const note = prompt("メモ（任意。空欄でも大丈夫です）", "");
+  if(note === null) return;
+  const message =
+    `ページ「${page.title || page.path || "(無題)"}」をマイ書庫に入れますか？\n\n` +
+    `・このサイトからは外れ、全200ページの上限には数えなくなります\n` +
+    `・公開中のサイトでも、次に「公開する」までは公開版は変わりません\n` +
+    `・取り出すときは、選んだサイトに新しいページとして入ります。取り出した後も書庫の保管は残ります`;
+  if(!confirm(message)) return;
+  try{
+    await addDoc(collection(db, "archivedPages"), {
+      ownerId: user.uid,
+      name: name.trim() || page.title || page.path || "無題のページ",
+      note: note.trim(),
+      title: page.title || "",
+      path: page.path || "/",
+      html: page.html || "",
+      originSiteId: currentSite.id,
+      originSiteName: currentSite.name || "",
+      originPageId: page.id,
+      archivedAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: "user",
+    });
+    // 保管が終わってから元ページを外す。
+    await deleteDoc(doc(db, "sites", currentSite.id, "pages", page.id));
+    if(editingPageId === page.id){ editingPageId = null; $("editorCard").classList.add("hidden"); }
+    await loadPages();
+    await loadSites();
+    show("siteView");
+  }catch(e){
+    alert("書庫に入れられませんでした: " + e.message);
+  }
+}
+
+async function restoreArchivedPage(archivePageId){
+  const archived = archivedPages.find(p => p.id === archivePageId);
+  if(!archived) return;
+  if(billingRestricted){
+    alert("ご契約が有効でないため、書庫からページを取り出すことはできません。");
+    return;
+  }
+  const select = document.querySelector(`[data-restore-page-site="${archivePageId}"]`);
+  const site = sites.find(s => s.id === (select && select.value));
+  if(!site){ alert("取り出し先のサイトを選んでください。"); return; }
+  const activePages = sites.reduce((n, s) => n + (s.pageCount || 0), 0);
+  if(activePages >= MAX_PAGES){
+    alert(`全ページが上限の${MAX_PAGES}ページに達しているため、取り出せません。今のページを書庫に入れるか削除してからお試しください。`);
+    return;
+  }
+  let path = archived.path || "/";
+  try{
+    const destSnap = await getDocs(collection(db, "sites", site.id, "pages"));
+    const dup = destSnap.docs.some(d => normalizePreviewPath(d.data().path || "/") === normalizePreviewPath(path));
+    if(dup){
+      const entered = prompt(`パス「${path}」はサイト「${site.name}」に既にあります。取り出すページのパスを変えてください。`, path.replace(/\/?$/, "") + "-copy/");
+      if(entered === null) return;
+      path = entered.trim() || "/";
+      if(destSnap.docs.some(d => normalizePreviewPath(d.data().path || "/") === normalizePreviewPath(path))){
+        alert(`パス「${path}」も既にあります。別のパスでお試しください。`);
+        return;
+      }
+    }
+  }catch(e){
+    $("archiveErr").textContent = "取り出し先を確認できませんでした: " + e.message;
+    return;
+  }
+  const message =
+    `保管中のページ「${archived.name || archived.title || "(無題のページ)"}」を、サイト「${site.name}」に新しいページとして取り出しますか？\n\n` +
+    `・パスは ${path} で、全200ページの上限に数えられます\n` +
+    `・取り出した後も、書庫の保管はそのまま残ります`;
+  if(!confirm(message)) return;
+  $("archiveErr").textContent = "";
+  try{
+    await addDoc(collection(db, "sites", site.id, "pages"), {
+      title: archived.title || archived.name || "",
+      path,
+      html: archived.html || "",
+      restoredFromArchivePageId: archived.id,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await loadSites();
+    alert(`サイト「${site.name}」にページとして取り出しました。書庫の保管は残っています。`);
+  }catch(e){
+    $("archiveErr").textContent = "書庫から取り出せませんでした: " + e.message;
+  }
+}
+
+function previewArchivedPage(archivePageId){
+  const page = archivedPages.find(p => p.id === archivePageId);
+  if(!page) return;
+  previewArchivedPageId = archivePageId;
+  $("archivedPagePreviewName").textContent = page.name || page.title || "(無題のページ)";
+  $("archivedPagePreviewFrame").srcdoc = page.html || "";
+  $("archivedPagePreview").classList.remove("hidden");
+  $("archivedPagePreview").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closeArchivedPagePreview(){
+  previewArchivedPageId = null;
+  $("archivedPagePreview").classList.add("hidden");
+  $("archivedPagePreviewFrame").srcdoc = "";
+}
+
+$("archivedPagePreviewCloseBtn").onclick = closeArchivedPagePreview;
+
+async function deleteArchivedPage(archivePageId){
+  const page = archivedPages.find(p => p.id === archivePageId);
+  if(!page) return;
+  if(!confirm(`保管中のページ「${page.name || page.title || "(無題のページ)"}」を削除しますか？元に戻せません。`)) return;
+  if(!confirm("本当に削除しますか？")) return;
+  try{
+    await deleteDoc(doc(db, "archivedPages", archivePageId));
+    if(previewArchivedPageId === archivePageId) closeArchivedPagePreview();
+    await loadStorage();
+  }catch(e){
+    $("archiveErr").textContent = "保管中のページを削除できませんでした: " + e.message;
+  }
+}
+
 function previewPart(partId){
   const part = parts.find(p => p.id === partId);
   if(!part) return;
@@ -1228,9 +1395,11 @@ async function loadPages(){
   $("pageList").innerHTML = currentPages.length ? currentPages.map(p => `
     <div class="page-item">
       <div class="grow"><span class="name">${escapeHtml(p.title || "(無題)")}</span> <span class="muted">${escapeHtml(p.path || "/")}</span></div>
+      <button class="small ghost" data-archive-page="${p.id}">書庫に入れる</button>
       <button class="small ghost" data-edit="${p.id}">編集</button>
     </div>`).join("") : `<p class="muted">ページがまだありません。</p>`;
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editPage(b.dataset.edit));
+  document.querySelectorAll("[data-archive-page]").forEach(b => b.onclick = () => archivePage(b.dataset.archivePage));
   expandedTreePaths = null;
   renderPreviewSelectors();
   $("openLargePreviewBtn").disabled = !currentPages.length;
@@ -2087,6 +2256,7 @@ function editPage(pageId){
   $("pgPath").value = p ? (p.path || "") : "/";
   $("pgHtml").value = p ? (p.html || "") : "<!DOCTYPE html>\n<html lang=\"ja\">\n<head><meta charset=\"UTF-8\"><title></title></head>\n<body>\n\n</body>\n</html>";
   $("deletePageBtn").classList.toggle("hidden", !p);
+  $("archivePageBtn").classList.toggle("hidden", !p);
   $("savePageBtn").disabled = billingRestricted;
   $("pageErr").textContent = "";
   $("editorCard").classList.remove("hidden");
@@ -2105,6 +2275,7 @@ $("savePageBtn").onclick = async () => {
     await loadPages();
   }catch(e){ $("pageErr").textContent = "保存できませんでした: " + e.message; }
 };
+$("archivePageBtn").onclick = () => { if(editingPageId) archivePage(editingPageId); };
 $("deletePageBtn").onclick = async () => {
   if(!editingPageId || !confirm("このページを削除しますか？")) return;
   await deleteDoc(doc(db, "sites", currentSite.id, "pages", editingPageId));

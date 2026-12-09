@@ -1,0 +1,58 @@
+// マイ書庫のページ単位保管の静的テスト。実Firestoreには触らない。
+// コンソール・API・ルール・マニュアルの配線が入っていることを確認する。
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+
+const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+const api = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
+const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8");
+const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
+
+test("コンソール: ページ一覧とページ編集から書庫に入れられる", () => {
+  assert.ok(index.includes('data-archive-page="${p.id}"'));
+  assert.ok(index.includes('id="archivePageBtn"'));
+  assert.ok(index.includes("このページを書庫に入れる"));
+  assert.ok(index.includes("async function archivePage(pageId)"));
+  assert.ok(index.includes('collection(db, "archivedPages")'));
+  // 保管後に元ページを外す（上限に数えなくなる）
+  assert.ok(index.includes('await deleteDoc(doc(db, "sites", currentSite.id, "pages", page.id))'));
+});
+
+test("コンソール: マイ書庫に保管中のページ一覧・取り出し・プレビュー・削除がある", () => {
+  for (const id of ["archivedPageList", "noArchivedPages", "archivedPagePreview", "archivedPagePreviewCloseBtn"]) {
+    assert.ok(index.includes(`id="${id}"`), id);
+  }
+  assert.ok(index.includes("保管中のページ"));
+  assert.ok(index.includes("ページとして取り出す"));
+  assert.ok(index.includes("取り出した後も、書庫の保管はそのまま残ります"));
+  assert.ok(index.includes("async function restoreArchivedPage(archivePageId)"));
+  assert.ok(index.includes("activePages >= MAX_PAGES"));
+  assert.ok(index.includes("billingRestricted"));
+  // 削除は二重確認
+  const del = index.slice(index.indexOf("async function deleteArchivedPage"));
+  assert.ok((del.slice(0, 600).match(/confirm\(/g) || []).length >= 2);
+});
+
+test("API: archived-pages の GET/POST/GET:id/DELETE がある", () => {
+  assert.ok(api.includes('r[0] === "archived-pages"'));
+  assert.ok(api.includes('db.collection("archivedPages")'));
+  assert.ok(api.includes("archived_page_not_found"));
+  assert.ok(api.includes("billingBlockedStatus(uid)"));
+  // 一覧はHTMLを含まない、単体は含む
+  assert.ok(api.includes("pageShape(d.id, d.data(), false)"));
+  assert.ok(api.includes("pageShape(r[1], pageSnap.data(), true)"));
+});
+
+test("ルール: archivedPages は所有者だけ", () => {
+  assert.ok(rules.includes("match /archivedPages/{archivePageId}"));
+  assert.ok(rules.includes("resource.data.ownerId == request.auth.uid"));
+});
+
+test("マニュアル: ページ単位保管と削除・置き換え前の提案がある", () => {
+  assert.ok(manual.includes("/archived-pages"));
+  assert.ok(manual.includes("ページ単位でも書庫に入れられます"));
+  assert.ok(manual.includes("取り出した後も書庫の保管はそのまま残ります"));
+  assert.ok(manual.includes("ページを削除したり、Baseで置き換えたりする前"));
+});

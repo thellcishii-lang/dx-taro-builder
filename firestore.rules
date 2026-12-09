@@ -89,6 +89,16 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/archivedSites/$(archiveId)).data.ownerId == request.auth.uid;
       }
     }
+    // マイ書庫に保管中のページ（ページ単位）。archivedSites と同じく
+    // 全200ページの上限には数えない。書庫へ入れる・削除は所有者だけ
+    // （上限を空ける操作なので課金ゲート対象外）。取り出し先のページ書き込みは
+    // sites ルールで課金ゲートが効く。
+    match /archivedPages/{archivePageId} {
+      allow read, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == request.auth.uid;
+    }
     // マイ書庫のパーツ（また使いたい機能・部品のHTML）。
     // 読む・削除は所有者だけ。保存はサイトの内容作りと同じく課金ゲート対象。
     match /parts/{partId} {
