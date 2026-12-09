@@ -384,6 +384,30 @@
       #baseView .ml-html .tagrow{ display:flex; align-items:center; gap:8px; padding:0 14px 11px; }
       #baseView .ml-html .tagrow .tg{ background:#fff3e6; color:#b34d00; font-size:.66rem; font-weight:800; padding:2px 9px; border-radius:999px; }
       #baseView .ml-html .tagrow .tg2{ font-size:.68rem; color:#7c8a99; font-weight:700; }
+      #baseView .ml-step{ display:flex; gap:11px; align-items:flex-start; background:#fff; border:1px solid #e6eaef; border-radius:12px; padding:12px; }
+      #baseView .ml-num{ flex:none; width:26px; height:26px; border-radius:50%; background:var(--bl-accent); color:#fff; display:grid; place-items:center; font-weight:900; font-size:.8rem; }
+      #baseView .ml-step-main{ flex:1; min-width:0; }
+      #baseView .ml-step-t{ margin:2px 0 9px; font-size:.88rem; font-weight:900; color:#22303e; }
+      #baseView .ml-arrow{ display:flex; align-items:center; justify-content:center; gap:7px; color:#b34d00; font-size:.72rem; font-weight:900; margin:-4px 0; }
+      #baseView .ml-arrow span{ font-size:1rem; line-height:1; }
+      #baseView .ml-form{ display:grid; grid-template-columns:1fr 1.4fr auto; gap:7px; align-items:center; }
+      #baseView .ml-form span{ border:1px solid #dfe5ec; background:#f8fafc; border-radius:7px; padding:7px 9px; font-size:.7rem; color:#7c8a99; font-weight:700; white-space:nowrap; overflow:hidden; }
+      #baseView .ml-form b{ background:#22303e; color:#fff; border-radius:999px; padding:7px 12px; font-size:.7rem; white-space:nowrap; }
+      #baseView .ml-inbox{ display:flex; gap:9px; align-items:center; background:#fff7ed; border:1px solid #fed7aa; border-radius:9px; padding:9px 11px; }
+      #baseView .ml-new{ flex:none; background:#ff6a00; color:#fff; font-size:.65rem; font-weight:900; border-radius:999px; padding:3px 8px; }
+      #baseView .ml-inbox b{ display:block; font-size:.78rem; color:#22303e; }
+      #baseView .ml-inbox small{ display:block; font-size:.72rem; color:#7c8a99; margin-top:2px; }
+      #baseView .ml-draft{ display:flex; gap:9px; align-items:center; background:#eef6ff; border:1px solid #bfdbfe; border-radius:9px; padding:9px 11px; }
+      #baseView .ml-draft p{ flex:1; margin:0; font-size:.76rem; line-height:1.55; color:#334155; font-weight:700; }
+      #baseView .ml-draft b{ flex:none; background:#2563eb; color:#fff; border-radius:999px; padding:7px 11px; font-size:.7rem; white-space:nowrap; }
+      #baseView .ml-send{ border-top:1px dashed #d8dee7; padding-top:12px; }
+      #baseView .ml-send-label{ display:block; font-size:.72rem; font-weight:900; color:#5a6b7c; margin-bottom:8px; }
+      #baseView .ml-send-card{ display:flex; gap:10px; align-items:center; background:#fff; border:1px solid #e6eaef; border-radius:10px; padding:9px 11px; }
+      #baseView .ml-photo{ flex:none; width:46px; height:38px; border-radius:7px; background:linear-gradient(135deg,#f59e0b,#ea580c); }
+      #baseView .ml-send-card b{ display:block; font-size:.78rem; color:#22303e; }
+      #baseView .ml-send-card small{ display:block; font-size:.7rem; color:#7c8a99; margin-top:2px; }
+      #baseView .ml-send-btn{ margin-left:auto; flex:none; background:var(--bl-accent); color:#fff; border-radius:999px; padding:7px 12px; font-size:.7rem; font-weight:900; white-space:nowrap; }
+      @media (max-width:520px){ #baseView .ml-form{ grid-template-columns:1fr auto; } #baseView .ml-form span:nth-child(2){ display:none; } #baseView .ml-draft{ align-items:flex-start; flex-direction:column; } }
       #baseView .ml-chat{ margin-top:16px; display:grid; gap:8px; }
       #baseView .ml-chat .pv-msg.me{ border:1px solid var(--bl-line); }
       @media (max-width:860px){ #baseView .mail-grid{ grid-template-columns:minmax(0,1fr); } }
@@ -786,35 +810,40 @@
             </div>
             <figure class="ml-mock" aria-hidden="true">
               <div class="ml-frame">
-                <div class="ml-bar"><i></i><i></i><i></i><span class="url">メール — ひだまり珈琲</span></div>
+                <div class="ml-bar"><i></i><i></i><i></i><span class="url">お問い合わせの流れ</span></div>
                 <div class="ml-body">
-                  <div class="ml-imap">
-                    <span class="ck">✓</span>
-                    <span>IMAP接続済み<small>既存のメール・フォルダをそのまま移行</small></span>
-                  </div>
-                  <div class="ml-row">
-                    <span class="av" style="background:#8a5a2b">豆</span>
-                    <div><p class="sb">今月の焙煎スケジュールについて</p><p class="sn">来週の焙煎は、火曜と金曜を予定しています…</p></div>
-                    <span class="tm">9:12</span>
-                  </div>
-                  <div class="ml-row">
-                    <span class="av" style="background:#14508c">予</span>
-                    <div><p class="sb">貸切のご予約を承りました</p><p class="sn">12月12日（金）18:00〜、8名様で承りました…</p></div>
-                    <span class="tm">昨日</span>
-                  </div>
-                  <div class="ml-html">
-                    <div class="hd"><b>新豆入荷のお知らせ</b><span>HTMLメールで送信</span></div>
-                    <div class="bd">
-                      <p>エチオピア産の新豆が入荷しました。店頭と通販で販売中です。</p>
-                      <span class="bt">通販を見る</span>
+                  <div class="ml-step">
+                    <span class="ml-num">1</span>
+                    <div class="ml-step-main">
+                      <p class="ml-step-t">サイトのお問い合わせフォーム</p>
+                      <div class="ml-form"><span>お名前</span><span>相談内容</span><b>送信する</b></div>
                     </div>
-                    <div class="tagrow"><span class="tg">HTMLメール連携</span><span class="tg2">写真・ボタン入りのメールが送れます</span></div>
+                  </div>
+                  <div class="ml-arrow"><span>↓</span>フォームから届く</div>
+                  <div class="ml-step">
+                    <span class="ml-num">2</span>
+                    <div class="ml-step-main">
+                      <p class="ml-step-t">HTMLメールで受信</p>
+                      <div class="ml-inbox"><span class="ml-new">新着</span><div><b>お問い合わせが届きました</b><small>「見積もりをお願いできますか？」</small></div></div>
+                    </div>
+                  </div>
+                  <div class="ml-arrow"><span>↓</span>AIに頼む</div>
+                  <div class="ml-step">
+                    <span class="ml-num">3</span>
+                    <div class="ml-step-main">
+                      <p class="ml-step-t">AIが返信の下書き</p>
+                      <div class="ml-draft"><p>「ありがとうございます。明日お電話します」</p><b>このまま送って</b></div>
+                    </div>
+                  </div>
+                  <div class="ml-send">
+                    <span class="ml-send-label">お知らせも送れます</span>
+                    <div class="ml-send-card"><span class="ml-photo"></span><div><b>新商品のお知らせ</b><small>写真・ボタン入りのメール</small></div><span class="ml-send-btn">詳しく見る</span></div>
                   </div>
                 </div>
               </div>
               <div class="ml-chat">
-                <p class="pv-msg me">今使ってるメール、そのまま使えるようにして。お知らせはHTMLメールで送りたい</p>
-                <p class="pv-msg ai"><b>AI</b> — 了解です。IMAPで接続して既存のメールを引き継ぎ、HTMLメールと連携します。</p>
+                <p class="pv-msg me">問い合わせが来たら、返信の下書きを作って</p>
+                <p class="pv-msg ai"><b>AI</b> — 了解です。HTMLメールで受けて、下書きを用意します。</p>
               </div>
             </figure>
           </div>
