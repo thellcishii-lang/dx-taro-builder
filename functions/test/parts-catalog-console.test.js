@@ -9,8 +9,9 @@ const path = require("path");
 const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
 const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
 
-test("編集プレビューと大きいプレビューの両方に部品カタログ／Base一覧ボタンがある", () => {
-  for (const id of ["openPartsBtn", "openBaseFromPreviewBtn", "openPartsLargeBtn", "openBaseLargeBtn", "partsOverlay", "partsList", "closePartsBtn"]) {
+test("編集プレビューと大きいプレビューの下に書庫ボタンがあり、部品はポップアップで開く", () => {
+  assert.equal(index.split('data-open-library="parts"').length - 1, 2);
+  for (const id of ["libraryPopup", "libraryList", "libraryPartStage", "closeLibraryBtn"]) {
     assert.ok(index.includes(`id="${id}"`), id);
   }
 });
@@ -19,13 +20,14 @@ test("部品はP-01〜P-15の15件で、動画URLは公開カタログのassets"
   const ids = [...index.matchAll(/\["(P-\d\d)"/g)].map(m => m[1]);
   assert.deepEqual(ids, Array.from({ length: 15 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`));
   assert.ok(index.includes("https://dx-taro.com/parts/assets/"));
-  assert.ok(index.includes("▶ 動きを見る"));
+  assert.ok(index.includes("▶ 開いて見る"));
   assert.ok(index.includes("このやつ付けて"));
 });
 
 test("選んだ部品はpreview-stateのselectedPartに入る", () => {
   assert.ok(index.includes("let selectedPart = null"));
-  assert.ok(/selectedPart,\s*\n\s*updatedAt: serverTimestamp\(\)/.test(index));
+  assert.ok(index.includes("selectedPart,"));
+  assert.ok(index.includes("reference: reference ? {"));
   assert.ok(index.includes("schedulePreviewStateWrite()"));
 });
 

@@ -47,25 +47,45 @@
   .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; }
   .range-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }
   .range-rect{ position:absolute; border:2px solid var(--orange); background:rgba(255,122,26,.16); box-shadow:0 0 0 1px #fff inset; display:none; }
-  .range-chip{ position:absolute; left:12px; bottom:12px; z-index:6; max-width:min(92vw,560px); background:var(--navy); color:#fff; border-radius:10px; padding:10px 12px; font-size:13px; display:none; align-items:center; gap:8px; flex-wrap:wrap; }
+  .range-chip{ position:absolute; left:12px; bottom:66px; z-index:6; max-width:min(92vw,560px); background:var(--navy); color:#fff; border-radius:10px; padding:10px 12px; font-size:13px; display:none; align-items:center; gap:8px; flex-wrap:wrap; }
   .range-chip.show{ display:flex; }
-  .color-popup{ position:absolute; top:12px; right:12px; z-index:7; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
+  .color-popup{ position:absolute; top:12px; right:12px; z-index:20; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
   .color-popup.show{ display:block; }
-  /* 部品カタログ（編集・大きいプレビューから開く右ドロワー） */
-  .parts-overlay{ position:fixed; inset:0; z-index:70; background:rgba(11,30,58,.45); display:none; }
-  .parts-overlay.show{ display:block; }
-  .parts-panel{ position:absolute; top:0; right:0; bottom:0; width:min(94vw,460px); background:#fff; box-shadow:-16px 0 44px rgba(11,30,58,.3); display:flex; flex-direction:column; }
-  .parts-head{ flex:none; padding:16px; border-bottom:1px solid var(--line); background:var(--navy); color:#fff; }
-  .parts-head h2{ margin:0; color:#fff; }
-  .parts-head .muted{ color:#c8d3e6; }
-  .parts-list{ flex:1; overflow:auto; padding:12px 16px 24px; }
-  .catalog-part{ border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
+  /* 書庫ポップアップ（プレビュー下のBase書庫／部品カタログ／MY書庫） */
+  .preview-wrap{ position:relative; }
+  .library-bar{ display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .library-bar button{ background:var(--navy); color:#fff; border:1px solid var(--navy); border-radius:999px; padding:8px 16px; box-shadow:0 8px 22px rgba(11,30,58,.22); }
+  .library-bar button.selected{ background:var(--orange); border-color:var(--orange); }
+  .large-library-bar{ position:absolute; left:14px; bottom:14px; z-index:15; margin:0; }
+  .library-popup{ position:absolute; inset:14px 14px 66px; z-index:8; background:#fff; border:1px solid var(--line); border-radius:16px; box-shadow:0 24px 70px rgba(11,30,58,.38); display:flex; flex-direction:column; overflow:hidden; }
+  .library-head{ flex:none; display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 16px; background:var(--navy); color:#fff; }
+  .library-head h2{ margin:0; color:#fff; }
+  .library-head .muted{ color:#c8d3e6; }
+  .library-body{ flex:1; min-height:0; display:flex; flex-direction:column; }
+  .library-list{ flex:1; overflow:auto; padding:16px; background:var(--bg); }
+  .library-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; }
+  .library-card{ background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; text-align:left; color:var(--text); padding:0; font-weight:400; }
+  .library-card img{ width:100%; height:118px; object-fit:cover; display:block; background:#dfe6f0; }
+  .library-card .lc-body{ padding:12px; }
+  .library-card .lc-name{ font-weight:900; color:var(--navy); }
+  .library-card .lc-meta{ color:var(--muted); font-size:12px; margin-top:3px; }
+  .library-card .lc-actions{ display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .library-section{ margin:4px 0 10px; font-size:15px; }
+  .library-detail{ flex:1; min-height:0; display:flex; flex-direction:column; }
+  .library-detail-bar{ flex:none; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 12px; border-bottom:1px solid var(--line); background:#f8fafc; }
+  .library-stage{ position:relative; flex:1; min-height:0; background:#fff; }
+  iframe.library-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
+  .library-part-stage{ position:absolute; inset:0; overflow:auto; background:#101827; color:#fff; padding:22px; }
+  .library-part-stage video{ width:min(920px,100%); max-height:calc(100% - 92px); display:block; margin:0 auto; border-radius:12px; background:#000; }
+  .library-part-caption{ width:min(920px,100%); margin:14px auto 0; }
+  .library-part-caption .no{ color:var(--orange); font-weight:900; letter-spacing:.08em; }
+  .library-part-caption .pname{ font-size:20px; font-weight:900; }
+  .library-note{ flex:none; padding:10px 16px; border-top:1px solid var(--line); background:#fff7ef; font-size:14px; display:none; align-items:center; gap:10px; flex-wrap:wrap; }
+  .library-note.show{ display:flex; }
+  .catalog-part{ border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; background:#fff; }
   .catalog-part.selected{ border-color:var(--orange); box-shadow:0 0 0 2px rgba(255,122,26,.35); }
   .catalog-part .no{ font-weight:900; color:var(--orange); letter-spacing:.08em; font-size:13px; }
   .catalog-part .pname{ font-weight:800; }
-  .catalog-part video{ width:100%; border-radius:10px; margin-top:10px; background:#000; display:block; }
-  .parts-selected-note{ flex:none; padding:12px 16px; border-top:1px solid var(--line); background:#fff7ef; font-size:14px; display:none; }
-  .parts-selected-note.show{ display:block; }
   .color-drag{ cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; padding:2px 0 6px; }
   .color-drag:active{ cursor:grabbing; }
   button.pv-btn.selected{ background:var(--orange); color:#fff; border-color:var(--orange); }
@@ -537,15 +557,20 @@
     <div class="card">
       <div class="row">
         <h2 class="grow" style="margin:0">プレビュー</h2>
-        <button class="ghost" id="openPartsBtn">部品カタログ</button>
-        <button class="ghost" id="openBaseFromPreviewBtn">Base一覧</button>
         <button class="orange" id="openLargePreviewBtn">大きいプレビューを見る</button>
       </div>
       <div class="row" style="margin:10px 0">
         <span class="muted">表示するページ:</span>
         <span id="previewTabs" class="row"></span>
       </div>
-      <iframe class="preview" id="previewFrame" title="プレビュー" sandbox="allow-scripts allow-modals"></iframe>
+      <div class="preview-wrap">
+        <iframe class="preview" id="previewFrame" title="プレビュー" sandbox="allow-scripts allow-modals"></iframe>
+        <div class="library-bar" aria-label="書庫を開く">
+          <button type="button" data-open-library="base">Base書庫</button>
+          <button type="button" data-open-library="parts">部品カタログ</button>
+          <button type="button" data-open-library="my">MY書庫</button>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -802,21 +827,6 @@
   </div>
 </div>
 
-<!-- 部品カタログ（編集・大きいプレビューから開く。選んだ部品はAIが読める） -->
-<div class="parts-overlay" id="partsOverlay" aria-label="部品カタログ">
-  <div class="parts-panel">
-    <div class="parts-head">
-      <div class="row">
-        <h2 class="grow">部品カタログ</h2>
-        <button class="small ghost" id="closePartsBtn">閉じる</button>
-      </div>
-      <p class="muted" style="margin:8px 0 0">見せ方の部品です。「▶ 動きを見る」で動きを確認して、気に入ったら「このやつ」を押してください。AIに「このやつ付けて」と言うと、選んだ部品が伝わります。</p>
-    </div>
-    <div class="parts-list" id="partsList"></div>
-    <div class="parts-selected-note" id="partsSelectedNote"></div>
-  </div>
-</div>
-
 <!-- 大きいプレビュー（ヘッダー下の全画面・下書き表示） -->
 <section id="largePreview" class="large-preview hidden" aria-label="大きいプレビュー">
   <div class="large-bar">
@@ -828,8 +838,6 @@
     <span class="muted hidden" id="pickHint"></span>
     <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
     <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
-    <button class="ghost small" id="openPartsLargeBtn">部品カタログ</button>
-    <button class="ghost small" id="openBaseLargeBtn">Base一覧</button>
     <button class="small" id="closeLargePreviewBtn">閉じる</button>
   </div>
   <div class="large-stage" id="largeStage">
@@ -863,6 +871,39 @@
       </div>
       <p class="muted" style="margin:10px 0">試しの色です。サイトには保存されません。連携中のAIが、今の指定と色を読めます。</p>
       <button class="ghost" id="resetTrialBtn" style="width:100%">試しの色を戻す</button>
+    </div>
+    <!-- 書庫ポップアップ: 開いている間、場所指定・自由範囲・カラーはポップアップ側だけに効く -->
+    <div class="library-popup hidden" id="libraryPopup" role="dialog" aria-label="書庫ポップアップ">
+      <div class="library-head">
+        <button class="small ghost hidden" id="libraryBackBtn">← 一覧へ</button>
+        <h2 id="libraryTitle">Base書庫</h2>
+        <span class="muted" id="librarySubtitle"></span>
+        <div style="flex:1"></div>
+        <button class="small orange" id="closeLibraryBtn">編集プレビューに戻る</button>
+      </div>
+      <div class="library-body">
+        <div class="library-list" id="libraryList"></div>
+        <div class="library-detail hidden" id="libraryDetail">
+          <div class="library-detail-bar" id="libraryDetailBar"></div>
+          <div class="library-stage" id="libraryStage">
+            <iframe class="library-frame" id="libraryFrame" title="書庫の参照" sandbox="allow-scripts allow-modals"></iframe>
+            <div class="library-part-stage hidden" id="libraryPartStage"></div>
+            <div class="range-layer" id="libraryRangeLayer">
+              <div class="range-rect" id="libraryRangeRect"></div>
+            </div>
+            <div class="range-chip" id="librarySelectionChip" style="bottom:12px">
+              <span id="librarySelectionText"></span>
+              <button class="small ghost" id="clearLibrarySelectionBtn">解除</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="library-note" id="libraryNote"></div>
+    </div>
+    <div class="library-bar large-library-bar" aria-label="書庫を開く">
+      <button type="button" data-open-library="base">Base書庫</button>
+      <button type="button" data-open-library="parts">部品カタログ</button>
+      <button type="button" data-open-library="my">MY書庫</button>
     </div>
   </div>
 </section>
@@ -899,6 +940,14 @@ let trialColors = {}; // 要素path -> { color, label, text }
 let rangeTrialColor = null;
 let themeColor = null;
 let selectedPart = null; // 部品カタログで選んだ部品 {id,name,videoUrl}。AIがpreview-stateで読む
+// 書庫ポップアップで開いた参照（Base／部品／MY書庫）。
+// ポップアップが開いている間、場所指定・自由範囲・カラーは参照側だけに効く。
+// 閉じても reference は preview-state に残り、AIが「ここのこの感じ」を読める。
+let reference = null; // {source:"base"|"part"|"myarchive", id, name, ...}
+let libraryKind = null; // "base" | "parts" | "my"
+let libraryDetail = null; // 開いている参照の中身 {pages, pageIndex, variant, part}
+let refElements = [], refRange = null;
+let refTrialColors = {}, refRangeTrialColor = null, refThemeColor = null;
 let previewStateTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
 let lastFolderKeys = [];
@@ -1555,6 +1604,9 @@ async function openSite(siteId){
   const s = sites.find(x => x.id === siteId);
   if(!s) return;
   currentSite = s;
+  reference = null;
+  selectedPart = null;
+  resetReferenceSelection();
   trialColors = {};
   rangeTrialColor = null;
   themeColor = null;
@@ -2015,14 +2067,28 @@ function navigatePreview(href){
 window.addEventListener("message", e => {
   const fromSmall = e.source === $("previewFrame").contentWindow;
   const fromLarge = e.source === $("largePreviewFrame").contentWindow;
-  if(!fromSmall && !fromLarge) return;
+  const fromLibrary = e.source === $("libraryFrame").contentWindow;
+  if(!fromSmall && !fromLarge && !fromLibrary) return;
   if(!e.data) return;
-  if(e.data.type === PREVIEW_NAV_MESSAGE) navigatePreview(e.data.href);
+  if(e.data.type === PREVIEW_NAV_MESSAGE){
+    if(fromLibrary) navigateLibrary(e.data.href);
+    else if(!libraryPopupOpen()) navigatePreview(e.data.href);
+  }
   if(e.data.type === "dx-taro-preview-elements"){
-    elementSelection = Array.isArray(e.data.elements) ? e.data.elements : [];
-    if(elementSelection.length || e.data.cleared) rangeSelection = null;
-    if(e.data.cleared) $("rangeRect").style.display = "none";
-    updateSelectionChip();
+    if(fromLibrary){
+      if(!libraryDetail) return;
+      refElements = Array.isArray(e.data.elements) ? e.data.elements : [];
+      if(refElements.length || e.data.cleared) refRange = null;
+      if(e.data.cleared) $("libraryRangeRect").style.display = "none";
+      updateLibrarySelectionChip();
+      updateLibraryNote();
+    }else{
+      if(libraryPopupOpen()) return; // ポップアップ中は編集プレビュー側の道具を止める
+      elementSelection = Array.isArray(e.data.elements) ? e.data.elements : [];
+      if(elementSelection.length || e.data.cleared) rangeSelection = null;
+      if(e.data.cleared) $("rangeRect").style.display = "none";
+      updateSelectionChip();
+    }
     updateColorUI();
     schedulePreviewStateWrite();
   }
@@ -2083,8 +2149,34 @@ $("pickHint").textContent = isMac
   ? "⌘+クリック（またはShift+クリック）で複数選択"
   : "Ctrl+クリック（またはShift+クリック）で複数選択";
 
+function libraryPopupOpen(){
+  return !$("libraryPopup").classList.contains("hidden");
+}
+// 道具の対象: ポップアップが開いていれば参照側だけ、閉じていれば編集プレビューだけ。
 function sendPickMode(){
-  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode }, "*");
+  const popup = libraryPopupOpen();
+  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode && !popup }, "*");
+  $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode && popup && !!libraryDetail }, "*");
+}
+function sendLibraryAppearance(){
+  const trials = Object.entries(refTrialColors).map(([path, t]) => ({ path, color: t.color }));
+  $("libraryFrame").contentWindow?.postMessage(
+    { type: "dx-taro-preview-appearance", trials, themeColor: refThemeColor }, "*");
+  const rect = $("libraryRangeRect");
+  if(refRange && refRangeTrialColor){
+    rect.style.background = refRangeTrialColor + "55";
+    rect.style.borderColor = refRangeTrialColor;
+  }else{
+    rect.style.background = "";
+    rect.style.borderColor = "";
+  }
+  // 部品（動画）の参照では、試し色は枠と見出しにだけ付ける。保存はしない。
+  const stage = $("libraryPartStage");
+  const video = stage.querySelector("video");
+  const trial = refThemeColor || refRangeTrialColor ||
+    (Object.values(refTrialColors)[0] && Object.values(refTrialColors)[0].color) || null;
+  if(video) video.style.outline = trial ? `4px solid ${trial}` : "";
+  stage.style.background = refThemeColor ? refThemeColor : "";
 }
 
 // 試しの色・テーマ色をプレビュー表示だけに反映する（ページのHTMLは変えない）
@@ -2125,6 +2217,14 @@ async function writePreviewState(){
     themeColor,
     colorMode,
     selectedPart,
+    reference: reference ? {
+      ...reference,
+      elements: refElements,
+      range: refRange,
+      trialColors: Object.entries(refTrialColors).map(([path, t]) => ({ path, color: t.color, label: t.label || "", text: t.text || "" })),
+      rangeTrialColor: refRangeTrialColor,
+      themeColor: refThemeColor,
+    } : null,
     updatedAt: serverTimestamp(),
   };
   try{
@@ -2167,11 +2267,16 @@ function setRangeMode(on){
     $("pickHint").classList.add("hidden");
     sendPickMode();
   }
-  $("rangeLayer").classList.toggle("active", on);
+  updateRangeLayers();
   $("rangeModeBtn").className = (on ? "orange" : "ghost") + " small";
   $("rangeModeBtn").setAttribute("aria-pressed", String(on));
 }
 
+function updateRangeLayers(){
+  const popup = libraryPopupOpen();
+  $("rangeLayer").classList.toggle("active", rangeMode && !popup);
+  $("libraryRangeLayer").classList.toggle("active", rangeMode && popup && !!libraryDetail);
+}
 $("pickModeBtn").onclick = () => setPickMode(!pickMode);
 $("rangeModeBtn").onclick = () => setRangeMode(!rangeMode);
 
@@ -2190,6 +2295,7 @@ function openLargePreview(){
   void writePreviewState();
 }
 function closeLargePreview(){
+  if(libraryPopupOpen()) closeLibraryPopup();
   resetTrialAppearance();
   clearTimeout(previewStateTimer);
   void writePreviewState();
@@ -2205,19 +2311,18 @@ function closeLargePreview(){
 $("openLargePreviewBtn").onclick = openLargePreview;
 $("closeLargePreviewBtn").onclick = closeLargePreview;
 document.addEventListener("keydown", e => {
-  if(e.key === "Escape" && $("partsOverlay").classList.contains("show")) closePartsCatalog();
+  if(e.key === "Escape" && libraryPopupOpen()) closeLibraryPopup();
   else if(e.key === "Escape" && largePreviewOpen) closeLargePreview();
 });
 
-function selectionDescription(){
-  if(elementSelection.length){
-    return elementSelection.map((el, i) =>
+function selectionDescription(elements = elementSelection, range = rangeSelection){
+  if(elements.length){
+    return elements.map((el, i) =>
       `${i + 1}) ${el.label}${el.text ? `「${el.text}」` : ""}（表示範囲の左から${el.x}%、上から${el.y}%、幅${el.w}%、高さ${el.h}%）`
     ).join("、");
   }
-  if(rangeSelection){
-    const r = rangeSelection;
-    return `自由範囲（表示範囲の左から${r.x}%、上から${r.y}%、幅${r.w}%、高さ${r.h}%）`;
+  if(range){
+    return `自由範囲（表示範囲の左から${range.x}%、上から${range.y}%、幅${range.w}%、高さ${range.h}%）`;
   }
   return "";
 }
@@ -2229,67 +2334,99 @@ function updateSelectionChip(){
 }
 
 function clearSelectionState(){
-  elementSelection = [];
-  rangeSelection = null;
-  $("rangeRect").style.display = "none";
-  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
-  updateSelectionChip();
+  if(libraryPopupOpen() && libraryDetail){
+    refElements = [];
+    refRange = null;
+    $("libraryRangeRect").style.display = "none";
+    $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
+    updateLibrarySelectionChip();
+    updateLibraryNote();
+  }else{
+    elementSelection = [];
+    rangeSelection = null;
+    $("rangeRect").style.display = "none";
+    $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
+    updateSelectionChip();
+  }
   updateColorUI();
   schedulePreviewStateWrite();
 }
 $("clearSelectionBtn").onclick = clearSelectionState;
+$("clearLibrarySelectionBtn").onclick = clearSelectionState;
+function updateLibrarySelectionChip(){
+  const desc = selectionDescription(refElements, refRange);
+  $("librarySelectionChip").classList.toggle("show", !!desc);
+  $("librarySelectionText").textContent = desc ? `参照の指定した場所: ${desc}` : "";
+}
 
-// 自由範囲指定（Photoshop式の自由な四角）
-let rangeDragStart = null;
-$("rangeLayer").addEventListener("pointerdown", e => {
-  if(!rangeMode) return;
-  const rect = $("rangeLayer").getBoundingClientRect();
-  rangeDragStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  $("rangeLayer").setPointerCapture(e.pointerId);
-  const box = $("rangeRect");
-  box.style.display = "block";
-  box.style.left = rangeDragStart.x + "px";
-  box.style.top = rangeDragStart.y + "px";
-  box.style.width = "0px";
-  box.style.height = "0px";
-});
-$("rangeLayer").addEventListener("pointermove", e => {
-  if(!rangeMode || !rangeDragStart) return;
-  const rect = $("rangeLayer").getBoundingClientRect();
-  const x = e.clientX - rect.left, y = e.clientY - rect.top;
-  const box = $("rangeRect");
-  box.style.left = Math.min(rangeDragStart.x, x) + "px";
-  box.style.top = Math.min(rangeDragStart.y, y) + "px";
-  box.style.width = Math.abs(x - rangeDragStart.x) + "px";
-  box.style.height = Math.abs(y - rangeDragStart.y) + "px";
-});
-$("rangeLayer").addEventListener("pointerup", e => {
-  if(!rangeMode || !rangeDragStart) return;
-  const rect = $("rangeLayer").getBoundingClientRect();
-  const x = e.clientX - rect.left, y = e.clientY - rect.top;
-  const left = Math.min(rangeDragStart.x, x), top = Math.min(rangeDragStart.y, y);
-  const width = Math.abs(x - rangeDragStart.x), height = Math.abs(y - rangeDragStart.y);
-  rangeDragStart = null;
-  if(width < 8 || height < 8){
-    // 空クリックで選択を解除する
-    clearSelectionState();
-    return;
-  }else{
-    rangeSelection = {
+// 自由範囲指定（Photoshop式の自由な四角）。
+// ポップアップが開いている間はポップアップ側のレイヤーだけが動き、
+// 編集プレビュー側のレイヤーは止まる（updateRangeLayers）。
+function attachRangeDrag(layerId, rectId, isPopup){
+  const layer = $(layerId), box = $(rectId);
+  let dragStart = null;
+  layer.addEventListener("pointerdown", e => {
+    if(!rangeMode) return;
+    if(isPopup !== libraryPopupOpen()) return;
+    if(isPopup && !libraryDetail) return;
+    const rect = layer.getBoundingClientRect();
+    dragStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    layer.setPointerCapture(e.pointerId);
+    box.style.display = "block";
+    box.style.left = dragStart.x + "px";
+    box.style.top = dragStart.y + "px";
+    box.style.width = "0px";
+    box.style.height = "0px";
+  });
+  layer.addEventListener("pointermove", e => {
+    if(!rangeMode || !dragStart) return;
+    const rect = layer.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    box.style.left = Math.min(dragStart.x, x) + "px";
+    box.style.top = Math.min(dragStart.y, y) + "px";
+    box.style.width = Math.abs(x - dragStart.x) + "px";
+    box.style.height = Math.abs(y - dragStart.y) + "px";
+  });
+  layer.addEventListener("pointerup", e => {
+    if(!rangeMode || !dragStart) return;
+    const rect = layer.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const left = Math.min(dragStart.x, x), top = Math.min(dragStart.y, y);
+    const width = Math.abs(x - dragStart.x), height = Math.abs(y - dragStart.y);
+    dragStart = null;
+    if(width < 8 || height < 8){
+      // 空クリックで選択を解除する
+      clearSelectionState();
+      return;
+    }
+    const sel = {
       x: Math.round(left / rect.width * 100),
       y: Math.round(top / rect.height * 100),
       w: Math.round(width / rect.width * 100),
       h: Math.round(height / rect.height * 100),
     };
-    elementSelection = [];
-    $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection", keepRange: true }, "*");
-    if(colorMode === "part") rangeTrialColor = currentColor;
-  }
-  updateSelectionChip();
-  updateColorUI();
-  sendAppearance();
-  schedulePreviewStateWrite();
-});
+    if(isPopup){
+      refRange = sel;
+      refElements = [];
+      $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection", keepRange: true }, "*");
+      if(colorMode === "part") refRangeTrialColor = currentColor;
+      updateLibrarySelectionChip();
+      updateLibraryNote();
+      sendLibraryAppearance();
+    }else{
+      rangeSelection = sel;
+      elementSelection = [];
+      $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection", keepRange: true }, "*");
+      if(colorMode === "part") rangeTrialColor = currentColor;
+      updateSelectionChip();
+      sendAppearance();
+    }
+    updateColorUI();
+    schedulePreviewStateWrite();
+  });
+}
+attachRangeDrag("rangeLayer", "rangeRect", false);
+attachRangeDrag("libraryRangeLayer", "libraryRangeRect", true);
 
 // カラー（カラーホイール＋パレット、全体/部分モード）
 function hslToHex(h, s, l){
@@ -2316,16 +2453,31 @@ function hexToHsl(hex){
 // 全体モード＝テーマカラーを回して全体色を合わせる。部分モード＝指定した場所だけ試す。
 function applyPickedColor(){
   currentColor = exactColor || hslToHex(colorHue, colorSat, colorLight);
-  if(colorMode === "whole"){
-    themeColor = currentColor;
-  }else if(elementSelection.length){
-    elementSelection.forEach(el => {
-      if(el.path) trialColors[el.path] = { color: currentColor, label: el.label, text: el.text };
-    });
-  }else if(rangeSelection){
-    rangeTrialColor = currentColor;
+  if(libraryPopupOpen() && libraryDetail){
+    // 参照側の試し色。参照先にも編集中サイトにも保存しない。
+    if(colorMode === "whole"){
+      refThemeColor = currentColor;
+    }else if(refElements.length){
+      refElements.forEach(el => {
+        if(el.path) refTrialColors[el.path] = { color: currentColor, label: el.label, text: el.text };
+      });
+    }else if(refRange){
+      refRangeTrialColor = currentColor;
+    }
+    sendLibraryAppearance();
+    updateLibraryNote();
+  }else{
+    if(colorMode === "whole"){
+      themeColor = currentColor;
+    }else if(elementSelection.length){
+      elementSelection.forEach(el => {
+        if(el.path) trialColors[el.path] = { color: currentColor, label: el.label, text: el.text };
+      });
+    }else if(rangeSelection){
+      rangeTrialColor = currentColor;
+    }
+    sendAppearance();
   }
-  sendAppearance();
   schedulePreviewStateWrite();
 }
 function updateColorUI(){
@@ -2367,7 +2519,9 @@ $("colorPartBtn").onclick = () => {
   colorMode = "part";
   updateColorUI();
   schedulePreviewStateWrite();
-  if(!selectionDescription()) setRangeMode(true);
+  const hasSel = (libraryPopupOpen() && libraryDetail)
+    ? selectionDescription(refElements, refRange) : selectionDescription();
+  if(!hasSel) setRangeMode(true);
 };
 $("colorModeBtn").onclick = () => {
   const show = !$("colorPopup").classList.contains("show");
@@ -2381,7 +2535,18 @@ $("closeColorBtn").onclick = () => {
   $("colorModeBtn").className = "ghost small";
   $("colorModeBtn").setAttribute("aria-pressed", "false");
 };
-$("resetTrialBtn").onclick = () => { void clearTrialAppearance(); };
+$("resetTrialBtn").onclick = () => {
+  if(libraryPopupOpen() && libraryDetail){
+    refTrialColors = {};
+    refRangeTrialColor = null;
+    refThemeColor = null;
+    sendLibraryAppearance();
+    updateLibraryNote();
+    schedulePreviewStateWrite();
+  }else{
+    void clearTrialAppearance();
+  }
+};
 // カラーパレットは自由に動かせる（画面からはみ出してもよい。位置の制限はしない）
 let paletteDrag = null;
 $("colorDragHandle").addEventListener("pointerdown", e => {
@@ -2395,6 +2560,8 @@ $("colorDragHandle").addEventListener("pointerdown", e => {
   // ドラッグ中はiframeにポインタを奪われないようにする（画面外へのはみ出しも可）
   $("largePreviewFrame").style.pointerEvents = "none";
   $("rangeLayer").style.pointerEvents = "none";
+  $("libraryFrame").style.pointerEvents = "none";
+  $("libraryRangeLayer").style.pointerEvents = "none";
   e.preventDefault();
 });
 window.addEventListener("pointermove", e => {
@@ -2409,6 +2576,8 @@ function endPaletteDrag(){
   paletteDrag = null;
   $("largePreviewFrame").style.pointerEvents = "";
   $("rangeLayer").style.pointerEvents = "";
+  $("libraryFrame").style.pointerEvents = "";
+  $("libraryRangeLayer").style.pointerEvents = "";
 }
 window.addEventListener("pointerup", endPaletteDrag);
 window.addEventListener("pointercancel", endPaletteDrag);
@@ -2520,9 +2689,12 @@ function updatePublicUrl(){
 }
 
 
-// ---- 部品カタログ（編集・大きいプレビューから開く） ----
-// 公開部品カタログ（dx-taro.com/parts/）と同じ15部品。動画は公開側のものをそのまま使う。
-// 「このやつ」で選ぶと preview-state の selectedPart に入り、連携中のAIが読める。
+// ---- 書庫ポップアップ（Base書庫／部品カタログ／MY書庫） ----
+// プレビューの下に並ぶ3つのボタンから、プレビューの上にポップアップで開く。
+// 中のサイト・部品・保管ページはポップアップの中で開き、場所指定・自由範囲・
+// カラーはポップアップ側だけに効く。閉じると道具は編集プレビューに戻る。
+// 指定した場所と試し色は preview-state の reference に残り、AIが
+// 「ここのこの感じ」を読める。試し色は表示だけで、どこにも保存しない。
 const PARTS_CATALOG = [
   ["P-01","スクラブヒーロー"],["P-02","寄り続けるヒーロー"],["P-03","コース・シーケンス"],
   ["P-04","寄り続けるアップ"],["P-05","クロスフェード切替"],["P-06","スクロールで寄るズーム"],
@@ -2531,58 +2703,343 @@ const PARTS_CATALOG = [
   ["P-13","真ん中が大きくなる横スライド"],["P-14","横スクラブ"],["P-15","右下・左下から交互に入る挿入"],
 ].map(([id, name]) => ({ id, name, videoUrl: `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4` }));
 
-function renderPartsCatalog(){
-  $("partsList").innerHTML = PARTS_CATALOG.map(part => `
-    <div class="catalog-part${selectedPart && selectedPart.id === part.id ? " selected" : ""}" data-part="${part.id}">
-      <div class="row">
-        <span class="no">${part.id}</span>
-        <span class="pname grow">${escapeHtml(part.name)}</span>
-      </div>
-      <div class="row" style="margin-top:10px">
-        <button type="button" class="small ghost" data-part-video="${part.id}">▶ 動きを見る</button>
-        <button type="button" class="small ${selectedPart && selectedPart.id === part.id ? "orange" : ""}" data-part-select="${part.id}">${selectedPart && selectedPart.id === part.id ? "選択中" : "このやつ"}</button>
-      </div>
-      <div data-part-video-slot="${part.id}"></div>
-    </div>`).join("");
-  document.querySelectorAll("[data-part-video]").forEach(btn => btn.onclick = () => {
-    const part = PARTS_CATALOG.find(x => x.id === btn.dataset.partVideo);
-    const slot = document.querySelector(`[data-part-video-slot="${part.id}"]`);
-    if(slot.innerHTML){ slot.innerHTML = ""; btn.textContent = "▶ 動きを見る"; return; }
-    slot.innerHTML = `<video src="${part.videoUrl}" muted loop autoplay controls playsinline></video>`;
-    btn.textContent = "動画を閉じる";
-  });
-  document.querySelectorAll("[data-part-select]").forEach(btn => btn.onclick = () => {
-    const part = PARTS_CATALOG.find(x => x.id === btn.dataset.partSelect);
-    selectedPart = (selectedPart && selectedPart.id === part.id) ? null : { ...part };
-    renderPartsCatalog();
+const LIBRARY_TITLES = {
+  base: ["Base書庫", "見本サイトを開いて、気に入った場所を指せます"],
+  parts: ["部品カタログ", "見せ方の部品を開いて、動きと場所を指せます"],
+  my: ["MY書庫", "保管中のサイト・ページを開いて、感じを伝えられます"],
+};
+
+function resetReferenceSelection(){
+  refElements = [];
+  refRange = null;
+  refTrialColors = {};
+  refRangeTrialColor = null;
+  refThemeColor = null;
+  $("libraryRangeRect").style.display = "none";
+  updateLibrarySelectionChip();
+}
+
+function referenceLabel(){
+  if(!reference) return "";
+  const src = { base: "Base書庫", part: "部品カタログ", myarchive: "MY書庫" }[reference.source] || reference.source;
+  return `${src}「${reference.name}」${reference.pageTitle ? `（${reference.pageTitle}）` : ""}${reference.variant === "scrub" ? "（動画スクラブ版）" : ""}`;
+}
+
+function updateLibraryNote(){
+  const note = $("libraryNote");
+  if(!reference){
+    note.classList.remove("show");
+    note.innerHTML = "";
+    return;
+  }
+  const desc = selectionDescription(refElements, refRange);
+  const colors = [
+    refThemeColor ? `全体の試し色 ${refThemeColor}` : "",
+    refRangeTrialColor ? `範囲の試し色 ${refRangeTrialColor}` : "",
+    ...Object.values(refTrialColors).map(t => `試し色 ${t.color}`),
+  ].filter(Boolean).join("、");
+  note.classList.add("show");
+  note.innerHTML =
+    `<span><b>${escapeHtml(referenceLabel())}</b>を参照中。` +
+    (desc ? `指定した場所: ${escapeHtml(desc)}。` : "場所指定・自由範囲で「ここ」を指せます。") +
+    (colors ? `${escapeHtml(colors)}。` : "") +
+    `AIに「ここのこの感じ」と言えば伝わります。</span>` +
+    `<button type="button" class="small ghost" id="clearReferenceBtn">参照を解除</button>`;
+  $("clearReferenceBtn").onclick = () => {
+    if(reference && reference.source === "part") selectedPart = null;
+    reference = null;
+    resetReferenceSelection();
+    sendLibraryAppearance();
+    updateLibraryNote();
+    schedulePreviewStateWrite();
+  };
+}
+
+async function openLibrary(kind){
+  if(!currentSite) return;
+  if(!largePreviewOpen) openLargePreview();
+  libraryKind = kind;
+  libraryDetail = null;
+  $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
+  $("libraryFrame").srcdoc = "";
+  const [title, subtitle] = LIBRARY_TITLES[kind];
+  $("libraryTitle").textContent = title;
+  $("librarySubtitle").textContent = subtitle;
+  $("libraryBackBtn").classList.add("hidden");
+  $("libraryDetail").classList.add("hidden");
+  $("libraryList").classList.remove("hidden");
+  $("libraryPopup").classList.remove("hidden");
+  document.querySelectorAll("[data-open-library]").forEach(b =>
+    b.classList.toggle("selected", b.dataset.openLibrary === kind));
+  sendPickMode();
+  updateRangeLayers();
+  updateLibraryNote();
+  $("libraryList").innerHTML = `<p class="muted">読み込み中…</p>`;
+  try{
+    if(kind === "base") renderLibraryBaseList(await fetchBasesIndex());
+    else if(kind === "parts") renderLibraryPartsList();
+    else { await loadStorage(); renderLibraryMyList(); }
+  }catch(e){
+    $("libraryList").innerHTML = `<p class="err">読み込めませんでした: ${escapeHtml(e.message)}</p>`;
+  }
+}
+
+function closeLibraryPopup(){
+  // 閉じると参照側の試し色表示は戻る。指定と色の記録は reference に残る。
+  $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
+  $("libraryFrame").contentWindow?.postMessage(
+    { type: "dx-taro-preview-appearance", trials: [], themeColor: null }, "*");
+  $("libraryPopup").classList.add("hidden");
+  libraryDetail = null;
+  document.querySelectorAll("[data-open-library]").forEach(b => b.classList.remove("selected"));
+  sendPickMode();
+  updateRangeLayers();
+  schedulePreviewStateWrite();
+}
+$("closeLibraryBtn").onclick = closeLibraryPopup;
+$("libraryBackBtn").onclick = () => { void openLibrary(libraryKind); };
+document.querySelectorAll("[data-open-library]").forEach(b =>
+  b.onclick = () => { void openLibrary(b.dataset.openLibrary); });
+
+// 一覧 → 詳細（ポップアップの中で開く）
+function showLibraryDetail(detail, ref){
+  libraryDetail = detail;
+  reference = ref;
+  resetReferenceSelection();
+  $("libraryList").classList.add("hidden");
+  $("libraryDetail").classList.remove("hidden");
+  $("libraryBackBtn").classList.remove("hidden");
+  renderLibraryDetailBar();
+  loadLibraryDetailPage();
+  sendPickMode();
+  updateRangeLayers();
+  updateLibraryNote();
+  schedulePreviewStateWrite();
+}
+
+function renderLibraryDetailBar(){
+  const d = libraryDetail;
+  if(!d){ $("libraryDetailBar").innerHTML = ""; return; }
+  let html = `<span class="name">${escapeHtml(reference ? reference.name : "")}</span>`;
+  if(d.pages && d.pages.length > 1){
+    html += d.pages.map((pg, i) =>
+      `<button type="button" class="small ${i === d.pageIndex ? "orange" : "ghost"}" data-library-page="${i}">${escapeHtml(pg.title || pg.path || "/")}</button>`).join("");
+  }
+  if(d.scrubHtml){
+    html += `<button type="button" class="small ghost" id="libraryScrubToggleBtn">${d.variant === "scrub" ? "通常版で見る" : "動画スクラブ版で見る"}</button>`;
+  }
+  html += `<span class="muted">場所指定・自由範囲・カラーはこのポップアップだけに効きます</span>`;
+  $("libraryDetailBar").innerHTML = html;
+  document.querySelectorAll("[data-library-page]").forEach(b => b.onclick = () => {
+    d.pageIndex = Number(b.dataset.libraryPage);
+    if(d.variant === "scrub") d.variant = "normal";
+    syncReferencePage();
+    resetReferenceSelection();
+    renderLibraryDetailBar();
+    loadLibraryDetailPage();
+    updateLibraryNote();
     schedulePreviewStateWrite();
   });
-  const note = $("partsSelectedNote");
-  note.classList.toggle("show", !!selectedPart);
-  note.innerHTML = selectedPart
-    ? `<b>${selectedPart.id}「${escapeHtml(selectedPart.name)}」</b>を選択中。AIに「このやつ付けて」と言ってください。 <button type="button" class="small ghost" id="clearSelectedPartBtn">解除</button>`
-    : "";
-  const clearBtn = $("clearSelectedPartBtn");
-  if(clearBtn) clearBtn.onclick = () => { selectedPart = null; renderPartsCatalog(); schedulePreviewStateWrite(); };
+  const scrubBtn = $("libraryScrubToggleBtn");
+  if(scrubBtn) scrubBtn.onclick = () => {
+    d.variant = d.variant === "scrub" ? "normal" : "scrub";
+    if(d.variant === "scrub") d.pageIndex = 0;
+    syncReferencePage();
+    resetReferenceSelection();
+    renderLibraryDetailBar();
+    loadLibraryDetailPage();
+    updateLibraryNote();
+    schedulePreviewStateWrite();
+  };
 }
-function openPartsCatalog(){ renderPartsCatalog(); $("partsOverlay").classList.add("show"); }
-function closePartsCatalog(){
-  $("partsList").querySelectorAll("video").forEach(v => v.pause());
-  $("partsOverlay").classList.remove("show");
-}
-$("openPartsBtn").onclick = openPartsCatalog;
-$("openPartsLargeBtn").onclick = openPartsCatalog;
-$("closePartsBtn").onclick = closePartsCatalog;
-$("partsOverlay").addEventListener("click", e => { if(e.target === $("partsOverlay")) closePartsCatalog(); });
 
-// プレビューからBase一覧へ（見ているページだけ差し替える single モード）
-function openBaseFromPreview(){
-  if(!currentSite) return;
-  if(largePreviewOpen) closeLargePreview();
-  openBaseList({ mode: "single", siteId: currentSite.id, pageId: editingPageId || currentPreviewPageId });
+function syncReferencePage(){
+  const d = libraryDetail;
+  if(!d || !reference) return;
+  const pg = d.pages && d.pages[d.pageIndex];
+  reference.pageTitle = pg ? (pg.title || "") : null;
+  reference.pagePath = pg ? (pg.path || "/") : null;
+  reference.variant = d.variant || null;
 }
-$("openBaseFromPreviewBtn").onclick = openBaseFromPreview;
-$("openBaseLargeBtn").onclick = openBaseFromPreview;
+
+function loadLibraryDetailPage(){
+  const d = libraryDetail;
+  if(!d) return;
+  if(d.part){
+    $("libraryFrame").classList.add("hidden");
+    const stage = $("libraryPartStage");
+    stage.classList.remove("hidden");
+    stage.innerHTML =
+      `<video src="${d.part.videoUrl}" muted loop autoplay controls playsinline></video>` +
+      `<div class="library-part-caption"><span class="no">${d.part.id}</span> ` +
+      `<span class="pname">${escapeHtml(d.part.name)}</span>` +
+      `<div class="muted" style="color:#c8d3e6">場所指定・自由範囲で動きの「ここ」を指せます。AIに「このやつ付けて」と言えば伝わります。</div></div>`;
+    sendLibraryAppearance();
+    return;
+  }
+  $("libraryPartStage").classList.add("hidden");
+  $("libraryPartStage").innerHTML = "";
+  $("libraryFrame").classList.remove("hidden");
+  const pg = d.pages[d.pageIndex];
+  const html = (d.variant === "scrub" && d.pageIndex === 0 && d.scrubHtml) ? d.scrubHtml : (pg.html || "");
+  $("libraryFrame").srcdoc = previewHtml(html);
+}
+$("libraryFrame").addEventListener("load", () => {
+  if(!libraryDetail) return;
+  sendPickMode();
+  sendLibraryAppearance();
+});
+
+// ポップアップ内のリンクは、参照中のサイトのページ間だけを移動する
+function navigateLibrary(href){
+  const d = libraryDetail;
+  if(!d || !d.pages || !href || href.startsWith("#")) return;
+  let path = href;
+  try{ path = new URL(href, "https://dx-taro.web.app/").pathname; }catch{ return; }
+  const target = d.pages.findIndex(pg => normalizePreviewPath(pg.path || "/") === normalizePreviewPath(path));
+  if(target < 0 || target === d.pageIndex) return;
+  d.pageIndex = target;
+  if(d.variant === "scrub") d.variant = "normal";
+  syncReferencePage();
+  resetReferenceSelection();
+  renderLibraryDetailBar();
+  loadLibraryDetailPage();
+  updateLibraryNote();
+  schedulePreviewStateWrite();
+}
+
+// Base書庫
+function renderLibraryBaseList(bases){
+  $("libraryList").innerHTML = `<div class="library-grid">` + bases.map(b => {
+    const c = b.card || {};
+    return `<div class="library-card">
+      ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+      <div class="lc-body">
+        <div class="lc-name">${escapeHtml(b.name || b.id)}</div>
+        <div class="lc-meta">${escapeHtml(b.genre || "")}</div>
+        <div class="lc-actions">
+          <button type="button" class="small" data-library-base="${b.id}" data-variant="normal">通常版を開く</button>
+          ${b.hasScrub ? `<button type="button" class="small ghost" data-library-base="${b.id}" data-variant="scrub">動画スクラブ版</button>` : ""}
+        </div>
+      </div>
+    </div>`;
+  }).join("") + `</div>`;
+  document.querySelectorAll("[data-library-base]").forEach(btn => btn.onclick = () =>
+    { void openLibraryBase(btn.dataset.libraryBase, btn.dataset.variant === "scrub"); });
+}
+async function openLibraryBase(baseId, scrub){
+  try{
+    const base = await fetchBasesJson(`bases/${baseId}.json`, data =>
+      !!(data && Array.isArray(data.pages) && data.pages.length && (!scrub || data.scrubHtml)));
+    const variant = scrub && base.scrubHtml ? "scrub" : "normal";
+    showLibraryDetail(
+      { pages: base.pages, pageIndex: 0, scrubHtml: base.scrubHtml || null, variant },
+      { source: "base", id: base.id || baseId, name: base.name || baseId,
+        pageTitle: base.pages[0] ? (base.pages[0].title || "") : null,
+        pagePath: base.pages[0] ? (base.pages[0].path || "/") : null, variant });
+  }catch(e){
+    $("libraryList").innerHTML = `<p class="err">開けませんでした: ${escapeHtml(e.message)}</p>`;
+  }
+}
+
+// 部品カタログ
+function renderLibraryPartsList(){
+  $("libraryList").innerHTML = `<div class="library-grid">` + PARTS_CATALOG.map(part => `
+    <div class="catalog-part${selectedPart && selectedPart.id === part.id ? " selected" : ""}">
+      <div class="no">${part.id}</div>
+      <div class="pname">${escapeHtml(part.name)}</div>
+      <div class="row" style="margin-top:10px">
+        <button type="button" class="small" data-library-part="${part.id}">▶ 開いて見る</button>
+      </div>
+    </div>`).join("") + `</div>`;
+  document.querySelectorAll("[data-library-part]").forEach(btn => btn.onclick = () => {
+    const part = PARTS_CATALOG.find(x => x.id === btn.dataset.libraryPart);
+    selectedPart = { ...part };
+    showLibraryDetail(
+      { part, pages: null, pageIndex: 0, variant: null },
+      { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
+        pageTitle: null, pagePath: null, variant: null });
+  });
+}
+
+// MY書庫（保管中のサイト・ページ・パーツ）
+function renderLibraryMyList(){
+  const card = (kind, item, meta) => `
+    <div class="library-card"><div class="lc-body">
+      <div class="lc-name">${escapeHtml(item.name || item.title || "(無題)")}</div>
+      <div class="lc-meta">${escapeHtml(meta)}</div>
+      <div class="lc-actions"><button type="button" class="small" data-library-my="${kind}:${item.id}">開く</button></div>
+    </div></div>`;
+  let html = "";
+  html += `<h3 class="library-section">保管中のサイト（${archivedSites.length}）</h3>`;
+  html += archivedSites.length
+    ? `<div class="library-grid">${archivedSites.map(x => card("site", x, `${x.pageCount || 0} ページ`)).join("")}</div>`
+    : `<p class="muted">保管中のサイトはありません。</p>`;
+  html += `<h3 class="library-section" style="margin-top:20px">保管中のページ（${archivedPages.length}）</h3>`;
+  html += archivedPages.length
+    ? `<div class="library-grid">${archivedPages.map(x => card("page", x, `${x.path || "/"}${x.originSiteName ? " ・ 元のサイト: " + x.originSiteName : ""}`)).join("")}</div>`
+    : `<p class="muted">保管中のページはありません。</p>`;
+  if(parts.length){
+    html += `<h3 class="library-section" style="margin-top:20px">保管中のパーツ（${parts.length}）</h3>`;
+    html += `<div class="library-grid">${parts.map(x => card("stored-part", x, x.note || "")).join("")}</div>`;
+  }
+  $("libraryList").innerHTML = html;
+  document.querySelectorAll("[data-library-my]").forEach(btn => btn.onclick = () => {
+    const [kind, id] = btn.dataset.libraryMy.split(":");
+    void openLibraryMy(kind, id);
+  });
+}
+async function openLibraryMy(kind, id){
+  try{
+    if(kind === "site"){
+      const archived = archivedSites.find(x => x.id === id);
+      const snap = await getDocs(query(collection(db, "archivedSites", id, "pages"), orderBy("createdAt", "asc")));
+      const pages = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if(!pages.length) throw new Error("保管中のページがありません");
+      showLibraryDetail(
+        { pages, pageIndex: 0, variant: null },
+        { source: "myarchive", id, name: archived ? (archived.name || "(無題のサイト)") : "(無題のサイト)",
+          unit: "site", pageTitle: pages[0].title || "", pagePath: pages[0].path || "/", variant: null });
+    }else if(kind === "page"){
+      const archived = archivedPages.find(x => x.id === id);
+      if(!archived) throw new Error("保管中のページが見つかりません");
+      showLibraryDetail(
+        { pages: [{ title: archived.title || archived.name || "", path: archived.path || "/", html: archived.html || "" }], pageIndex: 0, variant: null },
+        { source: "myarchive", id, name: archived.name || archived.title || "(無題のページ)",
+          unit: "page", pageTitle: archived.title || "", pagePath: archived.path || "/", variant: null });
+    }else{
+      const stored = parts.find(x => x.id === id);
+      if(!stored) throw new Error("パーツが見つかりません");
+      showLibraryDetail(
+        { pages: [{ title: stored.name || "", path: "/", html: stored.html || "" }], pageIndex: 0, variant: null },
+        { source: "myarchive", id, name: stored.name || "(無題のパーツ)",
+          unit: "part", pageTitle: stored.name || "", pagePath: "/", variant: null });
+    }
+  }catch(e){
+    $("libraryList").innerHTML = `<p class="err">開けませんでした: ${escapeHtml(e.message)}</p>`;
+  }
+}
+
+// 部品の参照では、動画そのものを場所指定の対象にできる
+$("libraryPartStage").addEventListener("click", e => {
+  if(!pickMode || !libraryDetail || !libraryDetail.part) return;
+  const stage = $("libraryStage").getBoundingClientRect();
+  const r = e.target.getBoundingClientRect();
+  refElements = [{
+    label: e.target.tagName.toLowerCase(), tag: e.target.tagName.toLowerCase(), id: "", classes: [],
+    text: libraryDetail.part.name, path: "",
+    x: Math.round((r.left - stage.left) / stage.width * 100),
+    y: Math.round((r.top - stage.top) / stage.height * 100),
+    w: Math.round(r.width / stage.width * 100),
+    h: Math.round(r.height / stage.height * 100),
+  }];
+  refRange = null;
+  $("libraryRangeRect").style.display = "none";
+  updateLibrarySelectionChip();
+  updateLibraryNote();
+  updateColorUI();
+  schedulePreviewStateWrite();
+});
 
 // ---- コンソール内Base一覧 ----
 // 入口は2つ:

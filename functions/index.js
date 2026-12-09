@@ -434,7 +434,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, selectedPart: null, updatedAt: null });
+          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, selectedPart: null, reference: null, updatedAt: null });
         }
         const d = snap.data();
         return send(200, {
@@ -449,6 +449,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
           themeColor: d.themeColor ?? null,
           colorMode: d.colorMode ?? null,
           selectedPart: d.selectedPart ?? null,
+          reference: d.reference ?? null,
           updatedAt: d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null,
         });
       }
