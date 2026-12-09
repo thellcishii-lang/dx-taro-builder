@@ -357,6 +357,9 @@
       #baseView .mail-points .dot{ flex:none; width:27px; height:27px; border-radius:50%; background:var(--bl-accent); color:#fff; display:grid; place-items:center; font-family:"Archivo", sans-serif; font-weight:800; font-size:.82rem; margin-top:2px; }
       #baseView .mail-points b{ display:block; font-size:1rem; margin-bottom:2px; }
       #baseView .mail-points .tx{ color:var(--bl-ink2); font-size:.9rem; }
+      #baseView .mail-links{ display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; }
+      #baseView .mail-links a{ display:inline-block; padding:9px 16px; border-radius:999px; border:2px solid var(--bl-accent); color:var(--bl-accent); font-weight:800; font-size:.9rem; text-decoration:none; }
+      #baseView .mail-links a.signup{ background:var(--bl-accent); color:#fff; }
       #baseView .ml-mock{ margin:0; }
       #baseView .ml-frame{ background:#fff; border:1px solid #e2e6ec; border-radius:12px; overflow:hidden; box-shadow:0 20px 44px rgba(15, 39, 64, .16); }
       #baseView .ml-bar{ display:flex; align-items:center; gap:6px; background:#e8ebef; padding:8px 12px; }
@@ -778,6 +781,10 @@
                 <li>
                   <span class="dot bl-latin">5</span>
                   <div><b>予約メールも付けていきます</b><span class="tx">予約の受付や確認をメールで送る「予約メール」も、HTMLメール側に付けていきます（予定）。サイトの予約とメールが、同じ流れで回る形にしていきます。</span></div>
+                </li>
+                <li>
+                  <span class="dot bl-latin">6</span>
+                  <div><b>申し込みも、AIに聞けばサポートしてくれる</b><span class="tx">申し込みの仕方が分からなくても大丈夫です。連携中のAIに「HTMLメールを申し込みたい」と聞けば、申し込みの手順から、サイトとの連携・設定まで、順番にサポートしてくれます。</span><span class="mail-links"><a href="https://見積・請求書システム.com/html-mail/" target="_blank" rel="noopener">HTMLメールのサイトを見る →</a><a class="signup" href="https://invoice-system-fsta.onrender.com/signups/new" target="_blank" rel="noopener">申し込む →</a></span></div>
                 </li>
               </ul>
             </div>
