@@ -541,7 +541,7 @@
         <button type="button" class="bl-chip" data-base-filter="company" aria-pressed="false">企業</button>
         <button type="button" class="bl-chip" data-base-filter="service" aria-pressed="false">サービス・LP</button>
       </nav>
-      <p class="bl-count" id="baseCountNote">Base 32件 — フェスとDX-taro以外は「通常版」と「動画スクラブ版」の両方を開けます</p>
+      <p class="bl-count" id="baseCountNote">Base 33件 — フェスとDX-taro以外は「通常版」と「動画スクラブ版」の両方を開けます</p>
       <div class="err" id="baseErr"></div>
       <div class="bl-cards" id="baseGrid"></div>
 
@@ -2139,7 +2139,7 @@ let baseScrubOn = false;        // 詳細プレビューが動画スクラブ版
 // bases/*.json はデプロイ直後に古いブラウザキャッシュを掴むと、写真・タグ・
 // スクラブ有無が欠けた不完全なカードになる。データ生成時のハッシュをURLに付け、
 // さらに毎回再検証する。build-bases.py が再生成時にこの値を更新する。
-const BASES_DATA_VERSION = "2e8bbbb64281";
+const BASES_DATA_VERSION = "46a87716a7ca";
 
 async function fetchBasesJson(path, isComplete){
   const url = `${path}?v=${encodeURIComponent(BASES_DATA_VERSION)}`;
