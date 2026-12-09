@@ -51,6 +51,21 @@
   .range-chip.show{ display:flex; }
   .color-popup{ position:absolute; top:12px; right:12px; z-index:7; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
   .color-popup.show{ display:block; }
+  /* 部品カタログ（編集・大きいプレビューから開く右ドロワー） */
+  .parts-overlay{ position:fixed; inset:0; z-index:70; background:rgba(11,30,58,.45); display:none; }
+  .parts-overlay.show{ display:block; }
+  .parts-panel{ position:absolute; top:0; right:0; bottom:0; width:min(94vw,460px); background:#fff; box-shadow:-16px 0 44px rgba(11,30,58,.3); display:flex; flex-direction:column; }
+  .parts-head{ flex:none; padding:16px; border-bottom:1px solid var(--line); background:var(--navy); color:#fff; }
+  .parts-head h2{ margin:0; color:#fff; }
+  .parts-head .muted{ color:#c8d3e6; }
+  .parts-list{ flex:1; overflow:auto; padding:12px 16px 24px; }
+  .catalog-part{ border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .catalog-part.selected{ border-color:var(--orange); box-shadow:0 0 0 2px rgba(255,122,26,.35); }
+  .catalog-part .no{ font-weight:900; color:var(--orange); letter-spacing:.08em; font-size:13px; }
+  .catalog-part .pname{ font-weight:800; }
+  .catalog-part video{ width:100%; border-radius:10px; margin-top:10px; background:#000; display:block; }
+  .parts-selected-note{ flex:none; padding:12px 16px; border-top:1px solid var(--line); background:#fff7ef; font-size:14px; display:none; }
+  .parts-selected-note.show{ display:block; }
   .color-drag{ cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; padding:2px 0 6px; }
   .color-drag:active{ cursor:grabbing; }
   button.pv-btn.selected{ background:var(--orange); color:#fff; border-color:var(--orange); }
@@ -481,6 +496,8 @@
     <div class="card">
       <div class="row">
         <h2 class="grow" style="margin:0">プレビュー</h2>
+        <button class="ghost" id="openPartsBtn">部品カタログ</button>
+        <button class="ghost" id="openBaseFromPreviewBtn">Base一覧</button>
         <button class="orange" id="openLargePreviewBtn">大きいプレビューを見る</button>
       </div>
       <div class="row" style="margin:10px 0">
@@ -744,6 +761,21 @@
   </div>
 </div>
 
+<!-- 部品カタログ（編集・大きいプレビューから開く。選んだ部品はAIが読める） -->
+<div class="parts-overlay" id="partsOverlay" aria-label="部品カタログ">
+  <div class="parts-panel">
+    <div class="parts-head">
+      <div class="row">
+        <h2 class="grow">部品カタログ</h2>
+        <button class="small ghost" id="closePartsBtn">閉じる</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0">見せ方の部品です。「▶ 動きを見る」で動きを確認して、気に入ったら「このやつ」を押してください。AIに「このやつ付けて」と言うと、選んだ部品が伝わります。</p>
+    </div>
+    <div class="parts-list" id="partsList"></div>
+    <div class="parts-selected-note" id="partsSelectedNote"></div>
+  </div>
+</div>
+
 <!-- 大きいプレビュー（ヘッダー下の全画面・下書き表示） -->
 <section id="largePreview" class="large-preview hidden" aria-label="大きいプレビュー">
   <div class="large-bar">
@@ -755,6 +787,8 @@
     <span class="muted hidden" id="pickHint"></span>
     <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
     <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
+    <button class="ghost small" id="openPartsLargeBtn">部品カタログ</button>
+    <button class="ghost small" id="openBaseLargeBtn">Base一覧</button>
     <button class="small" id="closeLargePreviewBtn">閉じる</button>
   </div>
   <div class="large-stage" id="largeStage">
@@ -823,6 +857,7 @@ let colorMode = "whole", currentColor = "#ff7a1a", colorHue = 24, colorSat = 100
 let trialColors = {}; // 要素path -> { color, label, text }
 let rangeTrialColor = null;
 let themeColor = null;
+let selectedPart = null; // 部品カタログで選んだ部品 {id,name,videoUrl}。AIがpreview-stateで読む
 let previewStateTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
 let lastFolderKeys = [];
@@ -1738,6 +1773,7 @@ async function writePreviewState(){
     rangeTrialColor,
     themeColor,
     colorMode,
+    selectedPart,
     updatedAt: serverTimestamp(),
   };
   try{
@@ -1818,7 +1854,8 @@ function closeLargePreview(){
 $("openLargePreviewBtn").onclick = openLargePreview;
 $("closeLargePreviewBtn").onclick = closeLargePreview;
 document.addEventListener("keydown", e => {
-  if(e.key === "Escape" && largePreviewOpen) closeLargePreview();
+  if(e.key === "Escape" && $("partsOverlay").classList.contains("show")) closePartsCatalog();
+  else if(e.key === "Escape" && largePreviewOpen) closeLargePreview();
 });
 
 function selectionDescription(){
@@ -2128,6 +2165,71 @@ function updatePublicUrl(){
     $("publicUrl").textContent = url;
   }
 }
+
+
+// ---- 部品カタログ（編集・大きいプレビューから開く） ----
+// 公開部品カタログ（dx-taro.com/parts/）と同じ15部品。動画は公開側のものをそのまま使う。
+// 「このやつ」で選ぶと preview-state の selectedPart に入り、連携中のAIが読める。
+const PARTS_CATALOG = [
+  ["P-01","スクラブヒーロー"],["P-02","寄り続けるヒーロー"],["P-03","コース・シーケンス"],
+  ["P-04","寄り続けるアップ"],["P-05","クロスフェード切替"],["P-06","スクロールで寄るズーム"],
+  ["P-07","速度差パララックス"],["P-08","固定背景のぞき見"],["P-09","画像テープ"],
+  ["P-10","文字テープ"],["P-11","斜めギャラリー"],["P-12","上から落ちてくる"],
+  ["P-13","真ん中が大きくなる横スライド"],["P-14","横スクラブ"],["P-15","右下・左下から交互に入る挿入"],
+].map(([id, name]) => ({ id, name, videoUrl: `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4` }));
+
+function renderPartsCatalog(){
+  $("partsList").innerHTML = PARTS_CATALOG.map(part => `
+    <div class="catalog-part${selectedPart && selectedPart.id === part.id ? " selected" : ""}" data-part="${part.id}">
+      <div class="row">
+        <span class="no">${part.id}</span>
+        <span class="pname grow">${escapeHtml(part.name)}</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button type="button" class="small ghost" data-part-video="${part.id}">▶ 動きを見る</button>
+        <button type="button" class="small ${selectedPart && selectedPart.id === part.id ? "orange" : ""}" data-part-select="${part.id}">${selectedPart && selectedPart.id === part.id ? "選択中" : "このやつ"}</button>
+      </div>
+      <div data-part-video-slot="${part.id}"></div>
+    </div>`).join("");
+  document.querySelectorAll("[data-part-video]").forEach(btn => btn.onclick = () => {
+    const part = PARTS_CATALOG.find(x => x.id === btn.dataset.partVideo);
+    const slot = document.querySelector(`[data-part-video-slot="${part.id}"]`);
+    if(slot.innerHTML){ slot.innerHTML = ""; btn.textContent = "▶ 動きを見る"; return; }
+    slot.innerHTML = `<video src="${part.videoUrl}" muted loop autoplay controls playsinline></video>`;
+    btn.textContent = "動画を閉じる";
+  });
+  document.querySelectorAll("[data-part-select]").forEach(btn => btn.onclick = () => {
+    const part = PARTS_CATALOG.find(x => x.id === btn.dataset.partSelect);
+    selectedPart = (selectedPart && selectedPart.id === part.id) ? null : { ...part };
+    renderPartsCatalog();
+    schedulePreviewStateWrite();
+  });
+  const note = $("partsSelectedNote");
+  note.classList.toggle("show", !!selectedPart);
+  note.innerHTML = selectedPart
+    ? `<b>${selectedPart.id}「${escapeHtml(selectedPart.name)}」</b>を選択中。AIに「このやつ付けて」と言ってください。 <button type="button" class="small ghost" id="clearSelectedPartBtn">解除</button>`
+    : "";
+  const clearBtn = $("clearSelectedPartBtn");
+  if(clearBtn) clearBtn.onclick = () => { selectedPart = null; renderPartsCatalog(); schedulePreviewStateWrite(); };
+}
+function openPartsCatalog(){ renderPartsCatalog(); $("partsOverlay").classList.add("show"); }
+function closePartsCatalog(){
+  $("partsList").querySelectorAll("video").forEach(v => v.pause());
+  $("partsOverlay").classList.remove("show");
+}
+$("openPartsBtn").onclick = openPartsCatalog;
+$("openPartsLargeBtn").onclick = openPartsCatalog;
+$("closePartsBtn").onclick = closePartsCatalog;
+$("partsOverlay").addEventListener("click", e => { if(e.target === $("partsOverlay")) closePartsCatalog(); });
+
+// プレビューからBase一覧へ（見ているページだけ差し替える single モード）
+function openBaseFromPreview(){
+  if(!currentSite) return;
+  if(largePreviewOpen) closeLargePreview();
+  openBaseList({ mode: "single", siteId: currentSite.id, pageId: editingPageId || currentPreviewPageId });
+}
+$("openBaseFromPreviewBtn").onclick = openBaseFromPreview;
+$("openBaseLargeBtn").onclick = openBaseFromPreview;
 
 // ---- コンソール内Base一覧 ----
 // 入口は2つ:
