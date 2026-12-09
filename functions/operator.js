@@ -74,23 +74,80 @@ async function issueKey(label) {
 async function siteCountsByOwner() {
   const snap = await db().collection("sites").get();
   const byOwner = new Map();
-  let published = 0;
   for (const d of snap.docs) {
     const ownerId = d.data().ownerId;
     byOwner.set(ownerId, (byOwner.get(ownerId) || 0) + 1);
-    if (d.data().status === "published") published++;
   }
-  return { byOwner, totalSites: snap.size, publishedSites: published };
+  return { byOwner };
 }
 
-async function totalPageCount() {
-  const snap = await db().collection("sites").get();
-  let total = 0;
-  for (const d of snap.docs) {
-    const c = await db().collection(`sites/${d.id}/pages`).count().get();
-    total += c.data().count;
+// 自社用（運営者自身のアカウント）判定。売上・契約数・顧客数の集計から除外する。
+//   - users/{uid}.internal が明示されていればそれに従う（管理画面のトグルで切替）
+//   - 未設定で billingStatus が無い「レガシー」（申し込み経由でない＝課金ゲート
+//     対象外。運営者本人のコンソール登録アカウントを含む）は既定で集計対象外。
+//     申し込み経由のアカウントは billing.js が internal:false を明示する。
+function isInternalUser(d) {
+  if (d.internal === true) return true;
+  if (d.internal === false) return false;
+  return !("billingStatus" in d);
+}
+
+async function internalUidSet() {
+  const snap = await db().collection("users").get();
+  const set = new Set();
+  for (const d of snap.docs) if (isInternalUser(d.data())) set.add(d.id);
+  return set;
+}
+
+// 集計。users/applications/sites/pages の各 total は「お客様分のみ」で、
+// 自社用アカウント分は internal に別掲する（隠さず、売上には数えない）。
+// users: [{id, data}], applications: [{id, data}], sites: [{id, data, pageCount}]
+function computeStats(users, applications, sites) {
+  const internalUids = new Set(users.filter((u) => isInternalUser(u.data)).map((u) => u.id));
+  const byBilling = {};
+  let customerUsers = 0;
+  for (const u of users) {
+    if (internalUids.has(u.id)) continue;
+    customerUsers++;
+    const key = "billingStatus" in u.data ? u.data.billingStatus : "legacy";
+    byBilling[key] = (byBilling[key] || 0) + 1;
   }
-  return total;
+  const byAppStatus = {};
+  let customerApps = 0;
+  let internalApps = 0;
+  for (const a of applications) {
+    if (a.data.uid && internalUids.has(a.data.uid)) { internalApps++; continue; }
+    customerApps++;
+    const key = a.data.status || "unknown";
+    byAppStatus[key] = (byAppStatus[key] || 0) + 1;
+  }
+  let customerSites = 0, publishedSites = 0, customerPages = 0;
+  let internalSites = 0, internalPublishedSites = 0, internalPages = 0;
+  for (const s of sites) {
+    const pages = s.pageCount || 0;
+    if (s.data.ownerId && internalUids.has(s.data.ownerId)) {
+      internalSites++;
+      if (s.data.status === "published") internalPublishedSites++;
+      internalPages += pages;
+    } else {
+      customerSites++;
+      if (s.data.status === "published") publishedSites++;
+      customerPages += pages;
+    }
+  }
+  return {
+    users: { total: customerUsers, byBillingStatus: byBilling },
+    applications: { total: customerApps, byStatus: byAppStatus },
+    sites: { total: customerSites, published: publishedSites },
+    pages: { total: customerPages },
+    internal: {
+      users: internalUids.size,
+      applications: internalApps,
+      sites: internalSites,
+      publishedSites: internalPublishedSites,
+      pages: internalPages,
+    },
+  };
 }
 
 function userView(doc, siteCount) {
@@ -107,16 +164,22 @@ function userView(doc, siteCount) {
     stripeCustomerId: d.stripeCustomerId || null,
     stripeSubscriptionId: d.stripeSubscriptionId || null,
     apiEnabled: d.apiEnabled === true,
+    // 自社用（集計対象外）かどうか。internalExplicit はフラグが明示設定済みか
+    // （未設定のレガシーは既定で自社用扱い）。
+    internal: isInternalUser(d),
+    internalExplicit: d.internal === true || d.internal === false,
     sites: siteCount,
     createdAt: d.createdAt ? d.createdAt.toDate().toISOString() : null,
   };
 }
 
-function applicationView(doc) {
+function applicationView(doc, internalUids) {
   const d = doc.data();
   return {
     id: doc.id,
     uid: d.uid || null,
+    // 自社用アカウントの申し込み（集計対象外）かどうか
+    internal: !!(d.uid && internalUids && internalUids.has(d.uid)),
     companyName: d.companyName || null,
     contactName: d.contactName || null,
     email: d.email || null,
@@ -193,8 +256,9 @@ exports.operatorApi = onRequest(
         let q = db().collection("applications");
         if (req.query.status) q = q.where("status", "==", String(req.query.status));
         const snap = await q.get();
+        const internalUids = await internalUidSet();
         const list = snap.docs
-          .map((d) => applicationView(d))
+          .map((d) => applicationView(d, internalUids))
           .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
           .slice(0, 200);
         return send(200, { applications: list });
@@ -202,7 +266,7 @@ exports.operatorApi = onRequest(
       if (req.method === "GET" && r.length === 2) {
         const snap = await db().doc(`applications/${r[1]}`).get();
         if (!snap.exists) return send(404, { error: "application_not_found" });
-        return send(200, { application: applicationView(snap) });
+        return send(200, { application: applicationView(snap, await internalUidSet()) });
       }
     }
 
@@ -234,6 +298,21 @@ exports.operatorApi = onRequest(
           console.log(`[operator] user ${r[1]} billingStatus -> ${next} (by key: ${auth.label})`);
           return send(200, { ok: true, uid: r[1], billingStatus: next });
         }
+        // POST /operator-api/v1/users/:uid/internal — 自社用フラグの切替。
+        // body: { internal: true|false }。true のアカウントは売上・契約数・
+        // 申し込み・サイト・ページの集計から除外される（契約状態は変えない）。
+        if (req.method === "POST" && r.length === 3 && r[2] === "internal") {
+          if (body.internal !== true && body.internal !== false) {
+            return send(422, { error: "validation", message: "internal は true か false で指定してください。" });
+          }
+          await userRef.update({
+            internal: body.internal,
+            internalUpdatedBy: "operator-api",
+            internalUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+          console.log(`[operator] user ${r[1]} internal -> ${body.internal} (by key: ${auth.label})`);
+          return send(200, { ok: true, uid: r[1], internal: body.internal });
+        }
       }
     }
 
@@ -251,34 +330,28 @@ exports.operatorApi = onRequest(
           pages: c.data().count,
           ownerId: d.data().ownerId,
           ownerEmail: ownerSnap.exists ? ownerSnap.data().email || null : null,
+          ownerInternal: ownerSnap.exists ? isInternalUser(ownerSnap.data()) : false,
           publicUrl: `https://dx-taro.web.app/s/${d.id}/`,
         });
       }
       return send(200, { sites: list });
     }
 
-    // 集計
+    // 集計（自社用アカウント分は除外し、internal に別掲する）
     if (req.method === "GET" && r.length === 1 && r[0] === "stats") {
       const usersSnap = await db().collection("users").get();
-      const byBilling = {};
-      for (const d of usersSnap.docs) {
-        const key = "billingStatus" in d.data() ? d.data().billingStatus : "legacy";
-        byBilling[key] = (byBilling[key] || 0) + 1;
-      }
       const appsSnap = await db().collection("applications").get();
-      const byAppStatus = {};
-      for (const d of appsSnap.docs) {
-        const key = d.data().status || "unknown";
-        byAppStatus[key] = (byAppStatus[key] || 0) + 1;
+      const sitesSnap = await db().collection("sites").get();
+      const sites = [];
+      for (const d of sitesSnap.docs) {
+        const c = await db().collection(`sites/${d.id}/pages`).count().get();
+        sites.push({ id: d.id, data: d.data(), pageCount: c.data().count });
       }
-      const { totalSites, publishedSites } = await siteCountsByOwner();
-      const totalPages = await totalPageCount();
-      return send(200, {
-        users: { total: usersSnap.size, byBillingStatus: byBilling },
-        applications: { total: appsSnap.size, byStatus: byAppStatus },
-        sites: { total: totalSites, published: publishedSites },
-        pages: { total: totalPages },
-      });
+      return send(200, computeStats(
+        usersSnap.docs.map((d) => ({ id: d.id, data: d.data() })),
+        appsSnap.docs.map((d) => ({ id: d.id, data: d.data() })),
+        sites
+      ));
     }
 
     // エラー記録の一覧（新しい順。lib/errorlog.js が errorLogs に記録する）
@@ -340,3 +413,6 @@ exports.operatorApi = onRequest(
   }
   }
 );
+
+// スタブテスト用（本番経路では使わない）
+exports._test = { isInternalUser, computeStats };

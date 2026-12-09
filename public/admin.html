@@ -116,6 +116,7 @@
     <div class="card">
       <h2>集計</h2>
       <div class="stats" id="statsGrid"></div>
+      <p class="muted" id="statsNote" style="margin:12px 0 0"></p>
     </div>
 
     <div class="card">
@@ -131,6 +132,7 @@
 
     <div class="card">
       <h2>契約（ユーザー）</h2>
+      <p class="muted">「自社用」のアカウント（運営者自身のもの）は、集計の申し込み・契約数・ユーザー総数・サイト数・ページ数から除外されます。申し込み経由でないレガシーアカウントは既定で自社用扱いです。各行のボタンで切り替えられます。</p>
       <div id="userList"></div>
       <div id="userDetail" class="hidden" style="margin-top:14px"></div>
     </div>
@@ -237,6 +239,9 @@ async function loadStats(){
   $("statsGrid").innerHTML = cells.map(function(c){
     return '<div class="stat"><div class="num">' + esc(c.num) + '</div><div class="lbl">' + esc(c.lbl) + "</div></div>";
   }).join("");
+  var it = s.internal || {};
+  $("statsNote").textContent = "自社用アカウント " + (it.users || 0) + " 件（申し込み " + (it.applications || 0) +
+    " 件・サイト " + (it.sites || 0) + " 件・ページ " + (it.pages || 0) + " 件）は上の集計から除外しています。";
 }
 
 async function loadErrors(){
@@ -273,7 +278,8 @@ async function loadApps(){
       '<span class="name">' + esc(a.companyName || "(会社名なし)") + "</span> " +
       '<span class="muted">' + esc(a.contactName || "") + "</span> " +
       '<span class="badge ' + (a.status === "completed" ? "ok" : "warn") + '">' + esc(APP_LABELS[a.status] || a.status || "-") + "</span> " +
-      '<span class="badge">' + esc(planLabel(a.plan)) + "</span>" +
+      '<span class="badge">' + esc(planLabel(a.plan)) + "</span> " +
+      (a.internal ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
       '<div class="muted">' + fmtDate(a.createdAt) + " ・ " + esc(a.email || "") + "</div>" +
       '</div><span class="muted">詳細 →</span></div>';
   }).join("");
@@ -289,6 +295,7 @@ async function showAppDetail(id){
     var rows = [
       ["会社名（屋号）", a.companyName], ["ご担当者名", a.contactName], ["メール", a.email],
       ["プラン", planLabel(a.plan)], ["状態", APP_LABELS[a.status] || a.status],
+      ["集計区分", a.internal ? "自社用（集計対象外）" : "お客様（集計対象）"],
       ["申し込み日時", fmtDate(a.createdAt)], ["更新日時", fmtDate(a.updatedAt)],
       ["申し込みID", a.id], ["ユーザーID", a.uid],
       ["Stripe顧客ID", a.stripeCustomerId], ["StripeサブスクリプションID", a.stripeSubscriptionId],
@@ -313,10 +320,14 @@ async function loadUsers(){
     var btns = "";
     if(u.billingStatus !== "active" && u.billingStatus !== "legacy") btns += '<button class="small orange" data-activate="' + esc(u.uid) + '">有効化</button> ';
     if(u.billingStatus === "active") btns += '<button class="small danger" data-suspend="' + esc(u.uid) + '">停止</button> ';
+    btns += u.internal
+      ? '<button class="small ghost" data-internal-off="' + esc(u.uid) + '">自社用を解除</button> '
+      : '<button class="small ghost" data-internal-on="' + esc(u.uid) + '">自社用にする</button> ';
     return '<div class="item"><div class="grow clickable" data-user="' + esc(u.uid) + '">' +
       '<span class="name">' + esc(u.companyName || u.email || "(名称なし)") + "</span> " +
       '<span class="badge ' + (BILLING_BADGE[u.billingStatus] || "") + '">' + esc(BILLING_LABELS[u.billingStatus] || u.billingStatus) + "</span> " +
-      '<span class="badge">' + esc(planLabel(u.plan)) + "</span>" +
+      '<span class="badge">' + esc(planLabel(u.plan)) + "</span> " +
+      (u.internal ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
       '<div class="muted">' + esc(u.email || "") + " ・ サイト " + esc(u.sites) + " 件 ・ 登録 " + fmtDate(u.createdAt) + "</div>" +
       "</div>" + btns + "</div>";
   }).join("");
@@ -329,6 +340,25 @@ async function loadUsers(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-user]"), function(el){
     el.onclick = function(){ showUserDetail(el.getAttribute("data-user")); };
   });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-internal-on]"), function(el){
+    el.onclick = function(){ changeInternal(el.getAttribute("data-internal-on"), true); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-internal-off]"), function(el){
+    el.onclick = function(){ changeInternal(el.getAttribute("data-internal-off"), false); };
+  });
+}
+
+async function changeInternal(uid, internal){
+  var u = usersCache.find(function(x){ return x.uid === uid; });
+  var name = u ? (u.companyName || u.email || uid) : uid;
+  var msg = internal
+    ? "「" + name + "」を自社用にして、集計（申し込み・契約数・サイト数など）から除外しますか？（契約状態は変わりません）"
+    : "「" + name + "」の自社用を解除して、お客様として集計に含めますか？";
+  if(!confirm(msg)) return;
+  try{
+    await api("POST", "/users/" + encodeURIComponent(uid) + "/internal", { internal: internal });
+    await Promise.all([loadUsers(), loadStats(), loadApps(), loadSites()]);
+  }catch(e){ alert("切り替えできませんでした: " + e.message); }
 }
 
 async function changeBilling(uid, action){
@@ -349,6 +379,7 @@ async function showUserDetail(uid){
     var rows = [
       ["会社名（屋号）", u.companyName], ["ご担当者名", u.contactName], ["メール", u.email],
       ["プラン", planLabel(u.plan)], ["契約状態", BILLING_LABELS[u.billingStatus] || u.billingStatus],
+      ["集計区分", u.internal ? "自社用（集計対象外）" + (u.internalExplicit ? "" : " ※レガシー既定") : "お客様（集計対象）"],
       ["登録日時", fmtDate(u.createdAt)], ["ユーザーID", u.uid], ["申し込みID", u.applicationId],
       ["Stripe顧客ID", u.stripeCustomerId], ["StripeサブスクリプションID", u.stripeSubscriptionId],
       ["AI窓口", u.apiEnabled ? "ON" : "OFF"],
@@ -374,7 +405,8 @@ async function loadSites(){
   $("siteList").innerHTML = list.map(function(s){
     return '<div class="item"><div class="grow">' +
       '<span class="name">' + esc(s.name) + "</span> " +
-      '<span class="badge ' + (s.status === "published" ? "ok" : "") + '">' + (s.status === "published" ? "公開中" : "下書き") + "</span>" +
+      '<span class="badge ' + (s.status === "published" ? "ok" : "") + '">' + (s.status === "published" ? "公開中" : "下書き") + "</span> " +
+      (s.ownerInternal ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
       '<div class="muted">' + esc(s.ownerEmail || "") + " ・ " + esc(s.pages) + ' ページ</div></div>' +
       (s.status === "published" ? '<a href="' + esc(s.publicUrl) + '" target="_blank" rel="noopener">公開ページ →</a>' : "") +
       "</div>";

@@ -115,6 +115,9 @@ async function handleSignup(req, res) {
     contactName: data.contactName,
     plan: data.plan,
     billingStatus: "pending",
+    // お客様アカウントとして明示（自社用フラグ。運営管理画面で切替可能。
+    // 集計除外の判定は operator.js の isInternalUser を参照）
+    internal: false,
     applicationId: appRef.id,
     stripeCustomerId: null,
     stripeSubscriptionId: null,
