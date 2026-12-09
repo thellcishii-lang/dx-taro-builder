@@ -44,7 +44,7 @@ async function sendMail({ to, subject, text, html }, opts = {}) {
           source: "lib/mail.sendMail",
           summary: `メール送信に失敗しました（件名: ${subject}）`,
           detail: String((e && e.message) || e),
-          email: to,
+          email: Array.isArray(to) ? to.join(", ") : to,
         });
       } catch (_) {}
     }
@@ -204,4 +204,99 @@ ${LOGIN_URL}
   };
 }
 
-module.exports = { sendMail, receivedMail, checkoutMail, activatedMail, mailConfigured, PRODUCT_NAME, LOGIN_URL };
+// ---- 運営者への申し込み通知（申し込み受付 / 決済完了・利用開始） ----
+// 宛先はサイトのメールと運営者のGmailの両方（2026-12-09 ユーザー指示）。
+const OPERATOR_NOTIFY_TO = ["info@dx-taro.com", "everyone.s.ishii@gmail.com"];
+
+const OPERATOR_EVENTS = {
+  received: "申し込み受付",
+  activated: "決済完了・利用開始",
+};
+
+// Stripe の amount_total（最小通貨単位）→ 表示用文字列。JPY は最小単位＝円。
+function formatAmount(amountTotal, currency) {
+  if (amountTotal == null || !Number.isFinite(Number(amountTotal))) return null;
+  const cur = String(currency || "jpy").toUpperCase();
+  const zeroDecimal = ["JPY", "KRW", "VND"].includes(cur);
+  const value = zeroDecimal ? Number(amountTotal) : Number(amountTotal) / 100;
+  try {
+    return new Intl.NumberFormat("ja-JP", { style: "currency", currency: cur }).format(value);
+  } catch (_) {
+    return `${value.toLocaleString("ja-JP")} ${cur}`;
+  }
+}
+
+function jstTimestamp(date) {
+  const d = date instanceof Date ? date : new Date();
+  return `${d.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}（日本時間）`;
+}
+
+// event: "received" | "activated"
+// app: { companyName, contactName, email, plan, planName, applicationId,
+//        amountLabel（任意）, occurredAt（任意・テスト用） }
+function operatorSignupMail(event, app) {
+  const eventLabel = OPERATOR_EVENTS[event] || event;
+  const occurredAt = jstTimestamp(app.occurredAt);
+  const planLabel = app.planName || app.plan || "-";
+  const rows = [
+    ["製品", "じぶんでサイト作成"],
+    ["イベント", eventLabel],
+    ["日時", occurredAt],
+  ];
+  if (app.companyName) rows.push(["会社名（屋号）", app.companyName]);
+  if (app.contactName) rows.push(["ご担当者名", app.contactName]);
+  if (app.email) rows.push(["メールアドレス", app.email]);
+  rows.push(["プラン", planLabel]);
+  if (app.amountLabel) rows.push(["金額", app.amountLabel]);
+  if (app.applicationId) rows.push(["申し込みID", app.applicationId]);
+
+  const who = app.companyName || app.contactName || app.email || "";
+  const textLines = [
+    `じぶんでサイト作成で「${eventLabel}」がありました。`,
+    "",
+    ...rows.map(([label, value]) => `${label}: ${value}`),
+    "",
+  ];
+  return {
+    to: [...OPERATOR_NOTIFY_TO],
+    subject: `[じぶんでサイト作成] ${eventLabel}${who ? `: ${who}` : ""}`,
+    text: textLines.join("\n"),
+    html: layout(p(`じぶんでサイト作成で「${esc(eventLabel)}」がありました。`) + detailTable(rows)),
+  };
+}
+
+// 運営通知の送信。失敗しても申し込み・決済処理を絶対に止めない。
+// 送信失敗は sendMail 側でエラー記録される。組み立て等の例外もここで握りつぶし、
+// エラー記録に残す（記録自体の失敗も無視する）。
+async function notifyOperator(event, app) {
+  try {
+    return await sendMail(operatorSignupMail(event, app || {}));
+  } catch (e) {
+    console.error(`[mail] operator notify failed: event=${event}`, e);
+    try {
+      await require("./errorlog").logError({
+        type: "mail",
+        source: "lib/mail.notifyOperator",
+        summary: `運営者への申し込み通知に失敗しました（${OPERATOR_EVENTS[event] || event}）`,
+        detail: String((e && e.message) || e),
+        email: (app && app.email) || null,
+        applicationId: (app && app.applicationId) || null,
+      });
+    } catch (_) {}
+    return { sent: false, reason: String((e && e.message) || e) };
+  }
+}
+
+module.exports = {
+  sendMail,
+  receivedMail,
+  checkoutMail,
+  activatedMail,
+  operatorSignupMail,
+  notifyOperator,
+  formatAmount,
+  OPERATOR_NOTIFY_TO,
+  mailConfigured,
+  PRODUCT_NAME,
+  LOGIN_URL,
+};

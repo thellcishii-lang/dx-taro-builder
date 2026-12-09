@@ -126,6 +126,15 @@ async function handleSignup(req, res) {
   // ① 申し込み受付メール
   await mail.sendMail(mail.receivedMail(appView));
 
+  // 運営者への申し込み受付通知（info@dx-taro.com と everyone.s.ishii@gmail.com）。
+  // 失敗しても申し込み処理は止めない（notifyOperator 内で握りつぶす）。
+  const priceLabel = plans.priceLabel(data.plan);
+  await mail.notifyOperator("received", {
+    ...appView,
+    applicationId: appRef.id,
+    amountLabel: priceLabel && !priceLabel.includes("正式リリース時に確定") ? priceLabel : null,
+  });
+
   // ② 決済案内（Stripe が設定済みのときだけ Checkout を作る）
   let checkoutUrl = null;
   const stripe = stripeClient();
@@ -203,6 +212,16 @@ async function handleCheckoutCompleted(session) {
   const plan = plans.getPlan(app.plan);
   // ③ 決済完了・利用開始メール
   await mail.sendMail(mail.activatedMail({ ...app, planName: plan ? plan.name : app.plan }));
+
+  // 運営者への決済完了・利用開始通知（info@dx-taro.com と everyone.s.ishii@gmail.com）。
+  // 上の status==="completed" チェックで Webhook 再送時の二重通知は防いでいる。
+  // 失敗しても有効化処理は止めない（notifyOperator 内で握りつぶす）。
+  await mail.notifyOperator("activated", {
+    ...app,
+    planName: plan ? plan.name : app.plan,
+    applicationId: appRef.id,
+    amountLabel: mail.formatAmount(session.amount_total, session.currency),
+  });
   console.log(`[billing] activated: application=${appRef.id} uid=${app.uid}`);
 }
 
