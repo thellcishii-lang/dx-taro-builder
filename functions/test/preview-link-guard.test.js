@@ -10,9 +10,10 @@ const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "
 test("全プレビュー枠がガード付きpreviewHtmlを通る（生HTMLを入れない）", () => {
   // 小さい／大きい
   assert.ok(index.includes("frame.srcdoc = previewHtml(page.html || \"\");"));
-  // Base詳細・書庫ポップアップ・保管ページ・パーツ
-  assert.ok(index.includes("setAuxPreview(frame, selectedBase.scrubHtml);"));
-  assert.ok(index.includes("setAuxPreview(frame, selectedBase.pages[selectedBasePage].html);"));
+  // Base詳細は公開ページをそのまま出し、抽出表示の下層ページだけガードを通す
+  assert.ok(index.includes("publicBaseUrl(selectedBase.id, pg.path, scrub)"));
+  assert.ok(index.includes("setAuxPreview(frame, pg.html);"));
+  // 書庫ポップアップ・保管ページ・パーツ
   assert.ok(index.includes("setAuxPreview($(\"libraryFrame\"), html);"));
   assert.ok(index.includes("setAuxPreview($(\"archivedPagePreviewFrame\"), page.html || \"\");"));
   assert.ok(index.includes("setAuxPreview($(\"partPreviewFrame\"), part.html || \"\");"));

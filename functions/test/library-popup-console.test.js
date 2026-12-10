@@ -56,13 +56,13 @@ test("参照はpreview-stateのreferenceに残り、APIとマニュアルで読�
   assert.ok(manual.includes("ここのこの感じ"));
 });
 
-test("部品カタログ一覧は開かなくても動画プレビューと説明で中身が分かる", () => {
-  assert.ok(index.includes('class="cp-video"'));
-  assert.ok(index.includes('preload="metadata"'));
-  assert.ok(index.includes("partsPreviewObserver = new IntersectionObserver"));
-  assert.ok(index.includes("一覧のまま動きが見えます"));
-  assert.ok(index.includes("開いて場所を指す"));
-  // 15部品すべてに説明がある
+test("部品カタログはカード一覧でなく公開サイトをそのままフル表示する", () => {
+  assert.ok(index.includes('const PARTS_SITE_URL = "https://dx-taro.com/parts/";'));
+  assert.ok(index.includes("openLibraryPartsSite"));
+  assert.ok(index.includes("partsSite: true"));
+  assert.ok(index.includes('"dx-taro-part-selected"'));
+  assert.ok(!index.includes('class="cp-video"'));
+  // 15部品すべてに説明がある（selectedPart照合用カタログ）
   const descs = index.match(/\["P-\d\d","[^"]+","[^"]+"\]/g) || [];
   assert.equal(descs.length, 15);
 });
@@ -73,4 +73,14 @@ test("Base書庫一覧は開かなくてもサムネイル・キャッチ・説�
   assert.ok(index.includes("lc-tags"));
   assert.ok(index.includes("data-library-base-thumb"));
   assert.ok(index.includes("写真と説明で選んで"));
+});
+
+test("Base書庫は抽出表示でなく公開Baseページをそのままフルで出す", () => {
+  assert.ok(index.includes('const BASE_SITE_URL = "https://dx-taro.com/base/";'));
+  assert.ok(index.includes("publicBaseUrl"));
+  assert.ok(index.includes("baseSite: true"));
+  assert.ok(index.includes('"dx-taro-base-nav"'));
+  // コンソール内Base詳細（作成時）も同じく公開ページをそのまま出す
+  assert.ok(index.includes("publicBaseUrl(selectedBase.id, pg.path, scrub)"));
+  assert.ok(!index.includes("setAuxPreview(frame, selectedBase.scrubHtml)"));
 });

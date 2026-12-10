@@ -20,8 +20,15 @@ test("部品はP-01〜P-15の15件で、動画URLは公開カタログのassets"
   const ids = [...index.matchAll(/\["(P-\d\d)"/g)].map(m => m[1]);
   assert.deepEqual(ids, Array.from({ length: 15 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`));
   assert.ok(index.includes("https://dx-taro.com/parts/assets/"));
-  assert.ok(index.includes("開いて場所を指す"));
-  assert.ok(index.includes('class="cp-video"')); // 一覧で動画プレビューが見える
+  // カード一覧ではなく、公開サイトをそのままフルで埋め込む
+  assert.ok(index.includes('const PARTS_SITE_URL = "https://dx-taro.com/parts/";'));
+  assert.ok(index.includes("openLibraryPartsSite"));
+  assert.ok(index.includes("frame.src = PARTS_SITE_URL"));
+  assert.ok(!index.includes('class="cp-video"'));
+  assert.ok(!index.includes("renderLibraryPartsList"));
+  // 中で部品をクリックしたら postMessage で selectedPart に入る（origin照合つき）
+  assert.ok(index.includes('"dx-taro-part-selected"'));
+  assert.ok(index.includes('e.origin !== "https://dx-taro.com"'));
   assert.ok(index.includes("このやつ付けて"));
 });
 

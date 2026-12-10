@@ -116,13 +116,6 @@
   .library-part-caption .pname{ font-size:20px; font-weight:900; }
   .library-note{ flex:none; padding:10px 16px; border-top:1px solid var(--line); background:#fff7ef; font-size:14px; display:none; align-items:center; gap:10px; flex-wrap:wrap; }
   .library-note.show{ display:flex; }
-  .catalog-part{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
-  .catalog-part video{ width:100%; aspect-ratio:16/9; object-fit:cover; display:block; background:#101827; cursor:pointer; }
-  .catalog-part .cp-body{ padding:12px; }
-  .catalog-part .cp-desc{ color:var(--muted); font-size:12px; margin-top:3px; line-height:1.5; }
-  .catalog-part.selected{ border-color:var(--orange); box-shadow:0 0 0 2px rgba(255,122,26,.35); }
-  .catalog-part .no{ font-weight:900; color:var(--orange); letter-spacing:.08em; font-size:13px; }
-  .catalog-part .pname{ font-weight:800; }
   .color-drag{ cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; padding:2px 0 6px; }
   .color-drag:active{ cursor:grabbing; }
   button.pv-btn.selected{ background:var(--orange); color:#fff; border-color:var(--orange); }
@@ -2484,6 +2477,50 @@ window.addEventListener("message", e => {
     else if(fromAux) { /* 保管ページ・パーツのプレビューではリンク先を開かない */ }
     else if(!libraryPopupOpen()) navigatePreview(e.data.href);
   }
+  if(e.data.type === "dx-taro-part-selected" && fromLibrary){
+    // 部品カタログはサイト（dx-taro.com/parts/）をそのまま埋め込む。
+    // 中で部品・動画をクリックしたら、番号を照合して selectedPart に入れる。
+    if(e.origin !== "https://dx-taro.com") return;
+    const part = PARTS_CATALOG.find(x => x.id === e.data.id);
+    if(!part || !libraryDetail || !libraryDetail.partsSite) return;
+    selectedPart = { ...part };
+    reference = { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
+      pageTitle: null, pagePath: null, variant: null };
+    renderLibraryDetailBar();
+    updateLibraryNote();
+    schedulePreviewStateWrite();
+    return;
+  }
+  if(e.data.type === "dx-taro-base-nav" && (fromLibrary || fromBase)){
+    if(e.origin !== "https://dx-taro.com") return;
+    const nav = parseBaseNavHref(e.data.href);
+    if(fromBase){
+      if(!selectedBase) return;
+      if(!nav || nav.baseId !== selectedBase.id){ renderBasePageTabs(); return; }
+      const idx = selectedBase.pages.findIndex(pg =>
+        (String(pg.path || "/").replace(/^\/+|\/+$/g, "") || "top") === nav.key);
+      if(idx >= 0) selectedBasePage = idx;
+      baseScrubOn = nav.scrub && !!selectedBase.scrubHtml;
+      if(baseScrubOn) selectedBasePage = 0;
+      $("baseScrubToggleBtn").textContent = baseScrubOn ? "通常版で見る" : "動画スクラブ版で見る";
+      renderBasePageTabs();
+      return;
+    }
+    const d = libraryDetail;
+    if(!d || !d.baseSite) return;
+    if(!nav || nav.baseId !== d.baseId){ loadLibraryDetailPage(); return; }
+    const idx = d.pages.findIndex(pg =>
+      (String(pg.path || "/").replace(/^\/+|\/+$/g, "") || "top") === nav.key);
+    if(idx >= 0) d.pageIndex = idx;
+    d.variant = nav.scrub && d.scrubHtml ? "scrub" : "normal";
+    if(d.variant === "scrub") d.pageIndex = 0;
+    syncReferencePage();
+    renderLibraryDetailBar();
+    loadLibraryDetailPage();
+    updateLibraryNote();
+    schedulePreviewStateWrite();
+    return;
+  }
   if(e.data.type === "dx-taro-preview-elements"){
     if(fromBase || fromAux) return;
     if(fromLibrary){
@@ -3298,9 +3335,24 @@ const PARTS_CATALOG = [
   ["P-15","右下・左下から交互に入る挿入","挿入が右下・左下から交互に入って重なる"],
 ].map(([id, name, desc]) => ({ id, name, desc, videoUrl: `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4` }));
 
+const PARTS_SITE_URL = "https://dx-taro.com/parts/";
+// Base書庫も抽出表示で半分にならないよう、公開Baseページをそのままフルで出す。
+// 採用データは従来どおり bases/*.json（表示と採用は分ける）。
+// エステ・道の駅・不動産の下層ページは公開側ハッシュで直接開けないため抽出表示。
+const BASE_SITE_URL = "https://dx-taro.com/base/";
+const BASE_EXTRACT_SUBPAGES = new Set(["esthe", "roadside", "estate"]);
+function publicBaseUrl(baseId, pagePath, scrub){
+  const key = String(pagePath || "/").replace(/^\/+|\/+$/g, "");
+  return BASE_SITE_URL + "#/base/" + baseId + (scrub ? "-scrub" : "") +
+    (!scrub && key ? "/" + key : "");
+}
+function parseBaseNavHref(href){
+  const m = String(href || "").match(/^#\/base\/([a-z]+)(-scrub)?(?:\/([\w-]+))?/);
+  return m ? { baseId: m[1], scrub: !!m[2], key: m[3] || "top" } : null;
+}
 const LIBRARY_TITLES = {
   base: ["Base書庫", "見本サイトを開いて、気に入った場所を指せます"],
-  parts: ["部品カタログ", "見せ方の部品を開いて、動きと場所を指せます"],
+  parts: ["部品カタログ", "サイトのまま表示。部品をクリックして選び、動きと場所を指せます"],
   my: ["MY書庫", "保管中のサイト・ページを開いて、感じを伝えられます"],
 };
 
@@ -3357,9 +3409,12 @@ async function openLibrary(kind){
   libraryKind = kind;
   libraryDetail = null;
   $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
-  document.querySelectorAll(".cp-video").forEach(v => v.pause());
   if(partsPreviewObserver){ partsPreviewObserver.disconnect(); partsPreviewObserver = null; }
-  $("libraryFrame").srcdoc = "";
+  const frame = $("libraryFrame");
+  auxPreviewLoadExpected.libraryFrame = true;
+  frame.removeAttribute("src");
+  frame.srcdoc = "";
+  frame.setAttribute("sandbox", "allow-scripts allow-modals");
   const [title, subtitle] = LIBRARY_TITLES[kind];
   $("libraryTitle").textContent = title;
   $("librarySubtitle").textContent = subtitle;
@@ -3375,7 +3430,7 @@ async function openLibrary(kind){
   $("libraryList").innerHTML = `<p class="muted">読み込み中…</p>`;
   try{
     if(kind === "base") renderLibraryBaseList(await fetchBasesIndex());
-    else if(kind === "parts") renderLibraryPartsList();
+    else if(kind === "parts") openLibraryPartsSite();
     else { await loadStorage(); renderLibraryMyList(); }
   }catch(e){
     $("libraryList").innerHTML = `<p class="err">読み込めませんでした: ${escapeHtml(e.message)}</p>`;
@@ -3385,10 +3440,10 @@ async function openLibrary(kind){
 function closeLibraryPopup(){
   // 閉じると参照側の試し色表示は戻る。指定と色の記録は reference に残る。
   $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
-  document.querySelectorAll(".cp-video").forEach(v => v.pause());
   if(partsPreviewObserver){ partsPreviewObserver.disconnect(); partsPreviewObserver = null; }
   $("libraryFrame").contentWindow?.postMessage(
     { type: "dx-taro-preview-appearance", trials: [], themeColor: null }, "*");
+  $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pause-media" }, "*");
   $("libraryPopup").classList.add("hidden");
   libraryDetail = null;
   document.querySelectorAll("[data-open-library]").forEach(b => b.classList.remove("selected"));
@@ -3428,7 +3483,9 @@ function renderLibraryDetailBar(){
   if(d.scrubHtml){
     html += `<button type="button" class="small ghost" id="libraryScrubToggleBtn">${d.variant === "scrub" ? "通常版で見る" : "動画スクラブ版で見る"}</button>`;
   }
-  html += `<span class="muted">場所指定・自由範囲・カラーはこのポップアップだけに効きます</span>`;
+  html += d.partsSite
+    ? `<span class="muted">サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「このやつ付けて」と言えば伝わります</span>`
+    : `<span class="muted">場所指定・自由範囲・カラーはこのポップアップだけに効きます</span>`;
   $("libraryDetailBar").innerHTML = html;
   document.querySelectorAll("[data-library-page]").forEach(b => b.onclick = () => {
     d.pageIndex = Number(b.dataset.libraryPage);
@@ -3465,6 +3522,42 @@ function syncReferencePage(){
 function loadLibraryDetailPage(){
   const d = libraryDetail;
   if(!d) return;
+  if(d.baseSite){
+    $("libraryPartStage").classList.add("hidden");
+    $("libraryPartStage").innerHTML = "";
+    const frame = $("libraryFrame");
+    frame.classList.remove("hidden");
+    const pg = d.pages[d.pageIndex];
+    const scrub = d.variant === "scrub" && d.pageIndex === 0;
+    if(!scrub && d.pageIndex > 0 && BASE_EXTRACT_SUBPAGES.has(d.baseId)){
+      frame.setAttribute("sandbox", "allow-scripts allow-modals");
+      frame.removeAttribute("src");
+      setAuxPreview(frame, pg.html || "");
+    }else{
+      const url = publicBaseUrl(d.baseId, pg ? pg.path : "/", scrub);
+      if(frame.getAttribute("src") !== url){
+        auxPreviewLoadExpected.libraryFrame = true;
+        frame.removeAttribute("srcdoc");
+        frame.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
+        frame.src = url;
+      }
+    }
+    return;
+  }
+  if(d.partsSite){
+    $("libraryPartStage").classList.add("hidden");
+    $("libraryPartStage").innerHTML = "";
+    const frame = $("libraryFrame");
+    frame.classList.remove("hidden");
+    // 公開サイトをそのままフルで出す。カード一覧にはしない。
+    if(frame.getAttribute("src") !== PARTS_SITE_URL){
+      auxPreviewLoadExpected.libraryFrame = true;
+      frame.removeAttribute("srcdoc");
+      frame.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
+      frame.src = PARTS_SITE_URL;
+    }
+    return;
+  }
   if(d.part){
     $("libraryFrame").classList.add("hidden");
     const stage = $("libraryPartStage");
@@ -3545,7 +3638,7 @@ async function openLibraryBase(baseId, scrub){
       !!(data && Array.isArray(data.pages) && data.pages.length && (!scrub || data.scrubHtml)));
     const variant = scrub && base.scrubHtml ? "scrub" : "normal";
     showLibraryDetail(
-      { pages: base.pages, pageIndex: 0, scrubHtml: base.scrubHtml || null, variant },
+      { baseSite: true, baseId: base.id || baseId, pages: base.pages, pageIndex: 0, scrubHtml: base.scrubHtml || null, variant },
       { source: "base", id: base.id || baseId, name: base.name || baseId,
         pageTitle: base.pages[0] ? (base.pages[0].title || "") : null,
         pagePath: base.pages[0] ? (base.pages[0].path || "/") : null, variant });
@@ -3554,48 +3647,29 @@ async function openLibraryBase(baseId, scrub){
   }
 }
 
-// 部品カタログ（一覧のまま動きが見える。動画は見えている分だけ再生）
-function renderLibraryPartsList(){
-  if(partsPreviewObserver){ partsPreviewObserver.disconnect(); partsPreviewObserver = null; }
-  $("libraryList").innerHTML =
-    `<p class="muted" style="margin:0 0 12px">一覧のまま動きが見えます。気になった部品は開いて、場所を指してAIに伝えられます。</p>` +
-    `<div class="library-grid">` + PARTS_CATALOG.map(part => `
-    <div class="catalog-part${selectedPart && selectedPart.id === part.id ? " selected" : ""}">
-      <video class="cp-video" data-library-part-video="${part.id}" src="${part.videoUrl}#t=0.1" muted loop playsinline preload="metadata" aria-label="${part.id} ${escapeHtml(part.name)}の動き"></video>
-      <div class="cp-body">
-        <div class="no">${part.id}</div>
-        <div class="pname">${escapeHtml(part.name)}</div>
-        <div class="cp-desc">${escapeHtml(part.desc || "")}</div>
-        <div class="row" style="margin-top:10px">
-          <button type="button" class="small" data-library-part="${part.id}">開いて場所を指す →</button>
-        </div>
-      </div>
-    </div>`).join("") + `</div>`;
-  const videos = document.querySelectorAll(".cp-video");
-  if("IntersectionObserver" in window){
-    partsPreviewObserver = new IntersectionObserver(entries => {
-      for(const entry of entries){
-        if(entry.isIntersecting) entry.target.play().catch(() => {});
-        else entry.target.pause();
-      }
-    }, { root: $("libraryList"), threshold: 0.35 });
-    videos.forEach(v => partsPreviewObserver.observe(v));
+// 部品カタログはカード一覧にせず、公開サイト（dx-taro.com/parts/）を
+// そのままフルで埋め込む。中で部品・動画をクリックすると postMessage で
+// 番号が届き、selectedPart / reference に入る（messageリスナー参照）。
+// 場所指定・自由範囲・カラーは埋め込み側の連携スクリプトが受け取る。
+function openLibraryPartsSite(){
+  libraryDetail = { partsSite: true, pages: null, pageIndex: 0, variant: null };
+  if(!selectedPart){
+    reference = { source: "part", id: "catalog", name: "部品カタログ",
+      pageTitle: null, pagePath: null, variant: null };
+  }else{
+    reference = { source: "part", id: selectedPart.id, name: selectedPart.name,
+      videoUrl: selectedPart.videoUrl, pageTitle: null, pagePath: null, variant: null };
   }
-  videos.forEach(v => {
-    v.addEventListener("mouseenter", () => v.play().catch(() => {}));
-    v.addEventListener("click", () => {
-      const btn = document.querySelector(`[data-library-part="${v.dataset.libraryPartVideo}"]`);
-      if(btn) btn.click();
-    });
-  });
-  document.querySelectorAll("[data-library-part]").forEach(btn => btn.onclick = () => {
-    const part = PARTS_CATALOG.find(x => x.id === btn.dataset.libraryPart);
-    selectedPart = { ...part };
-    showLibraryDetail(
-      { part, pages: null, pageIndex: 0, variant: null },
-      { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
-        pageTitle: null, pagePath: null, variant: null });
-  });
+  resetReferenceSelection();
+  $("libraryList").classList.add("hidden");
+  $("libraryDetail").classList.remove("hidden");
+  $("libraryBackBtn").classList.add("hidden");
+  renderLibraryDetailBar();
+  loadLibraryDetailPage();
+  sendPickMode();
+  updateRangeLayers();
+  updateLibraryNote();
+  schedulePreviewStateWrite();
 }
 
 // MY書庫（保管中のサイト・ページ・パーツ）
@@ -3850,10 +3924,19 @@ function renderBasePageTabs(){
     renderBasePageTabs();
   });
   const frame = $("basePreviewFrame");
-  if(baseScrubOn && selectedBasePage === 0 && selectedBase.scrubHtml){
-    setAuxPreview(frame, selectedBase.scrubHtml);
+  const pg = selectedBase.pages[selectedBasePage];
+  const scrub = baseScrubOn && selectedBasePage === 0 && !!selectedBase.scrubHtml;
+  if(!scrub && selectedBasePage > 0 && BASE_EXTRACT_SUBPAGES.has(selectedBase.id)){
+    frame.removeAttribute("src");
+    setAuxPreview(frame, pg.html);
   }else{
-    setAuxPreview(frame, selectedBase.pages[selectedBasePage].html);
+    // 公開Baseページをそのままフルで出す（抽出表示で半分にならないように）
+    const url = publicBaseUrl(selectedBase.id, pg.path, scrub);
+    if(frame.getAttribute("src") !== url){
+      auxPreviewLoadExpected.basePreviewFrame = true;
+      frame.removeAttribute("srcdoc");
+      frame.src = url;
+    }
   }
 }
 
@@ -3872,6 +3955,7 @@ $("baseScrubToggleBtn").onclick = () => {
 $("baseDetailBackBtn").onclick = () => {
   selectedBase = null;
   baseScrubOn = false;
+  $("basePreviewFrame").removeAttribute("src");
   $("basePreviewFrame").srcdoc = "";
   $("baseDetailCard").classList.add("hidden");
   $("baseFilters").scrollIntoView({ behavior: "smooth" });
