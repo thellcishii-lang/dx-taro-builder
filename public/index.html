@@ -171,6 +171,10 @@
   select.archive-folder-select{ width:auto; max-width:170px; font:inherit; font-size:13px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; }
   .archive-item, .part-item{ display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--line); }
   .archive-item:last-child, .part-item:last-child{ border-bottom:none; }
+  .add-page-choices{ display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 4px; }
+  .myarchive-chooser{ margin-top:12px; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .myarchive-chooser h3{ margin:10px 0 2px; font-size:14px; }
+  .myarchive-site-pages{ margin:0 0 8px 14px; border-left:3px solid var(--line); padding-left:12px; }
   .part-preview{ margin-top:14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
   .part-preview-head{ display:flex; align-items:center; gap:10px; padding:10px 12px; background:#f8fafc; border-bottom:1px solid var(--line); }
   iframe.part-frame{ width:100%; height:360px; border:none; background:#fff; display:block; }
@@ -607,6 +611,23 @@
       <div class="row">
         <h2 id="editorTitle" class="grow" style="margin:0">ページ編集</h2>
         <button class="small ghost" id="baseForPageBtn">Base一覧から選ぶ</button>
+        <button class="small ghost" id="myArchiveForPageBtn">MY書庫から選ぶ</button>
+      </div>
+      <div class="add-page-choices hidden" id="addPageChoices">
+        <span class="muted">作り方を選べます:</span>
+        <button class="small ghost" id="addFromBaseBtn">Base一覧から選ぶ</button>
+        <button class="small ghost" id="addFromMyArchiveBtn">MY書庫から選ぶ</button>
+        <span class="muted">そのまま下に書いて保存しても大丈夫です。</span>
+      </div>
+      <div class="myarchive-chooser hidden" id="myArchiveChooser">
+        <div class="row">
+          <strong class="grow" id="myArchiveChooserTitle">MY書庫から選ぶ</strong>
+          <button class="small ghost" id="myArchiveChooserCloseBtn">閉じる</button>
+        </div>
+        <p class="muted" id="myArchiveChooserNote">保管中のページを選ぶと、そのページで作成します。書庫の保管はそのまま残ります。</p>
+        <input type="search" id="myArchiveChooserSearch" placeholder="ページ名・サイト名・パスで探す">
+        <div id="myArchiveChooserList"></div>
+        <div class="err" id="myArchiveChooserErr"></div>
       </div>
       <label>ページタイトル</label>
       <input type="text" id="pgTitle">
@@ -1835,7 +1856,10 @@ async function loadPages(){
   expandedTreePaths = null;
   renderPreviewSelectors();
   $("openLargePreviewBtn").disabled = !currentPages.length;
-  if(currentPages.length) setPreview(currentPages[0].id);
+  if(currentPages.length){
+    const keep = currentPages.find(p => p.id === currentPreviewPageId);
+    setPreview(keep ? keep.id : currentPages[0].id);
+  }
   else {
     currentPreviewPageId = null;
     $("previewFrame").srcdoc = "";
@@ -3007,7 +3031,12 @@ $("addPageBtn").onclick = () => editPage(null);
 function editPage(pageId){
   editingPageId = pageId;
   const p = currentPages.find(x => x.id === pageId);
-  $("editorTitle").textContent = p ? "ページ編集" : "ページ追加";
+  // 編集するページそのものをプレビューにも出す（先頭ページのままにしない）
+  if(p) setPreview(p.id);
+  $("addPageChoices").classList.toggle("hidden", !!p);
+  $("myArchiveChooser").classList.add("hidden");
+  $("editorTitle").textContent = p
+    ? `ページ編集：${p.title || "(無題)"}（${p.path || "/"}）` : "ページ追加";
   $("pgTitle").value = p ? (p.title || "") : "";
   $("pgPath").value = p ? (p.path || "") : "/";
   $("pgHtml").value = p ? (p.html || "") : "<!DOCTYPE html>\n<html lang=\"ja\">\n<head><meta charset=\"UTF-8\"><title></title></head>\n<body>\n\n</body>\n</html>";
@@ -3020,15 +3049,165 @@ function editPage(pageId){
 }
 $("cancelEditBtn").onclick = () => $("editorCard").classList.add("hidden");
 
+// 選んだページ（Base／MY書庫）で、編集中ページを置き換えるか新規作成し、
+// そのページそのものを編集画面とプレビューに出す。
+// フォームに入れるだけだとプレビューは別のページのままで「別のページが出る」ため、
+// 「このページで作成する」はその場で保存まで行う。
+async function createPageFromChosen(chosen, opts = {}){
+  if(!currentSite) return false;
+  if(billingRestricted){ alert("ご契約が有効でないため、ページを作成できません。"); return false; }
+  const targetPageId = opts.targetPageId || null;
+  let path = (chosen.path || "/").trim() || "/";
+  const dupOf = candidate => currentPages.find(pg =>
+    pg.id !== targetPageId && normalizePreviewPath(pg.path || "/") === normalizePreviewPath(candidate));
+  if(dupOf(path)){
+    const entered = prompt(
+      `パス「${path}」はページ「${dupOf(path).title || dupOf(path).path}」と重なっています。作成するページのパスを変えてください。`,
+      path === "/" ? "/copy/" : path.replace(/\/?$/, "") + "-copy/");
+    if(entered === null) return false;
+    path = entered.trim() || "/";
+    if(dupOf(path)){ alert(`パス「${path}」も既にあります。別のパスでお試しください。`); return false; }
+  }
+  if(!targetPageId){
+    const total = sites.reduce((n, x) => n + (x.pageCount || 0), 0);
+    if(total + 1 > MAX_PAGES){
+      alert(`全ページの上限（${MAX_PAGES}ページ）に達しているため、ページを追加できません。`);
+      return false;
+    }
+  }
+  const data = { title: chosen.title || "", path, html: chosen.html || "", updatedAt: serverTimestamp() };
+  let pageId = targetPageId;
+  if(targetPageId){
+    await updateDoc(doc(db, "sites", currentSite.id, "pages", targetPageId), data);
+  }else{
+    const ref = await addDoc(collection(db, "sites", currentSite.id, "pages"),
+      { ...data, sortOrder: nextSortOrder(currentPages), createdAt: serverTimestamp() });
+    pageId = ref.id;
+  }
+  await loadSites();
+  show("siteView");
+  await loadPages();
+  setPreview(pageId);
+  editPage(pageId);
+  return true;
+}
+
+// ---- ページ追加／編集からMY書庫を選ぶ ----
+// 保管中のページ（ページ単位）と、保管中のサイトの中のページ（サイト単位）の
+// 両方を選べる。選んだページで作成し、書庫の保管はそのまま残る。
+let myArchiveSitePages = {}; // archivedSiteId -> [{id,title,path,html}] | "loading"
+async function openMyArchiveChooser(){
+  if(!currentSite) return;
+  $("myArchiveChooserErr").textContent = "";
+  $("myArchiveChooserTitle").textContent = editingPageId ? "MY書庫から選んで置き換える" : "MY書庫から選んで作成する";
+  $("myArchiveChooserNote").textContent = editingPageId
+    ? "保管中のページを選ぶと、編集中のページがその内容に置き換わります。書庫の保管はそのまま残ります。"
+    : "保管中のページを選ぶと、そのページで作成します。書庫の保管はそのまま残ります。";
+  $("myArchiveChooser").classList.remove("hidden");
+  $("myArchiveChooserList").innerHTML = `<p class="muted">読み込んでいます…</p>`;
+  $("myArchiveChooser").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  await loadStorage();
+  renderMyArchiveChooser();
+}
+function renderMyArchiveChooser(){
+  const q = $("myArchiveChooserSearch").value.trim().toLowerCase();
+  const hit = (...vals) => !q || vals.filter(Boolean).join(" ").toLowerCase().includes(q);
+  const pages = archivedPages.filter(pg => hit(pg.name, pg.title, pg.path, pg.originSiteName));
+  const archivedSiteList = archivedSites.filter(site =>
+    hit(site.name) || (Array.isArray(myArchiveSitePages[site.id]) &&
+      myArchiveSitePages[site.id].some(pg => hit(pg.title, pg.path))));
+  let html = `<h3>保管中のページ（ページ単位）</h3>`;
+  html += pages.length ? pages.map(pg => `
+    <div class="archive-item">
+      <div class="grow">
+        <span class="name">${escapeHtml(pg.name || pg.title || "(無題のページ)")}</span>
+        <div class="muted">${escapeHtml(pg.path || "/")}${pg.originSiteName ? " ・ 元のサイト: " + escapeHtml(pg.originSiteName) : ""}</div>
+      </div>
+      <button class="small orange" data-myarchive-page="${pg.id}">${editingPageId ? "このページに置き換える" : "このページで作成する"}</button>
+    </div>`).join("")
+    : `<p class="muted">保管中のページはありません。</p>`;
+  html += `<h3>保管中のサイトの中のページ（サイト単位）</h3>`;
+  html += archivedSiteList.length ? archivedSiteList.map(site => {
+    const inner = myArchiveSitePages[site.id];
+    let innerHtml = "";
+    if(inner === "loading") innerHtml = `<p class="muted">読み込んでいます…</p>`;
+    else if(Array.isArray(inner)){
+      const shown = inner.filter(pg => hit(site.name, pg.title, pg.path));
+      innerHtml = shown.length ? shown.map(pg => `
+        <div class="archive-item">
+          <div class="grow">
+            <span class="name">${escapeHtml(pg.title || "(無題)")}</span>
+            <span class="muted">${escapeHtml(pg.path || "/")}</span>
+          </div>
+          <button class="small orange" data-myarchive-site-page="${site.id}:${pg.id}">${editingPageId ? "このページに置き換える" : "このページで作成する"}</button>
+        </div>`).join("") : `<p class="muted">ページがありません。</p>`;
+    }
+    return `
+    <div class="archive-item">
+      <div class="grow">
+        <span class="name">${escapeHtml(site.name || "(無題のサイト)")}</span>
+        <span class="muted">${site.pageCount || 0} ページ</span>
+      </div>
+      <button class="small ghost" data-myarchive-open-site="${site.id}">${Array.isArray(inner) ? "開き直す" : "ページを見る"}</button>
+    </div>
+    ${innerHtml ? `<div class="myarchive-site-pages">${innerHtml}</div>` : ""}`;
+  }).join("") : `<p class="muted">保管中のサイトはありません。</p>`;
+  $("myArchiveChooserList").innerHTML = html;
+  document.querySelectorAll("[data-myarchive-page]").forEach(b => b.onclick = async () => {
+    const pg = archivedPages.find(x => x.id === b.dataset.myarchivePage);
+    if(!pg) return;
+    try{
+      await createPageFromChosen(
+        { title: pg.title || pg.name || "", path: pg.path || "/", html: pg.html || "" },
+        { targetPageId: editingPageId });
+    }catch(e){ $("myArchiveChooserErr").textContent = "作成できませんでした: " + e.message; }
+  });
+  document.querySelectorAll("[data-myarchive-open-site]").forEach(b => b.onclick = async () => {
+    const siteId = b.dataset.myarchiveOpenSite;
+    myArchiveSitePages[siteId] = "loading";
+    renderMyArchiveChooser();
+    try{
+      const snap = await getDocs(collection(db, "archivedSites", siteId, "pages"));
+      myArchiveSitePages[siteId] = sortPages(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }catch(e){
+      myArchiveSitePages[siteId] = [];
+      $("myArchiveChooserErr").textContent = "保管中のサイトのページを読み込めませんでした: " + e.message;
+    }
+    renderMyArchiveChooser();
+  });
+  document.querySelectorAll("[data-myarchive-site-page]").forEach(b => b.onclick = async () => {
+    const [siteId, pageId] = b.dataset.myarchiveSitePage.split(":");
+    const pg = (myArchiveSitePages[siteId] || []).find(x => x.id === pageId);
+    if(!pg) return;
+    try{
+      await createPageFromChosen(
+        { title: pg.title || "", path: pg.path || "/", html: pg.html || "" },
+        { targetPageId: editingPageId });
+    }catch(e){ $("myArchiveChooserErr").textContent = "作成できませんでした: " + e.message; }
+  });
+}
+$("myArchiveForPageBtn").onclick = openMyArchiveChooser;
+$("addFromMyArchiveBtn").onclick = openMyArchiveChooser;
+$("addFromBaseBtn").onclick = () => $("baseForPageBtn").click();
+$("myArchiveChooserCloseBtn").onclick = () => $("myArchiveChooser").classList.add("hidden");
+$("myArchiveChooserSearch").oninput = renderMyArchiveChooser;
+
+
+
 $("savePageBtn").onclick = async () => {
   const data = { title: $("pgTitle").value.trim(), path: $("pgPath").value.trim() || "/", html: $("pgHtml").value, updatedAt: serverTimestamp() };
   const dup = currentPages.find(p => p.id !== editingPageId && normalizePreviewPath(p.path || "/") === normalizePreviewPath(data.path));
   if(dup){ $("pageErr").textContent = `パス「${data.path}」はページ「${dup.title || dup.path}」と重なっています。パスを変えてから保存してください。`; return; }
   try{
+    let savedPageId = editingPageId;
     if(editingPageId) await updateDoc(doc(db, "sites", currentSite.id, "pages", editingPageId), data);
-    else await addDoc(collection(db, "sites", currentSite.id, "pages"), { ...data, sortOrder: nextSortOrder(currentPages), createdAt: serverTimestamp() });
+    else{
+      const ref = await addDoc(collection(db, "sites", currentSite.id, "pages"), { ...data, sortOrder: nextSortOrder(currentPages), createdAt: serverTimestamp() });
+      savedPageId = ref.id;
+    }
     $("editorCard").classList.add("hidden");
     await loadPages();
+    if(savedPageId) setPreview(savedPageId);
   }catch(e){ $("pageErr").textContent = "保存できませんでした: " + e.message; }
 };
 $("archivePageBtn").onclick = () => { if(editingPageId) archivePage(editingPageId); };
@@ -3760,28 +3939,22 @@ $("baseConfirmOkBtn").onclick = async () => {
   }
 };
 
-function adoptSinglePage(){
+async function adoptSinglePage(){
   const basePage = selectedBase.pages[selectedBasePage];
   const page = (selectedBasePage === 0 && baseScrubOn && selectedBase.scrubHtml)
     ? { ...basePage, html: selectedBase.scrubHtml } : basePage;
-  // 新規ページ追加の場合は全ページ上限を見る（既存ページの置き換えは増えない）
-  if(!baseContext.pageId){
-    const total = sites.reduce((n, s) => n + (s.pageCount || 0), 0);
-    if(total + 1 > MAX_PAGES){
-      $("baseErr").textContent = `全ページの上限（${MAX_PAGES}ページ）に達しているため、ページを追加できません。`;
-      return;
-    }
+  // 開いて見ているページそのものを作成し、編集画面とプレビューに出す。
+  // フォームに入れるだけだとプレビューは別のページのままになる。
+  if(baseContext.siteId && (!currentSite || currentSite.id !== baseContext.siteId)){
+    await openSite(baseContext.siteId);
   }
-  show("siteView");
-  $("editorCard").classList.remove("hidden");
-  $("pgTitle").value = page.title;
-  $("pgPath").value = page.path;
-  $("pgHtml").value = page.html;
-  const dup = currentPages.find(p => p.id !== editingPageId && normalizePreviewPath(p.path || "/") === normalizePreviewPath(page.path));
-  $("pageErr").textContent = dup
-    ? `パス「${page.path}」はページ「${dup.title || dup.path}」と重なっています。パスを変えてから保存してください。`
-    : "";
-  $("editorCard").scrollIntoView({ behavior: "smooth" });
+  try{
+    await createPageFromChosen(
+      { title: page.title, path: page.path, html: page.html },
+      { targetPageId: baseContext.pageId || null });
+  }catch(e){
+    $("baseErr").textContent = "作成できませんでした: " + e.message;
+  }
 }
 
 // ---- AI-DXシステム（AI窓口） ----
