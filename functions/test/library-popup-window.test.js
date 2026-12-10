@@ -32,12 +32,29 @@ test("ヘッダードラッグで移動、ボタン上では移動しない", ()
 test("最小・最大サイズとステージ内への収まり", () => {
   assert.ok(index.includes("const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;"));
   assert.ok(index.includes("function clampLibraryWindow(g)"));
-  // 最大はステージ全面（上下いっぱいまで伸ばせる）
+  // 最大は大きいプレビュー全面（タブ・道具ボタンの段を含む上端まで伸ばせる）
+  assert.ok(index.includes("function libraryWindowBounds()"));
+  assert.ok(index.includes("minTop: pr.top - sr.top"));
   assert.ok(index.includes("Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, sw)), sw)"));
-  assert.ok(index.includes("Math.min(Math.max(g.height, Math.min(LIBRARY_MIN_H, sh)), sh)"));
-  // 左・上リサイズで反対側の端が動かない
+  assert.ok(index.includes("Math.min(Math.max(g.height, Math.min(LIBRARY_MIN_H, maxHeight)), maxHeight)"));
+  // ポップアップは上段のバーより手前に出る
+  assert.ok(index.includes(".library-popup{ position:absolute; inset:14px 14px 66px; z-index:35;"));
+  // 左・上リサイズで反対側の端が動かない（上はプレビュー上端まで）
   assert.ok(index.includes("if(g.left < 0){ g.width += g.left; g.left = 0; }"));
-  assert.ok(index.includes("if(g.top < 0){ g.height += g.top; g.top = 0; }"));
+  assert.ok(index.includes("if(g.top < minTop){ g.height += g.top - minTop; g.top = minTop; }"));
+});
+
+test("ヘッダーはアコーディオンで、デフォルトは閉じた細いバー", () => {
+  assert.ok(index.includes('id="libraryHeadToggle"'));
+  assert.ok(index.includes('aria-expanded="false"'));
+  assert.ok(index.includes(".library-head-detail{ display:none;"));
+  assert.ok(index.includes(".library-head.open .library-head-detail{ display:flex; }"));
+  assert.ok(index.includes("function setLibraryHeadOpen(open)"));
+  // 開くたび閉じた状態に戻る
+  assert.ok(index.includes("setLibraryHeadOpen(false);"));
+  // 細いバー: 小さい余白・1行
+  assert.ok(index.includes("padding:5px 10px; background:var(--navy)"));
+  assert.ok(index.includes(".library-head-row{ display:flex;"));
 });
 
 test("大きさと位置はセッションで覚え、開くときに復元する", () => {
