@@ -67,6 +67,15 @@ test("大きさと位置はセッションで覚え、開くときに復元す�
   assert.ok(open.indexOf("applyLibraryWindow();") < open.indexOf("renderLibraryBaseList"));
 });
 
+test("BaseタブはpostMessageで切り替え、参照文言は表示ページに一致する", () => {
+  assert.ok(index.includes("function loadPublicBaseFrame(frame, url)"));
+  assert.ok(index.includes('type: "dx-taro-embedded-navigate"'));
+  // タブ押下で pageIndex と参照ページ名を同じページに同期してから表示する
+  const tab = index.slice(index.indexOf("[data-library-page]"));
+  assert.ok(tab.indexOf("syncReferencePage();") < tab.indexOf("loadLibraryDetailPage();"));
+  assert.ok(index.includes("reference.pageTitle = pg ? (pg.title || \"\") : null;"));
+});
+
 test("スマホはほぼ全面表示で、移動・リサイズはしない", () => {
   assert.ok(index.includes("@media (max-width:640px)"));
   assert.ok(index.includes(".library-popup{ inset:6px 6px 62px;"));
