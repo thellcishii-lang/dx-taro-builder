@@ -4034,7 +4034,7 @@ let baseScrubOn = false;        // 詳細プレビューが動画スクラブ版
 // bases/*.json はデプロイ直後に古いブラウザキャッシュを掴むと、写真・タグ・
 // スクラブ有無が欠けた不完全なカードになる。データ生成時のハッシュをURLに付け、
 // さらに毎回再検証する。build-bases.py が再生成時にこの値を更新する。
-const BASES_DATA_VERSION = "46a87716a7ca";
+const BASES_DATA_VERSION = "5101dbdfbc0b";
 
 async function fetchBasesJson(path, isComplete){
   const url = `${path}?v=${encodeURIComponent(BASES_DATA_VERSION)}`;

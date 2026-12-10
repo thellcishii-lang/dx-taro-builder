@@ -178,6 +178,7 @@ EXTRACT_JS = r"""
         .forEach(c => c && classes.add(c));
       if (el.id) ids.add(el.id);
     });
+    const keyframes = [];
     function walk(rules) {
       let out = "";
       for (const r of rules) {
@@ -188,13 +189,21 @@ EXTRACT_JS = r"""
         } else if (r.cssRules && (r.type === 4 || r.type === 12)) { // media / supports
           const inner = walk(r.cssRules);
           if (inner) out += "@" + (r.type === 4 ? "media " + r.conditionText : "supports " + r.conditionText) + "{" + inner + "}\n";
-        } else if (r.type === 7 || r.type === 5) { // keyframes / font-face
+        } else if (r.type === 7) { // keyframes: 後で参照されるものだけ残す
+          keyframes.push(r);
+        } else if (r.type === 5) { // font-face
           out += r.cssText + "\n";
         }
       }
       return out;
     }
-    return walk(allRules);
+    const css = walk(allRules);
+    // 他Baseのkeyframesを混ぜない（DX-taro full topのdxf-*等）。
+    // 残したCSSから名前が参照されるものだけ付ける。
+    const haystack = css + fragmentEl.outerHTML;
+    const used = keyframes.filter(r =>
+      new RegExp("(^|[^\\w-])" + r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^\\w-]|$)").test(haystack));
+    return css + used.map(r => r.cssText + "\n").join("");
   }
 
   const KEY_LABELS = {
