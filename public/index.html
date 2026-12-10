@@ -3418,12 +3418,6 @@ function resetReferenceSelection(){
   updateLibrarySelectionChip();
 }
 
-function referenceLabel(){
-  if(!reference) return "";
-  const src = { base: "Base書庫", part: "部品カタログ", myarchive: "MY書庫" }[reference.source] || reference.source;
-  return `${src}「${reference.name}」${reference.pageTitle ? `（${reference.pageTitle}）` : ""}${reference.variant === "scrub" ? "（動画スクラブ版）" : ""}`;
-}
-
 function updateLibraryNote(){
   const note = $("libraryNote");
   if(!reference){
@@ -3431,18 +3425,9 @@ function updateLibraryNote(){
     note.innerHTML = "";
     return;
   }
-  const desc = selectionDescription(refElements, refRange);
-  const colors = [
-    refThemeColor ? `全体の試し色 ${refThemeColor}` : "",
-    refRangeTrialColor ? `範囲の試し色 ${refRangeTrialColor}` : "",
-    ...Object.values(refTrialColors).map(t => `試し色 ${t.color}`),
-  ].filter(Boolean).join("、");
   note.classList.add("show");
   note.innerHTML =
-    `<span><b>${escapeHtml(referenceLabel())}</b>を参照中。` +
-    (desc ? `指定した場所: ${escapeHtml(desc)}。` : "場所指定・自由範囲で「ここ」を指せます。") +
-    (colors ? `${escapeHtml(colors)}。` : "") +
-    `AIに「ここのこの感じ」と言えば伝わります。</span>` +
+    `<span>サイトを表示して、場所指定・自由範囲で「ここ」を指せます。AIに「ここのこの感じ」と言えば伝わります。</span>` +
     `<button type="button" class="small ghost" id="clearReferenceBtn">参照を解除</button>`;
   $("clearReferenceBtn").onclick = () => {
     if(reference && reference.source === "part") selectedPart = null;
