@@ -2586,7 +2586,10 @@ function setAuxPreview(frame, html){
   frame.srcdoc = previewHtml(html || "");
 }
 function guardAuxPreviewLoad(id, isOpen, restore){
-  $(id).addEventListener("load", () => {
+  bindAuxPreviewGuard($(id), id, isOpen, restore);
+}
+function bindAuxPreviewGuard(frame, id, isOpen, restore){
+  frame.addEventListener("load", () => {
     if(auxPreviewLoadExpected[id]){ auxPreviewLoadExpected[id] = false; return; }
     if(!isOpen()) return;
     const now = Date.now();
@@ -2608,6 +2611,26 @@ guardAuxPreviewLoad("archivedPagePreviewFrame",
 guardAuxPreviewLoad("partPreviewFrame",
   () => !!previewPartId,
   () => previewPart(previewPartId));
+
+// srcdoc表示からsrc表示へ切り替えるときはiframe要素ごと作り直す。
+// srcdoc属性を外してsrcを入れても、ブラウザによっては空のsrcdoc文書が
+// 残って真っ白になる（iOS Safari等）。新しい要素なら確実に読み込む。
+function freshPreviewFrame(frame){
+  const next = frame.cloneNode(false);
+  next.removeAttribute("srcdoc");
+  next.removeAttribute("src");
+  delete next.dataset.publicUrl;
+  frame.replaceWith(next);
+  if(next.id === "libraryFrame"){
+    bindAuxPreviewGuard(next, "libraryFrame", () => !!libraryDetail, () => loadLibraryDetailPage());
+    bindLibraryFrameLoad(next);
+  }else if(next.id === "basePreviewFrame"){
+    bindAuxPreviewGuard(next, "basePreviewFrame",
+      () => !!selectedBase && !$("baseView").classList.contains("hidden") && !$("baseDetailCard").classList.contains("hidden"),
+      () => renderBasePageTabs());
+  }
+  return next;
+}
 
 function showPreviewLinkNote(href){
   const lib = $("libraryLinkNote");
@@ -3506,11 +3529,11 @@ const PARTS_CATALOG = [
   ["P-15","右下・左下から交互に入る挿入","挿入が右下・左下から交互に入って重なる"],
 ].map(([id, name, desc]) => ({ id, name, desc, videoUrl: `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4` }));
 
-const PARTS_SITE_URL = "https://dx-taro.com/parts/";
+const PARTS_SITE_URL = "https://dx-taro.com/parts/?embed=1";
 // Base書庫も抽出表示で半分にならないよう、公開Baseページをそのままフルで出す。
 // 採用データは従来どおり bases/*.json（表示と採用は分ける）。
 // エステ・道の駅・不動産の下層ページは公開側ハッシュで直接開けないため抽出表示。
-const BASE_SITE_URL = "https://dx-taro.com/base/";
+const BASE_SITE_URL = "https://dx-taro.com/base/?embed=1";
 const BASE_EXTRACT_SUBPAGES = new Set(["esthe", "roadside", "estate"]);
 function publicBaseUrl(baseId, pagePath, scrub){
   const key = String(pagePath || "/").replace(/^\/+|\/+$/g, "");
@@ -3521,8 +3544,9 @@ function publicBaseUrl(baseId, pagePath, scrub){
 // 埋め込み側のリンク無効化が戻してしまうため、タブ切り替えは
 // postMessageで指示して許可してもらう（リンクでは切り替わらない）。
 function loadPublicBaseFrame(frame, url){
-  if(frame.dataset.publicUrl === url) return;
+  if(frame.dataset.publicUrl === url && !frame.hasAttribute("srcdoc")) return frame;
   const prev = frame.dataset.publicUrl;
+  if(frame.hasAttribute("srcdoc")){ frame = freshPreviewFrame(frame); }
   frame.dataset.publicUrl = url;
   frame.removeAttribute("srcdoc");
   frame.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
@@ -3533,6 +3557,7 @@ function loadPublicBaseFrame(frame, url){
     auxPreviewLoadExpected[frame.id] = true;
     frame.src = url;
   }
+  return frame;
 }
 function clearPublicBaseFrame(frame){
   delete frame.dataset.publicUrl;
@@ -3685,10 +3710,12 @@ async function openLibrary(kind){
   showLibraryDetailBar();
   $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
   if(partsPreviewObserver){ partsPreviewObserver.disconnect(); partsPreviewObserver = null; }
-  const frame = $("libraryFrame");
+  let frame = $("libraryFrame");
   auxPreviewLoadExpected.libraryFrame = true;
   clearPublicBaseFrame(frame);
-  frame.srcdoc = "";
+  // srcdoc="" を入れると後でsrc表示へ切り替えたとき真っ白になる
+  // ブラウザがあるため、属性を外すだけにする（要素の作り直しは表示側）
+  frame.removeAttribute("srcdoc");
   frame.setAttribute("sandbox", "allow-scripts allow-modals");
   const [title, subtitle] = LIBRARY_TITLES[kind];
   // 部品カタログは題字を出さない（細い説明文だけ残す）
@@ -3840,11 +3867,13 @@ function loadLibraryDetailPage(){
     const frame = $("libraryFrame");
     frame.classList.remove("hidden");
     // 公開サイトをそのままフルで出す。カード一覧にはしない。
-    if(frame.getAttribute("src") !== PARTS_SITE_URL){
+    if(frame.getAttribute("src") !== PARTS_SITE_URL || frame.hasAttribute("srcdoc")){
+      const fresh = frame.hasAttribute("srcdoc") ? freshPreviewFrame(frame) : frame;
       auxPreviewLoadExpected.libraryFrame = true;
-      frame.removeAttribute("srcdoc");
-      frame.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
-      frame.src = PARTS_SITE_URL;
+      fresh.removeAttribute("srcdoc");
+      fresh.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
+      fresh.classList.remove("hidden");
+      fresh.src = PARTS_SITE_URL;
     }
     return;
   }
@@ -3867,11 +3896,14 @@ function loadLibraryDetailPage(){
   const html = (d.variant === "scrub" && d.pageIndex === 0 && d.scrubHtml) ? d.scrubHtml : (pg.html || "");
   setAuxPreview($("libraryFrame"), html);
 }
-$("libraryFrame").addEventListener("load", () => {
-  if(!libraryDetail) return;
-  sendPickMode();
-  sendLibraryAppearance();
-});
+function bindLibraryFrameLoad(frame){
+  frame.addEventListener("load", () => {
+    if(!libraryDetail) return;
+    sendPickMode();
+    sendLibraryAppearance();
+  });
+}
+bindLibraryFrameLoad($("libraryFrame"));
 
 // Base書庫
 function renderLibraryBaseList(bases){

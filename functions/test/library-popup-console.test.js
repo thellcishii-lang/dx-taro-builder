@@ -57,7 +57,7 @@ test("参照はpreview-stateのreferenceに残り、APIとマニュアルで読�
 });
 
 test("部品カタログはカード一覧でなく公開サイトをそのままフル表示する", () => {
-  assert.ok(index.includes('const PARTS_SITE_URL = "https://dx-taro.com/parts/";'));
+  assert.ok(index.includes('const PARTS_SITE_URL = "https://dx-taro.com/parts/?embed=1";'));
   assert.ok(index.includes("openLibraryPartsSite"));
   assert.ok(index.includes("partsSite: true"));
   assert.ok(index.includes('"dx-taro-part-selected"'));
@@ -76,11 +76,19 @@ test("Base書庫一覧は開かなくてもサムネイル・キャッチ・説�
 });
 
 test("Base書庫は抽出表示でなく公開Baseページをそのままフルで出す", () => {
-  assert.ok(index.includes('const BASE_SITE_URL = "https://dx-taro.com/base/";'));
+  assert.ok(index.includes('const BASE_SITE_URL = "https://dx-taro.com/base/?embed=1";'));
   assert.ok(index.includes("publicBaseUrl"));
   assert.ok(index.includes("baseSite: true"));
   assert.ok(index.includes('"dx-taro-base-nav"'));
   // コンソール内Base詳細（作成時）も同じく公開ページをそのまま出す
   assert.ok(index.includes("publicBaseUrl(selectedBase.id, pg.path, scrub)"));
   assert.ok(!index.includes("setAuxPreview(frame, selectedBase.scrubHtml)"));
+});
+
+test("srcdocからsrc表示へ切り替えるときはiframeを作り直す（真っ白防止）", () => {
+  assert.ok(index.includes("function freshPreviewFrame(frame)"));
+  assert.ok(index.includes('frame.hasAttribute("srcdoc")'));
+  // 書庫を開くときに空のsrcdocを入れない
+  const openLibrary = index.slice(index.indexOf("async function openLibrary(kind)"), index.indexOf("function closeLibraryPopup()"));
+  assert.ok(!openLibrary.includes('srcdoc = ""'));
 });
