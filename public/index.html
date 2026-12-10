@@ -86,7 +86,32 @@
   .library-bar button.selected{ background:var(--orange); border-color:var(--orange); }
   .large-library-bar{ position:absolute; left:14px; bottom:14px; z-index:15; margin:0; }
   .library-popup{ position:absolute; inset:14px 14px 66px; z-index:8; background:#fff; border:1px solid var(--line); border-radius:16px; box-shadow:0 24px 70px rgba(11,30,58,.38); display:flex; flex-direction:column; overflow:hidden; }
-  .library-head{ flex:none; display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 16px; background:var(--navy); color:#fff; }
+  /* 窓として移動・リサイズした後は left/top/width/height で置く */
+  .library-popup.windowed{ right:auto; bottom:auto; }
+  .library-head{ flex:none; display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 16px; background:var(--navy); color:#fff; cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .library-head:active{ cursor:grabbing; }
+  .library-head button{ cursor:pointer; }
+  .library-window-hint{ font-size:12px; color:#8fa3c4; white-space:nowrap; }
+  /* 端・角のリサイズつまみ */
+  .library-resize{ position:absolute; z-index:30; touch-action:none; }
+  .library-resize[data-resize="n"]{ top:0; left:14px; right:14px; height:8px; cursor:ns-resize; }
+  .library-resize[data-resize="s"]{ bottom:0; left:14px; right:14px; height:8px; cursor:ns-resize; }
+  .library-resize[data-resize="e"]{ right:0; top:14px; bottom:14px; width:8px; cursor:ew-resize; }
+  .library-resize[data-resize="w"]{ left:0; top:14px; bottom:14px; width:8px; cursor:ew-resize; }
+  .library-resize[data-resize="ne"]{ top:0; right:0; width:14px; height:14px; cursor:nesw-resize; }
+  .library-resize[data-resize="nw"]{ top:0; left:0; width:14px; height:14px; cursor:nwse-resize; }
+  .library-resize[data-resize="se"]{ bottom:0; right:0; width:24px; height:24px; cursor:nwse-resize; }
+  .library-resize[data-resize="sw"]{ bottom:0; left:0; width:24px; height:24px; cursor:nesw-resize; }
+  .library-resize[data-resize="se"]::after{ content:""; position:absolute; right:4px; bottom:4px; width:10px; height:10px;
+    border-right:2px solid #b6c2d8; border-bottom:2px solid #b6c2d8; border-bottom-right-radius:4px; }
+  /* スマホはほぼ全面表示（移動・リサイズはしない） */
+  @media (max-width:640px){
+    .library-popup{ inset:6px 6px 62px; border-radius:12px; }
+    .library-popup.windowed{ left:6px !important; top:6px !important; width:auto !important; height:auto !important; right:6px; bottom:62px; }
+    .library-head{ cursor:default; }
+    .library-window-hint{ display:none; }
+    .library-resize{ display:none; }
+  }
   .library-head h2{ margin:0; color:#fff; }
   .library-head .muted{ color:#c8d3e6; }
   .library-body{ flex:1; min-height:0; display:flex; flex-direction:column; }
@@ -983,10 +1008,11 @@
     </div>
     <!-- 書庫ポップアップ: 開いている間、場所指定・自由範囲・カラーはポップアップ側だけに効く -->
     <div class="library-popup hidden" id="libraryPopup" role="dialog" aria-label="書庫ポップアップ">
-      <div class="library-head">
+      <div class="library-head" id="libraryHead" title="ドラッグで移動（ダブルクリックで元の大きさに戻ります）">
         <button class="small ghost hidden" id="libraryBackBtn">← 一覧へ</button>
         <h2 id="libraryTitle">Base書庫</h2>
         <span class="muted" id="librarySubtitle"></span>
+        <span class="library-window-hint">ヘッダーをドラッグで移動・端をつまんで大きさ変更</span>
         <div style="flex:1"></div>
         <button class="small orange" id="closeLibraryBtn">編集プレビューに戻る</button>
       </div>
@@ -1008,6 +1034,14 @@
         </div>
       </div>
       <div class="library-note" id="libraryNote"></div>
+      <div class="library-resize" data-resize="n"></div>
+      <div class="library-resize" data-resize="s"></div>
+      <div class="library-resize" data-resize="e"></div>
+      <div class="library-resize" data-resize="w"></div>
+      <div class="library-resize" data-resize="ne"></div>
+      <div class="library-resize" data-resize="nw"></div>
+      <div class="library-resize" data-resize="se"></div>
+      <div class="library-resize" data-resize="sw"></div>
     </div>
     <div class="library-bar large-library-bar" aria-label="書庫を開く">
       <button type="button" data-open-library="base">Base書庫</button>
@@ -3403,6 +3437,116 @@ function updateLibraryNote(){
 }
 
 let partsPreviewObserver = null; // 部品一覧プレビュー動画の再生制御
+
+// 書庫ポップアップは窓として自由に移動・リサイズできる。
+// 上下が狭いときは端をつまんで縦に伸ばし、場所も動かせる。
+// 大きさと位置はセッション中だけ覚える（閉じて開き直しても同じ窓）。
+const LIBRARY_WINDOW_KEY = "dx-taro-library-window";
+const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;
+let libraryWindowGeom = null; // {left, top, width, height}（largeStage内座標）
+try{
+  const saved = JSON.parse(sessionStorage.getItem(LIBRARY_WINDOW_KEY) || "null");
+  if(saved && [saved.left, saved.top, saved.width, saved.height].every(Number.isFinite)) libraryWindowGeom = saved;
+}catch(_e){ /* sessionStorageが使えなくてもメモリ保持で動く */ }
+
+function libraryWindowMobile(){
+  return $("largeStage").clientWidth <= 640;
+}
+function clampLibraryWindow(g){
+  const stage = $("largeStage");
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const width = Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, sw)), sw);
+  const height = Math.min(Math.max(g.height, Math.min(LIBRARY_MIN_H, sh)), sh);
+  return {
+    width, height,
+    left: Math.min(Math.max(g.left, 0), Math.max(sw - width, 0)),
+    top: Math.min(Math.max(g.top, 0), Math.max(sh - height, 0)),
+  };
+}
+function applyLibraryWindow(){
+  const popup = $("libraryPopup");
+  if(!libraryWindowGeom || libraryWindowMobile()){
+    popup.classList.remove("windowed");
+    popup.style.left = popup.style.top = popup.style.width = popup.style.height = "";
+    return;
+  }
+  libraryWindowGeom = clampLibraryWindow(libraryWindowGeom);
+  popup.classList.add("windowed");
+  popup.style.left = libraryWindowGeom.left + "px";
+  popup.style.top = libraryWindowGeom.top + "px";
+  popup.style.width = libraryWindowGeom.width + "px";
+  popup.style.height = libraryWindowGeom.height + "px";
+}
+function saveLibraryWindow(){
+  try{ sessionStorage.setItem(LIBRARY_WINDOW_KEY, JSON.stringify(libraryWindowGeom)); }catch(_e){}
+}
+function currentLibraryWindowGeom(){
+  const popup = $("libraryPopup"), stage = $("largeStage");
+  const pr = popup.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+  return { left: pr.left - sr.left, top: pr.top - sr.top, width: pr.width, height: pr.height };
+}
+
+let libraryWindowDrag = null; // {mode:"move"|方向, startX, startY, geom}
+function startLibraryWindowDrag(e, mode){
+  if(libraryWindowMobile()) return;
+  if(mode === "move" && e.target.closest("button")) return;
+  libraryWindowDrag = { mode, startX: e.clientX, startY: e.clientY, geom: currentLibraryWindowGeom() };
+  // ドラッグ中はiframeにポインタを奪われないようにする
+  $("largePreviewFrame").style.pointerEvents = "none";
+  $("libraryFrame").style.pointerEvents = "none";
+  $("rangeLayer").style.pointerEvents = "none";
+  $("libraryRangeLayer").style.pointerEvents = "none";
+  e.preventDefault();
+}
+$("libraryHead").addEventListener("pointerdown", e => startLibraryWindowDrag(e, "move"));
+document.querySelectorAll(".library-resize").forEach(h =>
+  h.addEventListener("pointerdown", e => startLibraryWindowDrag(e, h.dataset.resize)));
+window.addEventListener("pointermove", e => {
+  if(!libraryWindowDrag) return;
+  const { mode, geom } = libraryWindowDrag;
+  const dx = e.clientX - libraryWindowDrag.startX;
+  const dy = e.clientY - libraryWindowDrag.startY;
+  const g = { ...geom };
+  if(mode === "move"){ g.left += dx; g.top += dy; }
+  else{
+    if(mode.includes("e")) g.width += dx;
+    if(mode.includes("s")) g.height += dy;
+    if(mode.includes("w")){ g.left += dx; g.width -= dx; }
+    if(mode.includes("n")){ g.top += dy; g.height -= dy; }
+    // 最小サイズで止めるときは反対側の端を動かさない
+    const stage = $("largeStage");
+    const minW = Math.min(LIBRARY_MIN_W, stage.clientWidth);
+    const minH = Math.min(LIBRARY_MIN_H, stage.clientHeight);
+    if(g.width < minW){ if(mode.includes("w")) g.left -= (minW - g.width); g.width = minW; }
+    if(g.height < minH){ if(mode.includes("n")) g.top -= (minH - g.height); g.height = minH; }
+    // 左・上へはみ出す分は大きさを削って、反対側の端を固定する
+    if(g.left < 0){ g.width += g.left; g.left = 0; }
+    if(g.top < 0){ g.height += g.top; g.top = 0; }
+  }
+  libraryWindowGeom = clampLibraryWindow(g);
+  applyLibraryWindow();
+});
+function endLibraryWindowDrag(){
+  if(!libraryWindowDrag) return;
+  libraryWindowDrag = null;
+  $("largePreviewFrame").style.pointerEvents = "";
+  $("libraryFrame").style.pointerEvents = "";
+  $("rangeLayer").style.pointerEvents = "";
+  $("libraryRangeLayer").style.pointerEvents = "";
+  saveLibraryWindow();
+}
+window.addEventListener("pointerup", endLibraryWindowDrag);
+window.addEventListener("pointercancel", endLibraryWindowDrag);
+// ヘッダーのダブルクリックで元の大きさ・位置に戻す
+$("libraryHead").addEventListener("dblclick", e => {
+  if(e.target.closest("button")) return;
+  libraryWindowGeom = null;
+  try{ sessionStorage.removeItem(LIBRARY_WINDOW_KEY); }catch(_e){}
+  applyLibraryWindow();
+});
+// 画面サイズが変わったら窓がはみ出さないよう収める
+window.addEventListener("resize", () => { if(libraryPopupOpen()) applyLibraryWindow(); });
+
 async function openLibrary(kind){
   if(!currentSite) return;
   if(!largePreviewOpen) openLargePreview();
@@ -3422,6 +3566,7 @@ async function openLibrary(kind){
   $("libraryDetail").classList.add("hidden");
   $("libraryList").classList.remove("hidden");
   $("libraryPopup").classList.remove("hidden");
+  applyLibraryWindow();
   document.querySelectorAll("[data-open-library]").forEach(b =>
     b.classList.toggle("selected", b.dataset.openLibrary === kind));
   sendPickMode();
