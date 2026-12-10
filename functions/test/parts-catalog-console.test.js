@@ -44,3 +44,10 @@ test("AIマニュアルにselectedPartと「このやつ付けて」の作法が
   assert.ok(manual.includes("このやつ付けて"));
   assert.ok(manual.includes("preview-state"));
 });
+
+test("部品ポップアップのヘッダーは細い1行で、選択名を出さない", () => {
+  assert.ok(index.includes("library-detail-bar slim") || index.includes('bar.classList.add("slim")'));
+  assert.ok(index.includes(".library-detail-bar.slim{ flex-wrap:nowrap; padding:3px 10px;"));
+  assert.ok(index.includes("サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります"));
+  assert.ok(!index.includes("AIに「このやつ付けて」と言えば伝わります</span>"));
+});

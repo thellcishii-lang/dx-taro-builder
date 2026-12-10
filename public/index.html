@@ -160,6 +160,9 @@
   .library-section{ margin:4px 0 10px; font-size:15px; }
   .library-detail{ flex:1; min-height:0; display:flex; flex-direction:column; }
   .library-detail-bar{ flex:none; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 12px; border-bottom:1px solid var(--line); background:#f8fafc; }
+  /* 部品カタログは細い1行だけ（選択名は出さず、説明文を小さく1行に） */
+  .library-detail-bar.slim{ flex-wrap:nowrap; padding:3px 10px; min-height:0; }
+  .library-parts-note{ font-size:11px; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   .library-stage{ position:relative; flex:1; min-height:0; background:#fff; }
   iframe.library-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
   .library-part-stage{ position:absolute; inset:0; overflow:auto; background:#101827; color:#fff; padding:22px; }
@@ -176,6 +179,7 @@
     .library-list{ padding:10px; }
     .library-detail-bar{ padding:6px 8px; gap:6px; }
     .library-detail-bar .muted{ display:none; }
+    .library-detail-bar.slim .muted{ display:block; }
     .library-detail-bar button{ padding:3px 8px; font-size:12px; }
     .library-head button{ padding:3px 7px; font-size:11px; }
     #closeLibraryBtn{ max-width:38%; overflow:hidden; text-overflow:ellipsis; }
@@ -3714,7 +3718,15 @@ function showLibraryDetail(detail, ref){
 
 function renderLibraryDetailBar(){
   const d = libraryDetail;
-  if(!d){ $("libraryDetailBar").innerHTML = ""; return; }
+  const bar = $("libraryDetailBar");
+  if(!d){ bar.innerHTML = ""; bar.classList.remove("slim"); return; }
+  // 部品カタログ: 選択した部品名は出さない。細い1行に説明文だけ小さく。
+  if(d.partsSite){
+    bar.classList.add("slim");
+    bar.innerHTML = `<span class="muted library-parts-note">サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります</span>`;
+    return;
+  }
+  bar.classList.remove("slim");
   let html = `<span class="name">${escapeHtml(reference ? reference.name : "")}</span>`;
   if(d.pages && d.pages.length > 1){
     html += d.pages.map((pg, i) =>
@@ -3723,9 +3735,7 @@ function renderLibraryDetailBar(){
   if(d.scrubHtml){
     html += `<button type="button" class="small ghost" id="libraryScrubToggleBtn">${d.variant === "scrub" ? "通常版で見る" : "動画スクラブ版で見る"}</button>`;
   }
-  html += d.partsSite
-    ? `<span class="muted">サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「このやつ付けて」と言えば伝わります</span>`
-    : `<span class="muted">場所指定・自由範囲・カラーはこのポップアップだけに効きます</span>`;
+  html += `<span class="muted">場所指定・自由範囲・カラーはこのポップアップだけに効きます</span>`;
   $("libraryDetailBar").innerHTML = html;
   document.querySelectorAll("[data-library-page]").forEach(b => b.onclick = () => {
     d.pageIndex = Number(b.dataset.libraryPage);
