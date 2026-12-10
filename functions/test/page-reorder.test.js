@@ -1,0 +1,54 @@
+// ページ並び替えの静的テスト。行頭のつまみドラッグで順番を入れ替え、
+// sortOrderで保存して一覧・タブ・API・公開の順を揃えること。
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+
+const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+const api = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
+const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
+
+test("行頭につまみがあり、Pointer Eventsでドラッグできる（タッチ含む）", () => {
+  assert.ok(index.includes('class="page-grip" data-grip="${p.id}"'));
+  assert.ok(index.includes("⠿"));
+  assert.ok(index.includes(".page-grip{"));
+  assert.ok(index.includes("touch-action:none"));
+  assert.ok(index.includes('g.addEventListener("pointerdown", startPageDrag)'));
+  assert.ok(index.includes('addEventListener("pointermove", onPageDragMove)'));
+  assert.ok(index.includes('addEventListener("pointerup", endPageDrag'));
+  assert.ok(index.includes("list.insertBefore(pageDrag.row, other)"));
+});
+
+test("離した位置で確定し、sortOrderをbatchで保存してタブ順も変える", () => {
+  assert.ok(index.includes("const batch = writeBatch(db);"));
+  assert.ok(index.includes("{ sortOrder: i * 10 }"));
+  const end = index.slice(index.indexOf("async function endPageDrag"), index.indexOf("async function loadPages"));
+  assert.ok(end.includes("renderPageList();"));
+  assert.ok(end.includes("renderPreviewSelectors();"));
+  assert.ok(end.includes("await batch.commit();"));
+});
+
+test("並び順の規則は sortOrder → createdAt → id で、読み込み・自動反映の両方に効く", () => {
+  assert.ok(index.includes("function sortPages(pages){"));
+  assert.ok(index.includes("currentPages = sortPages(snap.docs.map"));
+  assert.ok(index.includes("currentPages = sortPages(newPages);"));
+  // 並び替えだけの変更も自動反映の対象になる
+  assert.ok(index.includes('typeof p.sortOrder === "number" ? p.sortOrder : null'));
+});
+
+test("新規ページは末尾に付く（編集画面・書庫取り出し・Base採用・版復元）", () => {
+  assert.ok(index.includes("sortOrder: nextSortOrder(currentPages)"));
+  assert.ok(index.includes("sortOrder: nextSortOrder(destPages.docs.map(d => d.data()))"));
+  assert.ok(index.includes("sortOrder: i * 10, createdAt: Timestamp.fromMillis(base + i)"));
+  assert.ok(index.includes("sortOrder: i * 10, createdAt: serverTimestamp()"));
+});
+
+test("APIも同じ順で返し、作成は末尾・PATCHで並び替えできる。公開も同じ順", () => {
+  assert.ok(api.includes("function sortPageDocs(docs)"));
+  assert.ok(api.includes("sortPageDocs(snap.docs).map(d => ({ id: d.id"));
+  assert.ok(api.includes("sortOrder: typeof d.data().sortOrder"));
+  assert.ok(api.includes("patch.sortOrder = body.sortOrder;"));
+  assert.ok(api.includes("const pages = sortPageDocs(snap.docs).map"));
+  assert.ok(manual.includes("sortOrder"));
+});

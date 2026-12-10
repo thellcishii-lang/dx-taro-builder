@@ -18,7 +18,7 @@ test("サイトを開いている間だけpagesを購読する", () => {
 });
 
 test("再読み込みループを避ける（同内容・自分の保存は無視、まとめて反映）", () => {
-  assert.ok(index.includes("if(pagesSignature(newPages) === pagesSignature(currentPages)) return;"));
+  assert.ok(index.includes("if(pagesSignature(sortPages(newPages)) === pagesSignature(currentPages)) return;"));
   assert.ok(index.includes("changes.every(c => c.doc.metadata.hasPendingWrites)"));
   assert.ok(index.includes("pagesApplyTimer = setTimeout("));
 });

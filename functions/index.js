@@ -42,6 +42,22 @@ function isoTime(value) {
   return value && value.toDate ? value.toDate().toISOString() : null;
 }
 
+// ページの並び順: sortOrder（小さい順）→ createdAt → id。コンソールと同じ規則。
+// ユーザーがページ一覧のつまみで並び替えた順が、APIでも公開でも同じになる。
+function sortPageDocs(docs) {
+  const millis = (d) => {
+    const c = d.data().createdAt;
+    return c && c.toMillis ? c.toMillis() : 0;
+  };
+  return [...docs].sort((a, b) => {
+    const ao = typeof a.data().sortOrder === "number" ? a.data().sortOrder : Infinity;
+    const bo = typeof b.data().sortOrder === "number" ? b.data().sortOrder : Infinity;
+    if (ao !== bo) return ao - bo;
+    if (millis(a) !== millis(b)) return millis(a) - millis(b);
+    return a.id.localeCompare(b.id);
+  });
+}
+
 async function totalPages(uid) {
   const sites = await db.collection("sites").where("ownerId", "==", uid).get();
   let n = 0;
@@ -493,7 +509,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
       if (r[2] === "pages" && r.length === 3) {
         if (req.method === "GET") {
           const snap = await db.collection(`sites/${r[1]}/pages`).get();
-          return send(200, { pages: snap.docs.map(d => ({ id: d.id, title: d.data().title, path: d.data().path, html: d.data().html })) });
+          return send(200, { pages: sortPageDocs(snap.docs).map(d => ({ id: d.id, title: d.data().title, path: d.data().path, html: d.data().html, sortOrder: typeof d.data().sortOrder === "number" ? d.data().sortOrder : null })) });
         }
         if (req.method === "POST") {
           const blocked = await billingBlockedStatus(uid);
@@ -501,7 +517,10 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
           const { total } = await totalPages(uid);
           if (total >= MAX_PAGES) return send(409, { error: "page_limit", message: `全サイト合計で最大${MAX_PAGES}ページです。` });
           if (!body.html) return send(400, { error: "html_required" });
-          const ref = await db.collection(`sites/${r[1]}/pages`).add({ title: body.title || "", path: body.path || "/", html: body.html, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+          const existing = await db.collection(`sites/${r[1]}/pages`).get();
+          const sortOrder = typeof body.sortOrder === "number" ? body.sortOrder
+            : existing.docs.reduce((m, d) => typeof d.data().sortOrder === "number" ? Math.max(m, d.data().sortOrder) : m, -10) + 10;
+          const ref = await db.collection(`sites/${r[1]}/pages`).add({ title: body.title || "", path: body.path || "/", html: body.html, sortOrder, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
           return send(201, { id: ref.id });
         }
       }
@@ -514,6 +533,10 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         if (body.title !== undefined) patch.title = body.title;
         if (body.path !== undefined) patch.path = body.path;
         if (body.html !== undefined) patch.html = body.html;
+        if (body.sortOrder !== undefined) {
+          if (typeof body.sortOrder !== "number" || !Number.isFinite(body.sortOrder)) return send(400, { error: "sort_order_not_number", message: "sortOrder は数値で送ってください（小さい順）。" });
+          patch.sortOrder = body.sortOrder;
+        }
         await pageRef.update(patch);
         return send(200, { ok: true });
       }
@@ -522,7 +545,7 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
         if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、公開できません。" });
         const snap = await db.collection(`sites/${r[1]}/pages`).get();
         if (snap.empty) return send(409, { error: "no_pages", message: "ページがありません。" });
-        const pages = snap.docs.map(d => ({ title: d.data().title, path: d.data().path, html: d.data().html }));
+        const pages = sortPageDocs(snap.docs).map(d => ({ title: d.data().title, path: d.data().path, html: d.data().html }));
         await db.collection(`sites/${r[1]}/versions`).add({ pages, publishedAt: admin.firestore.FieldValue.serverTimestamp() });
         await siteRef.update({ status: "published", updatedAt: admin.firestore.FieldValue.serverTimestamp() });
         return send(200, { ok: true, publicUrl: `https://dx-taro.web.app/s/${r[1]}/` });

@@ -30,6 +30,13 @@
   .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   .muted{ color:var(--muted); font-size:13px; }
   .site-item, .page-item, .ver-item{ display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--line); }
+  /* ページ並び替え: 行頭のつまみ（⠿）を掴んでドラッグ。見積の明細と同じ仕組み */
+  .page-grip{ flex:none; width:34px; height:38px; padding:0; background:transparent; color:var(--muted); font-size:18px; line-height:1; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; border-radius:8px; }
+  .page-grip:hover{ background:#eef2f8; color:var(--navy); }
+  .page-grip:active{ cursor:grabbing; }
+  .page-item.dragging{ opacity:.55; background:#fff7ef; box-shadow:0 8px 24px rgba(11,30,58,.18); border-radius:10px; position:relative; z-index:5; }
+  body.page-dragging{ cursor:grabbing; }
+  body.page-dragging *{ user-select:none !important; -webkit-user-select:none !important; }
   .site-item:last-child, .page-item:last-child, .ver-item:last-child{ border-bottom:none; }
   .grow{ flex:1; min-width:0; }
   .name{ font-weight:800; }
@@ -590,7 +597,7 @@
 
     <div class="card">
       <div class="row">
-        <h2 class="grow" style="margin:0">ページ</h2>
+        <h2 class="grow" style="margin:0">ページ <span class="muted" style="font-weight:400">（⠿ をつまんでドラッグすると順番を入れ替えられます）</span></h2>
         <button id="addPageBtn">＋ ページ追加</button>
       </div>
       <div id="pageList"></div>
@@ -1006,7 +1013,7 @@
 <script type="module">
 import { initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
-import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 
 const MAX_SITES = 5, MAX_PAGES = 200;
@@ -1596,10 +1603,12 @@ async function restoreArchivedPage(archivePageId){
   if(!confirm(message)) return;
   $("archiveErr").textContent = "";
   try{
+    const destPages = await getDocs(collection(db, "sites", site.id, "pages"));
     await addDoc(collection(db, "sites", site.id, "pages"), {
       title: archived.title || archived.name || "",
       path,
       html: archived.html || "",
+      sortOrder: nextSortOrder(destPages.docs.map(d => d.data())),
       restoredFromArchivePageId: archived.id,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1717,21 +1726,111 @@ async function openSite(siteId){
 }
 $("backBtn").onclick = async () => { stopPagesListener(); await loadSites(); show("sitesView"); };
 
+// ページの並び順: sortOrder（小さい順）→ createdAt → id。
+// sortOrderが無い既存ページは作成順のまま後ろに付き、並び替え時に全件へ振り直す。
+function pageCreatedMillis(p){
+  const c = p && p.createdAt;
+  if(!c) return 0;
+  if(typeof c.toMillis === "function") return c.toMillis();
+  if(typeof c.seconds === "number") return c.seconds * 1000;
+  return 0;
+}
+function sortPages(pages){
+  return [...pages].sort((a, b) => {
+    const ao = typeof a.sortOrder === "number" ? a.sortOrder : Infinity;
+    const bo = typeof b.sortOrder === "number" ? b.sortOrder : Infinity;
+    if(ao !== bo) return ao - bo;
+    const at = pageCreatedMillis(a), bt = pageCreatedMillis(b);
+    if(at !== bt) return at - bt;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+function nextSortOrder(pages){
+  const max = pages.reduce((m, p) => typeof p.sortOrder === "number" ? Math.max(m, p.sortOrder) : m, -10);
+  return max + 10;
+}
+
 function renderPageList(){
   $("sitePageCount").textContent = currentPages.length;
   $("pageList").innerHTML = currentPages.length ? currentPages.map(p => `
-    <div class="page-item">
+    <div class="page-item" data-page-row="${p.id}">
+      <button class="page-grip" data-grip="${p.id}" title="つまんでドラッグすると順番を入れ替えられます" aria-label="順番を入れ替え">⠿</button>
       <div class="grow"><span class="name">${escapeHtml(p.title || "(無題)")}</span> <span class="muted">${escapeHtml(p.path || "/")}</span></div>
       <button class="small ghost" data-archive-page="${p.id}">書庫に入れる</button>
       <button class="small ghost" data-edit="${p.id}">編集</button>
     </div>`).join("") : `<p class="muted">ページがまだありません。</p>`;
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editPage(b.dataset.edit));
   document.querySelectorAll("[data-archive-page]").forEach(b => b.onclick = () => archivePage(b.dataset.archivePage));
+  document.querySelectorAll("[data-grip]").forEach(g => g.addEventListener("pointerdown", startPageDrag));
+}
+
+// 行頭のつまみを掴んで上下に動かすと、その場で順番が入れ替わり、離した位置で確定する。
+// Pointer Eventsなのでマウスもタッチも同じ動き。確定時にsortOrderを保存し、
+// プレビューのタブ順も一緒に変わる。
+let pageDrag = null;
+function startPageDrag(e){
+  if(billingRestricted || currentPages.length < 2) return;
+  const row = e.currentTarget.closest("[data-page-row]");
+  if(!row) return;
+  e.preventDefault();
+  pageDrag = { id: row.dataset.pageRow, row, pointerId: e.pointerId, moved: false };
+  row.classList.add("dragging");
+  document.body.classList.add("page-dragging");
+  try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){}
+  e.currentTarget.addEventListener("pointermove", onPageDragMove);
+  e.currentTarget.addEventListener("pointerup", endPageDrag, { once: true });
+  e.currentTarget.addEventListener("pointercancel", endPageDrag, { once: true });
+}
+function onPageDragMove(e){
+  if(!pageDrag || e.pointerId !== pageDrag.pointerId) return;
+  const list = $("pageList");
+  const rows = [...list.querySelectorAll("[data-page-row]")];
+  const y = e.clientY;
+  for(const other of rows){
+    if(other === pageDrag.row) continue;
+    const r = other.getBoundingClientRect();
+    if(y < r.top + r.height / 2){
+      if(other.previousElementSibling !== pageDrag.row){
+        list.insertBefore(pageDrag.row, other);
+        pageDrag.moved = true;
+      }
+      return;
+    }
+  }
+  if(list.lastElementChild !== pageDrag.row){
+    list.appendChild(pageDrag.row);
+    pageDrag.moved = true;
+  }
+}
+async function endPageDrag(e){
+  if(!pageDrag) return;
+  const grip = e.currentTarget;
+  grip.removeEventListener("pointermove", onPageDragMove);
+  const { row, moved } = pageDrag;
+  pageDrag = null;
+  row.classList.remove("dragging");
+  document.body.classList.remove("page-dragging");
+  if(!moved || !currentSite) return;
+  const ids = [...$("pageList").querySelectorAll("[data-page-row]")].map(r => r.dataset.pageRow);
+  const byId = new Map(currentPages.map(p => [p.id, p]));
+  const ordered = ids.map(id => byId.get(id)).filter(Boolean);
+  if(ordered.length !== currentPages.length){ renderPageList(); return; }
+  currentPages = ordered.map((p, i) => ({ ...p, sortOrder: i * 10 }));
+  renderPageList();
+  renderPreviewSelectors();
+  try{
+    const batch = writeBatch(db);
+    currentPages.forEach((p, i) => batch.update(doc(db, "sites", currentSite.id, "pages", p.id), { sortOrder: i * 10 }));
+    await batch.commit();
+  }catch(err){
+    alert("順番を保存できませんでした: " + err.message);
+    await loadPages();
+  }
 }
 
 async function loadPages(){
   const snap = await getDocs(query(collection(db, "sites", currentSite.id, "pages"), orderBy("createdAt", "asc")));
-  currentPages = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  currentPages = sortPages(snap.docs.map(d => ({ id: d.id, ...d.data() })));
   renderPageList();
   expandedTreePaths = null;
   renderPreviewSelectors();
@@ -1752,7 +1851,7 @@ async function loadPages(){
 // 自分の保存（hasPendingWrites）は loadPages 側で反映済みなので除き、
 // 内容が今と同じスナップショットでは何もしない（再読み込みループ防止）。
 function pagesSignature(pages){
-  return JSON.stringify(pages.map(p => [p.id, p.title || "", p.path || "", p.html || ""]));
+  return JSON.stringify(pages.map(p => [p.id, p.title || "", p.path || "", p.html || "", typeof p.sortOrder === "number" ? p.sortOrder : null]));
 }
 function showPreviewUpdated(){
   for(const id of ["previewUpdated", "largePreviewUpdated"]) $(id).classList.add("show");
@@ -1763,9 +1862,9 @@ function showPreviewUpdated(){
 }
 function applyRemotePages(newPages){
   if(!currentSite) return;
-  if(pagesSignature(newPages) === pagesSignature(currentPages)) return;
+  if(pagesSignature(sortPages(newPages)) === pagesSignature(currentPages)) return;
   const prev = currentPages.find(p => p.id === currentPreviewPageId);
-  currentPages = newPages;
+  currentPages = sortPages(newPages);
   renderPageList();
   const openMenus = [...document.querySelectorAll(".page-tree-menu")].map(d => d.hasAttribute("open"));
   renderPreviewSelectors();
@@ -2839,7 +2938,7 @@ $("savePageBtn").onclick = async () => {
   if(dup){ $("pageErr").textContent = `パス「${data.path}」はページ「${dup.title || dup.path}」と重なっています。パスを変えてから保存してください。`; return; }
   try{
     if(editingPageId) await updateDoc(doc(db, "sites", currentSite.id, "pages", editingPageId), data);
-    else await addDoc(collection(db, "sites", currentSite.id, "pages"), { ...data, createdAt: serverTimestamp() });
+    else await addDoc(collection(db, "sites", currentSite.id, "pages"), { ...data, sortOrder: nextSortOrder(currentPages), createdAt: serverTimestamp() });
     $("editorCard").classList.add("hidden");
     await loadPages();
   }catch(e){ $("pageErr").textContent = "保存できませんでした: " + e.message; }
@@ -2893,7 +2992,7 @@ async function restoreVersion(versionId, vers){
   const v = vers.find(x => x.id === versionId);
   if(!v || !confirm("この版の内容に戻しますか？（現在のページは置き換わります）")) return;
   for(const p of currentPages) await deleteDoc(doc(db, "sites", currentSite.id, "pages", p.id));
-  for(const p of v.pages) await addDoc(collection(db, "sites", currentSite.id, "pages"), { title: p.title, path: p.path, html: p.html, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  for(let i = 0; i < v.pages.length; i++){ const p = v.pages[i]; await addDoc(collection(db, "sites", currentSite.id, "pages"), { title: p.title, path: p.path, html: p.html, sortOrder: i * 10, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }); }
   await loadPages();
 }
 
@@ -3557,7 +3656,7 @@ $("baseConfirmOkBtn").onclick = async () => {
       const p = adoptPages[i];
       await addDoc(collection(db, "sites", siteId, "pages"), {
         title: p.title, path: p.path, html: p.html,
-        createdAt: Timestamp.fromMillis(base + i), updatedAt: serverTimestamp(),
+        sortOrder: i * 10, createdAt: Timestamp.fromMillis(base + i), updatedAt: serverTimestamp(),
       });
     }
     await updateDoc(doc(db, "sites", siteId), { updatedAt: serverTimestamp() });
