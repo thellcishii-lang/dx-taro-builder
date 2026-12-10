@@ -20,7 +20,8 @@ test("部品はP-01〜P-15の15件で、動画URLは公開カタログのassets"
   const ids = [...index.matchAll(/\["(P-\d\d)"/g)].map(m => m[1]);
   assert.deepEqual(ids, Array.from({ length: 15 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`));
   assert.ok(index.includes("https://dx-taro.com/parts/assets/"));
-  assert.ok(index.includes("▶ 開いて見る"));
+  assert.ok(index.includes("開いて場所を指す"));
+  assert.ok(index.includes('class="cp-video"')); // 一覧で動画プレビューが見える
   assert.ok(index.includes("このやつ付けて"));
 });
 

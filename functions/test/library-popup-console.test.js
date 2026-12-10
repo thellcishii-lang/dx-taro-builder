@@ -55,3 +55,22 @@ test("参照はpreview-stateのreferenceに残り、APIとマニュアルで読�
   assert.ok(manual.includes("<code>reference</code>"));
   assert.ok(manual.includes("ここのこの感じ"));
 });
+
+test("部品カタログ一覧は開かなくても動画プレビューと説明で中身が分かる", () => {
+  assert.ok(index.includes('class="cp-video"'));
+  assert.ok(index.includes('preload="metadata"'));
+  assert.ok(index.includes("partsPreviewObserver = new IntersectionObserver"));
+  assert.ok(index.includes("一覧のまま動きが見えます"));
+  assert.ok(index.includes("開いて場所を指す"));
+  // 15部品すべてに説明がある
+  const descs = index.match(/\["P-\d\d","[^"]+","[^"]+"\]/g) || [];
+  assert.equal(descs.length, 15);
+});
+
+test("Base書庫一覧は開かなくてもサムネイル・キャッチ・説明・タグで中身が分かる", () => {
+  assert.ok(index.includes("lc-catch"));
+  assert.ok(index.includes("lc-desc"));
+  assert.ok(index.includes("lc-tags"));
+  assert.ok(index.includes("data-library-base-thumb"));
+  assert.ok(index.includes("写真と説明で選んで"));
+});
