@@ -8,10 +8,15 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
-  :root{ --navy:#0b1e3a; --navy2:#12294d; --orange:#ff7a1a; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; --header-h:56px; }
+  :root{ --navy:#0b1e3a; --navy2:#12294d; --orange:#ff7a1a; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; --header-h:56px; --header-offset:56px; }
   *{ box-sizing:border-box; }
   body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); overflow-x:clip; }
-  header{ height:var(--header-h); background:var(--navy); color:#fff; padding:0 20px; display:flex; align-items:center; gap:14px; position:sticky; top:0; z-index:50; }
+  /* 上部ヘッダーは下へスクロールすると上へ仕舞われ、一番上／上スクロールで戻る。
+     プレビューの道具バー（.large-bar）は仕舞わない（場所指定・カラー・閉じるを常時使えるように）。 */
+  body.header-hidden{ --header-offset:0px; }
+  header{ height:var(--header-h); background:var(--navy); color:#fff; padding:0 20px; display:flex; align-items:center; gap:14px; position:sticky; top:0; z-index:50; transition:transform .28s ease; will-change:transform; }
+  body.header-hidden header{ transform:translateY(-100%); }
+  @media (prefers-reduced-motion: reduce){ header, .large-preview{ transition:none; } }
   header .logo{ font-size:20px; font-weight:800; letter-spacing:.02em; white-space:nowrap; }
   header .logo .dot{ color:var(--orange); }
   header .spacer{ flex:1; }
@@ -46,7 +51,7 @@
   .meter > div{ height:100%; background:var(--orange); }
   iframe.preview{ width:100%; height:520px; border:1px solid var(--line); border-radius:12px; background:#fff; display:block; }
   /* 大きいプレビュー（ヘッダー下の全画面） */
-  .large-preview{ position:fixed; left:0; right:0; top:var(--header-h); bottom:0; z-index:40; background:var(--bg); display:flex; flex-direction:column; }
+  .large-preview{ position:fixed; left:0; right:0; top:var(--header-offset); bottom:0; z-index:40; background:var(--bg); display:flex; flex-direction:column; transition:top .28s ease; }
   /* ヘッダーは細い1行: 大きいプレビュー＋「ページ」ボタン＋現在ページ名、
      道具ボタンは同じ列の一番右。ページ一覧は「ページ」ボタンでアコーディオン展開し、
      閉じている間はプレビューの見える範囲を最大にする。 */
@@ -325,7 +330,7 @@
   /* Base詳細ヘッダー — 公開側詳細のbackbarと同じ感じ。
      「このサイトで作り始める」は一覧カードではなく、このヘッダーに置く。
      公開ページ側には出さない（コンソールの中だけ）。 */
-  #baseView .bl-detail-bar{ position:sticky; top:var(--header-h); z-index:30;
+  #baseView .bl-detail-bar{ position:sticky; top:var(--header-offset); transition:top .28s ease; z-index:30;
     display:flex; align-items:center; gap:12px; flex-wrap:wrap;
     padding:8px 16px; backdrop-filter:blur(8px); background:#faf6f0; }
   #baseView .bl-detail-back{ display:inline-flex; align-items:center; gap:6px; font-weight:800;
@@ -355,12 +360,12 @@
   #baseView .bl-page-tab .path{ font-weight:500; font-size:.78rem; opacity:.75; margin-left:4px; }
   #baseView .bl-page-tab.selected{ background:var(--bl-navy); border-color:var(--bl-navy); color:#fff; }
   #baseView .bl-preview-wrap{ padding:0; }
-  #baseView iframe.bl-preview{ width:100%; height:calc(100svh - var(--header-h) - 49px);
+  #baseView iframe.bl-preview{ width:100%; height:calc(100svh - var(--header-offset) - 49px);
     min-height:520px; border:none; background:#fff; display:block; }
   @media (max-width:700px){
     #baseView .bl-flow{ grid-template-columns:1fr; }
     #baseView .bl-cards{ grid-template-columns:1fr; }
-    #baseView iframe.bl-preview{ height:calc(100svh - var(--header-h) - 49px); }
+    #baseView iframe.bl-preview{ height:calc(100svh - var(--header-offset) - 49px); }
     #baseView .bl-cards{ grid-template-columns:1fr; }
     #baseView .bl-detail-barno{ display:none; }
     #baseView .bl-adopt{ margin-left:auto; }
@@ -1141,6 +1146,36 @@ let pendingFrameRestore = {}; // frameId -> {x,y} 自動更新時に戻すスク
 let previewUpdatedTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
 let largePageTreeOpen = false; // 大きいプレビューのページ一覧アコーディオン（既定は閉）
+// 上部ヘッダーの自動開閉: 下へスクロールで上へ仕舞われ、一番上／上スクロールで戻る。
+// 大きいプレビュー中は本体がスクロールしないので、iframe内のスクロール通知で判定する。
+// プレビューの道具バーは仕舞わない。
+let headerAutoHideY = { window: 0, large: 0 };
+function setHeaderHidden(hidden){
+  document.body.classList.toggle("header-hidden", !!hidden);
+}
+function showHeader(){
+  setHeaderHidden(false);
+}
+function headerAutoHideOnScroll(source, y, hideAfter){
+  y = Math.max(0, Number(y) || 0);
+  if(y <= 8){ headerAutoHideY[source] = y; showHeader(); return; }
+  const delta = y - headerAutoHideY[source];
+  if(Math.abs(delta) < 12) return;
+  headerAutoHideY[source] = y;
+  if(delta > 0 && y > hideAfter) setHeaderHidden(true);
+  else if(delta < 0) showHeader();
+}
+let headerWindowScrollTick = false;
+window.addEventListener("scroll", () => {
+  if(headerWindowScrollTick) return;
+  headerWindowScrollTick = true;
+  requestAnimationFrame(() => {
+    headerWindowScrollTick = false;
+    if(!largePreviewOpen) headerAutoHideOnScroll("window", window.scrollY, 80);
+  });
+}, { passive: true });
+// キーボード操作でヘッダー内（ログアウト等）へ来たら必ず出す
+document.querySelector("header")?.addEventListener("focusin", showHeader);
 let lastFolderKeys = [];
 let billingRestricted = false;
 let archivedSites = [], archivedPages = [], parts = [], previewPartId = null, partPreviewShowsCode = false, previewArchivedPageId = null;
@@ -2562,6 +2597,8 @@ window.addEventListener("message", e => {
   if(e.data.type === "dx-taro-preview-scroll"){
     const id = fromLarge ? "largePreviewFrame" : fromSmall ? "previewFrame" : null;
     if(id) frameScroll[id] = { x: Number(e.data.x) || 0, y: Number(e.data.y) || 0 };
+    // 大きいプレビュー内を下へ行くと上部ヘッダーが仕舞われ、一番上／上スクロールで戻る
+    if(fromLarge && largePreviewOpen) headerAutoHideOnScroll("large", e.data.y, 120);
     return;
   }
   if(e.data.type === PREVIEW_NAV_MESSAGE){
@@ -2837,6 +2874,8 @@ function openLargePreview(){
   const p = currentPages.find(x => x.id === currentPreviewPageId);
   if(!p) return;
   largePreviewOpen = true;
+  showHeader(); // 開いたときは上部ヘッダーを出す
+  headerAutoHideY.large = 0;
   setLargePageTreeOpen(false);
   // 開くたびにサイト本来の色から始める。前回の試し色は表示にも共有状態にも残さない。
   resetTrialAppearance();
@@ -2854,6 +2893,8 @@ function closeLargePreview(){
   clearTimeout(previewStateTimer);
   void writePreviewState();
   largePreviewOpen = false;
+  showHeader();
+  headerAutoHideY.window = window.scrollY;
   setLargePageTreeOpen(false);
   $("largePreview").classList.add("hidden");
   document.body.style.overflow = "";
