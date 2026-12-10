@@ -47,27 +47,43 @@
   iframe.preview{ width:100%; height:520px; border:1px solid var(--line); border-radius:12px; background:#fff; display:block; }
   /* 大きいプレビュー（ヘッダー下の全画面） */
   .large-preview{ position:fixed; left:0; right:0; top:var(--header-h); bottom:0; z-index:40; background:var(--bg); display:flex; flex-direction:column; }
-  /* ヘッダーは2段: 上段=ページタブ（横スクロール）、下段=道具ボタン（右端固定）。
-     ページが増えても場所指定などの位置がずれないようにする。 */
-  .large-bar{ flex:none; display:flex; flex-direction:column; gap:8px; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); position:relative; z-index:30; }
-  .large-bar h2{ margin:0; }
-  .large-pages{ display:flex; align-items:center; gap:10px; min-width:0; position:relative; z-index:2; }
-  .large-pages h2{ flex:none; white-space:nowrap; }
+  /* ヘッダーは細い1行: 大きいプレビュー＋「ページ」ボタン＋現在ページ名、
+     道具ボタンは同じ列の一番右。ページ一覧は「ページ」ボタンでアコーディオン展開し、
+     閉じている間はプレビューの見える範囲を最大にする。 */
+  .large-bar{ flex:none; display:flex; flex-direction:column; background:#fff; border-bottom:1px solid var(--line); position:relative; z-index:30; }
+  .large-bar-row{ display:flex; align-items:center; gap:8px; padding:5px 12px; min-width:0; flex-wrap:nowrap; }
+  .large-bar h2{ margin:0; font-size:15px; flex:none; white-space:nowrap; }
+  #largePageToggle{ flex:none; white-space:nowrap; }
   #largePreviewTitle{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .large-spacer{ flex:1; min-width:0; }
   .preview-tabs{ flex:1; min-width:0; display:flex; align-items:center; gap:8px; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; padding-bottom:2px; scrollbar-width:thin; }
   .preview-tabs > button{ flex:none; white-space:nowrap; }
   /* ツリー選択のときはドロップダウンが切れないようスクロールさせない */
   .preview-tabs:has(.page-tree-wrap){ overflow:visible; }
   .preview-tabs .page-tree-wrap{ flex:none; }
-  .large-tools{ display:flex; align-items:center; justify-content:flex-end; gap:8px; position:relative; z-index:1; }
+  .large-tools{ flex:none; display:flex; align-items:center; justify-content:flex-end; gap:8px; }
   .large-tools button{ flex:none; white-space:nowrap; }
-  #pickHint{ margin-right:auto; min-width:0; }
+  #pickHint{ flex:0 1 auto; min-width:0; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* ページツリー（Firestoreのツリーのように分岐が線で見える） */
+  .large-page-tree{ border-top:1px solid var(--line); background:#fbfcfe; padding:8px 14px 10px; max-height:min(46vh,430px); overflow:auto; }
+  .lp-tree, .lp-tree ul{ list-style:none; margin:0; padding:0; }
+  .lp-tree{ max-width:760px; }
+  .lp-tree ul{ margin-left:13px; padding-left:15px; position:relative; }
+  .lp-tree ul::before{ content:""; position:absolute; left:0; top:0; bottom:16px; border-left:1.5px solid #c3cede; }
+  .lp-tree li{ position:relative; }
+  .lp-tree ul > li::before{ content:""; position:absolute; left:-15px; top:16px; width:15px; border-top:1.5px solid #c3cede; }
+  .lp-tree-row{ display:flex; align-items:center; gap:2px; min-height:32px; }
+  .lp-tree .tree-page{ flex:0 1 auto; }
+  @media (max-width:900px){ #pickHint{ display:none; } }
   @media (max-width:640px){
-    .large-tools{ flex-wrap:wrap; }
-    #pickHint{ flex:1 1 100%; margin-right:0; }
+    .large-bar-row{ gap:5px; padding:5px 8px; }
+    .large-bar h2{ display:none; }
+    #largePreviewTitle{ display:none; }
+    .large-tools{ gap:4px; }
+    .large-tools button, #largePageToggle{ padding:4px 6px; font-size:12px; }
   }
-  .preview-updated{ flex:none; white-space:nowrap; font-size:12px; font-weight:800; color:#0f766e; background:#e6f4f1; border-radius:99px; padding:3px 10px; opacity:0; transition:opacity .3s; pointer-events:none; }
-  .preview-updated.show{ opacity:1; }
+  .preview-updated{ display:none; flex:none; white-space:nowrap; font-size:12px; font-weight:800; color:#0f766e; background:#e6f4f1; border-radius:99px; padding:3px 10px; opacity:0; transition:opacity .3s; pointer-events:none; }
+  .preview-updated.show{ display:inline-block; opacity:1; }
   .preview-tabs-row{ display:flex; align-items:center; gap:10px; margin:10px 0; min-width:0; }
   .preview-tabs-row > .muted{ flex:none; white-space:nowrap; }
   .large-stage{ position:relative; flex:1; min-height:0; }
@@ -979,19 +995,21 @@
 <!-- 大きいプレビュー（ヘッダー下の全画面・下書き表示） -->
 <section id="largePreview" class="large-preview hidden" aria-label="大きいプレビュー">
   <div class="large-bar">
-    <div class="large-pages">
+    <div class="large-bar-row">
       <h2>大きいプレビュー</h2>
+      <button class="ghost small" id="largePageToggle" aria-expanded="false" aria-controls="largePageTree">ページ ▾</button>
       <span class="muted" id="largePreviewTitle"></span>
       <span class="preview-updated" id="largePreviewUpdated" aria-live="polite">更新しました</span>
-      <span id="largePreviewTabs" class="preview-tabs"></span>
-    </div>
-    <div class="large-tools">
+      <span class="large-spacer"></span>
       <span class="muted hidden" id="pickHint"></span>
-      <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
-      <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
-      <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
-      <button class="small" id="closeLargePreviewBtn">閉じる</button>
+      <div class="large-tools">
+        <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
+        <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
+        <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
+        <button class="small" id="closeLargePreviewBtn">閉じる</button>
+      </div>
     </div>
+    <div class="large-page-tree hidden" id="largePageTree" aria-label="ページ一覧"></div>
   </div>
   <div class="large-stage" id="largeStage">
     <iframe class="large-frame" id="largePreviewFrame" title="大きいプレビュー" sandbox="allow-scripts allow-modals"></iframe>
@@ -1122,6 +1140,7 @@ let frameScroll = { previewFrame: { x: 0, y: 0 }, largePreviewFrame: { x: 0, y: 
 let pendingFrameRestore = {}; // frameId -> {x,y} 自動更新時に戻すスクロール位置
 let previewUpdatedTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
+let largePageTreeOpen = false; // 大きいプレビューのページ一覧アコーディオン（既定は閉）
 let lastFolderKeys = [];
 let billingRestricted = false;
 let archivedSites = [], archivedPages = [], parts = [], previewPartId = null, partPreviewShowsCode = false, previewArchivedPageId = null;
@@ -2018,7 +2037,6 @@ function buildPageTree(){
 }
 function treeNodeHtml(node, depth){
   const hasChildren = node.children.size > 0;
-  if(hasChildren) lastFolderKeys.push(node.key);
   const expanded = !expandedTreePaths || expandedTreePaths.has(node.key);
   const label = node.page ? (node.page.title || node.segment) : node.segment;
   const pathLabel = node.page ? `<span class="tree-path">${escapeHtml(node.page.path || "/")}</span>` : "";
@@ -2035,11 +2053,55 @@ function treeNodeHtml(node, depth){
   }
   return html;
 }
+function collectFolderKeys(node){
+  for(const child of node.children.values()){
+    if(child.children.size) lastFolderKeys.push(child.key);
+    collectFolderKeys(child);
+  }
+}
+// 大きいプレビュー用: パス階層を分岐線つきツリーで出す（Firestoreのツリー風）
+function largeTreeNodeHtml(node){
+  const hasChildren = node.children.size > 0;
+  const expanded = !expandedTreePaths || expandedTreePaths.has(node.key);
+  const label = node.page ? (node.page.title || node.segment) : node.segment;
+  const pathLabel = `<span class="tree-path">${escapeHtml(node.page ? (node.page.path || "/") : node.key + "/")}</span>`;
+  let html = `<li><div class="lp-tree-row">`;
+  html += hasChildren
+    ? `<button class="tree-toggle" data-tree-toggle="${escapeHtml(node.key)}" aria-label="開閉" aria-expanded="${expanded}">${expanded ? "▾" : "▸"}</button>`
+    : `<span class="tree-spacer"></span>`;
+  html += node.page
+    ? `<button class="tree-page pv-btn${node.page.id === currentPreviewPageId ? " selected" : ""}" data-pv="${node.page.id}">${escapeHtml(label)}${pathLabel}</button>`
+    : `<span class="tree-folder">${escapeHtml(label)}${pathLabel}</span>`;
+  html += `</div>`;
+  if(hasChildren && expanded){
+    html += `<ul>${[...node.children.values()].map(largeTreeNodeHtml).join("")}</ul>`;
+  }
+  return html + `</li>`;
+}
+function setLargePageTreeOpen(open){
+  largePageTreeOpen = !!open;
+  $("largePageTree").classList.toggle("hidden", !largePageTreeOpen);
+  const btn = $("largePageToggle");
+  btn.setAttribute("aria-expanded", String(largePageTreeOpen));
+  btn.textContent = `ページ${currentPages.length ? `（${currentPages.length}）` : ""} ${largePageTreeOpen ? "▴" : "▾"}`;
+}
+function renderLargePageTree(root){
+  let rows = "";
+  if(root.page){
+    rows += `<li><div class="lp-tree-row"><span class="tree-spacer"></span><button class="tree-page pv-btn${root.page.id === currentPreviewPageId ? " selected" : ""}" data-pv="${root.page.id}">${escapeHtml(root.page.title || "トップ")}<span class="tree-path">/</span></button></div></li>`;
+  }
+  rows += [...root.children.values()].map(largeTreeNodeHtml).join("");
+  $("largePageTree").innerHTML = rows
+    ? `<ul class="lp-tree">${rows}</ul>`
+    : `<span class="muted">ページがありません</span>`;
+  setLargePageTreeOpen(largePageTreeOpen);
+}
 function renderPreviewSelectors(){
   let html;
+  const root = buildPageTree();
+  lastFolderKeys = [];
+  collectFolderKeys(root);
   if(usePageTree()){
-    lastFolderKeys = [];
-    const root = buildPageTree();
     let rows = "";
     if(root.page){
       rows += `<div class="tree-row"><span class="tree-spacer"></span><button class="tree-page pv-btn${root.page.id === currentPreviewPageId ? " selected" : ""}" data-pv="${root.page.id}">${escapeHtml(root.page.title || "トップ")}<span class="tree-path">/</span></button></div>`;
@@ -2051,10 +2113,11 @@ function renderPreviewSelectors(){
     html = currentPages.map(p => `<button class="small ghost pv-btn${p.id === currentPreviewPageId ? " selected" : ""}" data-pv="${p.id}">${escapeHtml(p.title || p.path || "/")}</button>`).join("");
   }
   $("previewTabs").innerHTML = html;
-  $("largePreviewTabs").innerHTML = html;
+  renderLargePageTree(root);
   document.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => {
     setPreview(b.dataset.pv);
     document.querySelectorAll(".page-tree-menu").forEach(d => d.removeAttribute("open"));
+    if(b.closest("#largePageTree")) setLargePageTreeOpen(false);
   });
   document.querySelectorAll("[data-tree-toggle]").forEach(b => b.onclick = e => {
     e.preventDefault();
@@ -2774,6 +2837,7 @@ function openLargePreview(){
   const p = currentPages.find(x => x.id === currentPreviewPageId);
   if(!p) return;
   largePreviewOpen = true;
+  setLargePageTreeOpen(false);
   // 開くたびにサイト本来の色から始める。前回の試し色は表示にも共有状態にも残さない。
   resetTrialAppearance();
   $("largePreview").classList.remove("hidden");
@@ -2790,6 +2854,7 @@ function closeLargePreview(){
   clearTimeout(previewStateTimer);
   void writePreviewState();
   largePreviewOpen = false;
+  setLargePageTreeOpen(false);
   $("largePreview").classList.add("hidden");
   document.body.style.overflow = "";
   setPickMode(false);
@@ -2799,9 +2864,11 @@ function closeLargePreview(){
   $("colorModeBtn").setAttribute("aria-pressed", "false");
 }
 $("openLargePreviewBtn").onclick = openLargePreview;
+$("largePageToggle").onclick = () => setLargePageTreeOpen(!largePageTreeOpen);
 $("closeLargePreviewBtn").onclick = closeLargePreview;
 document.addEventListener("keydown", e => {
   if(e.key === "Escape" && libraryPopupOpen()) closeLibraryPopup();
+  else if(e.key === "Escape" && largePreviewOpen && largePageTreeOpen) setLargePageTreeOpen(false);
   else if(e.key === "Escape" && largePreviewOpen) closeLargePreview();
 });
 
