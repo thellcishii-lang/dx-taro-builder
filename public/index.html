@@ -3651,7 +3651,9 @@ async function openLibrary(kind){
   frame.srcdoc = "";
   frame.setAttribute("sandbox", "allow-scripts allow-modals");
   const [title, subtitle] = LIBRARY_TITLES[kind];
+  // 部品カタログは題字を出さない（細い説明文だけ残す）
   $("libraryTitle").textContent = title;
+  $("libraryTitle").classList.toggle("hidden", kind === "parts");
   $("librarySubtitle").textContent = subtitle;
   setLibraryHeadOpen(false);
   $("libraryBackBtn").classList.add("hidden");
