@@ -146,20 +146,16 @@
   .library-part-caption{ width:min(920px,100%); margin:14px auto 0; }
   .library-part-caption .no{ color:var(--orange); font-weight:900; letter-spacing:.08em; }
   .library-part-caption .pname{ font-size:20px; font-weight:900; }
-  .library-note{ flex:none; padding:10px 16px; border-top:1px solid var(--line); background:#fff7ef; font-size:14px; display:none; align-items:center; gap:10px; flex-wrap:wrap; }
-  .library-note.show{ display:flex; }
   /* 狭くしても中身が見えるように: ポップアップ幅でレイアウトを切り替える */
   .library-popup{ container-type:inline-size; }
   .library-body,.library-detail,.library-stage,.library-list{ min-width:0; }
   .library-detail-bar{ max-height:38%; overflow:auto; }
-  .library-note{ max-height:30%; overflow:auto; }
   .library-grid{ grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr)); }
   @container (max-width:560px){
     .library-list{ padding:10px; }
     .library-detail-bar{ padding:6px 8px; gap:6px; }
     .library-detail-bar .muted{ display:none; }
     .library-detail-bar button{ padding:3px 8px; font-size:12px; }
-    .library-note{ padding:6px 10px; font-size:12px; }
     .library-head button{ padding:3px 7px; font-size:11px; }
     #closeLibraryBtn{ max-width:38%; overflow:hidden; text-overflow:ellipsis; }
     .library-part-stage{ padding:12px; }
@@ -1062,7 +1058,6 @@
           </div>
         </div>
       </div>
-      <div class="library-note" id="libraryNote"></div>
       <div class="library-resize" data-resize="n"></div>
       <div class="library-resize" data-resize="s"></div>
       <div class="library-resize" data-resize="e"></div>
@@ -2520,7 +2515,6 @@ window.addEventListener("message", e => {
     reference = { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
       pageTitle: null, pagePath: null, variant: null };
     renderLibraryDetailBar();
-    updateLibraryNote();
     schedulePreviewStateWrite();
     return;
   }
@@ -2560,7 +2554,6 @@ window.addEventListener("message", e => {
       if(refElements.length || e.data.cleared) refRange = null;
       if(e.data.cleared) $("libraryRangeRect").style.display = "none";
       updateLibrarySelectionChip();
-      updateLibraryNote();
     }else{
       if(libraryPopupOpen()) return; // ポップアップ中は編集プレビュー側の道具を止める
       elementSelection = Array.isArray(e.data.elements) ? e.data.elements : [];
@@ -2837,7 +2830,6 @@ function clearSelectionState(){
     $("libraryRangeRect").style.display = "none";
     $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
     updateLibrarySelectionChip();
-    updateLibraryNote();
   }else{
     elementSelection = [];
     rangeSelection = null;
@@ -2908,7 +2900,6 @@ function attachRangeDrag(layerId, rectId, isPopup){
       $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection", keepRange: true }, "*");
       if(colorMode === "part") refRangeTrialColor = currentColor;
       updateLibrarySelectionChip();
-      updateLibraryNote();
       sendLibraryAppearance();
     }else{
       rangeSelection = sel;
@@ -2962,7 +2953,6 @@ function applyPickedColor(){
       refRangeTrialColor = currentColor;
     }
     sendLibraryAppearance();
-    updateLibraryNote();
   }else{
     if(colorMode === "whole"){
       themeColor = currentColor;
@@ -3038,7 +3028,6 @@ $("resetTrialBtn").onclick = () => {
     refRangeTrialColor = null;
     refThemeColor = null;
     sendLibraryAppearance();
-    updateLibraryNote();
     schedulePreviewStateWrite();
   }else{
     void clearTrialAppearance();
@@ -3418,27 +3407,6 @@ function resetReferenceSelection(){
   updateLibrarySelectionChip();
 }
 
-function updateLibraryNote(){
-  const note = $("libraryNote");
-  if(!reference){
-    note.classList.remove("show");
-    note.innerHTML = "";
-    return;
-  }
-  note.classList.add("show");
-  note.innerHTML =
-    `<span>サイトを表示して、場所指定・自由範囲で「ここ」を指せます。AIに「ここのこの感じ」と言えば伝わります。</span>` +
-    `<button type="button" class="small ghost" id="clearReferenceBtn">参照を解除</button>`;
-  $("clearReferenceBtn").onclick = () => {
-    if(reference && reference.source === "part") selectedPart = null;
-    reference = null;
-    resetReferenceSelection();
-    sendLibraryAppearance();
-    updateLibraryNote();
-    schedulePreviewStateWrite();
-  };
-}
-
 let partsPreviewObserver = null; // 部品一覧プレビュー動画の再生制御
 
 // 書庫ポップアップは窓として自由に移動・リサイズできる。
@@ -3583,7 +3551,6 @@ async function openLibrary(kind){
     b.classList.toggle("selected", b.dataset.openLibrary === kind));
   sendPickMode();
   updateRangeLayers();
-  updateLibraryNote();
   $("libraryList").innerHTML = `<p class="muted">読み込み中…</p>`;
   try{
     if(kind === "base") renderLibraryBaseList(await fetchBasesIndex());
@@ -3634,7 +3601,6 @@ function showLibraryDetail(detail, ref){
   loadLibraryDetailPage();
   sendPickMode();
   updateRangeLayers();
-  updateLibraryNote();
   schedulePreviewStateWrite();
 }
 
@@ -3660,7 +3626,6 @@ function renderLibraryDetailBar(){
     resetReferenceSelection();
     renderLibraryDetailBar();
     loadLibraryDetailPage();
-    updateLibraryNote();
     schedulePreviewStateWrite();
   });
   const scrubBtn = $("libraryScrubToggleBtn");
@@ -3671,7 +3636,6 @@ function renderLibraryDetailBar(){
     resetReferenceSelection();
     renderLibraryDetailBar();
     loadLibraryDetailPage();
-    updateLibraryNote();
     schedulePreviewStateWrite();
   };
 }
@@ -3808,7 +3772,6 @@ function openLibraryPartsSite(){
   loadLibraryDetailPage();
   sendPickMode();
   updateRangeLayers();
-  updateLibraryNote();
   schedulePreviewStateWrite();
 }
 
@@ -3886,7 +3849,6 @@ $("libraryPartStage").addEventListener("click", e => {
   refRange = null;
   $("libraryRangeRect").style.display = "none";
   updateLibrarySelectionChip();
-  updateLibraryNote();
   updateColorUI();
   schedulePreviewStateWrite();
 });

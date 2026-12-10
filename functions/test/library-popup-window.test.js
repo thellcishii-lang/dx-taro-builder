@@ -89,3 +89,17 @@ test("ドラッグ中はiframeにポインタを奪われない", () => {
   assert.ok(index.includes("window.addEventListener(\"pointerup\", endLibraryWindowDrag)"));
   assert.ok(index.includes("window.addEventListener(\"pointercancel\", endLibraryWindowDrag)"));
 });
+
+test("下部の参照バーと解除ボタンは無く、戻るのは上部ボタンだけ", () => {
+  assert.ok(!index.includes('id="libraryNote"'));
+  assert.ok(!index.includes("library-note"));
+  assert.ok(!index.includes("clearReferenceBtn"));
+  assert.ok(!index.includes("参照を解除"));
+  assert.ok(!index.includes("updateLibraryNote"));
+  // 戻る導線は上部ヘッダーのボタン
+  assert.ok(index.includes('id="closeLibraryBtn">編集プレビューに戻る</button>'));
+  assert.ok(index.includes('$("closeLibraryBtn").onclick = closeLibraryPopup;'));
+  // AI用の内部参照状態は残る
+  assert.ok(index.includes("let reference = null;"));
+  assert.ok(index.includes("reference = ref;"));
+});
