@@ -59,6 +59,8 @@
     .large-tools{ flex-wrap:wrap; }
     #pickHint{ flex:1 1 100%; margin-right:0; }
   }
+  .preview-updated{ flex:none; white-space:nowrap; font-size:12px; font-weight:800; color:#0f766e; background:#e6f4f1; border-radius:99px; padding:3px 10px; opacity:0; transition:opacity .3s; pointer-events:none; }
+  .preview-updated.show{ opacity:1; }
   .preview-tabs-row{ display:flex; align-items:center; gap:10px; margin:10px 0; min-width:0; }
   .preview-tabs-row > .muted{ flex:none; white-space:nowrap; }
   .large-stage{ position:relative; flex:1; min-height:0; }
@@ -617,6 +619,7 @@
     <div class="card">
       <div class="row">
         <h2 class="grow" style="margin:0">プレビュー</h2>
+        <span class="preview-updated" id="previewUpdated" aria-live="polite">更新しました</span>
         <button class="orange" id="openLargePreviewBtn">大きいプレビューを見る</button>
       </div>
       <div class="preview-tabs-row">
@@ -914,6 +917,7 @@
     <div class="large-pages">
       <h2>大きいプレビュー</h2>
       <span class="muted" id="largePreviewTitle"></span>
+      <span class="preview-updated" id="largePreviewUpdated" aria-live="polite">更新しました</span>
       <span id="largePreviewTabs" class="preview-tabs"></span>
     </div>
     <div class="large-tools">
@@ -1002,7 +1006,7 @@
 <script type="module">
 import { initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
-import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 
 const MAX_SITES = 5, MAX_PAGES = 200;
@@ -1033,6 +1037,11 @@ let libraryDetail = null; // 開いている参照の中身 {pages, pageIndex, v
 let refElements = [], refRange = null;
 let refTrialColors = {}, refRangeTrialColor = null, refThemeColor = null;
 let previewStateTimer = null;
+// AIがページを変えたらプレビューへ自動反映する（pages購読）
+let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
+let frameScroll = { previewFrame: { x: 0, y: 0 }, largePreviewFrame: { x: 0, y: 0 } };
+let pendingFrameRestore = {}; // frameId -> {x,y} 自動更新時に戻すスクロール位置
+let previewUpdatedTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
 let lastFolderKeys = [];
 let billingRestricted = false;
@@ -1055,7 +1064,7 @@ onAuthStateChanged(auth, async u => {
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
   if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
-  else { if(largePreviewOpen) closeLargePreview(); archivedSites = []; archivedPages = []; parts = []; archiveFolders = []; previewPartId = null; previewArchivedPageId = null; show("authView"); }
+  else { stopPagesListener(); if(largePreviewOpen) closeLargePreview(); archivedSites = []; archivedPages = []; parts = []; archiveFolders = []; previewPartId = null; previewArchivedPageId = null; show("authView"); }
 });
 
 // 契約状態の表示とゲート。
@@ -1694,7 +1703,9 @@ async function openSite(siteId){
   trialColors = {};
   rangeTrialColor = null;
   themeColor = null;
+  stopPagesListener();
   await loadPages();
+  startPagesListener();
   clearTimeout(previewStateTimer);
   void writePreviewState();
   $("publishBtn").disabled = billingRestricted;
@@ -1704,11 +1715,9 @@ async function openSite(siteId){
   updatePublicUrl();
   show("siteView");
 }
-$("backBtn").onclick = async () => { await loadSites(); show("sitesView"); };
+$("backBtn").onclick = async () => { stopPagesListener(); await loadSites(); show("sitesView"); };
 
-async function loadPages(){
-  const snap = await getDocs(query(collection(db, "sites", currentSite.id, "pages"), orderBy("createdAt", "asc")));
-  currentPages = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+function renderPageList(){
   $("sitePageCount").textContent = currentPages.length;
   $("pageList").innerHTML = currentPages.length ? currentPages.map(p => `
     <div class="page-item">
@@ -1718,6 +1727,12 @@ async function loadPages(){
     </div>`).join("") : `<p class="muted">ページがまだありません。</p>`;
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editPage(b.dataset.edit));
   document.querySelectorAll("[data-archive-page]").forEach(b => b.onclick = () => archivePage(b.dataset.archivePage));
+}
+
+async function loadPages(){
+  const snap = await getDocs(query(collection(db, "sites", currentSite.id, "pages"), orderBy("createdAt", "asc")));
+  currentPages = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  renderPageList();
   expandedTreePaths = null;
   renderPreviewSelectors();
   $("openLargePreviewBtn").disabled = !currentPages.length;
@@ -1728,6 +1743,80 @@ async function loadPages(){
     $("largePreviewFrame").srcdoc = "";
   }
   await loadVersions();
+}
+
+
+// ---- AIの変更をプレビューへ自動反映 ----
+// サイトを開いている間だけ pages を購読する。連携中のAI（API経由）が
+// ページを書き換えたら、更新ボタンを押さなくてもプレビューに出る。
+// 自分の保存（hasPendingWrites）は loadPages 側で反映済みなので除き、
+// 内容が今と同じスナップショットでは何もしない（再読み込みループ防止）。
+function pagesSignature(pages){
+  return JSON.stringify(pages.map(p => [p.id, p.title || "", p.path || "", p.html || ""]));
+}
+function showPreviewUpdated(){
+  for(const id of ["previewUpdated", "largePreviewUpdated"]) $(id).classList.add("show");
+  clearTimeout(previewUpdatedTimer);
+  previewUpdatedTimer = setTimeout(() => {
+    for(const id of ["previewUpdated", "largePreviewUpdated"]) $(id).classList.remove("show");
+  }, 2600);
+}
+function applyRemotePages(newPages){
+  if(!currentSite) return;
+  if(pagesSignature(newPages) === pagesSignature(currentPages)) return;
+  const prev = currentPages.find(p => p.id === currentPreviewPageId);
+  currentPages = newPages;
+  renderPageList();
+  const openMenus = [...document.querySelectorAll(".page-tree-menu")].map(d => d.hasAttribute("open"));
+  renderPreviewSelectors();
+  document.querySelectorAll(".page-tree-menu").forEach((d, i) => { if(openMenus[i]) d.setAttribute("open", ""); });
+  $("openLargePreviewBtn").disabled = !currentPages.length;
+  const cur = currentPages.find(p => p.id === currentPreviewPageId);
+  if(!currentPages.length){
+    currentPreviewPageId = null;
+    $("previewFrame").srcdoc = "";
+    $("largePreviewFrame").srcdoc = "";
+  }else if(cur){
+    $("largePreviewTitle").textContent = (cur.title || cur.path || "/") + "（下書き）";
+    document.querySelectorAll("[data-tree-current]").forEach(el => { el.textContent = cur.title || cur.path || "/"; });
+    if(prev && (prev.html || "") !== (cur.html || "")){
+      // 表示中ページが変わったときだけ読み込み直す。
+      // スクロール位置・場所指定・試しの色は保つ（色はload時に付け直す）。
+      loadFrame($("previewFrame"), cur, { preserveScroll: true });
+      if(largePreviewOpen) loadFrame($("largePreviewFrame"), cur, { preserveScroll: true });
+    }
+  }else{
+    // 表示中ページが消えた／初めてページが出来た場合は先頭ページへ
+    setPreview(currentPages[0].id);
+  }
+  showPreviewUpdated();
+}
+function startPagesListener(){
+  stopPagesListener();
+  if(!currentSite) return;
+  const siteId = currentSite.id;
+  pagesUnsub = onSnapshot(
+    query(collection(db, "sites", siteId, "pages"), orderBy("createdAt", "asc")),
+    snap => {
+      if(!currentSite || currentSite.id !== siteId) return;
+      const changes = snap.docChanges();
+      if(changes.length && changes.every(c => c.doc.metadata.hasPendingWrites)) return;
+      // AIが複数ページを続けて書く場合に備え、少し待ってまとめて反映する
+      pendingRemotePages = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      clearTimeout(pagesApplyTimer);
+      pagesApplyTimer = setTimeout(() => {
+        const pages = pendingRemotePages;
+        pendingRemotePages = null;
+        if(pages && currentSite && currentSite.id === siteId) applyRemotePages(pages);
+      }, 400);
+    },
+    err => console.error("pages listener failed", err)
+  );
+}
+function stopPagesListener(){
+  if(pagesUnsub){ pagesUnsub(); pagesUnsub = null; }
+  clearTimeout(pagesApplyTimer);
+  pendingRemotePages = null;
 }
 
 // ページ選択: 少なければタブ、多い（8ページ超）か階層があればツリー表示
@@ -2036,6 +2125,18 @@ function previewHtml(html){
       var d = e.data || {};
       if(d.type === "dx-taro-preview-pick-mode") pickMode = !!d.enabled;
       if(d.type === "dx-taro-preview-clear-selection"){ clearPicked(); sendPicked(!d.keepRange); }
+      if(d.type === "dx-taro-preview-restore-scroll"){
+        window.scrollTo(Number(d.x) || 0, Number(d.y) || 0);
+      }
+      if(d.type === "dx-taro-preview-restore-selection"){
+        // 自動更新で読み込み直した後、指定場所の枠だけ付け直す（親の選択状態はそのまま）
+        clearPicked();
+        (d.paths || []).forEach(function(path){
+          var el = null;
+          try{ el = document.querySelector(path); }catch(_){}
+          if(el && picked.indexOf(el) < 0){ picked.push(el); highlight(el, true); }
+        });
+      }
       if(d.type === "dx-taro-preview-appearance"){
         applyTrials([]); // 試し色をいったん戻してからテーマを計算する
         applyTheme(d.themeColor || null);
@@ -2079,6 +2180,16 @@ function previewHtml(html){
       if(href.charAt(0) === "#") return;
       e.preventDefault(); e.stopPropagation(); send(href);
     }
+    // 自動更新で読み込み直しても位置が戻せるよう、スクロール位置を親へ知らせる
+    var scrollTick = false;
+    window.addEventListener("scroll", function(){
+      if(scrollTick) return;
+      scrollTick = true;
+      requestAnimationFrame(function(){
+        scrollTick = false;
+        window.parent.postMessage({ type: "dx-taro-preview-scroll", x: window.scrollX, y: window.scrollY }, "*");
+      });
+    }, { passive: true });
     document.addEventListener("click", onClick, true);
     document.addEventListener("auxclick", onClick, true);
     document.addEventListener("selectstart", function(e){ if(pickMode) e.preventDefault(); }, true);
@@ -2154,6 +2265,11 @@ window.addEventListener("message", e => {
   const fromLibrary = e.source === $("libraryFrame").contentWindow;
   if(!fromSmall && !fromLarge && !fromLibrary) return;
   if(!e.data) return;
+  if(e.data.type === "dx-taro-preview-scroll"){
+    const id = fromLarge ? "largePreviewFrame" : fromSmall ? "previewFrame" : null;
+    if(id) frameScroll[id] = { x: Number(e.data.x) || 0, y: Number(e.data.y) || 0 };
+    return;
+  }
   if(e.data.type === PREVIEW_NAV_MESSAGE){
     if(fromLibrary) navigateLibrary(e.data.href);
     else if(!libraryPopupOpen()) navigatePreview(e.data.href);
@@ -2178,8 +2294,14 @@ window.addEventListener("message", e => {
   }
 });
 
-function loadFrame(frame, page){
+function loadFrame(frame, page, opts = {}){
   previewLoadExpected[frame.id] = true;
+  if(opts.preserveScroll){
+    pendingFrameRestore[frame.id] = { ...frameScroll[frame.id], restoreSelection: true };
+  }else{
+    delete pendingFrameRestore[frame.id];
+    frameScroll[frame.id] = { x: 0, y: 0 };
+  }
   frame.srcdoc = previewHtml(page.html || "");
 }
 
@@ -2189,7 +2311,19 @@ function loadFrame(frame, page){
     if(previewLoadExpected[id]){
       previewLoadExpected[id] = false;
       if(id === "largePreviewFrame" && pickMode) sendPickMode();
-      sendAppearance();
+      sendAppearance(); // 試しの色・テーマ色は自動更新後も付け直す
+      const restore = pendingFrameRestore[id];
+      if(restore){
+        delete pendingFrameRestore[id];
+        const win = $(id).contentWindow;
+        if(restore.restoreSelection && elementSelection.length){
+          win?.postMessage({ type: "dx-taro-preview-restore-selection",
+            paths: elementSelection.map(el => el.path).filter(Boolean) }, "*");
+        }
+        win?.postMessage({ type: "dx-taro-preview-restore-scroll", x: restore.x, y: restore.y }, "*");
+        // 画像などの読み込みで高さが変わる場合に備え、少し後にもう一度戻す
+        setTimeout(() => win?.postMessage({ type: "dx-taro-preview-restore-scroll", x: restore.x, y: restore.y }, "*"), 350);
+      }
       return;
     }
     if(!currentPreviewPageId) return;
@@ -2723,6 +2857,7 @@ $("deleteSiteBtn").onclick = async () => {
   if(!confirm(`サイト「${currentSite.name}」を削除しますか？\nページと公開履歴もすべて消えます。元に戻せません。`)) return;
   if(!confirm("本当に削除しますか？")) return;
   try{
+    stopPagesListener();
     await deleteSiteTree("sites", currentSite.id);
     currentSite = null;
     await loadSites();
