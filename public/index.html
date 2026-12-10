@@ -1012,6 +1012,7 @@
         <button class="small ghost hidden" id="libraryBackBtn">← 一覧へ</button>
         <h2 id="libraryTitle">Base書庫</h2>
         <span class="muted" id="librarySubtitle"></span>
+        <span class="muted" id="libraryLinkNote" aria-live="polite"></span>
         <span class="library-window-hint">ヘッダーをドラッグで移動・端をつまんで大きさ変更</span>
         <div style="flex:1"></div>
         <button class="small orange" id="closeLibraryBtn">編集プレビューに戻る</button>
@@ -2047,7 +2048,8 @@ function renderPreviewSelectors(){
 
 // プレビューは常に編集中の下書き（sites/{id}/pages）を表示する。
 // 公開版（versions のスナップショット / /s/{siteId}/）は決して読み込まない。
-// ページ内のリンク・フォーム遷移は横取りし、下書きページ間だけを移動させる。
+// ページ内のリンク・フォーム遷移は横取りし、一切移動させない（内部リンクでも
+// ページを切り替えない。ページ切り替えはコンソールのタブだけ）。
 const PREVIEW_NAV_MESSAGE = "dx-taro-preview-nav";
 
 function normalizePreviewPath(path){
@@ -2336,9 +2338,16 @@ function previewHtml(html){
       }
       if(!a) return;
       if(href.charAt(0) === "#" && href.charAt(1) !== "/"){
-        // ページ内アンカーだけはスクロールを許す。ただしページ側JSの
-        // 画面切り替えハンドラは止める（プレビューでページを切り替えない）
-        e.stopPropagation();
+        // ページ内アンカーはスクロールだけ。srcdocでは既定動作が親URLへの
+        // 遷移になるため必ず止め、対象要素へ自分でスクロールする。
+        // ページ側JSの画面切り替えハンドラも止める。
+        e.preventDefault(); e.stopPropagation();
+        var id = href.slice(1);
+        var target = null;
+        try{ target = document.getElementById(decodeURIComponent(id)); }catch(_){}
+        if(!target && id) target = document.querySelector('[name="' + id.replace(/"/g, "") + '"]');
+        if(target) target.scrollIntoView();
+        else if(!id) window.scrollTo(0, 0);
         return;
       }
       e.preventDefault(); e.stopPropagation();
@@ -2396,7 +2405,7 @@ function previewHtml(html){
     ? `<style>.bnav,.esx-nav,header.bankin-site,header.curry-site,header.estate-site,header.ramen-site,header.roadside-site,header.soba-site,header.sushi-site-head,header.yaoya-site,.usedcar-topbar,#view-bicycle .bicycle-root header,#view-tuning .tuning-root header{top:0!important}#view-estate .estate-root .estate-sticky-cta{top:72px!important}</style>`
     : "";
   const previewGuard = baseHeaderFix + guard;
-  // ボタン等の location 遷移も本番へ飛ばさず、下書きページ間ナビゲーションに変換する
+  // ボタン等の location 遷移も本番へ飛ばさず、知らせるだけにする
   out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location\.(?:assign|replace)\s*\(/g, "__dxPreviewNav(");
   out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location\.reload\s*\([^)]*\)/g, "void 0");
   out = out.replace(/\b(?:window\.|document\.|self\.|top\.|parent\.)?location(?:\.href|\.pathname)?\s*=\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g, "__dxPreviewNav($1$2$1)");
@@ -2438,57 +2447,21 @@ guardAuxPreviewLoad("partPreviewFrame",
   () => !!previewPartId,
   () => previewPart(previewPartId));
 
-// Base詳細プレビュー内のリンクは、Baseのページ間だけを移動する。外部は開かない。
-function navigateBasePreview(href){
-  if(!selectedBase || !href) return;
-  let path = href.startsWith("#/") ? href.slice(1) : href;
-  try{ path = new URL(path, "https://dx-taro.web.app/").pathname; }catch{ return; }
-  const target = selectedBase.pages.findIndex(pg => normalizePreviewPath(pg.path || "/") === normalizePreviewPath(path));
-  if(target < 0 || target === selectedBasePage) return;
-  selectedBasePage = target;
-  if(baseScrubOn) baseScrubOn = false;
-  renderBasePageTabs();
-}
-
 function showPreviewLinkNote(href){
+  const lib = $("libraryLinkNote");
+  if(lib) lib.textContent = "プレビューではリンク先を開きません";
   for(const id of ["previewUpdated", "largePreviewUpdated"]){
     $(id).textContent = "プレビューではリンク先を開きません: " + href;
     $(id).classList.add("show");
   }
   clearTimeout(previewUpdatedTimer);
   previewUpdatedTimer = setTimeout(() => {
+    if(lib) lib.textContent = "";
     for(const id of ["previewUpdated", "largePreviewUpdated"]){
       $(id).classList.remove("show");
       $(id).textContent = "更新しました";
     }
   }, 3200);
-}
-
-function navigatePreview(href){
-  if(!currentSite || !href) return;
-  if(href.startsWith("#/")) href = href.slice(1);
-  else if(href.startsWith("#")) return;
-  const current = currentPages.find(p => p.id === currentPreviewPageId);
-  const currentPath = normalizePreviewPath(current?.path || "/");
-  const basePath = currentPath === "/" ? "/" : currentPath + "/";
-  let url;
-  try{ url = new URL(href, `https://dx-taro.web.app/s/${currentSite.id}${basePath}`); }
-  catch{ return; }
-  if(url.protocol !== "http:" && url.protocol !== "https:"){
-    if(url.protocol === "mailto:" || url.protocol === "tel:") showPreviewLinkNote(href);
-    return;
-  }
-  let path = url.pathname;
-  const publicPrefix = `/s/${currentSite.id}`;
-  if(path === publicPrefix) path = "/";
-  else if(path.startsWith(publicPrefix + "/")) path = path.slice(publicPrefix.length);
-  else if(url.origin !== "https://dx-taro.web.app" && url.origin !== location.origin){
-    showPreviewLinkNote(url.href);
-    return;
-  }
-  const targetPath = normalizePreviewPath(path);
-  const target = currentPages.find(p => normalizePreviewPath(p.path || "/") === targetPath);
-  if(target) setPreview(target.id);
 }
 
 window.addEventListener("message", e => {
@@ -2506,10 +2479,8 @@ window.addEventListener("message", e => {
     return;
   }
   if(e.data.type === PREVIEW_NAV_MESSAGE){
-    if(fromLibrary) navigateLibrary(e.data.href);
-    else if(fromBase) navigateBasePreview(e.data.href);
-    else if(fromAux) { /* 保管ページ・パーツのプレビューではリンク先を開かない */ }
-    else if(!libraryPopupOpen()) navigatePreview(e.data.href);
+    // 内部リンクでもページを切り替えない。知らせるだけ。
+    showPreviewLinkNote(e.data.href || "");
   }
   if(e.data.type === "dx-taro-part-selected" && fromLibrary){
     // 部品カタログはサイト（dx-taro.com/parts/）をそのまま埋め込む。
@@ -2527,32 +2498,30 @@ window.addEventListener("message", e => {
   }
   if(e.data.type === "dx-taro-base-nav" && (fromLibrary || fromBase)){
     if(e.origin !== "https://dx-taro.com") return;
+    // 埋め込み側のリンクでもページを切り替えない。旧ブリッジ（キャッシュ）が
+    // ハッシュ遷移してしまった場合だけ、タブで選んでいるページへ戻す。
+    showPreviewLinkNote(e.data.href || "");
     const nav = parseBaseNavHref(e.data.href);
-    if(fromBase){
-      if(!selectedBase) return;
-      if(!nav || nav.baseId !== selectedBase.id){ renderBasePageTabs(); return; }
-      const idx = selectedBase.pages.findIndex(pg =>
-        (String(pg.path || "/").replace(/^\/+|\/+$/g, "") || "top") === nav.key);
-      if(idx >= 0) selectedBasePage = idx;
-      baseScrubOn = nav.scrub && !!selectedBase.scrubHtml;
-      if(baseScrubOn) selectedBasePage = 0;
-      $("baseScrubToggleBtn").textContent = baseScrubOn ? "通常版で見る" : "動画スクラブ版で見る";
-      renderBasePageTabs();
-      return;
+    if(fromBase && selectedBase){
+      const pg = selectedBase.pages[selectedBasePage];
+      const scrub = baseScrubOn && selectedBasePage === 0 && !!selectedBase.scrubHtml;
+      const expectedKey = scrub ? "top" : (String(pg?.path || "/").replace(/^\/+|\/+$/g, "") || "top");
+      if(!nav || nav.baseId !== selectedBase.id || nav.scrub !== scrub || nav.key !== expectedKey){
+        const frame = $("basePreviewFrame");
+        if(frame.getAttribute("src")){ auxPreviewLoadExpected.basePreviewFrame = true; frame.src = frame.getAttribute("src"); }
+        else renderBasePageTabs();
+      }
+    }else if(fromLibrary && libraryDetail && libraryDetail.baseSite){
+      const d = libraryDetail;
+      const pg = d.pages[d.pageIndex];
+      const scrub = d.variant === "scrub" && d.pageIndex === 0;
+      const expectedKey = scrub ? "top" : (String(pg?.path || "/").replace(/^\/+|\/+$/g, "") || "top");
+      if(!nav || nav.baseId !== d.baseId || nav.scrub !== scrub || nav.key !== expectedKey){
+        const frame = $("libraryFrame");
+        if(frame.getAttribute("src")){ auxPreviewLoadExpected.libraryFrame = true; frame.src = frame.getAttribute("src"); }
+        else loadLibraryDetailPage();
+      }
     }
-    const d = libraryDetail;
-    if(!d || !d.baseSite) return;
-    if(!nav || nav.baseId !== d.baseId){ loadLibraryDetailPage(); return; }
-    const idx = d.pages.findIndex(pg =>
-      (String(pg.path || "/").replace(/^\/+|\/+$/g, "") || "top") === nav.key);
-    if(idx >= 0) d.pageIndex = idx;
-    d.variant = nav.scrub && d.scrubHtml ? "scrub" : "normal";
-    if(d.variant === "scrub") d.pageIndex = 0;
-    syncReferencePage();
-    renderLibraryDetailBar();
-    loadLibraryDetailPage();
-    updateLibraryNote();
-    schedulePreviewStateWrite();
     return;
   }
   if(e.data.type === "dx-taro-preview-elements"){
@@ -3727,26 +3696,6 @@ $("libraryFrame").addEventListener("load", () => {
   sendPickMode();
   sendLibraryAppearance();
 });
-
-// ポップアップ内のリンクは、参照中のサイトのページ間だけを移動する
-function navigateLibrary(href){
-  const d = libraryDetail;
-  if(!d || !d.pages || !href) return;
-  if(href.startsWith("#/")) href = href.slice(1);
-  else if(href.startsWith("#")) return;
-  let path = href;
-  try{ path = new URL(href, "https://dx-taro.web.app/").pathname; }catch{ return; }
-  const target = d.pages.findIndex(pg => normalizePreviewPath(pg.path || "/") === normalizePreviewPath(path));
-  if(target < 0 || target === d.pageIndex) return;
-  d.pageIndex = target;
-  if(d.variant === "scrub") d.variant = "normal";
-  syncReferencePage();
-  resetReferenceSelection();
-  renderLibraryDetailBar();
-  loadLibraryDetailPage();
-  updateLibraryNote();
-  schedulePreviewStateWrite();
-}
 
 // Base書庫
 function renderLibraryBaseList(bases){

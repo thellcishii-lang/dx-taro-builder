@@ -1,5 +1,5 @@
 // プレビューのリンク遷移ガードの静的テスト。
-// プレビューではリンク先（本番・外部）へ飛ばず、内部ページ間だけを移動する。
+// プレビューではリンク先（本番・外部）へ飛ばず、内部リンクでもページを切り替えない。
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
@@ -42,12 +42,15 @@ test("ガードは通常リンク・SVG・formaction・ハッシュ経路を横�
   assert.ok(index.includes("out = out.replace(/<base\\b[^>]*>/gi, \"\");"));
 });
 
-test("親側は内部ページだけ切り替え、外部リンクは開かず知らせる", () => {
-  assert.ok(index.includes("function navigatePreview(href){"));
-  assert.ok(index.includes("showPreviewLinkNote(url.href);"));
-  assert.ok(index.includes("function navigateBasePreview(href){"));
-  assert.ok(index.includes("else if(fromBase) navigateBasePreview(e.data.href);"));
-  assert.ok(index.includes("else if(fromAux)"));
+test("親側は内部リンクでも切り替えず、知らせるだけ", () => {
+  assert.ok(!index.includes("function navigatePreview("));
+  assert.ok(!index.includes("function navigateLibrary("));
+  assert.ok(!index.includes("function navigateBasePreview("));
+  assert.ok(index.includes("showPreviewLinkNote(e.data.href || \"\");"));
+  assert.ok(index.includes('id="libraryLinkNote"'));
+  // Base埋め込みのハッシュ遷移通知でもタブ・参照ページを追随させない
+  assert.ok(!index.includes("selectedBasePage = idx;"));
+  assert.ok(!index.includes("d.pageIndex = idx;"));
 });
 
 test("想定外の遷移が起きたら元のプレビューへ戻す", () => {
