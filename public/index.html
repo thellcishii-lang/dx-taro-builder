@@ -111,7 +111,7 @@
   .library-popup.windowed{ right:auto; bottom:auto; }
   /* ヘッダーはアコーディオン: 閉じると細いバーだけ、開くと操作部。
      デフォルトは閉じた細い状態（中身を広く見せるため） */
-  .library-head{ flex:none; display:flex; flex-direction:column; gap:4px; padding:5px 10px; background:var(--navy); color:#fff; cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .library-head{ flex:none; position:relative; z-index:2; display:flex; flex-direction:column; gap:4px; padding:5px 10px; background:var(--navy); color:#fff; cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; }
   .library-head:active{ cursor:grabbing; }
   .library-head button{ cursor:pointer; padding:3px 10px; font-size:12px; white-space:nowrap; }
   .library-head-row{ display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:26px; }
@@ -159,7 +159,12 @@
   .library-card .lc-actions{ display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
   .library-section{ margin:4px 0 10px; font-size:15px; }
   .library-detail{ flex:1; min-height:0; display:flex; flex-direction:column; }
-  .library-detail-bar{ flex:none; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 12px; border-bottom:1px solid var(--line); background:#f8fafc; }
+  /* 詳細バー（名前・ページタブ・通常/スクラブ）は中を下へスクロールすると
+     上へ仕舞われ、一番上／上スクロールで戻る。ポップアップのヘッダー
+     （戻るボタン）は仕舞わない。仕舞われた分だけ中身が広がる。 */
+  .library-detail-bar{ flex:none; position:relative; z-index:1; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 12px; border-bottom:1px solid var(--line); background:#f8fafc; transition:margin-top .28s ease, opacity .2s ease; }
+  .library-detail-bar.bar-hidden{ opacity:0; pointer-events:none; }
+  @media (prefers-reduced-motion: reduce){ .library-detail-bar{ transition:none; } }
   /* 部品カタログは細い1行だけ（選択名は出さず、説明文を小さく1行に） */
   .library-detail-bar.slim{ flex-wrap:nowrap; padding:3px 10px; min-height:0; }
   .library-parts-note{ font-size:11px; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
@@ -1180,6 +1185,38 @@ window.addEventListener("scroll", () => {
 }, { passive: true });
 // キーボード操作でヘッダー内（ログアウト等）へ来たら必ず出す
 document.querySelector("header")?.addEventListener("focusin", showHeader);
+// 書庫ポップアップの詳細バー（名前・ページタブ・通常/スクラブ）の自動開閉。
+// 中（iframe）を下へスクロールすると上へ仕舞われ、一番上／上スクロールで戻る。
+// ポップアップのヘッダー（編集プレビューに戻る）は仕舞わない。
+let libraryBarAutoHideY = 0;
+function setLibraryDetailBarHidden(hidden){
+  const bar = $("libraryDetailBar");
+  if(hidden){
+    // 高さ分だけ上へ滑らせ、ヘッダーの下に仕舞う（中身がその分広がる）
+    bar.style.marginTop = `-${bar.offsetHeight}px`;
+    bar.classList.add("bar-hidden");
+    bar.setAttribute("aria-hidden", "true");
+    if("inert" in bar) bar.inert = true;
+  }else{
+    bar.style.marginTop = "";
+    bar.classList.remove("bar-hidden");
+    bar.removeAttribute("aria-hidden");
+    if("inert" in bar) bar.inert = false;
+  }
+}
+function showLibraryDetailBar(){
+  libraryBarAutoHideY = 0;
+  setLibraryDetailBarHidden(false);
+}
+function libraryBarAutoHideOnScroll(y){
+  y = Math.max(0, Number(y) || 0);
+  if(y <= 8){ libraryBarAutoHideY = y; setLibraryDetailBarHidden(false); return; }
+  const delta = y - libraryBarAutoHideY;
+  if(Math.abs(delta) < 12) return;
+  libraryBarAutoHideY = y;
+  if(delta > 0 && y > 120) setLibraryDetailBarHidden(true);
+  else if(delta < 0) setLibraryDetailBarHidden(false);
+}
 let lastFolderKeys = [];
 let billingRestricted = false;
 let archivedSites = [], archivedPages = [], parts = [], previewPartId = null, partPreviewShowsCode = false, previewArchivedPageId = null;
@@ -2603,6 +2640,8 @@ window.addEventListener("message", e => {
     if(id) frameScroll[id] = { x: Number(e.data.x) || 0, y: Number(e.data.y) || 0 };
     // 大きいプレビュー内を下へ行くと上部ヘッダーが仕舞われ、一番上／上スクロールで戻る
     if(fromLarge && largePreviewOpen) headerAutoHideOnScroll("large", e.data.y, 120);
+    // 書庫ポップアップ内を下へ行くと詳細バーが仕舞われ、一番上／上スクロールで戻る
+    if(fromLibrary && libraryDetail) libraryBarAutoHideOnScroll(e.data.y);
     return;
   }
   if(e.data.type === PREVIEW_NAV_MESSAGE){
@@ -3643,6 +3682,7 @@ async function openLibrary(kind){
   if(!largePreviewOpen) openLargePreview();
   libraryKind = kind;
   libraryDetail = null;
+  showLibraryDetailBar();
   $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
   if(partsPreviewObserver){ partsPreviewObserver.disconnect(); partsPreviewObserver = null; }
   const frame = $("libraryFrame");
@@ -3684,6 +3724,7 @@ function closeLibraryPopup(){
   $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pause-media" }, "*");
   $("libraryPopup").classList.add("hidden");
   libraryDetail = null;
+  showLibraryDetailBar();
   document.querySelectorAll("[data-open-library]").forEach(b => b.classList.remove("selected"));
   sendPickMode();
   updateRangeLayers();
@@ -3700,6 +3741,8 @@ function setLibraryHeadOpen(open){
 }
 $("libraryHeadToggle").onclick = () =>
   setLibraryHeadOpen(!$("libraryHead").classList.contains("open"));
+// キーボード操作で詳細バー内（ページタブ等）へ来たら必ず出す
+$("libraryDetailBar").addEventListener("focusin", () => setLibraryDetailBarHidden(false));
 document.querySelectorAll("[data-open-library]").forEach(b =>
   b.onclick = () => { void openLibrary(b.dataset.openLibrary); });
 
@@ -3712,6 +3755,7 @@ function showLibraryDetail(detail, ref){
   $("libraryDetail").classList.remove("hidden");
   $("libraryBackBtn").classList.remove("hidden");
   renderLibraryDetailBar();
+  showLibraryDetailBar();
   loadLibraryDetailPage();
   sendPickMode();
   updateRangeLayers();
@@ -3745,6 +3789,7 @@ function renderLibraryDetailBar(){
     syncReferencePage();
     resetReferenceSelection();
     renderLibraryDetailBar();
+    showLibraryDetailBar();
     loadLibraryDetailPage();
     schedulePreviewStateWrite();
   });
@@ -3755,6 +3800,7 @@ function renderLibraryDetailBar(){
     syncReferencePage();
     resetReferenceSelection();
     renderLibraryDetailBar();
+    showLibraryDetailBar();
     loadLibraryDetailPage();
     schedulePreviewStateWrite();
   };
@@ -3889,6 +3935,7 @@ function openLibraryPartsSite(){
   $("libraryDetail").classList.remove("hidden");
   $("libraryBackBtn").classList.add("hidden");
   renderLibraryDetailBar();
+  showLibraryDetailBar();
   loadLibraryDetailPage();
   sendPickMode();
   updateRangeLayers();
