@@ -531,8 +531,13 @@
         <span class="muted">説明書: https://dx-taro.web.app/ai-manual.html</span>
       </div>
       <div id="newKeyBox" class="hidden" style="margin-top:12px">
-        <label>発行されたキー（この画面でしか表示されません。大切に保管してください）</label>
-        <input type="text" id="newKey" readonly>
+        <label>接続一式（この画面でしか表示されません。下の文をそのままコピーして、あなたのAIに送ってください）</label>
+        <textarea id="newKey" readonly rows="9" style="width:100%; font-family:monospace; font-size:13px"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button id="copyConnectBtn">接続一式をコピー</button>
+          <span class="muted" id="copyConnectMsg"></span>
+        </div>
+        <p class="muted" style="margin-top:8px">※キーはこの画面でしか表示されません。閉じる前に必ずコピーしてください。他の人に渡さないでください。</p>
       </div>
       <div id="keyList" style="margin-top:8px"></div>
     </div>
@@ -3407,9 +3412,32 @@ $("issueKeyBtn").onclick = async () => {
   const token = "dxk_" + [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
   const digest = await sha256hex(token);
   await setDoc(doc(db, "apiKeys", digest), { uid: user.uid, label: "APIキー", revoked: false, createdAt: serverTimestamp(), lastUsedAt: null });
-  $("newKey").value = token;
+  $("newKey").value = [
+    "DX-taro じぶんでサイト作成に接続してください。",
+    "",
+    "取扱説明（最初に必ず読んでください）: https://dx-taro.web.app/ai-manual.html",
+    "APIのアドレス: https://dx-taro.web.app/api/v1",
+    "APIキー: " + token,
+    "",
+    "まず取扱説明を読んで、GET /ping で接続を確認してください。",
+    "確認できたら、サイト一覧と進捗メモを読んで、現状を報告してください。",
+  ].join("\n");
+  $("copyConnectMsg").textContent = "";
   $("newKeyBox").classList.remove("hidden");
+  $("newKeyBox").scrollIntoView({ behavior: "smooth", block: "center" });
   await loadAiSettings();
+};
+
+$("copyConnectBtn").onclick = async () => {
+  const text = $("newKey").value;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("copyConnectMsg").textContent = "コピーしました。あなたのAIにそのまま貼って送ってください。";
+  } catch(e) {
+    $("newKey").select();
+    document.execCommand("copy");
+    $("copyConnectMsg").textContent = "コピーしました。あなたのAIにそのまま貼って送ってください。";
+  }
 };
 
 function escapeHtml(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
