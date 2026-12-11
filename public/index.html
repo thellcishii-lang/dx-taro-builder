@@ -2620,6 +2620,7 @@ function freshPreviewFrame(frame){
   next.removeAttribute("srcdoc");
   next.removeAttribute("src");
   delete next.dataset.publicUrl;
+  delete next.dataset.partsLoaded;
   frame.replaceWith(next);
   if(next.id === "libraryFrame"){
     bindAuxPreviewGuard(next, "libraryFrame", () => !!libraryDetail, () => loadLibraryDetailPage());
@@ -3543,20 +3544,29 @@ function publicBaseUrl(baseId, pagePath, scrub){
 // 公開Baseを埋め込み表示する。同じ文書のままハッシュだけ変えると
 // 埋め込み側のリンク無効化が戻してしまうため、タブ切り替えは
 // postMessageで指示して許可してもらう（リンクでは切り替わらない）。
+function cacheBustUrl(url){
+  const u = new URL(url);
+  u.searchParams.set("t", Date.now().toString(36));
+  return u.toString();
+}
 function loadPublicBaseFrame(frame, url){
   if(frame.dataset.publicUrl === url && !frame.hasAttribute("srcdoc")) return frame;
   const prev = frame.dataset.publicUrl;
-  if(frame.hasAttribute("srcdoc")){ frame = freshPreviewFrame(frame); }
-  frame.dataset.publicUrl = url;
-  frame.removeAttribute("srcdoc");
-  frame.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
-  if(prev && frame.contentWindow){
+  if(prev && !frame.hasAttribute("srcdoc") && frame.contentWindow){
+    // 同じポップアップ内のタブ切り替えだけは文書を保って指示する
+    frame.dataset.publicUrl = url;
     frame.contentWindow.postMessage(
       { type: "dx-taro-embedded-navigate", hash: new URL(url).hash }, "*");
-  }else{
-    auxPreviewLoadExpected[frame.id] = true;
-    frame.src = url;
+    return frame;
   }
+  // 開き直し・切り替えではiframeごと作り直す。同じ要素へ同じsrcを
+  // 入れ直すと、閉じている間の文書が残って真っ白になるブラウザがある。
+  frame = freshPreviewFrame(frame);
+  frame.dataset.publicUrl = url;
+  frame.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
+  frame.classList.remove("hidden");
+  auxPreviewLoadExpected[frame.id] = true;
+  frame.src = cacheBustUrl(url);
   return frame;
 }
 function clearPublicBaseFrame(frame){
@@ -3710,12 +3720,9 @@ async function openLibrary(kind){
   showLibraryDetailBar();
   $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
   if(partsPreviewObserver){ partsPreviewObserver.disconnect(); partsPreviewObserver = null; }
-  let frame = $("libraryFrame");
+  // 開くたびiframeを作り直す（前回の文書・srcdoc残りを一切持ち越さない）
+  let frame = freshPreviewFrame($("libraryFrame"));
   auxPreviewLoadExpected.libraryFrame = true;
-  clearPublicBaseFrame(frame);
-  // srcdoc="" を入れると後でsrc表示へ切り替えたとき真っ白になる
-  // ブラウザがあるため、属性を外すだけにする（要素の作り直しは表示側）
-  frame.removeAttribute("srcdoc");
   frame.setAttribute("sandbox", "allow-scripts allow-modals");
   const [title, subtitle] = LIBRARY_TITLES[kind];
   // 部品カタログは題字を出さない（細い説明文だけ残す）
@@ -3750,6 +3757,8 @@ function closeLibraryPopup(){
     { type: "dx-taro-preview-appearance", trials: [], themeColor: null }, "*");
   $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pause-media" }, "*");
   $("libraryPopup").classList.add("hidden");
+  // 閉じるときもiframeを作り直して文書を捨てる（次回真っ白防止）
+  freshPreviewFrame($("libraryFrame"));
   libraryDetail = null;
   showLibraryDetailBar();
   document.querySelectorAll("[data-open-library]").forEach(b => b.classList.remove("selected"));
@@ -3867,13 +3876,14 @@ function loadLibraryDetailPage(){
     const frame = $("libraryFrame");
     frame.classList.remove("hidden");
     // 公開サイトをそのままフルで出す。カード一覧にはしない。
-    if(frame.getAttribute("src") !== PARTS_SITE_URL || frame.hasAttribute("srcdoc")){
-      const fresh = frame.hasAttribute("srcdoc") ? freshPreviewFrame(frame) : frame;
+    // 開き直しで真っ白にならないよう、毎回iframeを作り直して読み込む。
+    if(frame.dataset.partsLoaded !== "1"){
+      const fresh = freshPreviewFrame(frame);
+      fresh.dataset.partsLoaded = "1";
       auxPreviewLoadExpected.libraryFrame = true;
-      fresh.removeAttribute("srcdoc");
       fresh.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
       fresh.classList.remove("hidden");
-      fresh.src = PARTS_SITE_URL;
+      fresh.src = cacheBustUrl(PARTS_SITE_URL);
     }
     return;
   }

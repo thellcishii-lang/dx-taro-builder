@@ -91,4 +91,12 @@ test("srcdocからsrc表示へ切り替えるときはiframeを作り直す（�
   // 書庫を開くときに空のsrcdocを入れない
   const openLibrary = index.slice(index.indexOf("async function openLibrary(kind)"), index.indexOf("function closeLibraryPopup()"));
   assert.ok(!openLibrary.includes('srcdoc = ""'));
+  // 開き直し真っ白防止: 開く・閉じる・部品表示のたびiframeを作り直し、
+  // 公開ページはキャッシュ回避付きで読み込む
+  assert.ok(openLibrary.includes('freshPreviewFrame($("libraryFrame"))'));
+  const closeLibrary = index.slice(index.indexOf("function closeLibraryPopup()"), index.indexOf('$("closeLibraryBtn")'));
+  assert.ok(closeLibrary.includes('freshPreviewFrame($("libraryFrame"))'));
+  assert.ok(index.includes("fresh.src = cacheBustUrl(PARTS_SITE_URL)"));
+  assert.ok(index.includes("frame.src = cacheBustUrl(url)"));
+  assert.ok(index.includes("delete next.dataset.partsLoaded"));
 });
