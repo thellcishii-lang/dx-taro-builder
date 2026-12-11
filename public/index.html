@@ -1877,7 +1877,7 @@ async function deletePart(partId){
   }
 }
 
-// 独自ドメイン申し込み（サイトごとに1つ無料）
+// 独自ドメイン申し込み（アカウントで1つ無料）
 const DOMAIN_STATUS_LABELS = { pending: "申し込み受付済み（取得・設定中）", processing: "取得・設定中", done: "設定完了", cancelled: "取消済み" };
 async function loadDomainRequest(){
   const box = $("domainStatus"), btn = $("domainSubmitBtn");
@@ -1885,7 +1885,7 @@ async function loadDomainRequest(){
   btn.disabled = billingRestricted;
   if(!currentSite) return;
   try{
-    const snap = await getDocs(query(collection(db, "domainRequests"), where("ownerId", "==", user.uid), where("siteId", "==", currentSite.id)));
+    const snap = await getDocs(query(collection(db, "domainRequests"), where("ownerId", "==", user.uid)));
     const active = snap.docs.map(d => d.data()).find(d => ["pending","processing","done"].includes(d.status || "pending"));
     if(active){
       box.innerHTML = `申し込み済み: <strong>${escapeHtml(active.domain || "")}</strong>（${escapeHtml(DOMAIN_STATUS_LABELS[active.status] || active.status || "")}）`;

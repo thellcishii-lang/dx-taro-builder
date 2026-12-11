@@ -73,7 +73,7 @@ async function totalPages(uid) {
   return { sites, total: n };
 }
 
-// 独自ドメイン申し込みの受付（サイトごとに1件、特典で1つ無料）。
+// 独自ドメイン申し込みの受付（アカウントで1件、特典で1つ無料）。
 // 実際の取得・DNS設定は運営が行う。ここでは受付と運営通知だけ。
 async function createDomainRequest(uid, body, source, email) {
   const v = validateDomainRequest(body);
@@ -85,10 +85,10 @@ async function createDomainRequest(uid, body, source, email) {
     return { status: 404, body: { error: "site_not_found", message: "サイトが見つかりません。" } };
   }
   const existing = await db.collection("domainRequests")
-    .where("ownerId", "==", uid).where("siteId", "==", v.siteId).get();
+    .where("ownerId", "==", uid).get();
   const active = existing.docs.find(d => ["pending", "processing", "done"].includes(d.data().status || "pending"));
   if (active) {
-    return { status: 409, body: { error: "domain_already_requested", message: "このサイトの独自ドメインは申し込み済みです（1サイトに1つまで）。", domainRequest: domainRequestShape(active.id, active.data(), isoTime) } };
+    return { status: 409, body: { error: "domain_already_requested", message: "独自ドメインは申し込み済みです（1アカウントに1つまで）。", domainRequest: domainRequestShape(active.id, active.data(), isoTime) } };
   }
   const ref = await db.collection("domainRequests").add({
     ownerId: uid,
@@ -138,7 +138,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 AI窓口" });
     }
 
-    // /api/v1/domain-requests — 独自ドメイン申し込み（サイトごとに1つ無料）。
+    // /api/v1/domain-requests — 独自ドメイン申し込み（アカウントで1つ無料）。
     // AIは空きを調べて候補を出し、ユーザーの明示の「申し込んで」でのみ POST する。
     if (r[0] === "domain-requests" && r.length === 1) {
       if (req.method === "GET") {
