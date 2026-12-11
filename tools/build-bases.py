@@ -219,7 +219,7 @@ EXTRACT_JS = r"""
 
   function cleanClone(el, keepScrub) {
     const c = el.cloneNode(true);
-    c.querySelectorAll("script, .backbar, .base-cta").forEach(n => n.remove());
+    c.querySelectorAll("script:not([data-base-keep]), .backbar, .base-cta").forEach(n => n.remove());
     if (!keepScrub) c.querySelectorAll("[class*='scrub']").forEach(n => {
       // スクラブ（書庫側の演出）はサイトのページではないので外す。
       // ただし scrub-hero 等を内包するだけの要素は残す判定が難しいため、
