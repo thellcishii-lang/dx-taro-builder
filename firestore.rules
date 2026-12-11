@@ -112,6 +112,12 @@ service cloud.firestore {
     }
     // マイ書庫のパーツ（また使いたい機能・部品のHTML）。
     // 読む・削除は所有者だけ。保存はサイトの内容作りと同じく課金ゲート対象。
+    // 独自ドメイン申し込み。受付はFunctions経由のみ（運営通知のため）。
+    // 本人は自分の申し込み状況だけ読める。
+    match /domainRequests/{requestId} {
+      allow read: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow write: if false;
+    }
     match /parts/{partId} {
       allow read, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid

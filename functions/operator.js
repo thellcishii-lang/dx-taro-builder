@@ -316,6 +316,34 @@ exports.operatorApi = onRequest(
       }
     }
 
+    // 独自ドメイン申し込み一覧・状態更新（pending/processing/done/cancelled）
+    if (r[0] === "domain-requests") {
+      if (req.method === "GET" && r.length === 1) {
+        const snap = await db().collection("domainRequests").get();
+        const list = snap.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: d.id, uid: x.ownerId || null, email: x.email || null,
+            siteId: x.siteId || null, siteName: x.siteName || "",
+            desired: x.desired || "", domain: x.domain || "",
+            status: x.status || "pending", source: x.source || null,
+            createdAt: x.createdAt ? x.createdAt.toDate().toISOString() : null,
+            updatedAt: x.updatedAt ? x.updatedAt.toDate().toISOString() : null,
+          };
+        }).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+        return send(200, { domainRequests: list });
+      }
+      if (req.method === "PATCH" && r.length === 2) {
+        if (!["pending", "processing", "done", "cancelled"].includes(body.status)) {
+          return send(422, { error: "validation", message: "status は pending/processing/done/cancelled で指定してください。" });
+        }
+        const ref = db().doc(`domainRequests/${r[1]}`);
+        if (!(await ref.get()).exists) return send(404, { error: "domain_request_not_found" });
+        await ref.update({ status: body.status, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        return send(200, { ok: true, id: r[1], status: body.status });
+      }
+    }
+
     // 全サイト一覧
     if (req.method === "GET" && r.length === 1 && r[0] === "sites") {
       const snap = await db().collection("sites").get();

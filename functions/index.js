@@ -2,8 +2,13 @@
 // Bearer dxk_ キーで認証。キーは SHA-256 ダイジェストのみを apiKeys/{digest} に保存。
 // 申し込み・課金は ./billing.js、運営用窓口は ./operator.js を参照。
 const { onRequest } = require("firebase-functions/v2/https");
+const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
+const mail = require("./lib/mail");
+const { validateDomainRequest, domainRequestShape } = require("./lib/domain-requests");
+const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
+const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -68,9 +73,57 @@ async function totalPages(uid) {
   return { sites, total: n };
 }
 
-exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
+// 独自ドメイン申し込みの受付（サイトごとに1件、特典で1つ無料）。
+// 実際の取得・DNS設定は運営が行う。ここでは受付と運営通知だけ。
+async function createDomainRequest(uid, body, source, email) {
+  const v = validateDomainRequest(body);
+  if (!v.ok) return { status: 400, body: { error: v.code, message: v.message } };
+  const blocked = await billingBlockedStatus(uid);
+  if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、ドメインを申し込めません。" } };
+  const siteSnap = await db.doc(`sites/${v.siteId}`).get();
+  if (!siteSnap.exists || siteSnap.data().ownerId !== uid) {
+    return { status: 404, body: { error: "site_not_found", message: "サイトが見つかりません。" } };
+  }
+  const existing = await db.collection("domainRequests")
+    .where("ownerId", "==", uid).where("siteId", "==", v.siteId).get();
+  const active = existing.docs.find(d => ["pending", "processing", "done"].includes(d.data().status || "pending"));
+  if (active) {
+    return { status: 409, body: { error: "domain_already_requested", message: "このサイトの独自ドメインは申し込み済みです（1サイトに1つまで）。", domainRequest: domainRequestShape(active.id, active.data(), isoTime) } };
+  }
+  const ref = await db.collection("domainRequests").add({
+    ownerId: uid,
+    siteId: v.siteId,
+    siteName: siteSnap.data().name || "",
+    desired: v.desired,
+    domain: v.domain,
+    status: "pending",
+    source,
+    email: email || null,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await mail.notifyDomainRequest({ id: ref.id, uid, email, siteId: v.siteId, siteName: siteSnap.data().name || "", desired: v.desired, domain: v.domain });
+  const snap = await ref.get();
+  return { status: 201, body: domainRequestShape(ref.id, snap.exists ? snap.data() : { ...v, status: "pending", source }, isoTime) };
+}
+
+exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const seg0 = req.path.split("/").filter(Boolean);
+  // コンソール（Firebaseログイン）からのドメイン申し込み。dxk_ ではなくIDトークンで認証。
+  if (req.method === "POST" && seg0.join("/") === "api/v1/domain-requests-console") {
+    try {
+      const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+      if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+      const decoded = await admin.auth().verifyIdToken(m[1]);
+      const result = await createDomainRequest(decoded.uid, req.body || {}, "console", decoded.email || null);
+      return send(result.status, result.body);
+    } catch (e) {
+      console.error(e);
+      return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+    }
+  }
   const uid = await authenticate(req);
   if (!uid) return send(401, { error: "unauthorized", message: "APIキーが無効か、AI窓口がOFFです。" });
 
@@ -83,6 +136,22 @@ exports.api = onRequest({ region: "asia-northeast1" }, async (req, res) => {
     // GET /api/v1/ping
     if (req.method === "GET" && r.length === 1 && r[0] === "ping") {
       return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 AI窓口" });
+    }
+
+    // /api/v1/domain-requests — 独自ドメイン申し込み（サイトごとに1つ無料）。
+    // AIは空きを調べて候補を出し、ユーザーの明示の「申し込んで」でのみ POST する。
+    if (r[0] === "domain-requests" && r.length === 1) {
+      if (req.method === "GET") {
+        const snap = await db.collection("domainRequests").where("ownerId", "==", uid).get();
+        const list = snap.docs.map(d => domainRequestShape(d.id, d.data(), isoTime));
+        list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+        return send(200, { domainRequests: list });
+      }
+      if (req.method === "POST") {
+        const userSnap = await db.doc(`users/${uid}`).get();
+        const result = await createDomainRequest(uid, body, "ai", userSnap.exists ? userSnap.data().email || null : null);
+        return send(result.status, result.body);
+      }
     }
 
     // MY書庫のフォルダ。サイト単位（unit:"site"）とページ単位（unit:"page"）で別々に持ち、

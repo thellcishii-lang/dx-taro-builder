@@ -666,6 +666,21 @@
       </div>
     </div>
 
+    <div class="card" id="domainCard">
+      <h2>独自ドメイン申し込み <span class="badge pub">今なら1つついてくる！</span></h2>
+      <p class="muted">このサイトに、独自ドメインが1つ無料でつきます。取りたいドメイン名を書いて、あなたのAIに「空いてるドメインを探して」と頼んでください。AIが候補（.com などつき）を出したら、下の欄に入れて「申し込み」を押してください。</p>
+      <div id="domainStatus" class="muted" style="margin:10px 0"></div>
+      <label>取りたいドメイン名（例: お店の名前、maruhachi など）</label>
+      <input type="text" id="domainDesired" placeholder="例: maruhachi">
+      <label>申し込むドメイン（AIが探した候補。.com などつき）</label>
+      <input type="text" id="domainCandidate" placeholder="例: maruhachi.com">
+      <div class="row" style="margin-top:14px">
+        <button class="orange" id="domainSubmitBtn">申し込み</button>
+        <span class="muted">申し込む前に、AIに空きを確認してもらってください。</span>
+      </div>
+      <div class="err" id="domainErr"></div>
+    </div>
+
     <div class="card">
       <div class="row">
         <h2 class="grow" style="margin:0">ページ <span class="muted" style="font-weight:400">（⠿ をつまんでドラッグすると順番を入れ替えられます）</span></h2>
@@ -1862,6 +1877,52 @@ async function deletePart(partId){
   }
 }
 
+// 独自ドメイン申し込み（サイトごとに1つ無料）
+const DOMAIN_STATUS_LABELS = { pending: "申し込み受付済み（取得・設定中）", processing: "取得・設定中", done: "設定完了", cancelled: "取消済み" };
+async function loadDomainRequest(){
+  const box = $("domainStatus"), btn = $("domainSubmitBtn");
+  box.textContent = ""; $("domainErr").textContent = "";
+  btn.disabled = billingRestricted;
+  if(!currentSite) return;
+  try{
+    const snap = await getDocs(query(collection(db, "domainRequests"), where("ownerId", "==", user.uid), where("siteId", "==", currentSite.id)));
+    const active = snap.docs.map(d => d.data()).find(d => ["pending","processing","done"].includes(d.status || "pending"));
+    if(active){
+      box.innerHTML = `申し込み済み: <strong>${escapeHtml(active.domain || "")}</strong>（${escapeHtml(DOMAIN_STATUS_LABELS[active.status] || active.status || "")}）`;
+      btn.disabled = true;
+      $("domainDesired").value = active.desired || "";
+      $("domainCandidate").value = active.domain || "";
+    }
+  }catch(e){ /* 状況表示だけなので失敗しても申込欄は出す */ }
+}
+$("domainSubmitBtn").onclick = async () => {
+  if(!currentSite) return;
+  const desired = $("domainDesired").value.trim();
+  const domain = $("domainCandidate").value.trim().toLowerCase();
+  $("domainErr").textContent = "";
+  if(!desired){ $("domainErr").textContent = "取りたいドメイン名を書いてください。"; return; }
+  if(!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)){
+    $("domainErr").textContent = "ドメインは maruhachi.com のような形（.com などつき）で入れてください。空きはAIに探してもらってください。";
+    return;
+  }
+  if(!confirm(`このドメインで申し込みますか？\n\n${domain}\n\nサイト「${currentSite.name}」に、独自ドメインが1つ無料でつきます。`)) return;
+  const btn = $("domainSubmitBtn"); btn.disabled = true;
+  try{
+    const token = await user.getIdToken();
+    const res = await fetch("/api/v1/domain-requests-console", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: JSON.stringify({ siteId: currentSite.id, desired, domain }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if(!res.ok) throw new Error(data.message || "申し込みできませんでした。");
+    $("domainStatus").innerHTML = `申し込みを受け付けました: <strong>${escapeHtml(data.domain || domain)}</strong>（取得・設定が終わったらお知らせします）`;
+  }catch(e){
+    $("domainErr").textContent = e.message;
+    btn.disabled = false;
+  }
+};
+
 $("addSiteBtn").onclick = async () => {
   const name = prompt("サイトの名前（お店の名前など）");
   if(!name) return;
@@ -1889,6 +1950,7 @@ async function openSite(siteId){
   $("siteName").textContent = s.name;
   $("siteStatus").textContent = s.status === "published" ? "公開中" : "下書き";
   updatePublicUrl();
+  void loadDomainRequest();
   show("siteView");
 }
 $("backBtn").onclick = async () => { stopPagesListener(); await loadSites(); show("sitesView"); };
@@ -4400,6 +4462,7 @@ $("issueKeyBtn").onclick = async () => {
     "",
     "まず取扱説明を読んで、GET /ping で接続を確認してください。",
     "確認できたら、サイト一覧と進捗メモを読んで、現状を報告してください。",
+    "独自ドメインは今なら1つついてきます。ユーザーが取りたい名前を言ったら、空いているドメイン（.comなど）を探して候補を出し、「このドメインで申し込みますか？」と確認してください。申し込みは、ユーザーが管理画面で「申し込み」を押すか、明示的に「申し込んで」と言ったときだけ行ってください。",
   ].join("\n");
   $("copyConnectMsg").textContent = "";
   $("newKeyBox").classList.remove("hidden");

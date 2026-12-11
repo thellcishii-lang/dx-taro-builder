@@ -327,6 +327,32 @@ async function notifyOperator(event, app) {
   }
 }
 
+// 独自ドメイン申し込みの運営通知。失敗しても受付は止めない。
+async function notifyDomainRequest(req) {
+  try {
+    const rows = [
+      ["製品", "じぶんでサイト作成"],
+      ["種別", "独自ドメイン申し込み"],
+      ["ドメイン", req.domain || "-"],
+      ["取りたい名前", req.desired || "-"],
+      ["サイト", req.siteName || req.siteId || "-"],
+      ["サイトID", req.siteId || "-"],
+      ["ユーザーID", req.uid || "-"],
+      ["申し込みID", req.id || "-"],
+    ];
+    if (req.email) rows.splice(5, 0, ["メールアドレス", req.email]);
+    return await sendMail({
+      to: [...OPERATOR_NOTIFY_TO],
+      subject: `[じぶんでサイト作成] 独自ドメイン申し込み: ${req.domain || ""}`,
+      text: ["独自ドメインの申し込みがありました。取得と設定をお願いします。", "", ...rows.map(([l, v]) => `${l}: ${v}`), ""].join("\n"),
+      html: layout(p("独自ドメインの申し込みがありました。取得と設定をお願いします。") + detailTable(rows)),
+    });
+  } catch (e) {
+    console.error("[mail] domain request notify failed", e);
+    return { sent: false, reason: String((e && e.message) || e) };
+  }
+}
+
 module.exports = {
   sendMail,
   receivedMail,
@@ -334,6 +360,7 @@ module.exports = {
   activatedMail,
   operatorSignupMail,
   notifyOperator,
+  notifyDomainRequest,
   operatorTestMail,
   sendOperatorTestNotification,
   formatAmount,

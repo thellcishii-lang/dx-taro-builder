@@ -141,6 +141,11 @@
     </div>
 
     <div class="card">
+      <h2>独自ドメイン申し込み</h2>
+      <div id="domainList"></div>
+    </div>
+
+    <div class="card">
       <h2>サイト</h2>
       <div id="siteList"></div>
     </div>
@@ -221,10 +226,34 @@ async function connect(){
 async function loadAll(){
   $("dashErr").textContent = "";
   try{
-    await Promise.all([loadStats(), loadErrors(), loadApps(), loadUsers(), loadSites(), loadKeys()]);
+    await Promise.all([loadStats(), loadErrors(), loadApps(), loadUsers(), loadSites(), loadKeys(), loadDomains()]);
   }catch(e){
     $("dashErr").textContent = "読み込みに失敗しました: " + e.message;
   }
+}
+
+
+async function loadDomains(){
+  var r = await api("GET", "/domain-requests");
+  var list = r.domainRequests || [];
+  if(!list.length){ $("domainList").innerHTML = '<p class="muted">ドメイン申し込みはありません。</p>'; return; }
+  var labels = { pending: "受付済み", processing: "取得・設定中", done: "設定完了", cancelled: "取消済み" };
+  $("domainList").innerHTML = list.map(function(d){
+    return '<div class="row" style="gap:10px; padding:8px 0; border-bottom:1px solid #eee">' +
+      '<strong>' + esc(d.domain) + '</strong>' +
+      '<span class="muted">' + esc(d.siteName || d.siteId || "") + ' / ' + esc(d.email || "") + ' / 希望: ' + esc(d.desired || "") + '</span>' +
+      '<span class="badge">' + esc(labels[d.status] || d.status) + '</span>' +
+      '<select data-domain-status="' + esc(d.id) + '">' +
+      ["pending","processing","done","cancelled"].map(function(st){
+        return '<option value="' + st + '"' + (st === d.status ? " selected" : "") + '>' + labels[st] + '</option>';
+      }).join("") + '</select></div>';
+  }).join("");
+  document.querySelectorAll("[data-domain-status]").forEach(function(sel){
+    sel.onchange = async function(){
+      try{ await api("PATCH", "/domain-requests/" + sel.dataset.domainStatus, { status: sel.value }); await loadDomains(); }
+      catch(e){ $("dashErr").textContent = "状態を変えられませんでした: " + e.message; }
+    };
+  });
 }
 
 async function loadStats(){
