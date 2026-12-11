@@ -1294,7 +1294,7 @@ async function loadSites(){
   $("addSiteBtn").disabled = sites.length >= MAX_SITES || billingRestricted;
   $("noSites").classList.toggle("hidden", sites.length > 0);
   $("siteList").innerHTML = sites.map(s => `
-    <div class="site-item">
+    <div class="site-item" data-site-item="${s.id}">
       <div class="grow">
         <span class="name">${escapeHtml(s.name)}</span>
         <span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>
@@ -3454,12 +3454,23 @@ $("deleteSiteBtn").onclick = async () => {
   if(!currentSite) return;
   if(!confirm(`サイト「${currentSite.name}」を削除しますか？\nページと公開履歴もすべて消えます。元に戻せません。`)) return;
   if(!confirm("本当に削除しますか？")) return;
+  const deletedId = currentSite.id;
   try{
     stopPagesListener();
-    await deleteSiteTree("sites", currentSite.id);
+    await deleteSiteTree("sites", deletedId);
+    // 削除できたら、再取得を待たずに一覧へ戻る。
+    // 一覧側のデータからも先に外しておくので、戻った一覧に削除済みサイトは出ない。
+    sites = sites.filter(s => s.id !== deletedId);
+    document.querySelector(`[data-site-item="${deletedId}"]`)?.remove();
+    $("siteCount").textContent = sites.length;
+    $("noSites").classList.toggle("hidden", sites.length > 0);
     currentSite = null;
-    await loadSites();
+    currentPages = [];
+    if(largePreviewOpen) closeLargePreview();
     show("sitesView");
+    window.scrollTo(0, 0);
+    await loadSites();
+    window.scrollTo(0, 0);
   }catch(e){ alert("削除できませんでした: " + e.message); }
 };
 
