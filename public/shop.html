@@ -75,6 +75,7 @@
   label{ display:block; font-size:13px; font-weight:700; margin:14px 0 6px; }
   input, select, textarea{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); }
   .hidden{ display:none !important; }
+  .preview-banner{ background:#fff3cd; color:#664d03; border:1px solid #ffecb5; border-radius:var(--radius); padding:12px 14px; margin-bottom:14px; font-weight:700; }
   .menu-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
   .menu-item{ border:1px solid var(--line); border-radius:calc(var(--radius) - 2px); padding:12px; background:var(--card); }
   .menu-item .nm{ font-weight:800; } .menu-item .pr{ color:var(--orange); font-weight:800; margin:4px 0 8px; }
@@ -145,14 +146,19 @@ const siteId = params.get("site") || "";
 const mode = params.get("mode") || "order";
 const tableParam = parseInt(params.get("table") || "0", 10); // 旧QR互換
 const seatParam = params.get("seat") || ""; // 席ごとのQR
+// コンソールからの所有者プレビュー（preview=1）。下書き・お店機能OFF・メニュー未登録でも
+// 画面が見えるよう、所有者データ（取れれば）＋サンプルで表示し、注文・予約・会計は確定しない。
+// お客さん向け公開画面（previewなし）の前提「公開中＋お店機能ON」は変えない。
+const isPreview = params.get("preview") === "1";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
 const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", reserve: "ご予約" };
 $("headTitle").textContent = TITLES[mode] || "お店機能";
 document.body.dataset.mode = mode;
-document.body.dataset.theme = "simple";
-document.body.dataset.layout = mode === "pos" || mode === "reserve-manage" ? "list" : "grid";
+document.body.dataset.theme = isPreview && ["simple", "dark", "colorful"].includes(params.get("theme")) ? params.get("theme") : "simple";
+document.body.dataset.layout = isPreview && ["list", "grid", "big"].includes(params.get("layout")) ? params.get("layout")
+  : (mode === "pos" || mode === "reserve-manage" ? "list" : "grid");
 // ベース適用＋AIの自由変形（customCss）。customCssはベースの後に重なるので、
 // 色・大きさ・配置・角丸・フォントサイズ等を自由に上書きできる。
 function applyTheme(themeId, customCss, layoutId) {
@@ -248,6 +254,7 @@ function bindReceiptButtons(el, d) {
 }
 
 if (!siteId) { showErr(new Error("URLにサイトの指定がありません。管理画面のお店機能から開いてください。")); }
+else if (isPreview) renderPreview();
 else if (mode === "order") renderOrder();
 else if (mode === "reserve") renderReserve();
 else {
@@ -262,6 +269,147 @@ else {
     try { await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value); }
     catch (e) { $("loginErr").textContent = "ログインできませんでした: " + e.message; }
   };
+}
+
+
+/* ---------- 所有者プレビュー（コンソールから。下書き・OFF・メニューなしでも見える） ---------- */
+const PREVIEW_SAMPLE_ITEMS = [
+  { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true },
+  { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true },
+  { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true },
+  { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true },
+];
+function previewBanner(extra) {
+  return `<div class="preview-banner">プレビュー表示です。サイトが下書きでも、お店機能がOFFでも見られます。注文・予約・会計は確定しません。${extra || ""}</div>`;
+}
+function waitAuthUser() {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = u => { if (!done) { done = true; resolve(u || null); } };
+    const unsub = onAuthStateChanged(auth, u => { unsub(); finish(u); });
+    setTimeout(() => finish(auth.currentUser), 1500);
+  });
+}
+async function loadPreviewData() {
+  // ログイン済みなら所有者エンドポイントから実際の設定・メニューを取る
+  // （公開中・ONの前提なし）。取れなければサンプルで表示する。
+  let settings = {}, items = [], siteName = "";
+  try {
+    user = await waitAuthUser();
+    if (user) {
+      const [s, i] = await Promise.all([ownerApi("settings"), ownerApi("items")]);
+      settings = s.settings || {}; siteName = s.siteName || "";
+      items = (i.items || []).filter(x => x.available);
+    }
+  } catch (_) { /* サンプル表示に落とす */ }
+  const sampleMenu = !items.length;
+  if (sampleMenu) items = PREVIEW_SAMPLE_ITEMS;
+  if (!settings.seats || !settings.seats.length) settings = { ...settings, seats: [{ id: "sample-seat-1", name: "カウンター1" }, { id: "sample-seat-2", name: "ボックス1" }] };
+  if (!settings.reservationWindows || !settings.reservationWindows.length) settings = { ...settings, reservationWindows: [{ from: "17:00", to: "19:00", seats: 10 }, { from: "19:00", to: "21:00", seats: 10 }] };
+  return { settings, items, siteName: siteName || "お店（プレビュー）", sampleMenu };
+}
+function previewMenuGrid(items, prefix) {
+  return `<div class="menu-grid">${items.map(i => `
+    <div class="menu-item"><div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+    <div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" id="${prefix}-${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div></div>`).join("")}</div>`;
+}
+function bindPreviewCart(items, prefix, totalId) {
+  const cart = new Map();
+  const refresh = () => {
+    let total = 0;
+    for (const [id, qty] of cart) { total += ((items.find(i => i.id === id) || {}).price || 0) * qty; const el = $(prefix + "-" + id); if (el) el.textContent = qty; }
+    if ($(totalId)) $(totalId).textContent = yen(total);
+  };
+  document.querySelectorAll("[data-pv-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.pvInc, (cart.get(b.dataset.pvInc) || 0) + 1); refresh(); });
+  document.querySelectorAll("[data-pv-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.pvDec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.pvDec) : cart.set(b.dataset.pvDec, q); const el = $(prefix + "-" + b.dataset.pvDec); if (el && !cart.has(b.dataset.pvDec)) el.textContent = "0"; refresh(); });
+  return cart;
+}
+async function renderPreview() {
+  $("loginView").classList.add("hidden");
+  $("app").innerHTML = `<div class="card"><p class="muted">プレビューを読み込んでいます…</p></div>`;
+  const { settings, items, siteName, sampleMenu } = await loadPreviewData();
+  const posSide = mode === "pos" || mode === "reserve-manage";
+  applyTheme(params.get("theme") || (posSide ? settings.posTheme : settings.orderTheme),
+    settings.customCss, params.get("layout") || (posSide ? settings.posLayout : settings.orderLayout));
+  const seat = (settings.seats || []).find(x => x.id === seatParam) || (settings.seats || [])[0] || null;
+  $("headSub").textContent = siteName + (mode === "order" && seat ? ` ・ ${seat.name}` : "");
+  const sampleNote = sampleMenu ? "メニューが未登録のためサンプルメニューを表示しています。" : "";
+  const pvMsg = id => { const el = $(id); if (el) el.textContent = "プレビューなので確定しません。公開してお店機能をONにすると受け付けます。"; };
+
+  if (mode === "order") {
+    $("app").innerHTML = previewBanner(sampleNote) + `
+      <div class="card"><h2>メニュー</h2>${previewMenuGrid(items, "pvq")}</div>
+      <div class="card">
+        <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="pvTotal">¥0</span></div>
+        <label>備考（任意）</label><input maxlength="200" placeholder="例: 辛さ控えめで">
+        <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する（プレビュー）</button></div>
+        <p class="muted" id="pvDone"></p>
+      </div>
+      <div class="card"><h2>この席の注文</h2><p class="muted">注文するとここに表示されます。お会計が済むとレシートが出ます（プレビューではサンプル表示）。</p></div>`;
+    bindPreviewCart(items, "pvq", "pvTotal");
+    $("submitOrder").onclick = () => pvMsg("pvDone");
+    return;
+  }
+  if (mode === "reserve") {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+    $("app").innerHTML = previewBanner() + `
+      <div class="card"><h2>ご予約</h2>
+        <label>日付</label><input type="date" min="${today}" value="${today}">
+        <label>時間</label><select>${settings.reservationWindows.map(w => `<option>${w.from}〜${w.to}</option>`).join("")}</select>
+        <label>人数</label><input type="number" min="1" max="50" value="2">
+        <label>お名前</label><input maxlength="50">
+        <label>電話番号</label><input type="tel">
+        <label>備考（任意）</label><input maxlength="300">
+        <div class="row" style="margin-top:16px"><button class="orange grow" id="submitReserve">予約する（プレビュー）</button></div>
+        <p class="muted" id="pvDone"></p>
+      </div>`;
+    $("submitReserve").onclick = () => pvMsg("pvDone");
+    return;
+  }
+  if (mode === "reserve-manage") {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+    $("app").innerHTML = previewBanner() + `
+      <div class="card"><div class="row">
+        <button class="small ghost">← 前日</button><input type="date" value="${today}" style="width:auto">
+        <button class="small ghost">翌日 →</button><button class="small">今日</button>
+        <span class="grow"></span><span class="muted">2組・5名（サンプル）</span></div>
+        <h2 style="margin-top:16px">予約枠ごとの残席</h2>
+        <div class="slots">${settings.reservationWindows.map(w => `<span class="slot">${w.from}〜${w.to} 残り${w.seats}人</span>`).join("")}</div>
+        <h2 style="margin-top:18px">予約一覧</h2>
+        <div class="order"><div class="row"><strong>${settings.reservationWindows[0].from}〜${settings.reservationWindows[0].to}</strong>
+          <span>山田 様・2名（サンプル）</span><span class="badge hot">予約済み</span></div>
+          <div class="row" style="margin-top:8px"><button class="small orange" data-pv-act>来店済みにする</button>
+          <button class="small ghost" data-pv-act>キャンセル</button></div></div>
+        <p class="muted" id="pvDone"></p>
+      </div>`;
+    document.querySelectorAll("[data-pv-act]").forEach(b => b.onclick = () => pvMsg("pvDone"));
+    return;
+  }
+  // POSレジ
+  $("app").innerHTML = previewBanner(sampleNote) + `
+    <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文</h2>
+      <button class="small ghost">注文の音をONにする</button>
+      <span class="muted">本日売上 ¥0（0件）・未会計 1件（サンプル）</span></div>
+      <div style="margin-top:12px"><div class="order new">
+        <div class="row"><strong style="font-size:17px">${esc(seat ? seat.name : "カウンター1")}</strong>
+          <span class="badge hot">新規注文</span><span class="muted">1件</span>
+          <span class="grow"></span><span class="muted">席の合計</span><strong class="total">${yen(items[0].price)}</strong></div>
+        <div class="muted" style="margin:6px 0">${esc(items[0].name)}×1</div>
+        <div class="row"><span class="muted">この席をまとめて会計:</span>
+          <button class="small orange" data-pv-act>現金 ${yen(items[0].price)}</button>
+          <button class="small" data-pv-act>カード</button><button class="small" data-pv-act>QR決済</button></div>
+      </div></div></div>
+    <div class="card"><h2>レジ会計</h2>${previewMenuGrid(items, "pvp")}
+      <div class="row" style="margin-top:14px"><span class="grow"></span><span class="total" id="pvPosTotal">¥0</span></div>
+      <div class="row" style="margin-top:12px">
+        <button class="orange" data-pv-act>現金で会計</button><button data-pv-act>カードで会計</button>
+        <button data-pv-act>QR決済で会計</button><button class="ghost" data-pv-act>注文として入れる（会計は後）</button>
+        <button disabled>タッチ決済（審査後に有効化）</button>
+      </div>
+      <p class="muted" id="pvDone"></p>
+    </div>`;
+  bindPreviewCart(items, "pvp", "pvPosTotal");
+  document.querySelectorAll("[data-pv-act]").forEach(b => b.onclick = () => pvMsg("pvDone"));
 }
 
 /* ---------- お客さん: モバイルオーダー ---------- */

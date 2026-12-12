@@ -847,7 +847,7 @@
 
       <div class="shop-section" id="shopThemeSection">
         <h3>画面のベース（見た目の出発点）</h3>
-        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。プレビューは保存済みの色・配置で表示します。変えたら「設定を保存」を押してから開き直してください。</p>
+        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。プレビューは今選んでいる色・配置で表示します（保存前でも、下書きやお店機能OFFでも見られます。注文・予約・会計は確定しません）。</p>
         <div class="row" style="align-items:flex-end">
           <div><label>モバイルオーダー・予約フォームの色</label>
             <select id="shopOrderTheme" style="width:220px">
@@ -2196,7 +2196,24 @@ function renderShopPreset(){
 function shopUrl(mode, extra = ""){ return `${location.origin}/shop.html?site=${currentSite.id}&mode=${mode}${extra}`; }
 // お店画面プレビュー: 右から半分幅のパネルで実際の画面を出す。開くたびiframeを作り直す。
 let shopPreviewUrl = "";
+// コンソールからのプレビューは所有者プレビュー。下書き・お店機能OFF・メニュー未登録でも
+// 画面が見えるよう preview=1 と今選んでいる色・配置を付けて開く（お客さん向けQRのURLは変えない）。
+function shopPreviewSrc(url){
+  try{
+    const u = new URL(url, location.origin);
+    if(!u.pathname.endsWith("/shop.html")) return url;
+    u.searchParams.set("preview", "1");
+    const m = u.searchParams.get("mode") || "order";
+    const posSide = m === "pos" || m === "reserve-manage";
+    const themeEl = $(posSide ? "shopPosTheme" : "shopOrderTheme");
+    const layoutEl = $(posSide ? "shopPosLayout" : "shopOrderLayout");
+    if(themeEl) u.searchParams.set("theme", themeEl.value);
+    if(layoutEl) u.searchParams.set("layout", layoutEl.value);
+    return u.toString();
+  }catch(_){ return url; }
+}
 function openShopPreview(title, url, note){
+  url = shopPreviewSrc(url);
   shopPreviewUrl = url;
   $("shopPreviewTitle").textContent = title;
   $("shopPreviewNote").textContent = note || "";
