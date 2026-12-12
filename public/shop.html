@@ -59,6 +59,24 @@
   .slots{ display:flex; gap:8px; flex-wrap:wrap; }
   .slot{ border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; background:#fff; }
   .slot.full{ opacity:.5; }
+  .receipt{ max-width:80mm; margin:0 auto; background:#fff; border:1px solid var(--line); padding:18px 16px; font-size:14px; }
+  .receipt h3{ text-align:center; margin:0 0 4px; font-size:17px; }
+  .receipt .center{ text-align:center; }
+  .receipt table{ width:100%; border-collapse:collapse; margin:10px 0; }
+  .receipt td{ padding:3px 0; vertical-align:top; }
+  .receipt td.r{ text-align:right; white-space:nowrap; }
+  .receipt .grand{ border-top:2px solid #333; font-size:19px; font-weight:900; }
+  .ryoshusho{ max-width:170mm; margin:0 auto; background:#fff; border:1px solid var(--line); padding:28px; }
+  .ryoshusho h3{ text-align:center; letter-spacing:.5em; margin:0 0 22px; font-size:22px; }
+  .ryoshusho .amount{ text-align:center; font-size:30px; font-weight:900; border-bottom:2px solid #333; padding:10px 0; margin:18px 0; }
+  @media print{
+    body *{ visibility:hidden; }
+    #printArea, #printArea *{ visibility:visible; }
+    #printArea{ position:absolute; left:0; top:0; width:100%; }
+    #printArea .no-print{ display:none !important; }
+    .receipt,.ryoshusho{ border:none; }
+    .page-break{ page-break-before:always; }
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -79,6 +97,7 @@
     <div class="err" id="loginErr"></div>
   </section>
   <div id="app"></div>
+  <div id="printArea"></div>
   <div class="err" id="appErr"></div>
 </main>
 <script type="module">
@@ -115,6 +134,70 @@ const ownerApi = (rest, opts) => api(`/shop-api/sites/${siteId}/${rest}`, { ...o
 const publicApi = (rest, opts) => api(`/shop-api/public/${siteId}/${rest}`, opts);
 function showErr(e) { $("appErr").textContent = e.message || String(e); }
 function clearErr() { $("appErr").textContent = ""; }
+const PAY_LABEL = { cash: "現金", card: "カード", qr: "QR決済", other: "その他" };
+const fmtDt = iso => iso ? new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
+function receiptHtml(d) {
+  if (!d) return "";
+  return `<div class="receipt">
+    <h3>${esc(d.siteName || "レシート")}</h3>
+    <div class="center muted">レシート ${esc(d.receiptNo || "")}</div>
+    <div class="row" style="margin-top:8px"><span>${fmtDt(d.paidAt)}</span><span class="grow"></span><span>${esc(d.seatName || "")}</span></div>
+    <table>${(d.items || []).map(i => `<tr><td>${esc(i.name)} ×${i.qty}</td><td class="r">${yen(i.subtotal)}</td></tr>`).join("")}
+    <tr class="grand"><td>合計（税込）</td><td class="r">${yen(d.total)}</td></tr></table>
+    <div class="row"><span>お支払い</span><span class="grow"></span><span>${esc(PAY_LABEL[d.paymentMethod] || d.paymentMethod || "")}</span></div>
+    <div class="center muted" style="margin-top:10px">ありがとうございました</div>
+  </div>`;
+}
+function ryoshushoHtml(d) {
+  const r = d && d.ryoshusho;
+  if (!r) return "";
+  return `<div class="ryoshusho page-break">
+    <h3>領収書</h3>
+    <div class="row"><span style="font-size:18px;font-weight:800">${esc(r.name)} 様</span><span class="grow"></span><span class="muted">No. ${esc(r.receiptNo || "")}</span></div>
+    <div class="amount">${yen(r.total)}<span style="font-size:15px;font-weight:700">（税込）</span></div>
+    <p>但し、${esc(r.note)}として上記正に領収いたしました。</p>
+    <div class="row" style="margin-top:26px"><span>${fmtDt(r.paidAt)}</span><span class="grow"></span><strong style="font-size:17px">${esc(r.siteName)}</strong></div>
+  </div>`;
+}
+function receiptText(d) {
+  const lines = [d.siteName || "レシート", `レシート ${d.receiptNo || ""}`, `${fmtDt(d.paidAt)} ${d.seatName || ""}`];
+  for (const i of d.items || []) lines.push(`${i.name} ×${i.qty}  ${yen(i.subtotal)}`);
+  lines.push(`合計（税込） ${yen(d.total)}`, `お支払い ${PAY_LABEL[d.paymentMethod] || d.paymentMethod || ""}`, "ありがとうございました");
+  if (d.ryoshusho) lines.push("", "領収書", `${d.ryoshusho.name} 様`, `${yen(d.ryoshusho.total)}（税込）`, `但し、${d.ryoshusho.note}として`, d.ryoshusho.siteName);
+  return lines.join("\n");
+}
+// レシート（＋領収書）を表示して保存・印刷できる形にする。レジ側印刷が主、お客さん画面表示が従。
+function showReceipt(d, target) {
+  const el = target || $("printArea");
+  el.innerHTML = `<div class="card">
+    <h2>${d.ryoshusho ? "レシートと領収書" : "レシート"}</h2>
+    ${receiptHtml(d)}${ryoshushoHtml(d)}
+    <div class="row no-print" style="margin-top:14px">
+      <button class="orange" data-print-receipt>印刷・PDF保存</button>
+      <button class="ghost" data-copy-receipt>テキストをコピー</button>
+      <button class="ghost" data-download-receipt>テキストで保存</button>
+    </div>
+    <p class="muted no-print">印刷はレシートプリンター（80mm）でもA4でも出せます。スマホでは「印刷・PDF保存」から保存できます。</p>
+  </div>`;
+  el.querySelector("[data-print-receipt]").onclick = () => {
+    if (el !== $("printArea")) { $("printArea").innerHTML = el.innerHTML; bindReceiptButtons($("printArea"), d); }
+    window.print();
+  };
+  bindReceiptButtons(el, d);
+  el.scrollIntoView({ behavior: "smooth" });
+}
+function bindReceiptButtons(el, d) {
+  const copy = el.querySelector("[data-copy-receipt]");
+  if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(receiptText(d)); copy.textContent = "コピーしました"; } catch (_) { prompt("レシートをコピーしてください", receiptText(d)); } };
+  const dl = el.querySelector("[data-download-receipt]");
+  if (dl) dl.onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([receiptText(d)], { type: "text/plain;charset=utf-8" }));
+    a.download = `receipt-${d.receiptNo || "shop"}.txt`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  const pr = el.querySelector("[data-print-receipt]");
+  if (pr && el === $("printArea")) pr.onclick = () => window.print();
+}
 
 if (!siteId) { showErr(new Error("URLにサイトの指定がありません。管理画面のお店機能から開いてください。")); }
 else if (mode === "order") renderOrder();
@@ -137,7 +220,10 @@ else {
 async function renderOrder() {
   try {
     const data = await publicApi("menu");
-    const seat = (data.seats || []).find(x => x.id === seatParam) || (tableParam ? (data.seats || [])[tableParam - 1] : null);
+    // 登録席、または番号席（n1〜n9999。お店が番号でQRを幾つでも出せる）
+    const numSeat = /^n(\d{1,4})$/.test(seatParam) && parseInt(seatParam.slice(1), 10) >= 1
+      ? { id: "n" + parseInt(seatParam.slice(1), 10), name: parseInt(seatParam.slice(1), 10) + "番" } : null;
+    const seat = (data.seats || []).find(x => x.id === seatParam) || numSeat || (tableParam ? (data.seats || [])[tableParam - 1] : null);
     $("headSub").textContent = data.siteName + (seat ? ` ・ ${seat.name}` : "");
     const cart = new Map();
     $("app").innerHTML = `
@@ -147,7 +233,9 @@ async function renderOrder() {
         <label>備考（任意）</label><input id="orderNote" maxlength="200" placeholder="例: 辛さ控えめで">
         <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する</button></div>
         <p class="muted" id="orderDone"></p>
-      </div>`;
+      </div>
+      <div class="card" id="seatStatusCard"><h2>この席の注文</h2><div id="seatStatus"><p class="muted">注文するとここに表示されます。お会計が済むとレシートが出ます。</p></div></div>
+      <div id="customerReceipt"></div>`;
     const grid = $("menuGrid");
     grid.innerHTML = data.items.length ? data.items.map(i => `
       <div class="menu-item"><div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
@@ -161,6 +249,34 @@ async function renderOrder() {
     };
     grid.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refresh(); });
     grid.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refresh(); });
+    // 席の注文状況をポーリング。会計完了でレシート表示に切り替わる。
+    // レシートはこの端末で注文した分だけ出す（前の人の分を見せない）。
+    const orderedKey = `shopOrdered:${siteId}:${seat ? seat.id : ""}`;
+    let receiptShownNo = null;
+    async function loadSeatStatus() {
+      if (!seat) return;
+      try {
+        const st = await publicApi(`seat-status?seat=${encodeURIComponent(seat.id)}`);
+        const box = $("seatStatus");
+        if (st.openOrders.length) {
+          box.innerHTML = st.openOrders.map(o => `
+            <div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)">
+              <span class="badge ${o.status === "new" ? "hot" : ""}">${{ new: "受付済み", preparing: "調理中", served: "提供済み" }[o.status] || o.status}</span>
+              <span class="grow">${o.items.map(i => `${esc(i.name)}×${i.qty}`).join("、")}</span><strong>${yen(o.total)}</strong>
+            </div>`).join("") + `<div class="row" style="margin-top:8px"><span class="muted">未会計の合計</span><span class="grow"></span><strong class="total">${yen(st.openTotal)}</strong></div>`;
+        } else {
+          box.innerHTML = `<p class="muted">未会計の注文はありません。</p>`;
+        }
+        const orderedAt = parseInt(sessionStorage.getItem(orderedKey) || "0", 10);
+        const r = st.lastReceipt;
+        if (r && !st.openOrders.length && orderedAt && r.paidAt && Date.parse(r.paidAt) >= orderedAt - 60000 && receiptShownNo !== r.receiptNo) {
+          receiptShownNo = r.receiptNo;
+          showReceipt(r, $("customerReceipt"));
+        }
+      } catch (_) { /* ポーリング失敗は次回に任せる */ }
+    }
+    loadSeatStatus();
+    setInterval(loadSeatStatus, 5000);
     $("submitOrder").onclick = async () => {
       clearErr();
       if (!seat) return showErr(new Error("席のQRコードから開いてください。"));
@@ -169,7 +285,9 @@ async function renderOrder() {
       try {
         await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
         cart.clear(); data.items.forEach(i => { const el = $("qty-" + i.id); if (el) el.textContent = "0"; }); refresh();
-        $("orderDone").textContent = "ご注文を受け付けました。お会計はレジでお願いします。";
+        if (!sessionStorage.getItem(orderedKey)) sessionStorage.setItem(orderedKey, String(Date.now()));
+        $("orderDone").textContent = "ご注文を受け付けました。お会計はレジでお願いします。会計が済むとこの画面にレシートが出ます。";
+        loadSeatStatus();
       } catch (e) { showErr(e); }
       $("submitOrder").disabled = false;
     };
@@ -225,12 +343,21 @@ async function renderPos() {
         <label style="margin:0">席 <select id="posSeat" style="width:auto">
           <option value="">テイクアウト等</option>
           ${(settings.seats || []).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}
-        </select></label><span class="grow"></span><span class="total" id="posTotal">¥0</span>
+        </select></label>
+        <label style="margin:0">番号席 <input type="number" id="posSeatNumber" min="1" max="9999" placeholder="例: 12" style="width:90px"></label>
+        <span class="grow"></span><span class="total" id="posTotal">¥0</span>
       </div>
+      <div class="row" style="margin-top:10px">
+        <label style="margin:0"><input type="checkbox" id="posReceipt" style="width:auto"> 領収書も出す</label>
+        <input id="posReceiptName" maxlength="50" placeholder="宛名（空欄なら上様）" style="width:200px">
+        <input id="posReceiptNote" maxlength="50" value="飲食代として" style="width:160px">
+      </div>
+      <p class="muted">スマホを持っていないお客さんは、席を選んで「注文として入れる」でレジ注文にできます。会計後はこの画面でレシート・領収書を印刷して渡せます（現金でも同じです）。</p>
       <div class="row" style="margin-top:12px">
         <button class="orange" data-pay="cash">現金で会計</button>
         <button data-pay="card">カードで会計</button>
         <button data-pay="qr">QR決済で会計</button>
+        <button class="ghost" id="posOrderBtn">注文として入れる（会計は後）</button>
         ${settings.tapToPayEnabled
           ? `<button class="orange" id="tapPayBtn">タッチ決済</button>`
           : `<button disabled title="Stripe Connect審査通過後に有効化されます">タッチ決済（審査後に有効化）</button>`}
@@ -263,15 +390,36 @@ async function renderPos() {
   };
   grid.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refreshCart(); });
   grid.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refreshCart(); });
+  const posSeatId = () => {
+    const num = parseInt($("posSeatNumber").value, 10);
+    if (num >= 1 && num <= 9999) return "n" + num;
+    return $("posSeat").value || undefined;
+  };
+  const clearCart = () => { cart.clear(); items.forEach(i => { const el = $("pq-" + i.id); if (el) el.textContent = "0"; }); refreshCart(); };
   document.querySelectorAll("[data-pay]").forEach(b => b.onclick = async () => {
     clearErr();
     if (!cart.size) return showErr(new Error("商品を選んでください。"));
     try {
-      await ownerApi("orders", { method: "POST", body: { seatId: $("posSeat").value || undefined, paid: true, paymentMethod: b.dataset.pay, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
-      cart.clear(); items.forEach(i => { const el = $("pq-" + i.id); if (el) el.textContent = "0"; }); refreshCart();
+      const result = await ownerApi("orders", { method: "POST", body: {
+        seatId: posSeatId(), paid: true, paymentMethod: b.dataset.pay,
+        receipt: $("posReceipt").checked, receiptName: $("posReceiptName").value, receiptNote: $("posReceiptNote").value,
+        items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+      clearCart();
+      if (result.receiptData) showReceipt(result.receiptData);
       loadOrders();
     } catch (e) { showErr(e); }
   });
+  // スマホ無しのお客さん: 店員が席を選んで注文を入れる（会計は後で席ごとにまとめて）
+  $("posOrderBtn").onclick = async () => {
+    clearErr();
+    if (!cart.size) return showErr(new Error("商品を選んでください。"));
+    if (!posSeatId()) return showErr(new Error("席を選ぶか、番号席を入れてください。"));
+    try {
+      await ownerApi("orders", { method: "POST", body: { seatId: posSeatId(), items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+      clearCart();
+      loadOrders();
+    } catch (e) { showErr(e); }
+  };
   const tapBtn = $("tapPayBtn");
   if (tapBtn) tapBtn.onclick = () => showErr(new Error("タッチ決済の実行は次の実装で有効化します。今はカードで会計として記録してください。"));
 
@@ -296,6 +444,16 @@ async function renderPos() {
         if (o.status === "new") g.hasNew = true;
       }
       const groupList = [...groups.values()].sort((a, b) => (a.seatId === null) - (b.seatId === null));
+      // 10秒ごとの再描画で領収書の入力（宛名・但し書き・チェック）が消えないよう保持する
+      const receiptInputs = {};
+      $("orderList").querySelectorAll("[data-receipt-check]").forEach(el => {
+        const k = el.dataset.receiptCheck;
+        receiptInputs[k] = {
+          checked: el.checked,
+          name: ($("orderList").querySelector(`[data-receipt-name="${CSS.escape(k)}"]`) || {}).value || "",
+          note: ($("orderList").querySelector(`[data-receipt-note="${CSS.escape(k)}"]`) || {}).value || "飲食代として",
+        };
+      });
       $("orderList").innerHTML = groupList.length ? groupList.map(g => `
         <div class="order ${g.hasNew ? "new" : ""}">
           <div class="row"><strong style="font-size:17px">${esc(g.seatName)}</strong>
@@ -320,14 +478,37 @@ async function renderPos() {
             <button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="card">カード</button>
             <button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="qr">QR決済</button>
           </div>
+          <div class="row" style="margin-top:8px">
+            <label style="margin:0;font-size:13px"><input type="checkbox" data-receipt-check="${esc(g.seatId || "")}" style="width:auto"> 領収書も出す</label>
+            <input data-receipt-name="${esc(g.seatId || "")}" maxlength="50" placeholder="宛名（空欄なら上様）" style="width:200px">
+            <input data-receipt-note="${esc(g.seatId || "")}" maxlength="50" value="飲食代として" style="width:160px">
+          </div>
         </div>`).join("") : `<p class="muted">未会計の注文はありません。</p>`;
+      for (const [k, v] of Object.entries(receiptInputs)) {
+        const check = $("orderList").querySelector(`[data-receipt-check="${CSS.escape(k)}"]`);
+        if (!check) continue;
+        check.checked = v.checked;
+        const nameEl = $("orderList").querySelector(`[data-receipt-name="${CSS.escape(k)}"]`);
+        const noteEl = $("orderList").querySelector(`[data-receipt-note="${CSS.escape(k)}"]`);
+        if (nameEl) nameEl.value = v.name;
+        if (noteEl) noteEl.value = v.note;
+      }
       $("orderList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
         try { await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act, paymentMethod: "cash" } }); loadOrders(); }
         catch (e) { showErr(e); }
       });
       $("orderList").querySelectorAll("[data-pay-seat]").forEach(b => b.onclick = async () => {
         try {
-          await ownerApi("orders/pay-seat", { method: "POST", body: { seatId: b.dataset.paySeat || null, paymentMethod: b.dataset.payMethod } });
+          const key = b.dataset.paySeat || "";
+          const check = $("orderList").querySelector(`[data-receipt-check="${CSS.escape(key)}"]`);
+          const nameEl = $("orderList").querySelector(`[data-receipt-name="${CSS.escape(key)}"]`);
+          const noteEl = $("orderList").querySelector(`[data-receipt-note="${CSS.escape(key)}"]`);
+          const result = await ownerApi("orders/pay-seat", { method: "POST", body: {
+            seatId: key || null, paymentMethod: b.dataset.payMethod,
+            receipt: !!(check && check.checked), receiptName: nameEl ? nameEl.value : "", receiptNote: noteEl ? noteEl.value : "",
+          } });
+          // 現金でも同じ流れ: レジで印刷して渡せるし、お客さん画面にもレシートが出る
+          if (result.receiptData) showReceipt(result.receiptData);
           loadOrders();
         } catch (e) { showErr(e); }
       });

@@ -139,3 +139,47 @@ test("日付ユーティリティ", () => {
   assert.equal(shop.isValidDateStr("2026-12-12"), true);
   assert.equal(shop.todayJst(new Date("2026-12-12T16:00:00Z")), "2026-12-13");
 });
+
+test("番号席: QRを番号で幾つでも、登録なしでも注文できる", () => {
+  assert.deepEqual(shop.parseNumberSeat("n12"), { id: "n12", name: "12番", number: 12 });
+  assert.equal(shop.parseNumberSeat("n0"), null);
+  assert.equal(shop.parseNumberSeat("n10000"), null);
+  assert.equal(shop.parseNumberSeat("n012"), null);
+  assert.equal(shop.parseNumberSeat("box1"), null);
+  const s = { seats: [{ id: "box1", name: "ボックス1" }] };
+  const v = shop.validateOrderRequest({ seatId: "n9999" }, s, { source: "mobile" });
+  assert.equal(v.ok, true);
+  assert.deepEqual([v.value.seatId, v.value.seatName], ["n9999", "9999番"]);
+  assert.equal(shop.resolveSeat(s, "box1").name, "ボックス1");
+  assert.equal(shop.resolveSeat(s, "n3").name, "3番");
+  assert.equal(shop.resolveSeat(s, "nope"), null);
+});
+
+test("領収書希望: 宛名空欄は上様、但し書き初期値、長さ上限", () => {
+  assert.equal(shop.validateReceiptRequest({}).value, null);
+  assert.deepEqual(shop.validateReceiptRequest({ receipt: true }).value, { name: "上様", note: "飲食代として" });
+  assert.deepEqual(
+    shop.validateReceiptRequest({ receipt: true, receiptName: "山田商事", receiptNote: "会食代として" }).value,
+    { name: "山田商事", note: "会食代として" });
+  assert.equal(shop.validateReceiptRequest({ receipt: true, receiptName: "あ".repeat(51) }).ok, false);
+});
+
+test("レシート: 明細合算と合計、領収書は明細なし", () => {
+  const d = shop.buildReceipt({
+    siteName: "まる八食堂", seatName: "12番", paymentMethod: "cash",
+    paidAt: "2026-12-12T03:00:00.000Z", checkoutId: "AbC123xyz999",
+    orders: [
+      { total: 1200, items: [{ name: "ラーメン", price: 800, qty: 1 }, { name: "餃子", price: 400, qty: 1 }] },
+      { total: 800, items: [{ name: "ラーメン", price: 800, qty: 1 }] },
+    ],
+    receipt: { name: "上様", note: "飲食代として" },
+  });
+  assert.equal(d.receiptNo, "R-ABC123XY");
+  assert.equal(d.total, 2000);
+  assert.deepEqual(d.items.find(i => i.name === "ラーメン"), { name: "ラーメン", price: 800, qty: 2, subtotal: 1600 });
+  assert.equal(d.ryoshusho.total, 2000);
+  assert.equal(d.ryoshusho.name, "上様");
+  assert.equal("items" in d.ryoshusho, false);
+  const noReceipt = shop.buildReceipt({ siteName: "店", orders: [], checkoutId: "x1" });
+  assert.equal(noReceipt.ryoshusho, null);
+});

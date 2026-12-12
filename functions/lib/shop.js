@@ -69,6 +69,21 @@ function resolveSeats(settings) {
 function findSeat(settings, seatId) {
   return resolveSeats(settings).find(x => x.id === seatId) || null;
 }
+
+// 番号席: QRを番号で幾つでも出せる形。席IDは n<番号>（1〜9999）、席名は「<番号>番」。
+// 席リストに登録が無くても注文時に席として扱う（お店が番号でどんどんQRを出せる）。
+const NUMBER_SEAT_MAX = 9999;
+function parseNumberSeat(seatId) {
+  const m = typeof seatId === "string" && seatId.match(/^n(\d{1,4})$/);
+  if (!m) return null;
+  const num = parseInt(m[1], 10);
+  if (num < 1 || num > NUMBER_SEAT_MAX || String(num) !== m[1]) return null;
+  return { id: `n${num}`, name: `${num}番`, number: num };
+}
+// 登録席を優先し、無ければ番号席として解決する。
+function resolveSeat(settings, seatId) {
+  return findSeat(settings, seatId) || parseNumberSeat(seatId);
+}
 // 席リストの検証。文字列配列（名前だけ）も受け付け、id は位置から振る。
 function validateSeats(input) {
   if (!Array.isArray(input) || !input.length || input.length > 200) {
@@ -177,7 +192,8 @@ function validateOrderRequest(body, settings, { source } = {}) {
   let seat = null;
   // 席は seatId で指定する。旧QRの卓番（table）もそのまま受け付ける。
   if (typeof b.seatId === "string" && b.seatId) {
-    seat = seats.find(x => x.id === b.seatId) || null;
+    // 登録席、または番号席（n1〜n9999。QRを番号で幾つでも出せる）
+    seat = seats.find(x => x.id === b.seatId) || parseNumberSeat(b.seatId);
     if (!seat) errors.push("その席は登録されていません。席のQRコードから開き直してください。");
   } else if (isInt(b.table) && b.table >= 1) {
     seat = seats[b.table - 1] || null;
@@ -271,6 +287,63 @@ function summarizeOrders(orders) {
   };
 }
 
+// 領収書の希望（会計時）。宛名が空欄なら「上様」、但し書きの初期値は「飲食代として」。
+// 領収書には明細を載せない（合計・日付・宛名・但し書き・店名のみ）。
+function validateReceiptRequest(body) {
+  const b = body || {};
+  if (b.receipt !== true && b.receiptRequested !== true) return { ok: true, value: null, errors: [] };
+  const errors = [];
+  let name = typeof b.receiptName === "string" ? b.receiptName.trim() : "";
+  if (!name) name = "上様";
+  if (name.length > 50) errors.push("領収書の宛名は50字までです。");
+  let note = typeof b.receiptNote === "string" ? b.receiptNote.trim() : "";
+  if (!note) note = "飲食代として";
+  if (note.length > 50) errors.push("領収書の但し書きは50字までです。");
+  return { ok: !errors.length, value: errors.length ? null : { name, note }, errors };
+}
+
+// レシート番号: 会計ID由来の短い番号（お客さんとお店で照合できる形）。
+function receiptNumber(checkoutId) {
+  const s = String(checkoutId || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  return s ? `R-${s.slice(0, 8)}` : null;
+}
+
+// 会計済み注文のまとまりからレシートを作る。明細は同じ品名・単価で合算する。
+// receipt（領収書希望）があれば、明細なしの領収書も一緒に返す。
+function buildReceipt({ siteName, seatName, orders, paymentMethod, paidAt, checkoutId, receipt }) {
+  const lines = new Map();
+  let total = 0;
+  for (const o of orders || []) {
+    total += o.total || 0;
+    for (const i of o.items || []) {
+      const key = `${i.name} ${i.price}`;
+      if (!lines.has(key)) lines.set(key, { name: i.name, price: i.price, qty: 0, subtotal: 0 });
+      const line = lines.get(key);
+      line.qty += i.qty || 0;
+      line.subtotal += (i.price || 0) * (i.qty || 0);
+    }
+  }
+  const no = receiptNumber(checkoutId);
+  return {
+    receiptNo: no,
+    siteName: siteName || "",
+    seatName: seatName || null,
+    paidAt: paidAt || null,
+    paymentMethod: paymentMethod || "cash",
+    items: [...lines.values()],
+    total,
+    // 領収書は明細なし: 宛名・金額・但し書き・日付・店名・番号のみ
+    ryoshusho: receipt ? {
+      receiptNo: no,
+      name: receipt.name,
+      total,
+      note: receipt.note,
+      paidAt: paidAt || null,
+      siteName: siteName || "",
+    } : null,
+  };
+}
+
 // Stripe Connect アカウントの状態から、こちらの表示状態を決める。
 // タッチ決済は charges_enabled になって初めて有効化する（審査通過後）。
 function connectStateFromAccount(account) {
@@ -288,4 +361,6 @@ module.exports = {
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
   validateReservation, seatsRemaining, summarizeOrders, connectStateFromAccount,
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
+  NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
+  validateReceiptRequest, receiptNumber, buildReceipt,
 };

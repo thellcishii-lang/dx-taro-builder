@@ -69,8 +69,13 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       if (req.method === "GET" && r[2] === "reserve-info") {
         return send(200, { siteName: site.name || "", reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot });
       }
+      if (req.method === "GET" && r[2] === "seat-status") {
+        // お客さん画面: 席の注文状況と直近のレシート（会計後3時間以内のみ）
+        const result = await store.seatStatus(db(), siteId, settings, typeof req.query.seat === "string" ? req.query.seat : "", site.name || "");
+        return send(result.status, result.body);
+      }
       if (req.method === "POST" && r[2] === "orders") {
-        const result = await store.createOrder(db(), siteId, settings, body, "mobile");
+        const result = await store.createOrder(db(), siteId, settings, body, "mobile", site.name || "");
         return send(result.status, result.body);
       }
       if (req.method === "POST" && r[2] === "reservations") {
@@ -126,13 +131,13 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         }
         if (req.method === "POST") {
           // POSレジからの注文（会計済みなら paid: true で即売上に）
-          const result = await store.createOrder(db(), siteId, settings, body, "pos");
+          const result = await store.createOrder(db(), siteId, settings, body, "pos", site.name || "");
           return send(result.status, result.body);
         }
       }
       if (rest[0] === "orders" && rest.length === 2 && rest[1] === "pay-seat" && req.method === "POST") {
         // 席単位の会計（その席の未会計注文をまとめて paid に）
-        const result = await store.paySeatOrders(db(), siteId, body);
+        const result = await store.paySeatOrders(db(), siteId, body, site.name || "");
         return send(result.status, result.body);
       }
       if (rest[0] === "orders" && rest.length === 2 && req.method === "PATCH") {

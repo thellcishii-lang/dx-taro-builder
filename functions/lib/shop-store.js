@@ -17,7 +17,7 @@ function itemShape(id, d) {
   return { id, name: d.name || "", price: d.price || 0, category: d.category || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function orderShape(id, d) {
-  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
+  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
 }
 function reservationShape(id, d) {
   return { id, date: d.date, time: d.time, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
@@ -67,9 +67,11 @@ async function deleteItem(db, siteId, itemId) {
 
 // 注文作成。価格はメニューから取り直す（クライアント申告を信じない）。
 // 連投ガード: 同じ卓から30秒以内のモバイル注文は止める。
-async function createOrder(db, siteId, settings, body, source) {
+async function createOrder(db, siteId, settings, body, source, siteName) {
   const v = shop.validateOrderRequest(body, settings, { source });
   if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  const receiptV = shop.validateReceiptRequest(body);
+  if (!receiptV.ok) return { status: 422, body: { error: "validation", messages: receiptV.errors } };
   const items = await listItems(db, siteId);
   const built = shop.buildOrderLines(body.items, new Map(items.map(i => [i.id, i])));
   if (!built.ok) return { status: 422, body: { error: "validation", messages: built.errors } };
@@ -93,7 +95,36 @@ async function createOrder(db, siteId, settings, body, source) {
     createdAt: now(), updatedAt: now(),
   });
   const snap = await ref.get();
-  return { status: 201, body: orderShape(ref.id, snap.exists ? snap.data() : {}) };
+  const shaped = orderShape(ref.id, snap.exists ? snap.data() : {});
+  // レジで即会計した分は会計記録を作り、レシート（＋領収書希望があれば領収書）を返す
+  if (shaped.status === "paid") {
+    const checkout = await recordCheckout(db, siteId, {
+      seatId: shaped.seatId, seatName: shaped.seatName, orders: [shaped],
+      paymentMethod: shaped.paymentMethod, receipt: receiptV.value,
+    });
+    await ref.update({ checkoutId: checkout.id, receiptNo: checkout.receiptNo, receipt: receiptV.value });
+    shaped.checkoutId = checkout.id; shaped.receiptNo = checkout.receiptNo; shaped.receipt = receiptV.value;
+    shaped.receiptData = shop.buildReceipt({
+      siteName, seatName: shaped.seatName, orders: [shaped],
+      paymentMethod: shaped.paymentMethod, paidAt: shaped.paidAt || new Date().toISOString(),
+      checkoutId: checkout.id, receipt: receiptV.value,
+    });
+  }
+  return { status: 201, body: shaped };
+}
+
+// 会計の記録。領収書を出した場合の宛名・金額・日時・席もここに残る。
+async function recordCheckout(db, siteId, { seatId, seatName, orders, paymentMethod, receipt }) {
+  const ref = db.collection(`sites/${siteId}/checkouts`).doc();
+  const total = orders.reduce((sum, o) => sum + (o.total || 0), 0);
+  const receiptNo = shop.receiptNumber(ref.id);
+  await ref.set({
+    seatId: seatId || null, seatName: seatName || null,
+    orderIds: orders.map(o => o.id), total, paymentMethod,
+    receiptNo, receipt: receipt || null,
+    paidDate: shop.todayJst(), createdAt: now(),
+  });
+  return { id: ref.id, receiptNo, total };
 }
 
 async function listOrders(db, siteId, { date, status } = {}) {
@@ -115,11 +146,21 @@ async function updateOrder(db, siteId, orderId, body) {
   if (!shop.canTransitionOrder(snap.data().status, to)) {
     return { status: 409, body: { error: "invalid_transition", message: `「${snap.data().status}」から「${to}」へは変更できません。` } };
   }
+  const receiptV = shop.validateReceiptRequest(body);
+  if (!receiptV.ok) return { status: 422, body: { error: "validation", messages: receiptV.errors } };
   const patch = { status: to, updatedAt: now() };
   if (to === "paid") {
     patch.paymentMethod = shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash";
     patch.paidAt = now();
     patch.paidDate = shop.todayJst();
+    const shaped = orderShape(orderId, snap.data());
+    const checkout = await recordCheckout(db, siteId, {
+      seatId: shaped.seatId, seatName: shaped.seatName, orders: [shaped],
+      paymentMethod: patch.paymentMethod, receipt: receiptV.value,
+    });
+    patch.checkoutId = checkout.id;
+    patch.receiptNo = checkout.receiptNo;
+    patch.receipt = receiptV.value;
   }
   await ref.update(patch);
   const after = await ref.get();
@@ -128,10 +169,12 @@ async function updateOrder(db, siteId, orderId, body) {
 
 // 席単位の会計: その席の未会計注文（追加注文含む）をまとめて paid にする。
 // seatId が null の場合はテイクアウト等のまとまり。旧注文（seatIdなし・卓番のみ）も拾う。
-async function paySeatOrders(db, siteId, body) {
+async function paySeatOrders(db, siteId, body, siteName) {
   const b = body || {};
   const seatId = typeof b.seatId === "string" && b.seatId ? b.seatId : null;
   const paymentMethod = shop.PAYMENT_METHODS.includes(b.paymentMethod) ? b.paymentMethod : "cash";
+  const receiptV = shop.validateReceiptRequest(b);
+  if (!receiptV.ok) return { status: 422, body: { error: "validation", messages: receiptV.errors } };
   const snap = await db.collection(`sites/${siteId}/orders`).get();
   const legacyTable = seatId && /^t(\d+)$/.test(seatId) ? parseInt(seatId.slice(1), 10) : null;
   const targets = snap.docs.filter(d => {
@@ -141,12 +184,52 @@ async function paySeatOrders(db, siteId, body) {
     return !o.seatId && !o.table;
   });
   if (!targets.length) return { status: 409, body: { error: "no_open_orders", message: "その席に未会計の注文はありません。" } };
+  const orders = targets.map(d => orderShape(d.id, d.data()));
+  const seatName = orders.find(o => o.seatName)?.seatName || null;
+  // 会計記録を先に作り、注文に会計ID・レシート番号・領収書希望を刻む。
+  // 現金でもカードでも流れは同じ: お客さん画面にレシート表示＋レジ側でも印刷できる。
+  const checkout = await recordCheckout(db, siteId, { seatId, seatName, orders, paymentMethod, receipt: receiptV.value });
   const batch = db.batch();
   for (const d of targets) {
-    batch.update(d.ref, { status: "paid", paymentMethod, paidAt: now(), paidDate: shop.todayJst(), updatedAt: now() });
+    batch.update(d.ref, { status: "paid", paymentMethod, paidAt: now(), paidDate: shop.todayJst(), updatedAt: now(), checkoutId: checkout.id, receiptNo: checkout.receiptNo, receipt: receiptV.value });
   }
   await batch.commit();
-  return { status: 200, body: { ok: true, seatId, paidOrders: targets.length, total: targets.reduce((sum, d) => sum + (d.data().total || 0), 0), paymentMethod } };
+  const paidAt = new Date().toISOString();
+  return { status: 200, body: {
+    ok: true, seatId, seatName, paidOrders: targets.length, total: checkout.total, paymentMethod,
+    checkoutId: checkout.id, receiptNo: checkout.receiptNo,
+    receiptData: shop.buildReceipt({ siteName, seatName, orders, paymentMethod, paidAt, checkoutId: checkout.id, receipt: receiptV.value }),
+  } };
+}
+
+// お客さん画面用: その席の未会計注文の状況と、直近の会計レシート。
+// レシートは会計後3時間以内の直近分だけ返す（過去の他人の分が無制限に見えないように）。
+async function seatStatus(db, siteId, settings, seatId, siteName) {
+  const seat = shop.resolveSeat(settings, seatId);
+  if (!seat) return { status: 422, body: { error: "validation", messages: ["その席は登録されていません。席のQRコードから開き直してください。"] } };
+  const snap = await db.collection(`sites/${siteId}/orders`).where("seatId", "==", seat.id).get();
+  const orders = snap.docs.map(d => orderShape(d.id, d.data()));
+  const open = orders.filter(o => ["new", "preparing", "served"].includes(o.status))
+    .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  const cutoff = Date.now() - 3 * 3600 * 1000;
+  const recentPaid = orders.filter(o => o.status === "paid" && o.paidAt && Date.parse(o.paidAt) > cutoff)
+    .sort((a, b) => String(b.paidAt).localeCompare(String(a.paidAt)));
+  let lastReceipt = null;
+  if (recentPaid.length) {
+    const checkoutId = recentPaid[0].checkoutId;
+    const group = checkoutId ? recentPaid.filter(o => o.checkoutId === checkoutId) : [recentPaid[0]];
+    lastReceipt = shop.buildReceipt({
+      siteName, seatName: seat.name, orders: group,
+      paymentMethod: group[0].paymentMethod, paidAt: group[0].paidAt,
+      checkoutId: checkoutId || group[0].id, receipt: group[0].receipt || null,
+    });
+  }
+  return { status: 200, body: {
+    seatId: seat.id, seatName: seat.name,
+    openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, createdAt: o.createdAt })),
+    openTotal: open.reduce((sum, o) => sum + (o.total || 0), 0),
+    lastReceipt,
+  } };
 }
 
 // 予約作成。席数はトランザクション内で数えてから入れる（同時予約で溢れないように）。
@@ -217,6 +300,6 @@ module.exports = {
   settingsShape, itemShape, orderShape, reservationShape,
   getSite, getSettings, updateSettings,
   listItems, createItem, updateItem, deleteItem,
-  createOrder, listOrders, updateOrder, paySeatOrders,
+  createOrder, listOrders, updateOrder, paySeatOrders, seatStatus, recordCheckout,
   createReservation, listReservations, updateReservation, summary,
 };
