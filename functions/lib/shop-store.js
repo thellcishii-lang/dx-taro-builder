@@ -30,7 +30,7 @@ function settingsShape(d) {
   return merged;
 }
 function itemShape(id, d) {
-  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function orderShape(id, d) {
   return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
@@ -274,11 +274,14 @@ async function createReservation(db, siteId, settings, body) {
   return result;
 }
 
-async function listReservations(db, siteId, { date } = {}) {
+async function listReservations(db, siteId, { date, from, to } = {}) {
   let q = db.collection(`sites/${siteId}/reservations`);
   if (date) q = q.where("date", "==", date);
   const snap = await q.get();
-  const list = snap.docs.map(d => reservationShape(d.id, d.data()));
+  let list = snap.docs.map(d => reservationShape(d.id, d.data()));
+  if (!date && (from || to)) {
+    list = list.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
+  }
   list.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
   return list.slice(0, 500);
 }

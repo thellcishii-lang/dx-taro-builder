@@ -80,6 +80,8 @@
   .preview-banner{ background:#fff3cd; color:#664d03; border:1px solid #ffecb5; border-radius:var(--radius); padding:12px 14px; margin-bottom:14px; font-weight:700; }
   .menu-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
   .menu-item{ border:1px solid var(--line); border-radius:calc(var(--radius) - 2px); padding:12px; background:var(--card); }
+  .menu-item .menu-img{ width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:8px; display:block; margin-bottom:8px; background:#f1f5f9; }
+  body[data-layout="list"] .menu-item .menu-img{ width:84px; height:64px; aspect-ratio:auto; margin:0; flex:none; }
   .menu-item .nm{ font-weight:800; } .menu-item .pr{ color:var(--orange); font-weight:800; margin:4px 0 8px; }
   .qty{ display:flex; align-items:center; gap:8px; } .qty button{ width:34px; height:34px; padding:0; border-radius:99px; }
   .qty .n{ font-weight:800; min-width:22px; text-align:center; }
@@ -113,6 +115,9 @@
     #printArea{ position:absolute; left:0; top:0; width:100%; }
     #printArea .no-print{ display:none !important; }
     .receipt,.ryoshusho{ border:none; }
+    .reserve-print{ color:#14213d; background:#fff; padding:8px; }
+    .reserve-print table{ width:100%; border-collapse:collapse; font-size:13px; }
+    .reserve-print th,.reserve-print td{ border:1px solid #cbd5e1; padding:6px 8px; text-align:left; vertical-align:top; }
     .page-break{ page-break-before:always; }
   }
 </style>
@@ -295,11 +300,31 @@ else {
 
 /* ---------- 所有者プレビュー（コンソールから。下書き・OFF・メニューなしでも見える） ---------- */
 const PREVIEW_SAMPLE_ITEMS = [
-  { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true },
-  { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true },
-  { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true },
-  { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true },
+  { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true, sampleKind: "ramen" },
+  { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true, sampleKind: "gyoza" },
+  { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true, sampleKind: "chahan" },
+  { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true, sampleKind: "drink" },
 ];
+// 商品画像: 登録画像があればそれを、無ければ料理写真風のSVG（外部URL依存なし）。
+// サンプルは品目ごとの絵、実メニューで画像が無い場合も同じ絵で見栄えを保つ。
+function sampleFoodImage(item) {
+  const kind = item.sampleKind || (/ラーメン|麺/.test(item.name || "") ? "ramen"
+    : /餃子/.test(item.name || "") ? "gyoza"
+    : /チャーハン|ご飯|丼/.test(item.name || "") ? "chahan"
+    : /ドリンク|飲|茶|コーヒー|ジュース/.test(item.name || "") ? "drink" : "plate");
+  const art = {
+    ramen: `<ellipse cx="320" cy="300" rx="205" ry="105" fill="#1f3a5f"/><ellipse cx="320" cy="282" rx="178" ry="82" fill="#f6c453"/><path d="M180 270q70-42 140 0t140 0" stroke="#fff3c4" stroke-width="17" fill="none" stroke-linecap="round"/><path d="M205 305q58-34 115 0t115 0" stroke="#ffe08a" stroke-width="15" fill="none" stroke-linecap="round"/><circle cx="255" cy="252" r="34" fill="#fff7ed"/><circle cx="255" cy="252" r="16" fill="#f59e0b"/><circle cx="392" cy="258" r="30" fill="#f8b4c4"/><rect x="405" y="105" width="12" height="190" rx="6" fill="#92400e" transform="rotate(24 411 200)"/><rect x="445" y="105" width="12" height="190" rx="6" fill="#b45309" transform="rotate(24 451 200)"/>`,
+    gyoza: `<ellipse cx="320" cy="300" rx="215" ry="105" fill="#fff" stroke="#e2e8f0" stroke-width="10"/>${[0,1,2,3,4].map(i=>`<path d="M${150+i*72} 310q36-78 72 0q-36 30-72 0" fill="#f3c47c" stroke="#d99a45" stroke-width="6"/>`).join("")}<circle cx="505" cy="205" r="42" fill="#334155"/><circle cx="505" cy="205" r="30" fill="#7c2d12"/>`,
+    chahan: `<ellipse cx="320" cy="315" rx="215" ry="100" fill="#fff" stroke="#e2e8f0" stroke-width="10"/><ellipse cx="320" cy="285" rx="168" ry="88" fill="#f6c453"/><circle cx="250" cy="255" r="17" fill="#84cc16"/><circle cx="340" cy="238" r="15" fill="#ef4444"/><circle cx="405" cy="282" r="16" fill="#f97316"/><circle cx="300" cy="300" r="13" fill="#65a30d"/><path d="M190 285q65-36 130 0t130 0" stroke="#ffe08a" stroke-width="13" fill="none" stroke-linecap="round"/>`,
+    drink: `<path d="M245 105h150l-18 300H263z" fill="#bae6fd" opacity=".85"/><path d="M255 185h130l-12 205H267z" fill="#f97316"/><rect x="345" y="48" width="16" height="190" rx="8" fill="#e91e63" transform="rotate(18 353 140)"/><circle cx="292" cy="265" r="17" fill="#fff" opacity=".75"/><circle cx="340" cy="325" r="13" fill="#fff" opacity=".75"/><ellipse cx="320" cy="430" rx="145" ry="24" fill="#e2e8f0"/>`,
+    plate: `<ellipse cx="320" cy="285" rx="205" ry="112" fill="#fff" stroke="#e2e8f0" stroke-width="10"/><ellipse cx="320" cy="272" rx="140" ry="74" fill="#fef3c7"/><circle cx="268" cy="250" r="34" fill="#f59e0b"/><circle cx="356" cy="240" r="28" fill="#84cc16"/><circle cx="398" cy="292" r="24" fill="#ef4444"/>`,
+  }[kind];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff7ed"/><stop offset="1" stop-color="#ffe4e6"/></linearGradient></defs><rect width="640" height="480" fill="url(#g)"/>${art}</svg>`;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+function menuItemImage(item) {
+  return `<img class="menu-img" src="${esc(item.imageUrl || sampleFoodImage(item))}" alt="${esc(item.name)}" loading="lazy">`;
+}
 function previewBanner(extra) {
   return `<div class="preview-banner">プレビュー表示です。サイトが下書きでも、お店機能がOFFでも見られます。注文・予約・会計は確定しません。${extra || ""}</div>`;
 }
@@ -331,7 +356,7 @@ async function loadPreviewData() {
 }
 function previewMenuGrid(items, prefix) {
   return `<div class="menu-grid">${items.map(i => `
-    <div class="menu-item"><div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+    <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
     <div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" id="${prefix}-${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div></div>`).join("")}</div>`;
 }
 function bindPreviewCart(items, prefix, totalId) {
@@ -456,7 +481,7 @@ async function renderOrder() {
       <div id="customerReceipt"></div>`;
     const grid = $("menuGrid");
     grid.innerHTML = data.items.length ? data.items.map(i => `
-      <div class="menu-item"><div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
       <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="qty-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
       : `<p class="muted">メニューは準備中です。</p>`;
     const priceOf = id => (data.items.find(i => i.id === id) || {}).price || 0;
@@ -600,7 +625,7 @@ async function renderPos() {
   }
   const grid = $("posMenu");
   grid.innerHTML = items.length ? items.map(i => `
-    <div class="menu-item"><div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+    <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
     <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="pq-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
     : `<p class="muted">メニューがまだありません。AIに「ラーメン800円で登録して」と頼んでください。</p>`;
   const refreshCart = () => {
@@ -743,36 +768,97 @@ async function renderReserveManage() {
   const { settings, siteName } = await ownerApi("settings");
   applyTheme(settings.posTheme, settings.customCss, settings.posLayout);
   $("headSub").textContent = siteName;
-  let date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+  const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+  let viewMode = "day"; // day=日毎 / range=期間
+  let date = today();
+  let fromDate = date, toDate = date;
+  let lastReservations = [], lastLabel = date;
   $("app").innerHTML = `
-    <div class="card"><div class="row">
-      <button class="small ghost" id="prevDay">← 前日</button>
-      <input type="date" id="manageDate" value="${date}" style="width:auto">
-      <button class="small ghost" id="nextDay">翌日 →</button>
-      <button class="small" id="todayBtn">今日</button>
-      <span class="grow"></span><span class="muted" id="reserveSummary"></span></div>
-      <h2 style="margin-top:16px">予約枠ごとの残席</h2><div class="slots" id="slotList"></div>
+    <div class="card">
+      <div class="row" role="group" aria-label="表示方法">
+        <button class="small" id="reserveDayMode">日毎で見る</button>
+        <button class="small ghost" id="reserveRangeMode">期間で見る</button>
+        <span class="grow"></span>
+        <button class="small ghost" id="reservePrintBtn">予約一覧を印刷</button>
+        <span class="muted" id="reserveSummary"></span>
+      </div>
+      <div class="row" id="reserveDayControls" style="margin-top:12px">
+        <button class="small ghost" id="prevDay">← 前日</button>
+        <input type="date" id="manageDate" value="${date}" style="width:auto">
+        <button class="small ghost" id="nextDay">翌日 →</button>
+        <button class="small" id="todayBtn">今日</button>
+      </div>
+      <div class="row hidden" id="reserveRangeControls" style="margin-top:12px">
+        <input type="date" id="reserveFrom" value="${fromDate}" style="width:auto" aria-label="開始日">
+        <span>から</span>
+        <input type="date" id="reserveTo" value="${toDate}" style="width:auto" aria-label="終了日">
+        <span>まで</span>
+        <button class="small" id="reserveRangeBtn">この期間で見る</button>
+      </div>
+      <h2 style="margin-top:16px" id="slotTitle">予約枠ごとの残席</h2><div class="slots" id="slotList"></div>
       <h2 style="margin-top:18px">予約一覧</h2><div id="reserveList"></div>
     </div>`;
   const shift = days => {
     const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + days);
     date = d.toISOString().slice(0, 10); $("manageDate").value = date; load();
   };
+  function setViewMode(next) {
+    viewMode = next;
+    $("reserveDayMode").className = "small" + (next === "day" ? "" : " ghost");
+    $("reserveRangeMode").className = "small" + (next === "range" ? "" : " ghost");
+    $("reserveDayControls").classList.toggle("hidden", next !== "day");
+    $("reserveRangeControls").classList.toggle("hidden", next !== "range");
+    $("slotTitle").classList.toggle("hidden", next !== "day");
+    $("slotList").classList.toggle("hidden", next !== "day");
+    load();
+  }
+  $("reserveDayMode").onclick = () => setViewMode("day");
+  $("reserveRangeMode").onclick = () => setViewMode("range");
   $("prevDay").onclick = () => shift(-1);
   $("nextDay").onclick = () => shift(1);
-  $("todayBtn").onclick = () => { date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date()); $("manageDate").value = date; load(); };
+  $("todayBtn").onclick = () => { date = today(); $("manageDate").value = date; load(); };
   $("manageDate").onchange = e => { date = e.target.value; load(); };
+  $("reserveRangeBtn").onclick = () => {
+    fromDate = $("reserveFrom").value; toDate = $("reserveTo").value;
+    if (!fromDate || !toDate) return showErr(new Error("開始日と終了日を選んでください。"));
+    if (toDate < fromDate) return showErr(new Error("終了日は開始日より後にしてください。"));
+    load();
+  };
+  $("reservePrintBtn").onclick = () => {
+    const active = lastReservations.filter(r => r.status !== "cancelled");
+    const rows = lastReservations.map(r => `<tr>
+      <td>${esc(r.date)}</td><td>${esc(r.time)}${r.endTime ? "〜" + esc(r.endTime) : ""}</td>
+      <td>${esc(r.name)} 様</td><td>${r.partySize}名</td><td>${esc(r.phone)}</td>
+      <td>${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status] || esc(r.status)}</td>
+      <td>${esc(r.note || "")}</td></tr>`).join("");
+    $("printArea").innerHTML = `<div class="reserve-print">
+      <h2>${esc(siteName)} 予約一覧</h2>
+      <p>${esc(lastLabel)}／${active.length}組・${active.reduce((sum, r) => sum + r.partySize, 0)}名（キャンセル除く）</p>
+      <table><thead><tr><th>日付</th><th>時間</th><th>お名前</th><th>人数</th><th>電話</th><th>状態</th><th>備考</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="7">予約はありません。</td></tr>`}</tbody></table></div>`;
+    window.print();
+  };
   async function load() {
     try {
       clearErr();
-      const data = await ownerApi(`reservations?date=${date}`);
-      const active = data.reservations.filter(r => r.status !== "cancelled");
-      $("reserveSummary").textContent = `${active.length}組・${active.reduce((s, r) => s + r.partySize, 0)}名`;
-      $("slotList").innerHTML = data.slots.map(s =>
-        `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${s.label || s.time} 残り${Math.max(0, s.remaining)}人</span>`).join("") || `<span class="muted">予約枠が未設定です</span>`;
-      $("reserveList").innerHTML = data.reservations.length ? data.reservations.map(r => `
+      const query = viewMode === "range" ? `reservations?from=${fromDate}&to=${toDate}` : `reservations?date=${date}`;
+      const data = await ownerApi(query);
+      lastReservations = data.reservations || [];
+      lastLabel = viewMode === "range" ? `${fromDate} 〜 ${toDate}` : date;
+      const active = lastReservations.filter(r => r.status !== "cancelled");
+      $("reserveSummary").textContent = `${lastLabel}・${active.length}組・${active.reduce((sum, r) => sum + r.partySize, 0)}名`;
+      if (viewMode === "day") {
+        $("slotList").innerHTML = (data.slots || []).map(s =>
+          `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${s.label || s.time} 残り${Math.max(0, s.remaining)}人</span>`).join("") || `<span class="muted">予約枠が未設定です</span>`;
+      }
+      let currentDate = "";
+      $("reserveList").innerHTML = lastReservations.length ? lastReservations.map(r => {
+        const dateHead = viewMode === "range" && r.date !== currentDate
+          ? `<h3 style="margin:16px 0 8px">${esc(r.date)}</h3>` : "";
+        currentDate = r.date;
+        return dateHead + `
         <div class="order">
-          <div class="row"><strong>${r.time}${r.endTime ? "〜" + r.endTime : ""}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
+          <div class="row"><strong>${viewMode === "range" ? esc(r.date) + " " : ""}${r.time}${r.endTime ? "〜" + r.endTime : ""}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
             <span class="badge ${r.status === "booked" ? "hot" : ""}">${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status]}</span>
             <span class="grow"></span><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div>
           ${r.note ? `<div class="muted" style="margin:6px 0">${esc(r.note)}</div>` : ""}
@@ -780,7 +866,8 @@ async function renderReserveManage() {
             ${r.status === "booked" ? `<button class="small orange" data-act="arrived" data-id="${r.id}">来店済みにする</button>
             <button class="small ghost" data-act="cancelled" data-id="${r.id}">キャンセル</button>` : ""}
           </div>
-        </div>`).join("") : `<p class="muted">この日の予約はありません。</p>`;
+        </div>`;
+      }).join("") : `<p class="muted">${viewMode === "range" ? "この期間の" : "この日の"}予約はありません。</p>`;
       $("reserveList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
         try { await ownerApi(`reservations/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act } }); load(); }
         catch (e) { showErr(e); }
@@ -789,6 +876,7 @@ async function renderReserveManage() {
   }
   await load();
 }
+
 </script>
 </body>
 </html>

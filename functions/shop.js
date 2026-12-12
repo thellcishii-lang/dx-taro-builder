@@ -145,15 +145,17 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         return send(result.status, result.body);
       }
       if (rest[0] === "reservations" && rest.length === 1 && req.method === "GET") {
-        const date = typeof req.query.date === "string" ? req.query.date : shop.todayJst();
-        const reservations = await store.listReservations(db(), siteId, { date });
+        const from = typeof req.query.from === "string" && shop.isValidDateStr(req.query.from) ? req.query.from : null;
+        const to = typeof req.query.to === "string" && shop.isValidDateStr(req.query.to) ? req.query.to : null;
+        const date = from || to ? null : (typeof req.query.date === "string" ? req.query.date : shop.todayJst());
+        const reservations = await store.listReservations(db(), siteId, { date, from, to });
         // 予約枠（何時〜何時）ごとの残席（予約管理画面の席数確認用）
         const slots = settings.reservationWindows.map(w => ({
           from: w.from, to: w.to, time: w.from, label: shop.reservationWindowLabel(w),
           seats: w.seats, seatsPerSlot: w.seats,
           remaining: shop.seatsRemaining(reservations.filter(x => shop.reservationInWindow(x, w)), w.seats),
         }));
-        return send(200, { date, reservations, slots });
+        return send(200, { date, from, to, reservations, slots });
       }
       if (rest[0] === "reservations" && rest.length === 2 && req.method === "PATCH") {
         const result = await store.updateReservation(db(), siteId, rest[1], body);

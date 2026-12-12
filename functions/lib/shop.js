@@ -338,6 +338,12 @@ function validateItem(body, { partial = false } = {}) {
     if (typeof b.category !== "string" || b.category.length > 50) errors.push("カテゴリ（category）は50字までの文字列で送ってください。");
     else out.category = b.category.trim();
   } else if (!partial) out.category = "";
+  if (b.imageUrl !== undefined) {
+    if (b.imageUrl === null || b.imageUrl === "") out.imageUrl = "";
+    else if (typeof b.imageUrl !== "string" || b.imageUrl.length > 2000 || !/^(https:\/\/|\/)/.test(b.imageUrl)) {
+      errors.push("商品画像（imageUrl）は https:// で始まるURLか / で始まるパスで送ってください（空文字で画像なし）。");
+    } else out.imageUrl = b.imageUrl.trim();
+  } else if (!partial) out.imageUrl = "";
   if (b.available !== undefined) {
     if (typeof b.available !== "boolean") errors.push("available は true / false で送ってください。");
     else out.available = b.available;
@@ -346,7 +352,7 @@ function validateItem(body, { partial = false } = {}) {
     if (typeof b.sortOrder !== "number" || !Number.isFinite(b.sortOrder)) errors.push("sortOrder は数値で送ってください。");
     else out.sortOrder = b.sortOrder;
   }
-  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / available / sortOrder のどれかを送ってください。");
+  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 

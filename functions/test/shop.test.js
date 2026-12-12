@@ -10,6 +10,11 @@ test("メニュー検証: 正常・価格不正・部分更新", () => {
   assert.equal(shop.validateItem({ name: "ラーメン", price: 800.5 }).ok, false);
   assert.equal(shop.validateItem({ price: 900 }, { partial: true }).ok, true);
   assert.equal(shop.validateItem({}, { partial: true }).ok, false);
+  // 商品画像（AI登録時に付けられる）
+  assert.equal(shop.validateItem({ name: "ラーメン", price: 800, imageUrl: "https://example.com/ramen.jpg" }).value.imageUrl, "https://example.com/ramen.jpg");
+  assert.equal(shop.validateItem({ imageUrl: "/images/ramen.jpg" }, { partial: true }).ok, true);
+  assert.equal(shop.validateItem({ imageUrl: "" }, { partial: true }).value.imageUrl, "");
+  assert.equal(shop.validateItem({ name: "ラーメン", price: 800, imageUrl: "javascript:alert(1)" }).ok, false);
 });
 
 test("設定検証: 卓数・時間帯の重複除去と並び替え", () => {

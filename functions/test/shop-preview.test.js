@@ -88,3 +88,40 @@ test("席QRカードはカードごとに画像コピーできる（不可なら
   assert.ok(!index.includes("shopQrIssueBtn"));
   assert.ok(!index.includes("番号QRを出す"));
 });
+
+test("切替ボタンは未選択でも読めて幅広。組み合わせもラベル付きで幅広", () => {
+  assert.ok(index.includes(".shop-preview-btns button{ flex:1 1 150px; min-height:48px;"));
+  assert.ok(index.includes("background:#fff; color:#14213d; font-size:15px;"));
+  assert.ok(index.includes(".shop-preview-matrix{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr));"));
+  assert.ok(index.includes("${t.label}<br>× ${l.label}"));
+});
+
+test("席QRカードにプレビューボタンは無い（カードをコピーとURLをコピーは残る）", () => {
+  const seatPart = index.slice(index.indexOf("モバイルオーダーQR（席に貼る"), index.indexOf('document.querySelectorAll("[data-shop-preview]")'));
+  assert.ok(!seatPart.includes("data-shop-preview"));
+  assert.ok(seatPart.includes("カードをコピー"));
+  assert.ok(seatPart.includes("URLをコピー"));
+});
+
+test("商品一覧: 画像と一緒に並び、AI登録の案内・プレビュー・印刷がある", () => {
+  for (const id of ["shopItemsSection", "shopItemsList", "shopItemsPreviewBtn", "shopItemsPrintBtn"]) {
+    assert.ok(index.includes(id), id);
+  }
+  assert.ok(index.includes("商品の登録はAIに頼んでください"));
+  assert.ok(index.includes("商品一覧を印刷（メニュー表）"));
+  assert.ok(index.includes("shopItemImage"));
+  // 注文画面: サンプル画像（SVG・外部URL依存なし）と実商品画像
+  assert.ok(shopHtml.includes("sampleFoodImage"));
+  assert.ok(shopHtml.includes("menuItemImage(i)"));
+  assert.ok(shopHtml.includes("item.imageUrl || sampleFoodImage(item)"));
+});
+
+test("予約管理: 日毎と期間で見られ、予約一覧を印刷できる", () => {
+  for (const id of ["reserveDayMode", "reserveRangeMode", "reserveFrom", "reserveTo", "reservePrintBtn"]) {
+    assert.ok(shopHtml.includes(id), id);
+  }
+  assert.ok(shopHtml.includes("日毎で見る"));
+  assert.ok(shopHtml.includes("期間で見る"));
+  assert.ok(shopHtml.includes("予約一覧を印刷"));
+  assert.ok(shopHtml.includes("reservations?from=${fromDate}&to=${toDate}"));
+});
