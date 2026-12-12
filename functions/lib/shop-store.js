@@ -30,10 +30,12 @@ function settingsShape(d) {
   return merged;
 }
 function itemShape(id, d) {
-  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function orderShape(id, d) {
-  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
+  // 当たり・ガチャの抽選。回していないガチャの結果は、どの画面・APIにも出さない。
+  const lottery = Array.isArray(d.lottery) ? d.lottery.map(shop.publicLotteryDraw) : [];
+  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
 }
 function reservationShape(id, d) {
   return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
@@ -58,7 +60,16 @@ async function listItems(db, siteId) {
   list.sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name, "ja"));
   return list;
 }
+// 当たりのサービス品が商品指定なら、表示用の商品名を控えておく（メニュー表示・当たり表示用）。
+async function enrichLotteryPrizeName(db, siteId, value) {
+  if (value && value.lottery && value.lottery.prizeItemId) {
+    const snap = await db.doc(`sites/${siteId}/shopItems/${value.lottery.prizeItemId}`).get();
+    value.lottery = { ...value.lottery, prizeName: snap.exists ? (snap.data().name || "") : "" };
+  }
+  return value;
+}
 async function createItem(db, siteId, value) {
+  await enrichLotteryPrizeName(db, siteId, value);
   if (value.sortOrder === undefined) {
     const items = await listItems(db, siteId);
     value.sortOrder = items.reduce((m, i) => Math.max(m, i.sortOrder ?? -10), -10) + 10;
@@ -70,6 +81,7 @@ async function createItem(db, siteId, value) {
 async function updateItem(db, siteId, itemId, patch) {
   const ref = db.doc(`sites/${siteId}/shopItems/${itemId}`);
   if (!(await ref.get()).exists) return null;
+  await enrichLotteryPrizeName(db, siteId, patch);
   await ref.update({ ...patch, updatedAt: now() });
   const snap = await ref.get();
   return itemShape(itemId, snap.data());
@@ -102,8 +114,17 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
     });
     if (dup) return { status: 429, body: { error: "too_many_orders", message: "注文を受け付けたばかりです。少し待ってからもう一度どうぞ。" } };
   }
+  // 当たり・ガチャ: モバイルオーダーの注文確定時にサーバー側で判定する（POS入力は対象外）。
+  // instant は当たればサービス品（0円）をその場で明細に足す。gacha は結果を伏せて持ち、
+  // お客さんが回した時（revealGacha）に当たっていればサービス品を足す。
+  const itemsById = new Map(items.map(i => [i.id, i]));
+  const draws = source === "mobile" ? shop.drawLotteries(built.lines, itemsById) : [];
+  const lines = [...built.lines];
+  for (const draw of draws) {
+    if (draw.style === "instant" && draw.result === "win") lines.push(shop.lotteryPrizeLine(draw, itemsById));
+  }
   const ref = await db.collection(`sites/${siteId}/orders`).add({
-    table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: built.lines, total: built.total,
+    table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: lines, total: built.total, lottery: draws,
     status: source === "pos" && body.paid === true ? "paid" : "new",
     source, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
     orderDate: shop.todayJst(), paidDate: source === "pos" && body.paid === true ? shop.todayJst() : null,
@@ -127,6 +148,35 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
     });
   }
   return { status: 201, body: shaped };
+}
+
+// ガチャを開く。結果は注文時にサーバーで決まっていて、ここで初めて出す。
+// 当たっていればサービス品（0円）を注文明細に足す。何度押しても結果は同じ（二重に足さない）。
+// 席が合わない注文は開けない（他人の注文のガチャを回せないように）。
+async function revealGacha(db, siteId, orderId, drawId, seatId) {
+  const ref = db.doc(`sites/${siteId}/orders/${orderId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return { status: 404, body: { error: "order_not_found", message: "注文が見つかりません。" } };
+  const order = snap.data();
+  if (!seatId || order.seatId !== seatId) {
+    return { status: 403, body: { error: "seat_mismatch", message: "その席の注文ではありません。席のQRコードから開き直してください。" } };
+  }
+  const draws = Array.isArray(order.lottery) ? order.lottery : [];
+  const draw = draws.find(d => d.id === drawId);
+  if (!draw) return { status: 404, body: { error: "draw_not_found", message: "そのガチャは見つかりません。" } };
+  if (draw.revealed) {
+    return { status: 200, body: { draw: shop.publicLotteryDraw(draw), alreadyRevealed: true } };
+  }
+  draw.revealed = true;
+  const patch = { lottery: draws, updatedAt: now() };
+  let prizeLine = null;
+  if (draw.result === "win") {
+    const items = await listItems(db, siteId);
+    prizeLine = shop.lotteryPrizeLine(draw, new Map(items.map(i => [i.id, i])));
+    patch.items = [...(order.items || []), prizeLine];
+  }
+  await ref.update(patch);
+  return { status: 200, body: { draw: shop.publicLotteryDraw(draw), prizeLine } };
 }
 
 // 会計の記録。領収書を出した場合の宛名・金額・日時・席もここに残る。
@@ -256,9 +306,9 @@ async function seatStatus(db, siteId, settings, seatId, siteName) {
   const paid = [...recentPaid].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   return { status: 200, body: {
     seatId: seat.id, seatName: seat.name,
-    openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, createdAt: o.createdAt })),
+    openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, createdAt: o.createdAt })),
     openTotal: open.reduce((sum, o) => sum + (o.total || 0), 0),
-    paidOrders: paid.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, createdAt: o.createdAt, paidAt: o.paidAt, paymentMethod: o.paymentMethod })),
+    paidOrders: paid.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, createdAt: o.createdAt, paidAt: o.paidAt, paymentMethod: o.paymentMethod })),
     paidTotal: paid.reduce((sum, o) => sum + (o.total || 0), 0),
     lastReceipt,
   } };
@@ -349,6 +399,6 @@ module.exports = {
   settingsShape, itemShape, orderShape, reservationShape,
   getSite, getSettings, updateSettings,
   listItems, createItem, updateItem, deleteItem,
-  createOrder, listOrders, updateOrder, paySeatOrders, openSeatOrders, seatStatus, recordCheckout,
+  createOrder, listOrders, updateOrder, paySeatOrders, openSeatOrders, seatStatus, recordCheckout, revealGacha,
   createReservation, listReservations, updateReservation, summary,
 };

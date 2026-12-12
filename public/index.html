@@ -918,6 +918,7 @@
       <div class="shop-section" id="shopItemsSection">
         <h3>商品一覧</h3>
         <p class="muted">商品の登録はAIに頼んでください。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品はここに画像と一緒に並びます。</p>
+        <p class="muted"><strong>当たり・ガチャ:</strong> 商品ごとに付けられます。「今日はこれだな」という商品に当たりを付けておくと、モバイルオーダーでその商品を頼んだお客さんに、設定した確率でサービス品が付きます。形式は2つ: <strong>当たり</strong>は注文したその場で結果が出て、<strong>ガチャ</strong>は注文後にお客さんが画面で回して結果が出ます。商品ごとに選べるので、両方使うこともできます。判定はサーバー側で、数量分引けます（2個頼めば2回）。当たったサービス品は0円で注文に入り、POSレジにも「当たり！」と出ます。AIに「ラーメンに10%で味玉サービスの当たり付けて」「餃子はガチャで、20%でドリンクサービスにして」と頼んでも設定できます。</p>
         <div class="row" style="margin-bottom:10px">
           <button type="button" class="small" id="shopItemsPreviewBtn">モバイルオーダーをプレビュー</button>
           <button type="button" class="small ghost" id="shopItemsReloadBtn">商品一覧を更新</button>
@@ -3086,14 +3087,59 @@ async function loadShopItems(){
     const data = await shopApi("items");
     shopItemsCache = data.items || [];
     host.innerHTML = shopItemsCache.length
-      ? `<div class="shop-items-grid">${shopItemsCache.map(i => `
+      ? `<div class="shop-items-grid">${shopItemsCache.map(i => {
+        const lot = i.lottery || null;
+        return `
         <div class="shop-item-card">
           <img src="${escapeHtml(shopItemImage(i))}" alt="${escapeHtml(i.name)}" loading="lazy">
           <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
           <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
-          <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div></div>
-        </div>`).join("")}</div>`
+          <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div>
+          <div style="border-top:1px solid #dde3ec;margin-top:10px;padding-top:10px">
+            <div style="font-weight:800;font-size:13px">🎯 当たり・ガチャ</div>
+            <select data-lottery-style="${escapeHtml(i.id)}" style="width:100%;margin-top:6px">
+              <option value=""${!lot ? " selected" : ""}>付けない</option>
+              <option value="instant"${lot && lot.style === "instant" ? " selected" : ""}>当たり（注文したその場で結果）</option>
+              <option value="gacha"${lot && lot.style === "gacha" ? " selected" : ""}>ガチャ（注文後に回して結果）</option>
+            </select>
+            <label style="display:block;font-size:12px;margin-top:8px">当選確率（%）</label>
+            <input type="number" min="0" max="100" step="any" data-lottery-chance="${escapeHtml(i.id)}"
+              value="${lot ? lot.chance : ""}" placeholder="例: 10" style="width:100%">
+            <label style="display:block;font-size:12px;margin-top:8px">サービス品（商品から選ぶ）</label>
+            <select data-lottery-prize-item="${escapeHtml(i.id)}" style="width:100%">
+              <option value="">商品では選ばない</option>
+              ${shopItemsCache.map(p => `<option value="${escapeHtml(p.id)}"${lot && lot.prizeItemId === p.id ? " selected" : ""}>${escapeHtml(p.name)}</option>`).join("")}
+            </select>
+            <label style="display:block;font-size:12px;margin-top:8px">サービス内容（テキストで書く場合）</label>
+            <input type="text" maxlength="100" data-lottery-prize-text="${escapeHtml(i.id)}"
+              value="${escapeHtml(lot ? (lot.prizeText || "") : "")}" placeholder="例: 味玉1個サービス" style="width:100%">
+            <div class="row" style="margin-top:10px">
+              <button type="button" class="small" data-lottery-save="${escapeHtml(i.id)}">当たり設定を保存</button>
+              <span class="muted" data-lottery-msg="${escapeHtml(i.id)}"></span>
+            </div>
+          </div></div>
+        </div>`; }).join("")}</div>`
       : `<p class="muted">まだ商品がありません。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
+    host.querySelectorAll("[data-lottery-save]").forEach(btn => btn.onclick = async () => {
+      const id = btn.dataset.lotterySave;
+      const msg = host.querySelector(`[data-lottery-msg="${CSS.escape(id)}"]`);
+      const style = host.querySelector(`[data-lottery-style="${CSS.escape(id)}"]`).value;
+      let lottery = null;
+      if (style) {
+        const chance = Number(host.querySelector(`[data-lottery-chance="${CSS.escape(id)}"]`).value);
+        const prizeItemId = host.querySelector(`[data-lottery-prize-item="${CSS.escape(id)}"]`).value || null;
+        const prizeText = host.querySelector(`[data-lottery-prize-text="${CSS.escape(id)}"]`).value.trim();
+        if (!(chance > 0 && chance <= 100)) { msg.textContent = "当選確率は0より大きく100以下で入れてください。"; return; }
+        if (!prizeItemId && !prizeText) { msg.textContent = "サービス品を選ぶか、内容を書いてください。"; return; }
+        lottery = { style, chance, prizeItemId, prizeText };
+      }
+      btn.disabled = true; msg.textContent = "保存しています…";
+      try {
+        await shopApi(`items/${id}`, { method: "PATCH", body: { lottery } });
+        msg.textContent = lottery ? "保存しました。" : "当たりを外しました。";
+        loadShopItems();
+      } catch (e) { msg.textContent = e.message; btn.disabled = false; }
+    });
   }catch(e){ host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`; }
 }
 $("shopItemsReloadBtn").onclick = loadShopItems;

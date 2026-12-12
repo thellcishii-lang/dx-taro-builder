@@ -320,6 +320,87 @@ function validateSeats(input) {
   return { ok: !errors.length, value: seats, errors };
 }
 
+// 当たり・ガチャ: 商品ごとに設定する。style は instant（注文確定時にその場で判定・表示）か
+// gacha（注文後にお客さん画面で回して結果が出る）。商品ごとに選べるので、両方併用もできる。
+// chance は当選確率（%）。サービス品は商品（prizeItemId）か内容テキスト（prizeText）。
+const LOTTERY_STYLES = ["instant", "gacha"];
+const LOTTERY_MAX_DRAWS = 50; // 1注文で引ける回数の上限（数量分引く）
+function validateLottery(input) {
+  if (input === null) return { ok: true, value: null, errors: [] };
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["当たり設定（lottery）は { style, chance, prizeItemId?, prizeText? } の形か、解除なら null で送ってください。"] };
+  }
+  const errors = [];
+  const style = input.style === undefined ? "instant" : input.style;
+  if (!LOTTERY_STYLES.includes(style)) errors.push("当たりの形式（lottery.style）は instant（その場で当たり）か gacha（注文後に回す）で送ってください。");
+  const chance = input.chance;
+  if (typeof chance !== "number" || !Number.isFinite(chance) || chance <= 0 || chance > 100) {
+    errors.push("当選確率（lottery.chance）は0より大きく100以下の数値（%）で送ってください。");
+  }
+  let prizeItemId = null;
+  if (input.prizeItemId !== undefined && input.prizeItemId !== null && input.prizeItemId !== "") {
+    if (typeof input.prizeItemId !== "string" || input.prizeItemId.length > 100) errors.push("サービス品の商品ID（lottery.prizeItemId）は100字までの文字列で送ってください。");
+    else prizeItemId = input.prizeItemId;
+  }
+  let prizeText = "";
+  if (input.prizeText !== undefined && input.prizeText !== null) {
+    if (typeof input.prizeText !== "string" || input.prizeText.trim().length > 100) errors.push("サービス内容（lottery.prizeText）は100字までの文字列で送ってください。");
+    else prizeText = input.prizeText.trim();
+  }
+  if (!prizeItemId && !prizeText) errors.push("当たりのサービス品（lottery.prizeItemId か lottery.prizeText）を送ってください。");
+  return { ok: !errors.length, value: errors.length ? null : { style, chance, prizeItemId, prizeText }, errors };
+}
+// 保存済み設定の読み取り用。不正・未設定は null（当たりなし）に寄せる。
+function resolveLottery(input) {
+  if (!input || typeof input !== "object") return null;
+  const v = validateLottery(input);
+  if (!v.ok || !v.value) return null;
+  return { ...v.value, prizeName: typeof input.prizeName === "string" ? input.prizeName : "" };
+}
+// 注文明細から抽選を作る。数量分引く（2個頼めば2回）。判定はサーバー側でここだけ。
+// rng はテスト用に差し替え可能（0以上1未満）。
+function drawLotteries(lines, itemsById, rng = Math.random) {
+  const draws = [];
+  for (const line of lines || []) {
+    const item = itemsById.get(line.itemId);
+    const lottery = item && resolveLottery(item.lottery);
+    if (!lottery) continue;
+    for (let i = 0; i < (line.qty || 1) && draws.length < LOTTERY_MAX_DRAWS; i++) {
+      draws.push({
+        id: `d${draws.length + 1}`,
+        itemId: item.id,
+        itemName: item.name,
+        style: lottery.style,
+        chance: lottery.chance,
+        prizeItemId: lottery.prizeItemId,
+        prizeText: lottery.prizeText,
+        prizeName: lottery.prizeName || "",
+        result: rng() * 100 < lottery.chance ? "win" : "lose",
+        revealed: lottery.style === "instant", // ガチャは回すまで結果を伏せる
+      });
+    }
+  }
+  return draws;
+}
+// 当たった分のサービス明細（0円）。商品が消えていれば内容テキスト、それも無ければ「サービス品」。
+function lotteryPrizeLine(draw, itemsById) {
+  const prize = draw.prizeItemId ? itemsById.get(draw.prizeItemId) : null;
+  const name = prize ? prize.name : (draw.prizeText || draw.prizeName || "サービス品");
+  return {
+    itemId: prize ? prize.id : null,
+    name: `${name}（当たりサービス）`,
+    price: 0, qty: 1, subtotal: 0,
+    lotteryPrize: true, lotteryForItemId: draw.itemId,
+  };
+}
+// 画面・APIへ出す形。回していないガチャの結果とサービス品は伏せる（回す楽しみと不正防止）。
+function publicLotteryDraw(draw) {
+  if (!draw) return draw;
+  const base = { id: draw.id, itemId: draw.itemId, itemName: draw.itemName, style: draw.style, chance: draw.chance, revealed: !!draw.revealed };
+  if (!draw.revealed) return base;
+  return { ...base, result: draw.result, prizeItemId: draw.prizeItemId || null, prizeText: draw.prizeText || "", prizeName: draw.prizeName || "" };
+}
+
 // メニュー1件の検証。partial=true は PATCH 用（渡された項目だけ検証）。
 function validateItem(body, { partial = false } = {}) {
   const b = body || {};
@@ -352,7 +433,12 @@ function validateItem(body, { partial = false } = {}) {
     if (typeof b.sortOrder !== "number" || !Number.isFinite(b.sortOrder)) errors.push("sortOrder は数値で送ってください。");
     else out.sortOrder = b.sortOrder;
   }
-  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder のどれかを送ってください。");
+  if (b.lottery !== undefined) {
+    const v = validateLottery(b.lottery);
+    if (!v.ok) errors.push(...v.errors);
+    else out.lottery = v.value;
+  } else if (!partial) out.lottery = null;
+  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -622,6 +708,7 @@ function summarizeAnalytics({ paidOrders = [], orders = [], reservations = [], f
     const seat = seatMap.get(seatName) || { seatName, sales: 0, orders: 0 };
     seat.sales += o.total || 0; seat.orders += 1; seatMap.set(seatName, seat);
     for (const i of o.items || []) {
+      if (i.lotteryPrize) continue; // 当たりサービス（0円）は人気メニュー集計に入れない
       const item = itemMap.get(i.name) || { name: i.name, qty: 0, sales: 0 };
       item.qty += i.qty || 0; item.sales += (i.price || 0) * (i.qty || 0);
       itemMap.set(i.name, item);
@@ -815,6 +902,7 @@ module.exports = {
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
   validateReceiptRequest, receiptNumber, buildReceipt,
+  LOTTERY_STYLES, LOTTERY_MAX_DRAWS, validateLottery, resolveLottery, drawLotteries, lotteryPrizeLine, publicLotteryDraw,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
   CARD_THEMES, CARD_PRESETS, CARD_QR_SIZES, PAPER_SIZES, DEFAULT_CARD, resolveCardSettings, cardPrintLayout,
 };

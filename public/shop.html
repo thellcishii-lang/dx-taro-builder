@@ -93,6 +93,25 @@
   .order.new{ border-color:var(--orange); background:var(--hot-bg); }
   .badge{ font-size:11px; font-weight:800; padding:2px 8px; border-radius:99px; background:var(--badge-bg); color:var(--text); }
   .badge.hot{ background:var(--orange); color:#fff; }
+  /* 当たり・ガチャ */
+  .lottery-badge{ display:inline-block; font-size:11px; font-weight:900; padding:2px 9px; border-radius:99px;
+    background:linear-gradient(90deg,#ff5a00,#e91e63); color:#fff; margin:2px 0 6px; }
+  .lottery-win{ background:linear-gradient(135deg,#fff3e0,#ffe3ec); color:#7c2d12; border:2px solid #ff5a00;
+    border-radius:var(--radius); padding:14px 16px; margin:12px 0; font-weight:900; font-size:17px; text-align:center; }
+  .history-line.prize .nm, .pos-prize{ color:#c2410c; font-weight:900; }
+  .gacha-overlay{ position:fixed; inset:0; background:rgba(5,10,20,.72); z-index:50;
+    display:flex; align-items:center; justify-content:center; padding:20px; }
+  .gacha-box{ background:var(--card); color:var(--text); border-radius:24px; padding:28px 24px;
+    max-width:360px; width:100%; text-align:center; box-shadow:0 24px 60px rgba(0,0,0,.4); }
+  .gacha-capsule{ width:130px; height:130px; margin:14px auto; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #fff 0 18%, #ffb3c8 19% 48%, #e91e63 49% 100%);
+    display:flex; align-items:center; justify-content:center; font-size:52px; font-weight:900; color:#fff;
+    text-shadow:0 2px 8px rgba(0,0,0,.35); }
+  .gacha-capsule.spinning{ animation:gacha-shake .12s linear infinite; }
+  @keyframes gacha-shake{ 0%{transform:translate(0,0) rotate(0)} 25%{transform:translate(3px,-4px) rotate(7deg)}
+    50%{transform:translate(-3px,2px) rotate(-7deg)} 75%{transform:translate(2px,3px) rotate(5deg)} 100%{transform:translate(0,0) rotate(0)} }
+  .gacha-result{ font-size:22px; font-weight:900; min-height:34px; margin:8px 0; }
+  .gacha-result.win{ color:#e91e63; }
   .total{ font-size:20px; font-weight:900; }
   /* 注文履歴（モバイルオーダー）: 注文ごとの品目・状態・金額と、現在の合計 */
   .history-order{ border-top:1px solid var(--line); padding:10px 0 4px; }
@@ -233,6 +252,37 @@ const publicApi = (rest, opts) => api(`/shop-api/public/${siteId}/${rest}`, opts
 function showErr(e) { $("appErr").textContent = e.message || String(e); }
 function clearErr() { $("appErr").textContent = ""; }
 const PAY_LABEL = { cash: "現金", card: "カード", qr: "QR決済", other: "その他" };
+// 当たり・ガチャ: メニューのバッジと、注文ごとの抽選表示。
+// 結果の判定はサーバー側。回していないガチャの結果は画面にも来ていない。
+function lotteryPrizeLabel(lottery, items) {
+  if (!lottery) return "";
+  const prize = lottery.prizeItemId && items ? items.find(i => i.id === lottery.prizeItemId) : null;
+  return (prize && prize.name) || lottery.prizeName || lottery.prizeText || "サービス品";
+}
+function lotteryBadge(item, items) {
+  if (!item.lottery) return "";
+  const prize = lotteryPrizeLabel(item.lottery, items);
+  return item.lottery.style === "gacha"
+    ? `<div><span class="lottery-badge">🎰 ガチャ付き 当たれば${esc(prize)}サービス</span></div>`
+    : `<div><span class="lottery-badge">🎯 当たり付き 当たれば${esc(prize)}サービス</span></div>`;
+}
+// 注文の抽選表示（履歴・POS共通）。pendingGacha は回せるボタンを出す（お客さん画面のみ）。
+function lotteryDrawsHtml(order, { pendingButton = false } = {}) {
+  const draws = order.lottery || [];
+  if (!draws.length) return "";
+  return draws.map(d => {
+    if (!d.revealed) {
+      return `<div class="row" style="margin-top:6px"><span class="badge hot">🎰 ガチャ</span>
+        <span class="muted">${esc(d.itemName)}のガチャが引けます</span>
+        ${pendingButton ? `<button class="small orange" data-gacha-order="${esc(order.id)}" data-gacha-draw="${esc(d.id)}" data-gacha-name="${esc(d.itemName)}">ガチャを回す</button>` : `<span class="muted">（お客さんが回す待ち）</span>`}</div>`;
+    }
+    if (d.result === "win") {
+      return `<div class="row" style="margin-top:6px"><span class="badge hot">🎯 当たり！</span>
+        <span class="pos-prize">${esc(d.itemName)}で当たり。${esc(lotteryPrizeLabel(d))}をサービスしてください</span></div>`;
+    }
+    return "";
+  }).join("");
+}
 const fmtDt = iso => iso ? new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
 function receiptHtml(d) {
   if (!d) return "";
@@ -327,8 +377,10 @@ const SAMPLE_FOOD_PHOTOS = {
   plate: "/shop-sample/plate.jpg",
 };
 const PREVIEW_SAMPLE_ITEMS = [
-  { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true, sampleKind: "ramen", imageUrl: SAMPLE_FOOD_PHOTOS.ramen },
-  { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true, sampleKind: "gyoza", imageUrl: SAMPLE_FOOD_PHOTOS.gyoza },
+  { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true, sampleKind: "ramen", imageUrl: SAMPLE_FOOD_PHOTOS.ramen,
+    lottery: { style: "instant", chance: 10, prizeItemId: null, prizeText: "味玉", prizeName: "" } },
+  { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true, sampleKind: "gyoza", imageUrl: SAMPLE_FOOD_PHOTOS.gyoza,
+    lottery: { style: "gacha", chance: 20, prizeItemId: null, prizeText: "ドリンク", prizeName: "" } },
   { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true, sampleKind: "chahan", imageUrl: SAMPLE_FOOD_PHOTOS.chahan },
   { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true, sampleKind: "drink", imageUrl: SAMPLE_FOOD_PHOTOS.drink },
 ];
@@ -390,7 +442,7 @@ async function loadPreviewData() {
 }
 function previewMenuGrid(items, prefix) {
   return `<div class="menu-grid">${items.map(i => `
-    <div class="menu-item">${menuItemImage(i, true)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+    <div class="menu-item">${menuItemImage(i, true)}<div class="nm">${esc(i.name)}</div>${lotteryBadge(i, items)}<div class="pr">${yen(i.price)}</div>
     <div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" id="${prefix}-${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div></div>`).join("")}</div>`;
 }
 function bindPreviewCart(items, prefix, totalId) {
@@ -520,7 +572,8 @@ function historyOrderHtml(o) {
   return `<div class="history-order">
     <div class="row"><span class="badge ${o.status === "new" ? "hot" : ""}">${HISTORY_LABEL[o.status] || esc(o.status)}</span>
       <span class="muted">${fmtTime(o.createdAt)} の注文</span><span class="grow"></span><strong>${yen(o.total)}</strong></div>
-    ${(o.items || []).map(i => `<div class="history-line"><span class="nm">${esc(i.name)} ×${i.qty}</span><span class="amt">${i.price != null ? yen(i.price * i.qty) : ""}</span></div>`).join("")}
+    ${(o.items || []).map(i => `<div class="history-line ${i.lotteryPrize ? "prize" : ""}"><span class="nm">${i.lotteryPrize ? "🎯 " : ""}${esc(i.name)} ×${i.qty}</span><span class="amt">${i.price != null ? yen(i.price * i.qty) : ""}</span></div>`).join("")}
+    ${lotteryDrawsHtml(o, { pendingButton: true })}
   </div>`;
 }
 // 未会計分＋現在の合計、会計済み分（この端末で注文した分だけ渡される想定）
@@ -541,6 +594,55 @@ function historyHtml(openOrders, openTotal, paidOrders, paidTotal) {
     html += `<div class="row history-grand"><span class="muted">お支払い合計</span><span class="grow"></span><strong class="total">${yen(paidTotal)}</strong></div>`;
   }
   return html;
+}
+
+/* ---------- ガチャ演出（注文後に回して結果が出る） ---------- */
+// reveal はサーバーへ開示を頼む関数。結果はサーバーで決まっていて、回すまでは画面に来ていない。
+function playGacha(draw, reveal) {
+  return new Promise(resolve => {
+    const overlay = document.createElement("div");
+    overlay.className = "gacha-overlay";
+    overlay.innerHTML = `<div class="gacha-box">
+      <div style="font-size:19px;font-weight:900">🎰 ${esc(draw.itemName)}のガチャ</div>
+      <div class="muted">当たればサービスが付きます</div>
+      <div class="gacha-capsule">?</div>
+      <div class="gacha-result"></div>
+      <button class="orange" style="width:100%;padding:14px;font-size:17px">ガチャを回す</button>
+    </div>`;
+    document.body.appendChild(overlay);
+    const capsule = overlay.querySelector(".gacha-capsule");
+    const resultEl = overlay.querySelector(".gacha-result");
+    const btn = overlay.querySelector("button");
+    btn.onclick = async () => {
+      btn.disabled = true;
+      capsule.classList.add("spinning");
+      resultEl.textContent = "回しています…";
+      let revealed = null, error = null;
+      try { revealed = await reveal(); } catch (e) { error = e; }
+      await new Promise(r => setTimeout(r, 1300)); // 演出の間
+      capsule.classList.remove("spinning");
+      if (error || !revealed) {
+        capsule.textContent = "!";
+        resultEl.textContent = "通信に失敗しました。注文履歴からもう一度回せます。";
+        btn.disabled = false;
+        btn.textContent = "閉じる";
+        btn.onclick = () => { overlay.remove(); resolve(null); };
+        return;
+      }
+      const d = revealed.draw || revealed;
+      if (d.result === "win") {
+        capsule.textContent = "当";
+        resultEl.className = "gacha-result win";
+        resultEl.textContent = `🎯 当たり！ ${lotteryPrizeLabel(d)}をサービスします`;
+      } else {
+        capsule.textContent = "…";
+        resultEl.textContent = "はずれ。また挑戦してね";
+      }
+      btn.disabled = false;
+      btn.textContent = "とじる";
+      btn.onclick = () => { overlay.remove(); resolve(d); };
+    };
+  });
 }
 
 /* ---------- お客さん: モバイルオーダー ---------- */
@@ -586,7 +688,7 @@ async function renderOrder() {
     $("historyBackBtn").onclick = () => showView(false);
     const grid = $("menuGrid");
     grid.innerHTML = data.items.length ? data.items.map(i => `
-      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div>${lotteryBadge(i, data.items)}<div class="pr">${yen(i.price)}</div>
       <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="qty-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
       : `<p class="muted">メニューは準備中です。</p>`;
     const priceOf = id => (data.items.find(i => i.id === id) || {}).price || 0;
@@ -613,6 +715,13 @@ async function renderOrder() {
         const myPaid = orderedAt ? (st.paidOrders || []).filter(o => o.paidAt && Date.parse(o.paidAt) >= orderedAt - 60000) : [];
         const myPaidTotal = myPaid.reduce((sum, o) => sum + (o.total || 0), 0);
         $("seatStatus").innerHTML = historyHtml(st.openOrders, st.openTotal, myPaid, myPaidTotal);
+        // 履歴に残っている未開封ガチャ（回し忘れ・通信失敗）もここから回せる
+        $("seatStatus").querySelectorAll("[data-gacha-order]").forEach(b => b.onclick = async () => {
+          await playGacha({ itemName: b.dataset.gachaName || "注文" }, () => publicApi(
+            `orders/${b.dataset.gachaOrder}/gacha/${b.dataset.gachaDraw}`,
+            { method: "POST", body: { seatId: seat.id } }));
+          loadSeatStatus();
+        });
         const r = st.lastReceipt;
         if (r && !st.openOrders.length && orderedAt && r.paidAt && Date.parse(r.paidAt) >= orderedAt - 60000 && receiptShownNo !== r.receiptNo) {
           receiptShownNo = r.receiptNo;
@@ -628,11 +737,23 @@ async function renderOrder() {
       if (!cart.size) return showErr(new Error("商品を選んでください。"));
       $("submitOrder").disabled = true;
       try {
-        await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+        const placed = await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
         cart.clear(); data.items.forEach(i => { const el = $("qty-" + i.id); if (el) el.textContent = "0"; }); refresh();
         if (!sessionStorage.getItem(orderedKey)) sessionStorage.setItem(orderedKey, String(Date.now()));
         $("orderDone").textContent = "ご注文を受け付けました。現在の合計は上に出ています。詳しくは「注文履歴」で見られます。お会計はレジでお願いします。";
+        // 当たり（その場判定）: 当たった分を大きく出す。サービス品は明細に0円で入っている。
+        const wins = (placed.lottery || []).filter(d => d.revealed && d.result === "win");
+        if (wins.length) {
+          $("orderDone").innerHTML = wins.map(d =>
+            `<div class="lottery-win">🎯 当たり！ ${esc(d.itemName)}で${esc(lotteryPrizeLabel(d, data.items))}をサービスします</div>`).join("");
+        }
         loadSeatStatus();
+        // ガチャ: 注文後に1回ずつ回してもらう。結果はサーバーで決まっていて回すまで伏せてある。
+        for (const draw of (placed.lottery || []).filter(d => !d.revealed)) {
+          await playGacha(draw, () => publicApi(
+            `orders/${placed.id}/gacha/${draw.id}`, { method: "POST", body: { seatId: seat.id } }));
+          loadSeatStatus();
+        }
       } catch (e) { showErr(e); }
       $("submitOrder").disabled = false;
     };
@@ -818,7 +939,10 @@ async function renderPos() {
             <div class="row"><span class="badge ${o.status === "new" ? "hot" : ""}">${ORDER_LABEL[o.status]}</span>
               <span class="muted">${o.source === "mobile" ? "モバイルオーダー" : "レジ"}</span>
               <span class="grow"></span><strong>${yen(o.total)}</strong></div>
-            <div class="muted" style="margin:6px 0">${o.items.map(i => `${esc(i.name)}×${i.qty}`).join("、")}${o.note ? "／" + esc(o.note) : ""}</div>
+            <div class="muted" style="margin:6px 0">${o.items.map(i => i.lotteryPrize
+              ? `<span class="pos-prize">🎯 ${esc(i.name)}×${i.qty}（0円）</span>`
+              : `${esc(i.name)}×${i.qty}`).join("、")}${o.note ? "／" + esc(o.note) : ""}</div>
+            ${lotteryDrawsHtml(o)}
             <div class="row">
               ${o.status === "new" ? `<button class="small" data-act="preparing" data-id="${o.id}">調理中にする</button>` : ""}
               ${o.status !== "served" ? `<button class="small ghost" data-act="served" data-id="${o.id}">提供済み</button>` : ""}

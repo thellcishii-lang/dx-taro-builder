@@ -57,6 +57,14 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       return res.status(200).send(svg);
     }
 
+    // ---- 公開エンドポイント: ガチャを開く ----
+    // POST /shop-api/public/{siteId}/orders/{orderId}/gacha/{drawId} { seatId }
+    if (r[0] === "public" && r.length === 6 && r[2] === "orders" && r[4] === "gacha" && req.method === "POST") {
+      const found = await publicSite(r[1]);
+      if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
+      const result = await store.revealGacha(db(), r[1], r[3], r[5], typeof body.seatId === "string" ? body.seatId : "");
+      return send(result.status, result.body);
+    }
     // ---- 公開エンドポイント ----
     if (r[0] === "public" && r.length === 3) {
       const siteId = r[1];
