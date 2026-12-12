@@ -43,7 +43,7 @@
   body[data-layout="list"] .menu-item{ display:flex; align-items:center; gap:12px; padding:10px 14px; }
   body[data-layout="list"] .menu-item .nm{ flex:1; }
   body[data-layout="list"] .menu-item .pr{ margin:0; }
-  body[data-layout="grid"] .menu-grid{ grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
+  body[data-layout="grid"] .menu-grid{ grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); }
   body[data-mode="pos"][data-layout="grid"] #orderList, body[data-mode="reserve-manage"][data-layout="grid"] #reserveList{
     display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:12px; align-items:start; }
   body[data-mode="pos"][data-layout="grid"] #orderList .order{ margin-bottom:0; }
@@ -62,7 +62,9 @@
   html,body{ overscroll-behavior:contain; }
   body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
   header{ background:var(--header); color:#fff; padding:14px 18px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:10; }
-  header h1{ font-size:18px; margin:0; } header .sub{ font-size:13px; color:var(--header-sub); }
+  /* 見出し（モバイルオーダー等）は折り返さない。店名・席名・メールアドレス側を省略表示にする */
+  header h1{ font-size:18px; margin:0; white-space:nowrap; flex:none; }
+  header .sub{ font-size:13px; color:var(--header-sub); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   main{ max-width:900px; margin:0 auto; padding:18px 14px 80px; }
   .card{ background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:18px; margin-bottom:14px; }
   .card h2{ margin:0 0 12px; font-size:16px; }
@@ -79,7 +81,8 @@
   input, select, textarea{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); }
   .hidden{ display:none !important; }
   .preview-banner{ background:#fff3cd; color:#664d03; border:1px solid #ffecb5; border-radius:var(--radius); padding:12px 14px; margin-bottom:14px; font-weight:700; }
-  .menu-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  /* 375px幅でも2列: 375 - main余白28 - カード余白36・枠2 = 309px に 140×2+間隔10=290px が収まる */
+  .menu-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; }
   .menu-item{ border:1px solid var(--line); border-radius:calc(var(--radius) - 2px); padding:12px; background:var(--card); }
   .menu-item .menu-img{ width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:8px; display:block; margin-bottom:8px; background:#f1f5f9; }
   body[data-layout="list"] .menu-item .menu-img{ width:84px; height:64px; aspect-ratio:auto; margin:0; flex:none; }

@@ -157,6 +157,20 @@ test("商品一覧: 画像と一緒に並び、AI登録の案内・プレビュ�
   assert.ok(shopHtml.includes("item.imageUrl || sampleFoodImage(item)"));
 });
 
+test("375px幅: ヘッダー見出しは折り返さず、メニューは2列に収まる", () => {
+  // 見出し（モバイルオーダー等）は1行固定、店名・席名・メール側が省略表示になる
+  assert.ok(shopHtml.includes("header h1{ font-size:18px; margin:0; white-space:nowrap; flex:none; }"));
+  assert.ok(shopHtml.includes("header .sub{ font-size:13px; color:var(--header-sub); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }"));
+  // メニュー最小幅140px: 375 - main余白28 - カード余白36・枠2 = 309px に 140×2+間隔10=290px が収まり2列になる
+  assert.ok(375 - 28 - 36 - 2 >= 140 * 2 + 10);
+  assert.ok(shopHtml.includes('.menu-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; }'));
+  assert.ok(shopHtml.includes('body[data-layout="grid"] .menu-grid{ grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); }'));
+  // リスト型（1列）と大きなボタン型（大きいまま）は変えない。POS・予約管理の席グリッドも変えない
+  assert.ok(shopHtml.includes('body[data-layout="list"] .menu-grid{ grid-template-columns:1fr; gap:8px; }'));
+  assert.ok(shopHtml.includes('body[data-layout="big"] .menu-grid{ grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }'));
+  assert.ok(shopHtml.includes("grid-template-columns:repeat(auto-fill,minmax(320px,1fr))"));
+});
+
 test("予約管理: 日毎と期間で見られ、予約一覧を印刷できる", () => {
   for (const id of ["reserveDayMode", "reserveRangeMode", "reserveFrom", "reserveTo", "reservePrintBtn"]) {
     assert.ok(shopHtml.includes(id), id);
