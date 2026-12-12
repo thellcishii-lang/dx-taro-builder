@@ -37,3 +37,36 @@ test("公開画面のガードは緩めない（公開中＋お店機能ONのみ
   assert.ok(!previewPart.includes('publicApi("orders"'));
   assert.ok(!previewPart.includes('publicApi("reservations"'));
 });
+
+test("コンソール: プレビュー上部に色3種・配置3種・3×3組み合わせの切替と保存ボタン", () => {
+  for (const id of ["shopPreviewThemeBtns", "shopPreviewLayoutBtns", "shopPreviewMatrix", "shopPreviewSaveBtn"]) {
+    assert.ok(index.includes(id), id);
+  }
+  assert.ok(index.includes("この組み合わせで保存"));
+  assert.ok(index.includes("押すと、プレビューがその場で即座に変わります"));
+  // 色3種と、注文・POSそれぞれの配置3種
+  for (const label of ["シンプル白", "ダーク", "カラフル", "リスト型", "カード格子型", "一覧型", "席グリッド型", "大きなボタン型"]) {
+    assert.ok(index.includes(label), label);
+  }
+  // 予約管理・予約フォームは色だけ（配置切替は注文・POSのみ）
+  assert.ok(index.includes('showLayout: mode === "order" || mode === "pos"'));
+  // 保存は色・配置だけの部分保存で、設定欄にも反映する
+  assert.ok(index.includes("shopPreviewSaveBtn"));
+  assert.ok(index.includes('{ posTheme: st.theme }'));
+  assert.ok(index.includes('{ orderTheme: st.theme }'));
+});
+
+test("切替はiframe再読込なしで即座に反映（postMessageでテーマ・配置だけ差し替え）", () => {
+  assert.ok(index.includes('postMessage({ type: "dx-shop-preview-theme"'));
+  // 切替関数の中でiframeを作り直さない
+  const fn = index.slice(index.indexOf("function setShopPreviewCombo"), index.indexOf("function loadShopPreviewFrame"));
+  assert.ok(!fn.includes("createElement(\"iframe\")"));
+  assert.ok(!fn.includes("loadShopPreviewFrame()"));
+  // shop.html側: 同一オリジンの切替メッセージだけ受け、即座に差し替える
+  assert.ok(shopHtml.includes('d.type !== "dx-shop-preview-theme"'));
+  assert.ok(shopHtml.includes("e.origin !== location.origin"));
+  assert.ok(shopHtml.includes("previewThemeOverride"));
+  assert.ok(shopHtml.includes("previewLayoutOverride"));
+  // 読み込み完了前の切替が後の描画で上書きされない
+  assert.ok(shopHtml.includes("previewThemeOverride || params.get(\"theme\")"));
+});

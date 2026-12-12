@@ -33,6 +33,8 @@
      ベースは出発点で、customCss（AIの自由変形）がこの後に重なる。 */
   body[data-theme="dark"]{ --navy:#2b3a4f; --orange:#ff7a29; --bg:#101418; --card:#1b2129; --line:#333d49; --text:#eef2f7; --muted:#9aa7b8;
     --header:#05080c; --header-sub:#8fa0b5; --hot-bg:#2a1e12; --badge-bg:#2b3a4f; }
+  /* プレビューで色・配置を切り替えた時、見ながら変わるのが分かるよう滑らかにする */
+  body, .card, button, input, select{ transition:background-color .25s ease, color .25s ease, border-color .25s ease; }
   body[data-theme="colorful"]{ --navy:#7c2d8e; --orange:#ff5a00; --bg:linear-gradient(160deg,#fff3e0,#ffe3ec 55%,#e0f2f1); --card:#fffdf8; --line:#ffd9b8; --text:#33241a; --muted:#8a6d5c;
     --header:linear-gradient(90deg,#ff5a00,#e91e63); --header-sub:#ffe3d3; --hot-bg:#fff0e6; --badge-bg:#ffe3ec; }
 
@@ -168,6 +170,25 @@ function applyTheme(themeId, customCss, layoutId) {
   let el = document.getElementById("shopCustomCss");
   if (!el) { el = document.createElement("style"); el.id = "shopCustomCss"; document.head.appendChild(el); }
   el.textContent = typeof customCss === "string" ? customCss.replace(/<\/?style[^>]*>/gi, "") : "";
+}
+// コンソールのプレビュー切替: iframe再読込なしでテーマ・配置だけ即座に差し替える。
+// 読み込み完了前に押されても、後の描画で上書きされないよう上書き値を覚えておく。
+let previewThemeOverride = null;
+let previewLayoutOverride = null;
+if (isPreview) {
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin) return;
+    const d = e.data || {};
+    if (d.type !== "dx-shop-preview-theme") return;
+    if (["simple", "dark", "colorful"].includes(d.theme)) {
+      previewThemeOverride = d.theme;
+      document.body.dataset.theme = d.theme;
+    }
+    if (["list", "grid", "big"].includes(d.layout)) {
+      previewLayoutOverride = d.layout;
+      document.body.dataset.layout = d.layout;
+    }
+  });
 }
 
 const auth = getAuth(initializeApp(firebaseConfig));
@@ -329,8 +350,8 @@ async function renderPreview() {
   $("app").innerHTML = `<div class="card"><p class="muted">プレビューを読み込んでいます…</p></div>`;
   const { settings, items, siteName, sampleMenu } = await loadPreviewData();
   const posSide = mode === "pos" || mode === "reserve-manage";
-  applyTheme(params.get("theme") || (posSide ? settings.posTheme : settings.orderTheme),
-    settings.customCss, params.get("layout") || (posSide ? settings.posLayout : settings.orderLayout));
+  applyTheme(previewThemeOverride || params.get("theme") || (posSide ? settings.posTheme : settings.orderTheme),
+    settings.customCss, previewLayoutOverride || params.get("layout") || (posSide ? settings.posLayout : settings.orderLayout));
   const seat = (settings.seats || []).find(x => x.id === seatParam) || (settings.seats || [])[0] || null;
   $("headSub").textContent = siteName + (mode === "order" && seat ? ` ・ ${seat.name}` : "");
   const sampleNote = sampleMenu ? "メニューが未登録のためサンプルメニューを表示しています。" : "";

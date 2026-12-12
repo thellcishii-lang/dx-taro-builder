@@ -538,6 +538,21 @@
   @keyframes shopPreviewIn{ from{ transform:translateX(40px); opacity:.4; } to{ transform:none; opacity:1; } }
   .shop-preview-head{ display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); }
   .shop-preview-head h2{ font-size:16px; margin:0; }
+  /* モックのように色×配置を見比べる切替（押すとその場で即座に変わる・保存は別ボタン） */
+  .shop-preview-controls{ padding:10px 16px 12px; border-bottom:1px solid var(--line); background:#f8fafc; }
+  .shop-preview-ctl-row{ display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap; }
+  .shop-preview-ctl-row:first-child{ margin-top:0; }
+  .shop-preview-ctl-label{ font-size:12px; font-weight:800; color:var(--muted,#64748b); width:52px; flex:none; }
+  .shop-preview-btns{ display:flex; gap:6px; flex-wrap:wrap; }
+  .shop-preview-btns button{ padding:7px 14px; border-radius:99px; border:1.5px solid var(--line); background:#fff; font-size:13px; font-weight:700; cursor:pointer; }
+  .shop-preview-btns button.active{ border-color:#ff5a00; background:#fff4ec; color:#c2410c; box-shadow:0 0 0 1px #ff5a00 inset; }
+  .shop-preview-matrix{ display:grid; grid-template-columns:repeat(3,34px); gap:4px; }
+  .shop-preview-matrix button{ height:26px; border-radius:7px; border:1.5px solid var(--line); cursor:pointer; font-size:12px; line-height:1; padding:0; }
+  .shop-preview-matrix button[data-matrix-theme="simple"]{ background:#fff; color:#334155; }
+  .shop-preview-matrix button[data-matrix-theme="dark"]{ background:#101418; color:#eef2f7; }
+  .shop-preview-matrix button[data-matrix-theme="colorful"]{ background:linear-gradient(135deg,#fff3e0,#ffe3ec 55%,#e0f2f1); color:#7c2d8e; }
+  .shop-preview-matrix button.active{ border-color:#ff5a00; box-shadow:0 0 0 2px #ff5a00 inset; }
+  .shop-preview-ctl-note{ margin:8px 0 0; font-size:12px; }
   .shop-preview-frame{ flex:1; width:100%; border:none; background:#fff; display:block; }
   @media (max-width:760px){ .shop-preview-panel{ width:100vw; min-width:0; } }
   .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
@@ -847,7 +862,7 @@
 
       <div class="shop-section" id="shopThemeSection">
         <h3>画面のベース（見た目の出発点）</h3>
-        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。プレビューは今選んでいる色・配置で表示します（保存前でも、下書きやお店機能OFFでも見られます。注文・予約・会計は確定しません）。</p>
+        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。プレビューを開くと、色と配置の切替ボタンでその場で見比べられます（押すと即座に変わり、保存はプレビュー内のボタンで。下書きやお店機能OFFでも見られます。注文・予約・会計は確定しません）。</p>
         <div class="row" style="align-items:flex-end">
           <div><label>モバイルオーダー・予約フォームの色</label>
             <select id="shopOrderTheme" style="width:220px">
@@ -1193,6 +1208,24 @@
       <span style="flex:1"></span>
       <button type="button" class="small ghost" id="shopPreviewReloadBtn">再読み込み</button>
       <button type="button" class="small" id="shopPreviewCloseBtn">閉じる ✕</button>
+    </div>
+    <div class="shop-preview-controls" id="shopPreviewControls">
+      <div class="shop-preview-ctl-row">
+        <span class="shop-preview-ctl-label">色</span>
+        <div class="shop-preview-btns" id="shopPreviewThemeBtns" role="group" aria-label="色テーマ"></div>
+      </div>
+      <div class="shop-preview-ctl-row" id="shopPreviewLayoutRow">
+        <span class="shop-preview-ctl-label">配置</span>
+        <div class="shop-preview-btns" id="shopPreviewLayoutBtns" role="group" aria-label="配置スタイル"></div>
+      </div>
+      <div class="shop-preview-ctl-row" id="shopPreviewMatrixRow">
+        <span class="shop-preview-ctl-label">組み合わせ</span>
+        <div class="shop-preview-matrix" id="shopPreviewMatrix" role="group" aria-label="色と配置の組み合わせ一覧"></div>
+        <span class="grow"></span>
+        <span class="muted" id="shopPreviewSaveNote" style="font-size:12px"></span>
+        <button type="button" class="small orange" id="shopPreviewSaveBtn">この組み合わせで保存</button>
+      </div>
+      <p class="muted shop-preview-ctl-note">色と配置を押すと、プレビューがその場で即座に変わります（見比べ用で、まだ保存されません）。気に入ったら「この組み合わせで保存」を押してください。</p>
     </div>
     <div id="shopPreviewFrameHost" style="flex:1;display:flex"></div>
   </div>
@@ -2196,9 +2229,29 @@ function renderShopPreset(){
 function shopUrl(mode, extra = ""){ return `${location.origin}/shop.html?site=${currentSite.id}&mode=${mode}${extra}`; }
 // お店画面プレビュー: 右から半分幅のパネルで実際の画面を出す。開くたびiframeを作り直す。
 let shopPreviewUrl = "";
+let shopPreviewState = null; // { title, note, baseUrl, mode, side, showLayout, theme, layout }
+// モックのように色3種×配置3種を見比べる。切替はiframe再読込なしで即座に反映し、
+// 保存は「この組み合わせで保存」を押した時だけ設定に反映する。
+const SHOP_PREVIEW_THEMES = [
+  { id: "simple", label: "シンプル白" },
+  { id: "dark", label: "ダーク" },
+  { id: "colorful", label: "カラフル" },
+];
+const SHOP_PREVIEW_LAYOUTS = {
+  order: [
+    { id: "list", label: "リスト型", mark: "☰" },
+    { id: "grid", label: "カード格子型", mark: "▦" },
+    { id: "big", label: "大きなボタン型", mark: "⬤" },
+  ],
+  pos: [
+    { id: "list", label: "一覧型", mark: "☰" },
+    { id: "grid", label: "席グリッド型", mark: "▦" },
+    { id: "big", label: "大きなボタン型", mark: "⬤" },
+  ],
+};
 // コンソールからのプレビューは所有者プレビュー。下書き・お店機能OFF・メニュー未登録でも
 // 画面が見えるよう preview=1 と今選んでいる色・配置を付けて開く（お客さん向けQRのURLは変えない）。
-function shopPreviewSrc(url){
+function shopPreviewSrc(url, theme, layout){
   try{
     const u = new URL(url, location.origin);
     if(!u.pathname.endsWith("/shop.html")) return url;
@@ -2207,34 +2260,108 @@ function shopPreviewSrc(url){
     const posSide = m === "pos" || m === "reserve-manage";
     const themeEl = $(posSide ? "shopPosTheme" : "shopOrderTheme");
     const layoutEl = $(posSide ? "shopPosLayout" : "shopOrderLayout");
-    if(themeEl) u.searchParams.set("theme", themeEl.value);
-    if(layoutEl) u.searchParams.set("layout", layoutEl.value);
+    u.searchParams.set("theme", theme || (themeEl ? themeEl.value : "simple"));
+    u.searchParams.set("layout", layout || (layoutEl ? layoutEl.value : "grid"));
     return u.toString();
   }catch(_){ return url; }
 }
-function openShopPreview(title, url, note){
-  url = shopPreviewSrc(url);
-  shopPreviewUrl = url;
-  $("shopPreviewTitle").textContent = title;
-  $("shopPreviewNote").textContent = note || "";
+function shopPreviewLayouts(){ return SHOP_PREVIEW_LAYOUTS[shopPreviewState.side]; }
+function renderShopPreviewControls(){
+  const st = shopPreviewState;
+  if(!st) return;
+  $("shopPreviewThemeBtns").innerHTML = SHOP_PREVIEW_THEMES.map(t =>
+    `<button type="button" data-preview-theme="${t.id}" class="${t.id === st.theme ? "active" : ""}" aria-pressed="${t.id === st.theme}">${t.label}</button>`).join("");
+  $("shopPreviewLayoutRow").style.display = st.showLayout ? "" : "none";
+  $("shopPreviewMatrixRow").style.display = "";
+  $("shopPreviewLayoutBtns").innerHTML = shopPreviewLayouts().map(l =>
+    `<button type="button" data-preview-layout="${l.id}" class="${l.id === st.layout ? "active" : ""}" aria-pressed="${l.id === st.layout}">${l.label}</button>`).join("");
+  // 3×3の組み合わせ一覧（横=色、縦=配置）。押すと色と配置が同時に切り替わる。
+  $("shopPreviewMatrix").innerHTML = st.showLayout
+    ? shopPreviewLayouts().map(l => SHOP_PREVIEW_THEMES.map(t =>
+        `<button type="button" data-matrix-theme="${t.id}" data-matrix-layout="${l.id}" class="${t.id === st.theme && l.id === st.layout ? "active" : ""}" title="${t.label} × ${l.label}" aria-label="${t.label} × ${l.label}">${l.mark}</button>`).join("")).join("")
+    : "";
+  $("shopPreviewMatrix").style.display = st.showLayout ? "" : "none";
+  document.querySelectorAll("[data-preview-theme]").forEach(b => b.onclick = () => setShopPreviewCombo(b.dataset.previewTheme, st.layout));
+  document.querySelectorAll("[data-preview-layout]").forEach(b => b.onclick = () => setShopPreviewCombo(st.theme, b.dataset.previewLayout));
+  document.querySelectorAll("[data-matrix-theme]").forEach(b => b.onclick = () => setShopPreviewCombo(b.dataset.matrixTheme, b.dataset.matrixLayout));
+}
+// 切替はiframeへ伝えてテーマ・配置だけ差し替える（再読込なしで即座に変わる）。
+function setShopPreviewCombo(theme, layout){
+  const st = shopPreviewState;
+  if(!st) return;
+  st.theme = theme;
+  st.layout = layout;
+  $("shopPreviewSaveNote").textContent = "";
+  renderShopPreviewControls();
+  shopPreviewUrl = shopPreviewSrc(st.baseUrl, st.theme, st.layout);
+  const frame = $("shopPreviewFrameHost").querySelector("iframe");
+  if(frame && frame.contentWindow){
+    frame.contentWindow.postMessage({ type: "dx-shop-preview-theme", theme: st.theme, layout: st.layout }, location.origin);
+  }
+}
+function loadShopPreviewFrame(){
+  const st = shopPreviewState;
+  if(!st) return;
+  shopPreviewUrl = shopPreviewSrc(st.baseUrl, st.theme, st.layout);
   const host = $("shopPreviewFrameHost");
   host.innerHTML = "";
   const frame = document.createElement("iframe");
   frame.className = "shop-preview-frame";
-  frame.title = title;
-  frame.src = url;
+  frame.title = st.title;
+  frame.src = shopPreviewUrl;
   host.appendChild(frame);
+}
+function openShopPreview(title, url, note){
+  let mode = "order";
+  try{ mode = new URL(url, location.origin).searchParams.get("mode") || "order"; }catch(_){}
+  const posSide = mode === "pos" || mode === "reserve-manage";
+  const side = posSide ? "pos" : "order";
+  const themeEl = $(posSide ? "shopPosTheme" : "shopOrderTheme");
+  const layoutEl = $(posSide ? "shopPosLayout" : "shopOrderLayout");
+  shopPreviewState = {
+    title, note: note || "", baseUrl: url, mode, side,
+    // 注文・POSは色×配置、予約管理・予約フォームは色だけ切り替える
+    showLayout: mode === "order" || mode === "pos",
+    theme: themeEl ? themeEl.value : "simple",
+    layout: layoutEl ? layoutEl.value : (posSide ? "list" : "grid"),
+  };
+  $("shopPreviewTitle").textContent = title;
+  $("shopPreviewNote").textContent = note || "";
+  $("shopPreviewSaveNote").textContent = "";
+  renderShopPreviewControls();
+  loadShopPreviewFrame();
   $("shopPreviewOverlay").classList.remove("hidden");
 }
 function closeShopPreview(){
   $("shopPreviewOverlay").classList.add("hidden");
   $("shopPreviewFrameHost").innerHTML = "";
   shopPreviewUrl = "";
+  shopPreviewState = null;
 }
 $("shopPreviewCloseBtn").onclick = closeShopPreview;
 $("shopPreviewOverlay").addEventListener("click", (e) => { if(e.target === $("shopPreviewOverlay")) closeShopPreview(); });
 document.addEventListener("keydown", (e) => { if(e.key === "Escape" && !$("shopPreviewOverlay").classList.contains("hidden")) closeShopPreview(); });
-$("shopPreviewReloadBtn").onclick = () => { if(shopPreviewUrl) openShopPreview($("shopPreviewTitle").textContent, shopPreviewUrl, $("shopPreviewNote").textContent); };
+$("shopPreviewReloadBtn").onclick = () => { if(shopPreviewState) loadShopPreviewFrame(); };
+// 見比べた組み合わせを設定に反映する（色・配置だけを部分保存。他の設定は触らない）。
+$("shopPreviewSaveBtn").onclick = async () => {
+  const st = shopPreviewState;
+  if(!st || !currentSite) return;
+  const body = st.side === "pos" ? { posTheme: st.theme } : { orderTheme: st.theme };
+  if(st.showLayout){
+    if(st.side === "pos") body.posLayout = st.layout; else body.orderLayout = st.layout;
+  }
+  const btn = $("shopPreviewSaveBtn");
+  btn.disabled = true;
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body });
+    shopLastSettings = settings;
+    $(st.side === "pos" ? "shopPosTheme" : "shopOrderTheme").value = st.theme;
+    if(st.showLayout) $(st.side === "pos" ? "shopPosLayout" : "shopOrderLayout").value = st.layout;
+    $("shopPreviewSaveNote").textContent = "保存しました";
+  }catch(e){
+    $("shopPreviewSaveNote").textContent = e.message;
+  }finally{ btn.disabled = false; }
+};
 $("shopOrderPreviewBtn").onclick = () => {
   if(!currentSite) return;
   const seat = (shopLastSettings && shopLastSettings.seats && shopLastSettings.seats[0]) || null;
