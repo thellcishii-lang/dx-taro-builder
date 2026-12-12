@@ -96,8 +96,13 @@ const DEFAULT_SETTINGS = {
   enabled: false,
   tables: 0, // 旧設定互換。席は種類×数量で登録するまで空（デフォルトで席は出さない）
   seats: null, // [{id, name}] 例: カウンター1、ボックス1。席ごとのQRはこの id で発行する
-  reservationSlots: ["11:30", "12:00", "12:30", "18:00", "18:30", "19:00", "19:30"],
-  seatsPerSlot: 20,
+  // 予約枠: 何時何分から〜何時何分まで、その枠で何人まで受け付けるか。いくつも入る。
+  reservationWindows: [
+    { from: "11:30", to: "13:30", seats: 20 },
+    { from: "18:00", to: "20:00", seats: 20 },
+  ],
+  reservationSlots: ["11:30", "18:00"], // 旧形式互換（枠の開始時刻）
+  seatsPerSlot: 20, // 旧形式互換
   connectAccountId: null,
   connectStatus: "not_started", // not_started / pending / active / restricted / error
   connectError: null,
@@ -124,6 +129,45 @@ function isValidDateStr(s) {
 
 function isValidTimeStr(s) {
   return typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+}
+function timeToMinutes(s) { const [h, m] = s.split(":").map(Number); return h * 60 + m; }
+function minutesToTime(n) { const v = ((n % 1440) + 1440) % 1440; return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`; }
+
+// 予約枠の検証: [{from:"17:00", to:"19:00", seats:10}, ...] いくつも入る。
+function validateReservationWindows(input) {
+  if (!Array.isArray(input) || input.length > 24) {
+    return { ok: false, errors: ["予約枠（reservationWindows）は0〜24件の配列で送ってください。"] };
+  }
+  const windows = []; const seen = new Set(); const errors = [];
+  input.forEach((raw, i) => {
+    const from = raw && raw.from, to = raw && raw.to, seats = raw && raw.seats;
+    if (!isValidTimeStr(from) || !isValidTimeStr(to)) { errors.push(`予約枠の開始・終了は "17:00" 形式で送ってください（${i + 1}件目）。`); return; }
+    if (timeToMinutes(to) <= timeToMinutes(from)) { errors.push(`予約枠は終了が開始より後になるようにしてください（${from}〜${to}）。`); return; }
+    if (!isInt(seats) || seats < 1 || seats > 1000) { errors.push(`予約枠の人数（seats）は1〜1000の整数で送ってください（${from}〜${to}）。`); return; }
+    const key = `${from}-${to}`;
+    if (seen.has(key)) { errors.push(`予約枠「${from}〜${to}」が重複しています。`); return; }
+    seen.add(key); windows.push({ from, to, seats });
+  });
+  windows.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  return { ok: !errors.length, value: windows, errors };
+}
+// 予約枠の解決。新しい reservationWindows があればそれが正。
+// 旧設定（reservationSlots の時刻一覧＋seatsPerSlot）だけの場合は、
+// 各時刻を「その時刻から1時間・seatsPerSlot人」の枠として移行する（受付時刻と人数はそのまま）。
+function resolveReservationWindows(settings) {
+  const s = settings || {};
+  if (Array.isArray(s.reservationWindows)) {
+    const v = validateReservationWindows(s.reservationWindows);
+    if (v.ok) return v.value;
+  }
+  const slots = Array.isArray(s.reservationSlots) ? s.reservationSlots.filter(isValidTimeStr) : [];
+  const seats = isInt(s.seatsPerSlot) && s.seatsPerSlot >= 1 ? s.seatsPerSlot : 20;
+  return [...new Set(slots)].sort().map(from => ({ from, to: minutesToTime(timeToMinutes(from) + 60), seats }));
+}
+function reservationWindowLabel(w) { return `${w.from}〜${w.to}`; }
+// 予約がその枠のものか。endTime が無い旧予約は開始時刻だけで判定する。
+function reservationInWindow(r, w) {
+  return r && r.time === w.from && (!r.endTime || r.endTime === w.to);
 }
 
 // 席リスト。seats が配列ならそれが正（空配列=席なし）。
@@ -227,10 +271,26 @@ function validateSettings(body) {
     if (!isInt(b.seatsPerSlot) || b.seatsPerSlot < 1 || b.seatsPerSlot > 1000) errors.push("時間帯あたりの席数（seatsPerSlot）は1〜1000の整数で送ってください。");
     else out.seatsPerSlot = b.seatsPerSlot;
   }
-  if (b.reservationSlots !== undefined) {
+  if (b.reservationWindows !== undefined) {
+    const v = validateReservationWindows(b.reservationWindows);
+    if (!v.ok) errors.push(...v.errors);
+    else {
+      out.reservationWindows = v.value;
+      // 旧形式も合わせて更新しておく（旧クライアント互換）
+      out.reservationSlots = v.value.map(w => w.from);
+      if (v.value.length) out.seatsPerSlot = v.value[0].seats;
+    }
+  }
+  if (b.reservationSlots !== undefined && b.reservationWindows === undefined) {
     if (!Array.isArray(b.reservationSlots) || b.reservationSlots.length > 48 || !b.reservationSlots.every(isValidTimeStr)) {
       errors.push("予約の時間帯（reservationSlots）は \"18:00\" 形式の配列（48件まで）で送ってください。");
-    } else out.reservationSlots = [...new Set(b.reservationSlots)].sort();
+    } else {
+      out.reservationSlots = [...new Set(b.reservationSlots)].sort();
+      // 旧形式で送られたら枠へも移行する（各時刻から1時間）
+      const seats = out.seatsPerSlot !== undefined ? out.seatsPerSlot
+        : (isInt(b.seatsPerSlot) ? b.seatsPerSlot : 20);
+      out.reservationWindows = out.reservationSlots.map(from => ({ from, to: minutesToTime(timeToMinutes(from) + 60), seats }));
+    }
   }
   if (b.orderTheme !== undefined) {
     if (!ORDER_THEMES.some(t => t.id === b.orderTheme)) errors.push(`orderTheme は ${ORDER_THEMES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
@@ -253,7 +313,7 @@ function validateSettings(body) {
     if (!v.ok) errors.push(...v.errors);
     else out.customCss = v.value;
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -337,10 +397,18 @@ function validateReservation(body, settings, now = new Date()) {
     else if (b.date > todayJst(limit)) errors.push("予約は90日先までです。");
     else value.date = b.date;
   }
+  const windows = resolveReservationWindows(settings);
   if (!isValidTimeStr(b.time)) errors.push("時刻（time）は HH:MM 形式で送ってください。");
-  else if (settings.reservationSlots.length && !settings.reservationSlots.includes(b.time)) {
-    errors.push(`その時間帯は受け付けていません（受付: ${settings.reservationSlots.join(" / ")}）。`);
-  } else value.time = b.time;
+  else {
+    // time は枠の開始時刻。endTime が送られれば枠の終了と一致するものを選ぶ。
+    const win = windows.find(w => w.from === b.time && (b.endTime === undefined || w.to === b.endTime));
+    if (windows.length && !win) {
+      errors.push(`その時間帯は受け付けていません（受付: ${windows.map(reservationWindowLabel).join(" / ")}）。`);
+    } else {
+      value.time = b.time;
+      value.endTime = win ? win.to : (isValidTimeStr(b.endTime) ? b.endTime : null);
+    }
+  }
   if (!isInt(b.partySize) || b.partySize < 1 || b.partySize > 50) errors.push("人数（partySize）は1〜50の整数で送ってください。");
   else value.partySize = b.partySize;
   if (typeof b.name !== "string" || !b.name.trim() || b.name.trim().length > 50) errors.push("お名前（name）を50字までで送ってください。");
@@ -453,6 +521,7 @@ module.exports = {
   DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
   validateReservation, seatsRemaining, summarizeOrders, connectStateFromAccount,
+  validateReservationWindows, resolveReservationWindows, reservationWindowLabel, reservationInWindow,
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
   validateReceiptRequest, receiptNumber, buildReceipt,

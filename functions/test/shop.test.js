@@ -103,13 +103,46 @@ test("席ごとのまとめ: 追加注文は同じ席に入り、合計が出る
   assert.equal(groups[2].seatName, "テイクアウト等");
 });
 
+test("予約枠: 何時〜何時＋人数、いくつも入る。旧形式から移行", () => {
+  const v = shop.validateSettings({ reservationWindows: [
+    { from: "19:00", to: "21:00", seats: 10 },
+    { from: "17:00", to: "19:00", seats: 8 },
+  ] });
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.value.reservationWindows, [
+    { from: "17:00", to: "19:00", seats: 8 },
+    { from: "19:00", to: "21:00", seats: 10 },
+  ]);
+  assert.deepEqual(v.value.reservationSlots, ["17:00", "19:00"]); // 旧形式互換
+  assert.equal(shop.validateReservationWindows([{ from: "19:00", to: "17:00", seats: 10 }]).ok, false);
+  assert.equal(shop.validateReservationWindows([{ from: "17:00", to: "19:00", seats: 0 }]).ok, false);
+  assert.equal(shop.validateReservationWindows([
+    { from: "17:00", to: "19:00", seats: 10 }, { from: "17:00", to: "19:00", seats: 5 },
+  ]).ok, false);
+  // 旧設定（時刻一覧＋席数）は各時刻から1時間の枠へ移行（受付時刻と人数はそのまま）
+  assert.deepEqual(
+    shop.resolveReservationWindows({ reservationSlots: ["19:00", "18:00"], seatsPerSlot: 12 }),
+    [{ from: "18:00", to: "19:00", seats: 12 }, { from: "19:00", to: "20:00", seats: 12 }]);
+  // 旧形式で設定を送っても枠へ移行される
+  const legacy = shop.validateSettings({ reservationSlots: ["18:00"], seatsPerSlot: 12 });
+  assert.deepEqual(legacy.value.reservationWindows, [{ from: "18:00", to: "19:00", seats: 12 }]);
+  // 枠ごとの判定: endTime の無い旧予約は開始時刻で同じ枠に入る
+  const w = { from: "17:00", to: "19:00", seats: 10 };
+  assert.equal(shop.reservationInWindow({ time: "17:00", endTime: "19:00" }, w), true);
+  assert.equal(shop.reservationInWindow({ time: "17:00" }, w), true);
+  assert.equal(shop.reservationInWindow({ time: "17:00", endTime: "18:00" }, w), false);
+  assert.equal(shop.reservationWindowLabel(w), "17:00〜19:00");
+});
+
 test("予約検証: 過去日・受付外時間・電話番号", () => {
-  const s = { ...shop.DEFAULT_SETTINGS, reservationSlots: ["18:00", "19:00"] };
+  const s = { ...shop.DEFAULT_SETTINGS, reservationWindows: [
+    { from: "18:00", to: "20:00", seats: 10 }, { from: "19:00", to: "21:00", seats: 10 }] };
   const now = new Date("2026-12-12T03:00:00Z"); // JST 12:00
   const good = { date: "2026-12-13", time: "18:00", partySize: 4, name: "山田", phone: "090-1234-5678" };
   const v = shop.validateReservation(good, s, now);
   assert.equal(v.ok, true);
   assert.equal(v.value.phone, "09012345678");
+  assert.equal(v.value.endTime, "20:00"); // 枠の終了が付く
   assert.equal(shop.validateReservation({ ...good, date: "2026-12-11" }, s, now).ok, false);
   assert.equal(shop.validateReservation({ ...good, time: "17:00" }, s, now).ok, false);
   assert.equal(shop.validateReservation({ ...good, phone: "123" }, s, now).ok, false);

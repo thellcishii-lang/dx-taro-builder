@@ -353,7 +353,7 @@ async function renderReserve() {
     $("app").innerHTML = `
       <div class="card"><h2>ご予約</h2>
         <label>日付</label><input type="date" id="rDate" min="${today}" value="${today}">
-        <label>時間</label><select id="rTime">${info.reservationSlots.map(t => `<option>${t}</option>`).join("")}</select>
+        <label>時間</label><select id="rTime">${(info.reservationWindows && info.reservationWindows.length ? info.reservationWindows : (info.reservationSlots || []).map(t => ({ from: t, to: "" }))).map(w => `<option value="${w.from}" data-to="${w.to || ""}">${w.from}${w.to ? "〜" + w.to : ""}</option>`).join("")}</select>
         <label>人数</label><input type="number" id="rParty" min="1" max="50" value="2">
         <label>お名前</label><input id="rName" maxlength="50">
         <label>電話番号</label><input id="rPhone" type="tel" autocomplete="tel">
@@ -365,9 +365,9 @@ async function renderReserve() {
       clearErr(); $("submitReserve").disabled = true;
       try {
         const r = await publicApi("reservations", { method: "POST", body: {
-          date: $("rDate").value, time: $("rTime").value, partySize: parseInt($("rParty").value, 10),
+          date: $("rDate").value, time: $("rTime").value, endTime: $("rTime").selectedOptions[0]?.dataset.to || undefined, partySize: parseInt($("rParty").value, 10),
           name: $("rName").value, phone: $("rPhone").value, note: $("rNote").value } });
-        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}・${r.partySize}名様）。`;
+        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様）。`;
       } catch (e) { showErr(e); }
       $("submitReserve").disabled = false;
     };
@@ -582,7 +582,7 @@ async function renderReserveManage() {
       <button class="small ghost" id="nextDay">翌日 →</button>
       <button class="small" id="todayBtn">今日</button>
       <span class="grow"></span><span class="muted" id="reserveSummary"></span></div>
-      <h2 style="margin-top:16px">時間帯ごとの残席</h2><div class="slots" id="slotList"></div>
+      <h2 style="margin-top:16px">予約枠ごとの残席</h2><div class="slots" id="slotList"></div>
       <h2 style="margin-top:18px">予約一覧</h2><div id="reserveList"></div>
     </div>`;
   const shift = days => {
@@ -600,10 +600,10 @@ async function renderReserveManage() {
       const active = data.reservations.filter(r => r.status !== "cancelled");
       $("reserveSummary").textContent = `${active.length}組・${active.reduce((s, r) => s + r.partySize, 0)}名`;
       $("slotList").innerHTML = data.slots.map(s =>
-        `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${s.time} 残り${Math.max(0, s.remaining)}席</span>`).join("") || `<span class="muted">予約枠が未設定です</span>`;
+        `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${s.label || s.time} 残り${Math.max(0, s.remaining)}人</span>`).join("") || `<span class="muted">予約枠が未設定です</span>`;
       $("reserveList").innerHTML = data.reservations.length ? data.reservations.map(r => `
         <div class="order">
-          <div class="row"><strong>${r.time}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
+          <div class="row"><strong>${r.time}${r.endTime ? "〜" + r.endTime : ""}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
             <span class="badge ${r.status === "booked" ? "hot" : ""}">${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status]}</span>
             <span class="grow"></span><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div>
           ${r.note ? `<div class="muted" style="margin:6px 0">${esc(r.note)}</div>` : ""}

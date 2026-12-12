@@ -528,6 +528,11 @@
 
   .modal-overlay{ position:fixed; inset:0; z-index:80; background:rgba(11,30,58,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
   /* お店画面プレビュー: 右からページ半分くらいの幅でドンと出す */
+  /* お店機能カードのセクション分け: 予約／席とモバイルオーダー／POSレジ／画面のベース／連携 */
+  .shop-section{ border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
+  .shop-section > h3{ font-size:16px; margin:0 0 4px; }
+  .shop-section > p.muted{ margin:0 0 10px; }
+  .shop-window-row select{ width:110px; }
   .shop-preview-overlay{ position:fixed; inset:0; z-index:90; background:rgba(11,30,58,.45); }
   .shop-preview-panel{ position:absolute; top:0; right:0; height:100%; width:min(50vw,760px); min-width:min(420px,100vw); background:#fff; box-shadow:-16px 0 48px rgba(11,30,58,.35); display:flex; flex-direction:column; animation:shopPreviewIn .18s ease-out; }
   @keyframes shopPreviewIn{ from{ transform:translateX(40px); opacity:.4; } to{ transform:none; opacity:1; } }
@@ -796,18 +801,53 @@
       <p class="muted" id="shopPreset"></p>
       <p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
       <label class="row" style="gap:8px" id="shopEnabledRow"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
-      <div style="margin-top:10px" id="shopSeatSection">
-        <label>席（種類と数量を入れると、その席が出てきます。席ごとにQRを発行し、注文は席ごとにまとまります）</label>
+
+      <div class="shop-section" id="shopReserveSection">
+        <h3>予約</h3>
+        <p class="muted">予約を受け付ける時間の枠です。何時何分から〜何時何分まで、その枠で何人まで受け付けるかを入れてください。枠はいくつも追加できます（例: 17:00〜19:00、10人／19:00〜21:00、10人）。人数に達した枠は満席で締め切られます。</p>
+        <div id="shopWindowRows"></div>
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="small ghost" id="shopWindowAddBtn">＋ 予約枠を追加</button>
+          <span class="grow"></span>
+          <button class="orange shop-save-btn" id="shopSaveBtn">設定を保存</button>
+        </div>
+        <div id="shopReserveUrls" style="margin-top:8px"></div>
+      </div>
+
+      <div class="shop-section" id="shopSeatSection">
+        <h3>席とモバイルオーダー</h3>
+        <p class="muted">席は種類と数量で入れます（例: カウンター × 5、ボックス × 3）。数量を入れるとその席が出てきて、席ごとにQRを発行できます。QRを席に貼ると、お客さんはスマホで読み取って注文でき、注文は席ごとにまとまります。数量を減らしたり種類を消したりすると、消えた席のQRは使えなくなります（残る席のQRはそのまま使えます）。</p>
         <div id="shopSeatTypeRows"></div>
         <div class="row" style="margin-top:8px">
           <button type="button" class="small ghost" id="shopSeatTypeAddBtn">＋ 席の種類を追加</button>
-          <span class="muted">例: カウンター × 5、ボックス × 3。数量を減らしたり種類を消したりすると、消えた席のQRは使えなくなります（残る席のQRはそのまま使えます）。</span>
+          <span class="grow"></span>
+          <button type="button" class="small" id="shopOrderPreviewBtn">モバイルオーダーをプレビュー</button>
+          <button class="orange shop-save-btn">設定を保存</button>
         </div>
         <div id="shopSeatPreview" style="margin-top:10px"></div>
+        <div id="shopSeatUrls" style="margin-top:8px"></div>
+        <div style="margin-top:18px" id="shopNumberQrSection">
+          <h4 style="font-size:14px;margin:0 0 6px">番号QR（幾つでも出せます）</h4>
+          <p class="muted">席リストに登録しなくても、番号でQRをどんどん出せます。開始番号と個数を入れると、その範囲のQRが並びます。注文は番号ごとにまとまります。</p>
+          <div class="row">
+            <label style="margin:0">開始番号 <input type="number" id="shopQrStart" min="1" max="9999" value="1" style="width:100px"></label>
+            <label style="margin:0">個数 <input type="number" id="shopQrCount" min="1" max="500" value="10" style="width:90px"></label>
+            <button type="button" class="small" id="shopQrIssueBtn">番号QRを出す</button>
+            <button type="button" class="small ghost" id="shopQrPrintBtn">並べて印刷</button>
+          </div>
+          <div id="shopNumberQr" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px"></div>
+        </div>
       </div>
-      <div id="shopThemeSection" style="margin-top:14px">
-        <h3 style="font-size:14px;margin:0 0 6px">画面のベース（見た目の出発点）</h3>
-        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。</p>
+
+      <div class="shop-section" id="shopPosSection">
+        <h3>POSレジ</h3>
+        <p class="muted">お店用のレジ画面です。下のQRを読み込んでホーム画面に貼ると、レジとして立ち上がります。モバイルオーダーの注文はここに席ごとにまとまって出て、会計もここでします。</p>
+        <div id="shopPosUrls"></div>
+      </div>
+
+      <div class="shop-section" id="shopThemeSection">
+        <h3>画面のベース（見た目の出発点）</h3>
+        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。プレビューは保存済みの色・配置で表示します。変えたら「設定を保存」を押してから開き直してください。</p>
         <div class="row" style="align-items:flex-end">
           <div><label>モバイルオーダー・予約フォームの色</label>
             <select id="shopOrderTheme" style="width:220px">
@@ -821,7 +861,6 @@
               <option value="grid">カード格子型（標準）</option>
               <option value="big">大きなボタン型（押しやすい）</option>
             </select></div>
-          <button type="button" class="small" id="shopOrderPreviewBtn">モバイルオーダーをプレビュー</button>
         </div>
         <div class="row" style="align-items:flex-end">
           <div><label>POSレジ・予約管理の色</label>
@@ -836,41 +875,25 @@
               <option value="grid">席グリッド型（全体を見渡す）</option>
               <option value="big">大きなボタン型（押し間違い防止）</option>
             </select></div>
-          <button type="button" class="small" id="shopPosPreviewBtn">POSレジをプレビュー</button>
+          <span class="grow"></span>
+          <button class="orange shop-save-btn">設定を保存</button>
         </div>
-        <p class="muted">プレビューは保存済みの色・配置で表示します。変えたら「設定を保存」を押してから開き直してください。</p>
       </div>
-      <div class="row" style="align-items:flex-end" id="shopReserveSettings">
-        <div><label>時間帯あたりの席数</label><input type="number" id="shopSeats" min="1" max="1000" style="width:120px"></div>
-        <div class="grow"><label>予約の時間帯（カンマ区切り）</label><input type="text" id="shopSlots" placeholder="11:30, 12:00, 18:00, 19:00"></div>
-        <button class="orange" id="shopSaveBtn">設定を保存</button>
-      </div>
-      <div style="margin-top:18px" id="shopNumberQrSection">
-        <h3 style="font-size:14px;margin:0 0 6px">番号QR（幾つでも出せます）</h3>
-        <p class="muted">席リストに登録しなくても、番号でQRをどんどん出せます。開始番号と個数を入れると、その範囲のQRが並びます。注文は番号ごとにまとまります。</p>
-        <div class="row">
-          <label style="margin:0">開始番号 <input type="number" id="shopQrStart" min="1" max="9999" value="1" style="width:100px"></label>
-          <label style="margin:0">個数 <input type="number" id="shopQrCount" min="1" max="500" value="10" style="width:90px"></label>
-          <button type="button" class="small" id="shopQrIssueBtn">番号QRを出す</button>
-          <button type="button" class="small ghost" id="shopQrPrintBtn">並べて印刷</button>
-        </div>
-        <div id="shopNumberQr" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px"></div>
-      </div>
-      <div id="shopUrls" style="margin-top:16px"></div>
-      <div id="shopConnectSection">
-      <h3 style="font-size:14px;margin:20px 0 6px">カード決済・タッチ決済（Stripe連携）</h3>
-      <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。タッチ決済は連携が有効になってから使えます。</p>
-      <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
-      <details style="margin-top:20px">
-        <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
-        <div class="muted" style="margin-top:8px;line-height:1.8">
-          <p style="margin:0 0 8px">プリンターはお店で用意してください。こちらの印刷はブラウザ印刷です。レジで使う端末（iPad・Android・PC）のOSがプリンターとして認識できる機種だけ印刷できます。専用アプリからしか印刷できない機種では出せません。用紙は80mmが標準で、印刷レイアウトは80mmとA4の両方に対応しています。</p>
-          <p style="margin:0 0 8px"><strong>レジ端末がiPad・iPhoneの場合:</strong> 印刷先に出るのはAirPrint対応機だけです。AirPrint対応モデル（例: Star TSP654II AirPrint）や、AirPrint対応の家庭用・業務用プリンターなら出せます。Epson TMシリーズ（TM-m30IIIなど）はAirPrint非対応のため、iPad・iPhoneの印刷先には出ません。Bluetooth接続の機種は、MFi認証機でないとiPadと安定してつながらないことがあります。</p>
-          <p style="margin:0 0 8px"><strong>レジ端末がAndroidの場合:</strong> Mopria対応機、またはBluetooth印刷サービス対応機が目安です。EpsonやStarのWi-Fi・Bluetoothモデルは専用アプリ経由が前提のことが多いので、買う前に「Androidの印刷画面にそのプリンターが出るか」を確認してください。</p>
-          <p style="margin:0 0 8px"><strong>レジ端末がPC（Windows・Mac）の場合:</strong> ドライバーを入れてOSのプリンターとして登録できれば、Epson TM-m30IIIやStar TSP143・mC-Print3などの80mm機も使えます。</p>
-          <p style="margin:0"><strong>買う前に確認:</strong> ①レジ端末の印刷画面にその機種が出るか（iPadならAirPrint対応、AndroidならMopria対応が目安） ②専用アプリからしか印刷できない機種ではないか ③用紙幅が80mmか（A4プリンターでも印刷はできます） ④接続方法（Wi-Fi・Bluetooth・USB）がレジ端末と合うか。迷ったら、買う前にメーカーの対応表でレジ端末との組み合わせを確認してください。</p>
-        </div>
-      </details>
+
+      <div class="shop-section" id="shopConnectSection">
+        <h3>カード決済・タッチ決済（Stripe連携）</h3>
+        <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。タッチ決済は連携が有効になってから使えます。</p>
+        <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
+        <details style="margin-top:16px">
+          <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
+          <div class="muted" style="margin-top:8px;line-height:1.8">
+            <p style="margin:0 0 8px">プリンターはお店で用意してください。こちらの印刷はブラウザ印刷です。レジで使う端末（iPad・Android・PC）のOSがプリンターとして認識できる機種だけ印刷できます。専用アプリからしか印刷できない機種では出せません。用紙は80mmが標準で、印刷レイアウトは80mmとA4の両方に対応しています。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がiPad・iPhoneの場合:</strong> 印刷先に出るのはAirPrint対応機だけです。AirPrint対応モデル（例: Star TSP654II AirPrint）や、AirPrint対応の家庭用・業務用プリンターなら出せます。Epson TMシリーズ（TM-m30IIIなど）はAirPrint非対応のため、iPad・iPhoneの印刷先には出ません。Bluetooth接続の機種は、MFi認証機でないとiPadと安定してつながらないことがあります。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がAndroidの場合:</strong> Mopria対応機、またはBluetooth印刷サービス対応機が目安です。EpsonやStarのWi-Fi・Bluetoothモデルは専用アプリ経由が前提のことが多いので、買う前に「Androidの印刷画面にそのプリンターが出るか」を確認してください。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がPC（Windows・Mac）の場合:</strong> ドライバーを入れてOSのプリンターとして登録できれば、Epson TM-m30IIIやStar TSP143・mC-Print3などの80mm機も使えます。</p>
+            <p style="margin:0"><strong>買う前に確認:</strong> ①レジ端末の印刷画面にその機種が出るか（iPadならAirPrint対応、AndroidならMopria対応が目安） ②専用アプリからしか印刷できない機種ではないか ③用紙幅が80mmか（A4プリンターでも印刷はできます） ④接続方法（Wi-Fi・Bluetooth・USB）がレジ端末と合うか。迷ったら、買う前にメーカーの対応表でレジ端末との組み合わせを確認してください。</p>
+          </div>
+        </details>
       </div>
       <div class="err" id="shopErr"></div>
     </div>
@@ -2202,9 +2225,45 @@ $("shopOrderPreviewBtn").onclick = () => {
   openShopPreview("モバイルオーダー プレビュー", shopUrl("order", extra),
     seat ? `${seat.name}の画面です` : "1番の画面です");
 };
-$("shopPosPreviewBtn").onclick = () => {
-  if(!currentSite) return;
-  openShopPreview("POSレジ プレビュー", shopUrl("pos"), "お店用画面です");
+
+
+// 予約枠: 何時何分から〜何時何分まで、その枠で何人まで。いくつも追加できる。
+function shopTimeOptions(selected){
+  const times = [];
+  for(let m = 0; m < 24 * 60; m += 30) times.push(String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"));
+  if(selected && !times.includes(selected)) times.push(selected);
+  times.sort();
+  return times.map(t => `<option value="${t}" ${t === selected ? "selected" : ""}>${t}</option>`).join("");
+}
+function shopWindowRowHtml(w){
+  return `<div class="row shop-window-row" style="margin-top:6px">
+    <select class="window-from" aria-label="開始時刻">${shopTimeOptions(w.from)}</select>
+    <span>から</span>
+    <select class="window-to" aria-label="終了時刻">${shopTimeOptions(w.to)}</select>
+    <span>まで</span>
+    <input type="number" class="window-seats" min="1" max="1000" value="${w.seats || ""}" placeholder="人数" style="width:90px">
+    <span class="muted">人まで</span>
+    <button type="button" class="small ghost window-remove">この枠を消す</button>
+  </div>`;
+}
+function renderWindowRows(windows){
+  const rows = windows && windows.length ? windows : [{ from: "17:00", to: "19:00", seats: 10 }];
+  $("shopWindowRows").innerHTML = rows.map(shopWindowRowHtml).join("");
+  document.querySelectorAll(".shop-window-row .window-remove").forEach(b => b.onclick = () => b.closest(".shop-window-row").remove());
+}
+function readWindowRows(){
+  return [...document.querySelectorAll(".shop-window-row")].map(row => ({
+    from: row.querySelector(".window-from").value,
+    to: row.querySelector(".window-to").value,
+    seats: parseInt(row.querySelector(".window-seats").value, 10),
+  }));
+}
+$("shopWindowAddBtn").onclick = () => {
+  const host = $("shopWindowRows");
+  host.insertAdjacentHTML("beforeend", shopWindowRowHtml({ from: "19:00", to: "21:00", seats: 10 }));
+  const row = host.lastElementChild;
+  row.querySelector(".window-remove").onclick = () => row.remove();
+  row.querySelector(".window-from").focus();
 };
 
 // 席は「種類 × 数量」で入れる。保存形は従来どおり seats:[{id,name}] で、
@@ -2287,32 +2346,34 @@ function renderSeatPreview(){
       </div>`;
     }).join("") + `</div>`;
 }
-function renderShopUrls(settings){
-  const mode = shopPresetMode();
-  const rows = [];
-  if(mode === "all") rows.push(["POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos"), "POSレジ プレビュー"]);
-  if(mode === "all" || mode === "reservation"){
-    rows.push(["予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage")]);
-    rows.push(["予約フォーム（お客さん用）", shopUrl("reserve")]);
-  }
-  const seatQrGroups = [];
-  if(mode === "all"){
-    for(const seat of (settings.seats || [])){
-      const { type } = parseSeatName(seat.name);
-      let g = seatQrGroups.find(x => x.type === type);
-      if(!g){ g = { type, seats: [] }; seatQrGroups.push(g); }
-      g.seats.push(seat);
-    }
-  }
-  $("shopUrls").innerHTML = rows.map(([label, url, previewTitle]) => `
-    <div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">
+function shopUrlRowHtml(label, url, previewTitle){
+  return `<div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">
       <img src="/shop-api/qr?text=${encodeURIComponent(url)}" alt="QR" width="84" height="84" style="flex:none">
       <div class="grow"><strong>${escapeHtml(label)}</strong><div class="muted" style="word-break:break-all">${escapeHtml(url)}</div></div>
       ${previewTitle ? `<button class="small" data-shop-preview="${escapeHtml(url)}" data-shop-preview-title="${escapeHtml(previewTitle)}">プレビュー</button>` : ""}
       <button class="small ghost" data-copy-url="${escapeHtml(url)}">URLをコピー</button>
       <a href="${escapeHtml(url)}" target="_blank" rel="noopener"><button class="small" type="button">開く</button></a>
-    </div>`).join("") +
-    (seatQrGroups.length ? `<h3 style="font-size:14px;margin:16px 0 6px">モバイルオーダーQR（席に貼る。種類ごとに番号が振られます）</h3>
+    </div>`;
+}
+function renderShopUrls(settings){
+  // QRはセクションごとに分けて置く（混同しないように）。
+  // 予約のところ: 予約管理と予約フォームだけ。
+  $("shopReserveUrls").innerHTML =
+    shopUrlRowHtml("予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage"), "予約管理 プレビュー") +
+    shopUrlRowHtml("予約フォーム（お客さん用）", shopUrl("reserve"), "予約フォーム プレビュー");
+  // POSレジのところ: POSレジだけ。
+  $("shopPosUrls").innerHTML =
+    shopUrlRowHtml("POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos"), "POSレジ プレビュー");
+  // 席とモバイルオーダーのところ: 席ごとのQRだけ（種類ごとに分かれて番号が振られる）。
+  const seatQrGroups = [];
+  for(const seat of (settings.seats || [])){
+    const { type } = parseSeatName(seat.name);
+    let g = seatQrGroups.find(x => x.type === type);
+    if(!g){ g = { type, seats: [] }; seatQrGroups.push(g); }
+    g.seats.push(seat);
+  }
+  $("shopSeatUrls").innerHTML = seatQrGroups.length
+    ? `<h4 style="font-size:14px;margin:16px 0 6px">モバイルオーダーQR（席に貼る。種類ごとに番号が振られます）</h4>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">` +
       seatQrGroups.map(g => `<div style="border:1px solid var(--line);border-radius:10px;padding:10px">
         <strong>${escapeHtml(g.type)}</strong> <span class="muted">${g.seats.length}席</span>
@@ -2325,7 +2386,8 @@ function renderShopUrls(settings){
             <button class="small ghost" data-copy-url="${escapeHtml(url)}">URLをコピー</button>
           </div>`;
         }).join("")}
-      </div>`).join("") + `</div>` : "");
+      </div>`).join("") + `</div>`
+    : `<p class="muted">席を登録して保存すると、ここに席ごとのモバイルオーダーQRが出ます。</p>`;
   document.querySelectorAll("[data-shop-preview]").forEach(b => b.onclick = () =>
     openShopPreview(b.dataset.shopPreviewTitle, b.dataset.shopPreview, ""));
   document.querySelectorAll("[data-copy-url]").forEach(b => b.onclick = async () => {
@@ -2342,12 +2404,11 @@ async function loadShopSettings(){
     $("shopEnabled").checked = !!settings.enabled;
     shopCurrentSeats = settings.seats || [];
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
-    $("shopSeats").value = settings.seatsPerSlot;
+    renderWindowRows(settings.reservationWindows || []);
     $("shopOrderTheme").value = settings.orderTheme || "simple";
     $("shopPosTheme").value = settings.posTheme || "simple";
     $("shopOrderLayout").value = settings.orderLayout || "grid";
     $("shopPosLayout").value = settings.posLayout || "list";
-    $("shopSlots").value = (settings.reservationSlots || []).join(", ");
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
     renderShopUrls(settings);
     if(settings.connectAccountId){
@@ -2364,10 +2425,14 @@ $("shopSeatTypeAddBtn").onclick = () => {
   row.querySelectorAll("input").forEach(inp => inp.addEventListener("input", renderSeatPreview));
   row.querySelector(".seat-type-name").focus();
 };
-$("shopSaveBtn").onclick = async () => {
+async function saveShopSettings(){
   if(!currentSite) return;
   $("shopErr").textContent = "";
-  const slots = $("shopSlots").value.split(",").map(s => s.trim()).filter(Boolean);
+  const windows = readWindowRows();
+  for(const w of windows){
+    if(!(w.seats >= 1 && w.seats <= 1000)) { $("shopErr").textContent = `予約枠 ${w.from}〜${w.to} の人数を1〜1000で入れてください。`; return; }
+    if(w.to <= w.from) { $("shopErr").textContent = `予約枠は終了が開始より後になるようにしてください（${w.from}〜${w.to}）。`; return; }
+  }
   try{
     // 席は種類×数量から作る。既存席のIDは引き継ぐ（貼ってあるQRを生かす）。
     // 数量を減らして消えた席のQRは使えなくなる。
@@ -2379,8 +2444,7 @@ $("shopSaveBtn").onclick = async () => {
     const { settings } = await shopApi("settings", { method: "PUT", body: {
       enabled: $("shopEnabled").checked,
       seats,
-      seatsPerSlot: parseInt($("shopSeats").value, 10),
-      reservationSlots: slots,
+      reservationWindows: windows,
       orderTheme: $("shopOrderTheme").value,
       posTheme: $("shopPosTheme").value,
       orderLayout: $("shopOrderLayout").value,
@@ -2388,12 +2452,14 @@ $("shopSaveBtn").onclick = async () => {
     }});
     shopLastSettings = settings;
     shopCurrentSeats = settings.seats || [];
+    renderWindowRows(settings.reservationWindows || []);
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderShopUrls(settings);
     $("shopErr").textContent = "";
     alert("お店機能の設定を保存しました。");
   }catch(e){ $("shopErr").textContent = e.message; }
-};
+}
+document.querySelectorAll(".shop-save-btn").forEach(b => b.onclick = saveShopSettings);
 $("shopQrIssueBtn").onclick = () => {
   if(!currentSite) return;
   const start = parseInt($("shopQrStart").value, 10);

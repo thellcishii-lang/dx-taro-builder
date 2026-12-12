@@ -67,7 +67,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
-        return send(200, { siteName: site.name || "", reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
+        return send(200, { siteName: site.name || "", reservationWindows: settings.reservationWindows, reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "seat-status") {
         // お客さん画面: 席の注文状況と直近のレシート（会計後3時間以内のみ）
@@ -147,11 +147,11 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       if (rest[0] === "reservations" && rest.length === 1 && req.method === "GET") {
         const date = typeof req.query.date === "string" ? req.query.date : shop.todayJst();
         const reservations = await store.listReservations(db(), siteId, { date });
-        // 時間帯ごとの残席（予約管理画面の席数確認用）
-        const slots = settings.reservationSlots.map(time => ({
-          time,
-          seatsPerSlot: settings.seatsPerSlot,
-          remaining: shop.seatsRemaining(reservations.filter(x => x.time === time), settings.seatsPerSlot),
+        // 予約枠（何時〜何時）ごとの残席（予約管理画面の席数確認用）
+        const slots = settings.reservationWindows.map(w => ({
+          from: w.from, to: w.to, time: w.from, label: shop.reservationWindowLabel(w),
+          seats: w.seats, seatsPerSlot: w.seats,
+          remaining: shop.seatsRemaining(reservations.filter(x => shop.reservationInWindow(x, w)), w.seats),
         }));
         return send(200, { date, reservations, slots });
       }

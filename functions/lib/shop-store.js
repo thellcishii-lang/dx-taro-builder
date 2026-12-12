@@ -10,6 +10,12 @@ function settingsShape(d) {
   const merged = { ...shop.DEFAULT_SETTINGS, ...(d || {}) };
   if (!d || d.orderLayout === undefined) delete merged.orderLayout;
   if (!d || d.posLayout === undefined) delete merged.posLayout;
+  // 予約枠: 保存済み設定に reservationWindows が無い旧設定では、既定の枠で上書きせず
+  // 旧形式（reservationSlots＋seatsPerSlot）から移行する。
+  if (d && d.reservationWindows === undefined) delete merged.reservationWindows;
+  merged.reservationWindows = shop.resolveReservationWindows(merged);
+  merged.reservationSlots = merged.reservationWindows.map(w => w.from);
+  if (merged.reservationWindows.length) merged.seatsPerSlot = merged.reservationWindows[0].seats;
   // 席リストは常に返す（未設定は空。旧設定の卓数が残る場合だけ 1卓,2卓… へ移行）
   merged.seats = shop.resolveSeats(merged);
   merged.tables = merged.seats.length;
@@ -28,7 +34,7 @@ function orderShape(id, d) {
   return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
 }
 function reservationShape(id, d) {
-  return { id, date: d.date, time: d.time, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 
 async function getSite(db, siteId) {
@@ -247,12 +253,16 @@ async function createReservation(db, siteId, settings, body) {
   const col = db.collection(`sites/${siteId}/reservations`);
   const result = await db.runTransaction(async (tx) => {
     const snap = await tx.get(col.where("date", "==", v.value.date));
-    const sameSlot = snap.docs.map(d => d.data()).filter(r => r.time === v.value.time);
+    // 枠（何時〜何時）ごとに人数を数える。endTime の無い旧予約は開始時刻で同じ枠に入れる。
+    const win = shop.resolveReservationWindows(settings)
+      .find(w => w.from === v.value.time && (!v.value.endTime || w.to === v.value.endTime));
+    const sameSlot = snap.docs.map(d => d.data())
+      .filter(r => win ? shop.reservationInWindow(r, win) : r.time === v.value.time);
     // 同じ電話・同じ日時の二重予約を止める
     if (sameSlot.some(r => r.phone === v.value.phone && r.status !== "cancelled")) {
       return { status: 409, body: { error: "duplicate_reservation", message: "同じ電話番号で同じ時間のご予約が既にあります。" } };
     }
-    if (shop.seatsRemaining(sameSlot, settings.seatsPerSlot) < v.value.partySize) {
+    if (shop.seatsRemaining(sameSlot, win ? win.seats : settings.seatsPerSlot) < v.value.partySize) {
       return { status: 409, body: { error: "slot_full", message: "その時間帯は満席です。別の時間をお選びください。" } };
     }
     const ref = col.doc();

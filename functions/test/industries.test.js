@@ -166,7 +166,16 @@ test("画面・窓口に業種が入っている（申し込み必須表示／�
   assert.doesNotMatch(consoleHtml, /shopShowAll/); // 意味の分からないチェックは廃止、設定は全部出す
   assert.match(consoleHtml, /この業種で通常使わないものは、ONにしなければ出てきません/);
   assert.match(consoleHtml, /id="shopOrderPreviewBtn"/);
-  assert.match(consoleHtml, /id="shopPosPreviewBtn"/);
+  // お店機能カードはセクション分け: 予約／席とモバイルオーダー／POSレジ／画面のベース／Stripe連携。
+  // QRは各セクションのものだけを置く（予約管理・予約フォームは予約の下、POSはPOSの下、席QRは席の下）。
+  for (const id of ["shopReserveSection", "shopSeatSection", "shopPosSection", "shopThemeSection", "shopConnectSection",
+    "shopReserveUrls", "shopSeatUrls", "shopPosUrls", "shopWindowRows", "shopWindowAddBtn"]) {
+    assert.match(consoleHtml, new RegExp(`id="${id}"`));
+  }
+  assert.doesNotMatch(consoleHtml, /id="shopUrls"/);
+  assert.doesNotMatch(consoleHtml, /id="shopSlots"/);
+  assert.match(consoleHtml, /予約枠を追加/);
+  assert.match(consoleHtml, /何時何分から〜何時何分まで/);
   assert.match(consoleHtml, /shop-preview-panel/); // 右から半分幅のプレビュー
   assert.match(consoleHtml, /この業種はサイトのみ/);
   assert.match(consoleHtml, /物販は近日リリースです。まだ使えません/);
