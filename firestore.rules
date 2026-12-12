@@ -82,21 +82,34 @@ service cloud.firestore {
     match /settings/{docId} {
       allow read, write: if false;
     }
+    // 試作サイト（kind: "trial"）は公開できない。本番枠とは別の試作枠で持つ。
+    // kind が無い既存サイトは本番。枠数の判定はコンソールとAI窓口で行う
+    // （本番サイト数の上限と同じ扱い）。
+    function kindOk() {
+      return request.resource.data.get("kind", "production") in ["production", "trial"]
+        && !(request.resource.data.get("kind", "production") == "trial"
+             && request.resource.data.get("status", "draft") == "published");
+    }
     match /sites/{siteId} {
       allow read, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
       allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
         && billingOk(resource.data.ownerId)
-        && industryUpdateOk(resource.data.ownerId);
+        && industryUpdateOk(resource.data.ownerId)
+        && kindOk();
       allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid
         && billingOk(request.resource.data.ownerId)
-        && industryCreateOk(request.resource.data.ownerId);
-      allow get: if resource.data.status == "published";
+        && industryCreateOk(request.resource.data.ownerId)
+        && kindOk();
+      allow get: if resource.data.status == "published"
+        && resource.data.get("kind", "production") != "trial";
       match /pages/{pageId} {
-        allow read: if isOwner(siteId) || isPublished(siteId);
+        allow read: if isOwner(siteId)
+          || (isPublished(siteId) && siteData(siteId).get("kind", "production") != "trial");
         allow write: if isOwner(siteId) && billingOk(siteData(siteId).ownerId);
       }
       match /versions/{versionId} {
-        allow read: if isOwner(siteId) || isPublished(siteId);
+        allow read: if isOwner(siteId)
+          || (isPublished(siteId) && siteData(siteId).get("kind", "production") != "trial");
         allow write: if isOwner(siteId) && billingOk(siteData(siteId).ownerId);
       }
       // プレビューの指定・試しの色の共有状態（サイトの内容ではないので課金ゲート対象外）

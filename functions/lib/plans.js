@@ -19,8 +19,9 @@ const PLANS = {
   light: {
     id: "light",
     name: "ライト",
-    description: "1サイト・30ページまで",
+    description: "1サイト・30ページまで＋試作1つ",
     maxSites: 1,
+    trialSites: 1,
     maxPages: 30,
     priceEnv: "STRIPE_PRICE_ID_LIGHT",
     priceLabelEnv: "PLAN_PRICE_LABEL_LIGHT",
@@ -29,8 +30,9 @@ const PLANS = {
   standard: {
     id: "standard",
     name: "スタンダード",
-    description: "最大3サイト・合計120ページまで",
+    description: "最大3サイト・合計120ページまで＋試作1つ",
     maxSites: 3,
+    trialSites: 1,
     maxPages: 120,
     priceEnv: "STRIPE_PRICE_ID_STANDARD",
     priceLabelEnv: "PLAN_PRICE_LABEL_STANDARD",
@@ -39,8 +41,9 @@ const PLANS = {
   pro: {
     id: "pro",
     name: "プロ",
-    description: "最大5サイト・合計200ページまで",
+    description: "最大5サイト・合計200ページまで＋試作3つ",
     maxSites: 5,
+    trialSites: 3,
     maxPages: 200,
     priceEnv: "STRIPE_PRICE_ID_PRO",
     priceLabelEnv: "PLAN_PRICE_LABEL_PRO",
@@ -49,8 +52,9 @@ const PLANS = {
   promax: {
     id: "promax",
     name: "プロマックス",
-    description: "最大25サイト・合計600ページまで",
+    description: "最大25サイト・合計600ページまで＋試作5つ",
     maxSites: 25,
+    trialSites: 5,
     maxPages: 600,
     priceEnv: "STRIPE_PRICE_ID_PROMAX",
     priceLabelEnv: "PLAN_PRICE_LABEL_PROMAX",
@@ -61,6 +65,7 @@ const PLANS = {
     name: "会員予約付きプラン",
     description: "最大5サイト・合計200ページまで＋会員登録・予約ページ（予約が命の店向け）",
     maxSites: 5,
+    trialSites: 3,
     maxPages: 200,
     priceEnv: "STRIPE_PRICE_ID_EC",
     priceLabelEnv: "PLAN_PRICE_LABEL_EC",
@@ -70,14 +75,16 @@ const PLANS = {
 };
 
 // アカウントのサイト/ページ上限。billingStatus が無いレガシーアカウント
-// （申し込み経由でない既存アカウント）は従来どおりプロ相当（5サイト・200ページ）。
+// （申し込み経由でない既存アカウント）は従来どおりプロ相当（5サイト・200ページ・試作3つ）。
 // プラン不明の場合もプロ相当に倒す（既存利用者を締め出さないため）。
+// 試作枠（trialSites）は本番サイト枠とは別で、試作サイトは公開できない。
 function limitsForUser(userData) {
   const d = userData || {};
-  if (!("billingStatus" in d)) return { maxSites: PLANS.pro.maxSites, maxPages: PLANS.pro.maxPages };
+  const pro = { maxSites: PLANS.pro.maxSites, maxPages: PLANS.pro.maxPages, trialSites: PLANS.pro.trialSites };
+  if (!("billingStatus" in d)) return pro;
   const plan = PLANS[d.plan];
-  if (!plan) return { maxSites: PLANS.pro.maxSites, maxPages: PLANS.pro.maxPages };
-  return { maxSites: plan.maxSites, maxPages: plan.maxPages };
+  if (!plan) return pro;
+  return { maxSites: plan.maxSites, maxPages: plan.maxPages, trialSites: plan.trialSites || 0 };
 }
 
 function getPlan(planId) {

@@ -646,7 +646,8 @@
       <div class="row">
         <div class="grow">
           <h1>あなたのサイト</h1>
-          <div class="muted"><span id="siteCount">0</span> / <span id="siteLimit">5</span> サイト ・ 全ページ <span id="pageCount">0</span> / <span id="pageLimit">200</span> ページ</div>
+          <div class="muted">本番 <span id="siteCount">0</span> / <span id="siteLimit">5</span> サイト ・ 試作 <span id="trialCount">0</span> / <span id="trialLimit">3</span> ・ 全ページ <span id="pageCount">0</span> / <span id="pageLimit">200</span> ページ</div>
+          <div class="muted">試作は公開できないサイトです。試作を作ってMY書庫に入れれば、何個でも貯められます（書庫の中は枠に数えません）。気に入ったら本番にできます。</div>
         </div>
         <button class="orange" id="addSiteBtn">＋ サイトを作る</button>
       </div>
@@ -1234,6 +1235,10 @@
     <h2 id="createSiteTitle">サイトを作る</h2>
     <label for="createSiteName">サイトの名前（お店の名前など）</label>
     <input type="text" id="createSiteName" placeholder="例: カフェみなも" autocomplete="off">
+    <label style="margin-top:14px">種類</label>
+    <label class="row" style="gap:8px"><input type="radio" name="createSiteKind" value="production" checked style="width:auto"> 本番サイト（公開できます）</label>
+    <label class="row" style="gap:8px"><input type="radio" name="createSiteKind" value="trial" style="width:auto"> 試作サイト（公開できません。MY書庫に貯められます）</label>
+    <p class="muted" id="createSiteKindNote"></p>
     <div class="err" id="createSiteErr"></div>
     <div class="row" style="margin-top:18px; justify-content:flex-end">
       <button class="ghost" id="createSiteCancelBtn">キャンセル</button>
@@ -1451,7 +1456,7 @@ import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateD
 import { firebaseConfig } from "./firebase-config.js";
 
 // サイト/ページ上限はプラン別。billingStatus が無いレガシーアカウントはプロ相当（5/200）。
-const PLAN_LIMITS = { light: [1, 30], standard: [3, 120], pro: [5, 200], promax: [25, 600], ec: [5, 200] };
+const PLAN_LIMITS = { light: [1, 30, 1], standard: [3, 120, 1], pro: [5, 200, 3], promax: [25, 600, 5], ec: [5, 200, 3] }; // [本番サイト, 全ページ, 試作]
 const PLAN_NAMES = { light: "ライト", standard: "スタンダード", pro: "プロ", promax: "プロマックス", ec: "会員予約付きプラン" };
 // 業種7つと機能プリセット（functions/lib/industries.js と同じ一覧）。
 // ライトは契約時の業種で固定、スタンダード以上はサイトごとに選べる。
@@ -1494,7 +1499,10 @@ const industryPresetLabel = id => {
   }).join("・");
 };
 let userPlan = "pro", userIndustry = null; // loadBilling で設定（レガシーはプロ相当）
-let MAX_SITES = 5, MAX_PAGES = 200;
+let MAX_SITES = 5, MAX_PAGES = 200, MAX_TRIAL = 3;
+const siteKind = s => (s && s.kind === "trial" ? "trial" : "production");
+const productionSites = () => sites.filter(s => siteKind(s) === "production");
+const trialSites = () => sites.filter(s => siteKind(s) === "trial");
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
@@ -1629,9 +1637,10 @@ async function loadBilling(){
     return;
   }
   const lim = PLAN_LIMITS[d.plan] || PLAN_LIMITS.pro;
-  MAX_SITES = lim[0]; MAX_PAGES = lim[1];
+  MAX_SITES = lim[0]; MAX_PAGES = lim[1]; MAX_TRIAL = lim[2];
   $("siteLimit").textContent = MAX_SITES;
   $("pageLimit").textContent = MAX_PAGES;
+  $("trialLimit").textContent = MAX_TRIAL;
   const status = d.billingStatus;
   billingRestricted = status !== "active";
   $("billingCard").classList.remove("hidden");
@@ -1668,19 +1677,23 @@ async function loadSites(){
     totalPages += pagesSnap.size;
     sites.push({ id: d.id, ...d.data(), pageCount: pagesSnap.size });
   }
-  $("siteCount").textContent = sites.length;
+  $("siteCount").textContent = productionSites().length;
+  $("trialCount").textContent = trialSites().length;
   $("pageCount").textContent = totalPages;
   $("pageMeter").style.width = Math.min(100, totalPages / MAX_PAGES * 100) + "%";
-  $("addSiteBtn").disabled = sites.length >= MAX_SITES || billingRestricted;
+  $("addSiteBtn").disabled = (productionSites().length >= MAX_SITES && trialSites().length >= MAX_TRIAL) || billingRestricted;
   $("noSites").classList.toggle("hidden", sites.length > 0);
   $("siteList").innerHTML = sites.map(s => `
     <div class="site-item" data-site-item="${s.id}">
       <div class="grow">
         <span class="name">${escapeHtml(s.name)}</span>
-        <span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>
+        ${siteKind(s) === "trial" ? `<span class="badge">試作（公開できません）</span>` : `<span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>`}
         ${industryName(s.industry || (userPlan === "light" ? userIndustry : null)) ? `<span class="badge">${escapeHtml(industryName(s.industry || userIndustry))}</span>` : ""}
         <div class="muted">${s.pageCount} ページ</div>
       </div>
+      ${siteKind(s) === "trial"
+        ? `<button class="small ghost" data-promote-site="${s.id}" ${billingRestricted ? "disabled" : ""}>本番にする</button>`
+        : `<button class="small ghost" data-demote-site="${s.id}" ${billingRestricted ? "disabled" : ""}>試作に戻す</button>`}
       <button class="small ghost" data-archive-site="${s.id}">書庫に入れる</button>
       <button class="small ghost" data-base-for="${s.id}" ${billingRestricted ? "disabled" : ""}>Base一覧</button>
       <button class="small" data-open="${s.id}">開く</button>
@@ -1688,7 +1701,36 @@ async function loadSites(){
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSite(b.dataset.open));
   document.querySelectorAll("[data-base-for]").forEach(b => b.onclick = () => openBaseList({ mode: "whole", siteId: b.dataset.baseFor }));
   document.querySelectorAll("[data-archive-site]").forEach(b => b.onclick = () => archiveSite(b.dataset.archiveSite));
+  document.querySelectorAll("[data-promote-site]").forEach(b => b.onclick = () => changeSiteKind(b.dataset.promoteSite, "production"));
+  document.querySelectorAll("[data-demote-site]").forEach(b => b.onclick = () => changeSiteKind(b.dataset.demoteSite, "trial"));
   await loadStorage();
+}
+
+// 本番⇄試作の切り替え。試作→本番は本番枠に空きが要る。
+// 本番→試作は試作枠に空きが要り、公開中なら公開が止まって下書きに戻る。
+async function changeSiteKind(siteId, toKind){
+  const site = sites.find(s => s.id === siteId);
+  if(!site || siteKind(site) === toKind) return;
+  if(toKind === "production" && productionSites().length >= MAX_SITES){
+    alert(`本番サイト枠が上限の${MAX_SITES}件に達しているため、本番にできません。今の本番サイトを試作に戻すか、MY書庫に入れるか削除してください。`);
+    return;
+  }
+  if(toKind === "trial" && trialSites().length >= MAX_TRIAL){
+    alert(`試作枠が上限の${MAX_TRIAL}件に達しているため、試作に戻せません。今の試作をMY書庫に入れるか削除してください。書庫に入れた試作は何個でも貯められます。`);
+    return;
+  }
+  const message = toKind === "production"
+    ? `試作「${site.name}」を本番サイトにしますか？\n\n・本番枠を1つ使います\n・公開できるようになります（公開は改めて「公開する」が必要です）`
+    : `本番サイト「${site.name}」を試作に戻しますか？\n\n・試作枠を1つ使います${site.status === "published" ? "\n・公開中のため、公開URLは止まり下書きに戻ります" : ""}`;
+  if(!confirm(message)) return;
+  try{
+    const patch = { kind: toKind, updatedAt: serverTimestamp() };
+    if(toKind === "trial") patch.status = "draft";
+    await updateDoc(doc(db, "sites", siteId), patch);
+    await loadSites();
+  }catch(e){
+    alert("切り替えできませんでした: " + e.message);
+  }
 }
 
 // MY書庫: 保管中のサイト・ページとパーツの置き場所。
@@ -1977,6 +2019,7 @@ async function archiveSite(siteId){
       industry: migrateIndustryId(site.industry),
       originalSiteId: site.id,
       statusBeforeArchive: site.status || "draft",
+      kindBeforeArchive: siteKind(site),
       pageCount: site.pageCount || 0,
       originalCreatedAt: site.createdAt || null,
       archivedAt: serverTimestamp(),
@@ -2012,8 +2055,13 @@ async function restoreArchivedSite(archiveId){
     return;
   }
   const activePages = sites.reduce((n, s) => n + (s.pageCount || 0), 0);
-  if(sites.length >= MAX_SITES){
-    alert(`サイトが上限の${MAX_SITES}件に達しているため、取り出せません。今のサイトを書庫に入れるか削除してからお試しください。`);
+  const restoreKind = archived.kindBeforeArchive === "trial" ? "trial" : "production";
+  if(restoreKind === "trial" && trialSites().length >= MAX_TRIAL){
+    alert(`試作枠が上限の${MAX_TRIAL}件に達しているため、取り出せません。今の試作を書庫に入れるか削除してからお試しください。`);
+    return;
+  }
+  if(restoreKind === "production" && productionSites().length >= MAX_SITES){
+    alert(`本番サイトが上限の${MAX_SITES}件に達しているため、取り出せません。今の本番サイトを試作に戻すか、書庫に入れるか削除してからお試しください。`);
     return;
   }
   if(activePages + (archived.pageCount || 0) > MAX_PAGES){
@@ -2021,7 +2069,7 @@ async function restoreArchivedSite(archiveId){
     return;
   }
   const message =
-    `保管中の「${archived.name}」を取り出して、新規サイトを作りますか？\n\n` +
+    `保管中の「${archived.name}」を取り出して、新規${restoreKind === "trial" ? "試作" : ""}サイトを作りますか？\n\n` +
     `・${archived.pageCount || 0}ページが新規サイトに入り、上限に数えられます\n` +
     `・新規サイトは下書きです。元の公開URLは戻りません\n` +
     `・公開履歴も一緒に取り出しますが、公開するには改めて「公開する」が必要です`;
@@ -2036,6 +2084,7 @@ async function restoreArchivedSite(archiveId){
       name: archived.name || "",
       industry: userPlan === "light" ? userIndustry : migrateIndustryId(archived.industry),
       status: "draft",
+      kind: restoreKind,
       restoredFromArchiveId: archived.id,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -3128,6 +3177,16 @@ function closeCreateSiteModal(){ $("createSiteModal").classList.add("hidden"); }
 $("addSiteBtn").onclick = () => {
   $("createSiteName").value = "";
   $("createSiteErr").textContent = "";
+  // 本番枠が埋まっていて試作枠が空いていれば試作を初期選択にする
+  const prodFull = productionSites().length >= MAX_SITES;
+  const trialFull = trialSites().length >= MAX_TRIAL;
+  document.querySelectorAll('input[name="createSiteKind"]').forEach(r => {
+    r.checked = r.value === (prodFull && !trialFull ? "trial" : "production");
+    r.disabled = r.value === "production" ? prodFull : trialFull;
+  });
+  $("createSiteKindNote").textContent =
+    `本番 ${productionSites().length} / ${MAX_SITES} ・ 試作 ${trialSites().length} / ${MAX_TRIAL}` +
+    (prodFull ? "（本番枠は上限です。試作として作って書庫に貯められます）" : "");
   $("createSiteModal").classList.remove("hidden");
   $("createSiteName").focus();
 };
@@ -3138,9 +3197,18 @@ $("createSiteOkBtn").onclick = async () => {
   const name = $("createSiteName").value.trim();
   if(!name){ $("createSiteErr").textContent = "サイトの名前を入れてください。"; $("createSiteName").focus(); return; }
   const industry = userPlan === "light" ? userIndustry : null;
+  const kind = document.querySelector('input[name="createSiteKind"]:checked')?.value === "trial" ? "trial" : "production";
+  if(kind === "production" && productionSites().length >= MAX_SITES){
+    $("createSiteErr").textContent = `本番サイトは最大${MAX_SITES}件です（ご契約プランの上限）。試作として作るか、今の本番サイトを試作に戻す・書庫に入れる・削除してください。`;
+    return;
+  }
+  if(kind === "trial" && trialSites().length >= MAX_TRIAL){
+    $("createSiteErr").textContent = `試作は最大${MAX_TRIAL}件です（ご契約プランの上限）。今の試作をMY書庫に入れるか削除すると、新しい試作を作れます。`;
+    return;
+  }
   const btn = $("createSiteOkBtn"); btn.disabled = true;
   try{
-    await addDoc(collection(db, "sites"), { ownerId: user.uid, name, status: "draft", industry, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    await addDoc(collection(db, "sites"), { ownerId: user.uid, name, status: "draft", kind, industry, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
     closeCreateSiteModal();
     await loadSites();
   }catch(err){
@@ -3208,10 +3276,11 @@ async function openSite(siteId){
   startPagesListener();
   clearTimeout(previewStateTimer);
   void writePreviewState();
-  $("publishBtn").disabled = billingRestricted;
+  $("publishBtn").disabled = billingRestricted || siteKind(s) === "trial";
+  $("publishBtn").textContent = siteKind(s) === "trial" ? "試作は公開できません" : "公開する";
   $("addPageBtn").disabled = billingRestricted;
   $("siteName").textContent = s.name;
-  $("siteStatus").textContent = s.status === "published" ? "公開中" : "下書き";
+  $("siteStatus").textContent = siteKind(s) === "trial" ? "試作（公開できません）" : (s.status === "published" ? "公開中" : "下書き");
   renderSiteIndustry();
   shopLastSettings = null;
   renderShopPreset();
@@ -4792,7 +4861,8 @@ $("deleteSiteBtn").onclick = async () => {
     // 一覧側のデータからも先に外しておくので、戻った一覧に削除済みサイトは出ない。
     sites = sites.filter(s => s.id !== deletedId);
     document.querySelector(`[data-site-item="${deletedId}"]`)?.remove();
-    $("siteCount").textContent = sites.length;
+    $("siteCount").textContent = productionSites().length;
+    $("trialCount").textContent = trialSites().length;
     $("noSites").classList.toggle("hidden", sites.length > 0);
     currentSite = null;
     currentPages = [];
@@ -4805,6 +4875,7 @@ $("deleteSiteBtn").onclick = async () => {
 };
 
 $("publishBtn").onclick = async () => {
+  if(currentSite && siteKind(currentSite) === "trial"){ alert("試作サイトは公開できません。サイト一覧の「本番にする」で本番に昇格してから公開してください。"); return; }
   if(!currentPages.length){ alert("ページがありません。先にページを追加してください。"); return; }
   const snapshot = currentPages.map(p => ({ title: p.title, path: p.path, html: p.html }));
   await addDoc(collection(db, "sites", currentSite.id, "versions"), { pages: snapshot, publishedAt: serverTimestamp() });
@@ -4837,7 +4908,7 @@ async function restoreVersion(versionId, vers){
 }
 
 function updatePublicUrl(){
-  const pub = currentSite && currentSite.status === "published";
+  const pub = currentSite && currentSite.status === "published" && siteKind(currentSite) !== "trial";
   $("publicUrlRow").classList.toggle("hidden", !pub);
   if(pub){
     const url = `https://dx-taro.web.app/s/${currentSite.id}/`;

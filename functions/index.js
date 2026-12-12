@@ -9,6 +9,7 @@ const mail = require("./lib/mail");
 const shopLib = require("./lib/shop");
 const shopStore = require("./lib/shop-store");
 const { limitsForUser } = require("./lib/plans");
+const trialLib = require("./lib/trial");
 const industries = require("./lib/industries");
 const { validateDomainRequest, domainRequestShape } = require("./lib/domain-requests");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
@@ -310,6 +311,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
             folderId: data.folderId ?? null,
             pages,
             statusBeforeArchive: data.statusBeforeArchive || "draft",
+            kindBeforeArchive: trialLib.kindOf({ kind: data.kindBeforeArchive }),
             archivedAt: isoTime(data.archivedAt),
           });
         }
@@ -522,23 +524,30 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         const list = [];
         for (const d of snap.docs) {
           const c = await db.collection(`sites/${d.id}/pages`).count().get();
-          list.push({ id: d.id, name: d.data().name, status: d.data().status, industry: industries.migrateIndustryId(d.data().industry), industryName: industries.industryName(d.data().industry), industryPreset: industries.industryPresetLabel(d.data().industry), pages: c.data().count, publicUrl: `https://dx-taro.web.app/s/${d.id}/` });
+          const kind = trialLib.kindOf(d.data());
+          list.push({ id: d.id, name: d.data().name, status: d.data().status, kind, industry: industries.migrateIndustryId(d.data().industry), industryName: industries.industryName(d.data().industry), industryPreset: industries.industryPresetLabel(d.data().industry), pages: c.data().count, publicUrl: kind === "trial" ? null : `https://dx-taro.web.app/s/${d.id}/` });
         }
-        return send(200, { sites: list });
+        const limits = await planLimits(uid);
+        return send(200, { sites: list, usage: trialLib.usage(list), limits: { maxSites: limits.maxSites, trialSites: limits.trialSites, maxPages: limits.maxPages } });
       }
       if (req.method === "POST") {
         const blocked = await billingBlockedStatus(uid);
         if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、サイトを作成できません。" });
-        const { maxSites } = await planLimits(uid);
+        const kindV = trialLib.validateKind(body.kind);
+        if (!kindV.ok) return send(400, { error: kindV.code, message: kindV.message });
+        const limits = await planLimits(uid);
         const { sites } = await totalPages(uid);
-        if (sites.size >= maxSites) return send(409, { error: "site_limit", message: `サイトは最大${maxSites}件です（ご契約プランの上限）。` });
+        const existing = sites.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (!trialLib.canCreate(existing, limits, kindV.kind)) {
+          return send(409, { error: kindV.kind === "trial" ? "trial_limit" : "site_limit", message: trialLib.limitMessage(limits, kindV.kind) });
+        }
         if (!body.name) return send(400, { error: "name_required" });
         // 業種: ライトは契約時の業種が自動で付き固定。スタンダード以上はサイトごとに指定可。
         const ctx = await industryContext(uid);
         const resolved = industries.resolveSiteIndustry({ planId: ctx.planId, userIndustry: ctx.userIndustry, requested: body.industry });
         if (!resolved.ok) return send(422, { error: resolved.code, message: resolved.message });
-        const ref = await db.collection("sites").add({ ownerId: uid, name: body.name, status: "draft", industry: resolved.industry, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-        return send(201, { id: ref.id, name: body.name, status: "draft", industry: resolved.industry, industryName: industries.industryName(resolved.industry) });
+        const ref = await db.collection("sites").add({ ownerId: uid, name: body.name, status: "draft", kind: kindV.kind, industry: resolved.industry, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        return send(201, { id: ref.id, name: body.name, status: "draft", kind: kindV.kind, industry: resolved.industry, industryName: industries.industryName(resolved.industry) });
       }
     }
 
@@ -553,18 +562,41 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         return send(200, { ok: true });
       }
 
-      // PATCH /api/v1/sites/:id { "industry": "restaurant" | null }
-      // 業種の変更。スタンダード以上はサイトごとに変更可。
-      // ライトは契約時の業種で固定のため受け付けない（契約変更扱い）。
+      // PATCH /api/v1/sites/:id { "industry"?, "kind"? }
+      // 業種の変更（スタンダード以上。ライトは契約業種固定）と、
+      // 本番⇄試作の切り替え（試作→本番は昇格。本番枠に空きが要る。
+      // 本番→試作は公開が止まり下書きに戻る）。
       if (r.length === 2 && req.method === "PATCH") {
-        if (!("industry" in body)) return send(400, { error: "industry_required", message: "industry を送ってください（未設定に戻す場合は null）。" });
+        if (!("industry" in body) && !("kind" in body)) return send(400, { error: "patch_empty", message: "industry か kind を送ってください。" });
         const blocked = await billingBlockedStatus(uid);
-        if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、業種を変更できません。" });
-        const ctx = await industryContext(uid);
-        const v = industries.validateSiteIndustryChange({ planId: ctx.planId, userIndustry: ctx.userIndustry, requested: body.industry });
-        if (!v.ok) return send(422, { error: v.code, message: v.message });
-        await siteRef.update({ industry: v.industry, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-        return send(200, { id: r[1], industry: v.industry, industryName: industries.industryName(v.industry) });
+        if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、変更できません。" });
+        const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+        const result = { id: r[1] };
+        if ("industry" in body) {
+          const ctx = await industryContext(uid);
+          const v = industries.validateSiteIndustryChange({ planId: ctx.planId, userIndustry: ctx.userIndustry, requested: body.industry });
+          if (!v.ok) return send(422, { error: v.code, message: v.message });
+          patch.industry = v.industry;
+          result.industry = v.industry;
+          result.industryName = industries.industryName(v.industry);
+        }
+        if ("kind" in body) {
+          const kindV = trialLib.validateKind(body.kind);
+          if (!kindV.ok || !body.kind) return send(400, { error: "kind_invalid", message: "kind は production（本番）か trial（試作）で送ってください。" });
+          const limits = await planLimits(uid);
+          const { sites } = await totalPages(uid);
+          const existing = sites.docs.map(d => ({ id: d.id, ...d.data() }));
+          const me = existing.find(x => x.id === r[1]) || { id: r[1], ...siteSnap.data() };
+          const check = trialLib.canChangeKind(existing, me, limits, kindV.kind);
+          if (!check.ok) return send(409, { error: check.code, message: check.message });
+          patch.kind = kindV.kind;
+          // 試作に戻すと公開は止まる（試作は公開できない）
+          if (kindV.kind === "trial") patch.status = "draft";
+          result.kind = kindV.kind;
+          result.status = patch.status || siteSnap.data().status;
+        }
+        await siteRef.update(patch);
+        return send(200, result);
       }
 
       // お店機能（予約・POSレジ・モバイルオーダー）。サイトごと、全プラン共通。
@@ -716,6 +748,9 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         return send(200, { ok: true });
       }
       if (r[2] === "publish" && r.length === 3 && req.method === "POST") {
+        if (trialLib.isTrial(siteSnap.data())) {
+          return send(409, { error: "trial_site", message: "試作サイトは公開できません。本番に昇格してから公開してください（PATCH /sites/{id} に kind: \"production\"）。" });
+        }
         const blocked = await billingBlockedStatus(uid);
         if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、公開できません。" });
         const snap = await db.collection(`sites/${r[1]}/pages`).get();

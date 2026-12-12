@@ -18,9 +18,9 @@ test("4段プラン＋会員予約（近日リリース）", () => {
 });
 
 test("上限判定: プラン別／レガシーはプロ相当", () => {
-  assert.deepStrictEqual(plans.limitsForUser({ plan: "light", billingStatus: "active" }), { maxSites: 1, maxPages: 30 });
-  assert.deepStrictEqual(plans.limitsForUser({ plan: "promax", billingStatus: "active" }), { maxSites: 25, maxPages: 600 });
-  assert.deepStrictEqual(plans.limitsForUser({ plan: "standard" }), { maxSites: 5, maxPages: 200 });
-  assert.deepStrictEqual(plans.limitsForUser({}), { maxSites: 5, maxPages: 200 });
-  assert.deepStrictEqual(plans.limitsForUser({ plan: "unknown", billingStatus: "active" }), { maxSites: 5, maxPages: 200 });
+  assert.deepStrictEqual(plans.limitsForUser({ plan: "light", billingStatus: "active" }), { maxSites: 1, maxPages: 30, trialSites: 1 });
+  assert.deepStrictEqual(plans.limitsForUser({ plan: "promax", billingStatus: "active" }), { maxSites: 25, maxPages: 600, trialSites: 5 });
+  assert.deepStrictEqual(plans.limitsForUser({ plan: "standard" }), { maxSites: 5, maxPages: 200, trialSites: 3 });
+  assert.deepStrictEqual(plans.limitsForUser({}), { maxSites: 5, maxPages: 200, trialSites: 3 });
+  assert.deepStrictEqual(plans.limitsForUser({ plan: "unknown", billingStatus: "active" }), { maxSites: 5, maxPages: 200, trialSites: 3 });
 });
