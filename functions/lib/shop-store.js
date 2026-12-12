@@ -39,8 +39,18 @@ function orderShape(id, d) {
   const lottery = Array.isArray(d.lottery) ? d.lottery.map(shop.publicLotteryDraw) : [];
   // 発行済みクーポン（お客さん画面で店に見せる形。POSにも発行が分かるよう同じ形で出す）
   const coupons = Array.isArray(d.coupons) ? d.coupons.filter(c => c && typeof c.text === "string")
-    .map(c => ({ id: c.id || null, itemId: c.itemId || null, itemName: c.itemName || "", text: c.text, issuedDate: c.issuedDate || null, validFrom: c.validFrom || null, validUntil: c.validUntil || null })) : [];
+    .map(c => ({ id: c.id || null, itemId: c.itemId || null, itemName: c.itemName || "", text: c.text, trigger: shop.resolveTrigger(c), issuedDate: c.issuedDate || null, validFrom: c.validFrom || null, validUntil: c.validUntil || null })) : [];
   return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
+}
+// 来店お楽しみ（QR読み込み時に出る当たり・ガチャ・クーポン）の表示形。
+// 回していないガチャの結果は注文分と同じく伏せる。
+function visitFunShape(id, d) {
+  const lottery = Array.isArray(d.lottery) ? d.lottery.map(shop.publicLotteryDraw) : [];
+  const coupons = Array.isArray(d.coupons) ? d.coupons.filter(c => c && typeof c.text === "string")
+    .map(c => ({ id: c.id || null, itemId: c.itemId || null, itemName: c.itemName || "", text: c.text, trigger: shop.resolveTrigger(c), issuedDate: c.issuedDate || null, validFrom: c.validFrom || null, validUntil: c.validUntil || null })) : [];
+  return { id, seatId: d.seatId || null, seatName: d.seatName || null, date: d.date || null, status: d.status || "open",
+    lottery, coupons, prizeLines: Array.isArray(d.prizeLines) ? d.prizeLines : [],
+    claimedAtMs: typeof d.claimedAtMs === "number" ? d.claimedAtMs : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function reservationShape(id, d) {
   return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
@@ -198,6 +208,110 @@ async function revealGacha(db, siteId, orderId, drawId, seatId) {
   return { status: 200, body: { draw: shop.publicLotteryDraw(draw), prizeLine } };
 }
 
+// ---- 来店お楽しみ（QR読み込み時に出る当たり・ガチャ・クーポン） ----
+// trigger が visit / both の商品が対象。注文しなくても出る代わり、1席・1来店で1回だけ。
+// 会計（paySeatOrders）でその来店分を閉じ、次のお客さんがまた引ける。
+// 会計せずに帰った分は当日・6時間で期限切れ（isVisitFunActive）。
+async function activeVisitFun(db, siteId, seatId) {
+  const snap = await db.collection(`sites/${siteId}/funVisits`).where("seatId", "==", seatId).get();
+  const nowMs = Date.now(), today = shop.todayJst();
+  const actives = snap.docs
+    .map(d => ({ id: d.id, data: d.data() }))
+    .filter(x => shop.isVisitFunActive(x.data, nowMs, today))
+    .sort((a, b) => (b.data.claimedAtMs || 0) - (a.data.claimedAtMs || 0));
+  return actives.length ? visitFunShape(actives[0].id, actives[0].data) : null;
+}
+// お客さん画面の来店カード用: 引けるもの（offers）と、既に引いた分（visit）を返す。
+async function visitFunStatus(db, siteId, settings, seatId) {
+  const seat = shop.resolveSeat(settings, seatId);
+  if (!seat) return { status: 422, body: { error: "validation", messages: ["その席は登録されていません。席のQRコードから開き直してください。"] } };
+  const items = await listItems(db, siteId);
+  const offers = shop.visitFunOffers(items, shop.resolveFunFeatures(settings));
+  const visit = await activeVisitFun(db, siteId, seat.id);
+  return { status: 200, body: { seatId: seat.id, seatName: seat.name, offers, visit } };
+}
+// 来店分を受け取る。既にその来店分があればそれを返す（何度押しても・再読み込みしても増えない）。
+async function claimVisitFun(db, siteId, settings, seatId) {
+  const seat = shop.resolveSeat(settings, seatId);
+  if (!seat) return { status: 422, body: { error: "validation", messages: ["その席は登録されていません。席のQRコードから開き直してください。"] } };
+  const items = await listItems(db, siteId);
+  const features = shop.resolveFunFeatures(settings);
+  if (!shop.visitFunOffers(items, features).length) {
+    return { status: 409, body: { error: "no_visit_fun", message: "いま来店で引けるお楽しみはありません。" } };
+  }
+  const { draws, coupons } = shop.buildVisitFun(items, features);
+  const itemsById = new Map(items.map(i => [i.id, i]));
+  const prizeLines = draws.filter(d => d.style === "instant" && d.result === "win")
+    .map(d => shop.lotteryPrizeLine(d, itemsById));
+  const col = db.collection(`sites/${siteId}/funVisits`);
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(col.where("seatId", "==", seat.id));
+    const nowMs = Date.now(), today = shop.todayJst();
+    const existing = snap.docs
+      .map(d => ({ id: d.id, data: d.data() }))
+      .filter(x => shop.isVisitFunActive(x.data, nowMs, today))
+      .sort((a, b) => (b.data.claimedAtMs || 0) - (a.data.claimedAtMs || 0))[0];
+    if (existing) return { visit: visitFunShape(existing.id, existing.data), alreadyClaimed: true };
+    const ref = col.doc();
+    const record = {
+      seatId: seat.id, seatName: seat.name, date: today, status: "open",
+      lottery: draws, coupons, prizeLines, claimedAtMs: nowMs,
+      createdAt: now(), updatedAt: now(),
+    };
+    tx.set(ref, record);
+    return { visit: visitFunShape(ref.id, record), alreadyClaimed: false };
+  });
+  return { status: result.alreadyClaimed ? 200 : 201, body: result };
+}
+// 来店ガチャを開く。注文分（revealGacha）と同じ作法: 結果は受け取り時にサーバーで決まっていて、
+// 回すまで伏せる。当たればサービス品（0円）を prizeLines に足す。席が合わない分は開けない。
+async function revealVisitGacha(db, siteId, visitId, drawId, seatId) {
+  const ref = db.doc(`sites/${siteId}/funVisits/${visitId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return { status: 404, body: { error: "visit_not_found", message: "来店お楽しみが見つかりません。" } };
+  const record = snap.data();
+  if (!seatId || record.seatId !== seatId) {
+    return { status: 403, body: { error: "seat_mismatch", message: "その席の来店お楽しみではありません。席のQRコードから開き直してください。" } };
+  }
+  const draws = Array.isArray(record.lottery) ? record.lottery : [];
+  const draw = draws.find(d => d.id === drawId);
+  if (!draw) return { status: 404, body: { error: "draw_not_found", message: "そのガチャは見つかりません。" } };
+  if (draw.revealed) {
+    return { status: 200, body: { draw: shop.publicLotteryDraw(draw), alreadyRevealed: true } };
+  }
+  draw.revealed = true;
+  const patch = { lottery: draws, updatedAt: now() };
+  let prizeLine = null;
+  if (draw.result === "win") {
+    const items = await listItems(db, siteId);
+    prizeLine = shop.lotteryPrizeLine(draw, new Map(items.map(i => [i.id, i])));
+    patch.prizeLines = [...(record.prizeLines || []), prizeLine];
+  }
+  await ref.update(patch);
+  return { status: 200, body: { draw: shop.publicLotteryDraw(draw), prizeLine } };
+}
+// 会計でその席の来店分を閉じる（次のお客さんがまた引けるように）。
+async function closeVisitFunForSeat(db, siteId, seatId) {
+  if (!seatId) return;
+  const snap = await db.collection(`sites/${siteId}/funVisits`).where("seatId", "==", seatId).get();
+  const nowMs = Date.now(), today = shop.todayJst();
+  const targets = snap.docs.filter(d => shop.isVisitFunActive(d.data(), nowMs, today));
+  if (!targets.length) return;
+  const batch = db.batch();
+  for (const d of targets) batch.update(d.ref, { status: "closed", closedAt: now(), updatedAt: now() });
+  await batch.commit();
+}
+// POSレジ用: その日の来店お楽しみ（開いている分だけ。当たり・ガチャ待ち・クーポンが分かる）。
+async function listVisitFun(db, siteId, { date } = {}) {
+  const day = date && shop.isValidDateStr(date) ? date : shop.todayJst();
+  const snap = await db.collection(`sites/${siteId}/funVisits`).where("date", "==", day).get();
+  const nowMs = Date.now(), today = shop.todayJst();
+  return snap.docs
+    .filter(d => shop.isVisitFunActive(d.data(), nowMs, today))
+    .map(d => visitFunShape(d.id, d.data()))
+    .sort((a, b) => (a.claimedAtMs || 0) - (b.claimedAtMs || 0));
+}
+
 // 会計の記録。領収書を出した場合の宛名・金額・日時・席もここに残る。
 async function recordCheckout(db, siteId, { seatId, seatName, orders, paymentMethod, receipt }) {
   const ref = db.collection(`sites/${siteId}/checkouts`).doc();
@@ -290,6 +404,8 @@ async function paySeatOrders(db, siteId, body, siteName) {
     batch.update(db.doc(`sites/${siteId}/orders/${d.id}`), { status: "paid", paymentMethod, paidAt: now(), paidDate: shop.todayJst(), updatedAt: now(), checkoutId: checkout.id, receiptNo: checkout.receiptNo, receipt: receiptV.value });
   }
   await batch.commit();
+  // 会計でその来店は終わり。来店お楽しみを閉じて、次のお客さんがまた引けるようにする。
+  await closeVisitFunForSeat(db, siteId, seatId);
   const paidAt = new Date().toISOString();
   return { status: 200, body: {
     ok: true, seatId, seatName, paidOrders: targets.length, total: checkout.total, paymentMethod,
@@ -323,8 +439,10 @@ async function seatStatus(db, siteId, settings, seatId, siteName) {
   // 注文履歴用: 未会計分＋直近3時間以内の会計済み分（レシートと同じ範囲）。
   // 他の席の注文は seatId で絞っているので混ざらない。
   const paid = [...recentPaid].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  // 来店お楽しみ（引いた分）も履歴に出す。回し忘れガチャ・クーポンをここから使えるように。
+  const visitFun = await activeVisitFun(db, siteId, seat.id);
   return { status: 200, body: {
-    seatId: seat.id, seatName: seat.name,
+    seatId: seat.id, seatName: seat.name, visitFun,
     openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, createdAt: o.createdAt })),
     openTotal: open.reduce((sum, o) => sum + (o.total || 0), 0),
     paidOrders: paid.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, createdAt: o.createdAt, paidAt: o.paidAt, paymentMethod: o.paymentMethod })),
@@ -415,9 +533,10 @@ async function summary(db, siteId, query) {
 }
 
 module.exports = {
-  settingsShape, itemShape, orderShape, reservationShape,
+  settingsShape, itemShape, orderShape, reservationShape, visitFunShape,
   getSite, getSettings, updateSettings,
   listItems, createItem, updateItem, deleteItem,
   createOrder, listOrders, updateOrder, paySeatOrders, openSeatOrders, seatStatus, recordCheckout, revealGacha,
+  activeVisitFun, visitFunStatus, claimVisitFun, revealVisitGacha, closeVisitFunForSeat, listVisitFun,
   createReservation, listReservations, updateReservation, summary,
 };

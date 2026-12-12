@@ -8,12 +8,12 @@ const path = require("node:path");
 test("クーポン設定の検証: 内容・期間・解除", () => {
   assert.equal(shop.validateCoupon(null).ok, true);
   assert.equal(shop.validateCoupon(null).value, null);
-  const v = shop.validateCoupon({ text: "次回餃子無料", validFrom: "2026-12-13", validUntil: "2026-12-13" });
+  const v = shop.validateCoupon({ text: "次回餃子無料", trigger: "order", validFrom: "2026-12-13", validUntil: "2026-12-13" });
   assert.equal(v.ok, true);
-  assert.deepEqual(v.value, { text: "次回餃子無料", validFrom: "2026-12-13", validUntil: "2026-12-13" });
+  assert.deepEqual(v.value, { text: "次回餃子無料", trigger: "order", validFrom: "2026-12-13", validUntil: "2026-12-13" });
   // 期間なしは常時
   assert.deepEqual(shop.validateCoupon({ text: "10%オフ" }).value,
-    { text: "10%オフ", validFrom: null, validUntil: null });
+    { text: "10%オフ", trigger: "order", validFrom: null, validUntil: null });
   assert.equal(shop.validateCoupon({}).ok, false); // 内容なし
   assert.equal(shop.validateCoupon({ text: "  " }).ok, false);
   assert.equal(shop.validateCoupon({ text: "x".repeat(101) }).ok, false);
@@ -47,9 +47,9 @@ test("期間判定: 今日だけ・期間指定・常時", () => {
 
 const items = new Map([
   ["ramen", { id: "ramen", name: "ラーメン", price: 800, available: true,
-    coupon: { text: "次回餃子無料", validFrom: "2026-12-13", validUntil: "2026-12-13" } }],
+    coupon: { text: "次回餃子無料", trigger: "order", validFrom: "2026-12-13", validUntil: "2026-12-13" } }],
   ["gyoza", { id: "gyoza", name: "餃子", price: 400, available: true,
-    coupon: { text: "10%オフ", validFrom: null, validUntil: null } }],
+    coupon: { text: "10%オフ", trigger: "order", validFrom: null, validUntil: null } }],
   ["drink", { id: "drink", name: "ドリンク", price: 300, available: true, coupon: null }],
 ]);
 
@@ -83,7 +83,7 @@ test("当たり・ガチャも期間外は引かない", () => {
 });
 
 test("商品・注文の形にクーポンが乗る", () => {
-  const item = store.itemShape("ramen", { name: "ラーメン", price: 800, coupon: { text: "次回餃子無料", validFrom: "2026-12-13", validUntil: "2026-12-13" } });
+  const item = store.itemShape("ramen", { name: "ラーメン", price: 800, coupon: { text: "次回餃子無料", trigger: "order", validFrom: "2026-12-13", validUntil: "2026-12-13" } });
   assert.equal(item.coupon.text, "次回餃子無料");
   assert.equal(store.itemShape("x", { name: "X", price: 100 }).coupon, null);
   const order = store.orderShape("o1", { items: [], total: 800, status: "new", source: "mobile",

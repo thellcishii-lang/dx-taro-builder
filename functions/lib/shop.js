@@ -370,6 +370,26 @@ function publicMenuItem(item, features) {
   return out;
 }
 
+// お楽しみが出るタイミング。order=その商品を頼んだ時（従来）、
+// visit=席QRを読み込んでモバイルオーダーを開いた来店時（注文しなくても出る）、both=両方。
+// 使い方は様々に: 「QR読み込んだらガチャ回せるように」「来店クーポン」等をAIに頼んで選ぶ。
+const FUN_TRIGGERS = ["order", "visit", "both"];
+function validateTrigger(input, label) {
+  const v = input ? input.trigger : undefined;
+  if (v === undefined || v === null || v === "") return { value: "order", errors: [] };
+  if (!FUN_TRIGGERS.includes(v)) {
+    return { value: "order", errors: [`${label}の出るタイミング（trigger）は order（頼んだ時）/ visit（来店時・QR読み込み時）/ both（両方）で送ってください。`] };
+  }
+  return { value: v, errors: [] };
+}
+function resolveTrigger(setting) {
+  return setting && FUN_TRIGGERS.includes(setting.trigger) ? setting.trigger : "order";
+}
+function triggerMatches(setting, timing) {
+  const t = resolveTrigger(setting);
+  return t === "both" || t === timing;
+}
+
 // クーポン: 商品に付けると、モバイルオーダーでその商品を頼んだお客さんにクーポンが付く。
 // 内容はテキスト（例: 次回ドリンク無料、10%オフ）。お客さん画面（注文履歴）に大きく出て、
 // 店に見せられる形。判定・割引の自動適用はしない（内容はお店が画面を見て対応する）。
@@ -377,7 +397,7 @@ const COUPON_MAX_PER_ORDER = 10;
 function validateCoupon(input) {
   if (input === null) return { ok: true, value: null, errors: [] };
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { ok: false, errors: ["クーポン設定（coupon）は { text, validFrom?, validUntil? } の形か、解除なら null で送ってください。"] };
+    return { ok: false, errors: ["クーポン設定（coupon）は { text, trigger?, validFrom?, validUntil? } の形か、解除なら null で送ってください。"] };
   }
   const errors = [];
   let text = "";
@@ -386,7 +406,9 @@ function validateCoupon(input) {
   else text = input.text.trim();
   const period = validatePeriod(input, "クーポン");
   errors.push(...period.errors);
-  return { ok: !errors.length, value: errors.length ? null : { text, ...period.value }, errors };
+  const trigger = validateTrigger(input, "クーポン");
+  errors.push(...trigger.errors);
+  return { ok: !errors.length, value: errors.length ? null : { text, trigger: trigger.value, ...period.value }, errors };
 }
 function resolveCoupon(input) {
   if (!input || typeof input !== "object") return null;
@@ -394,7 +416,8 @@ function resolveCoupon(input) {
   return v.ok ? v.value : null;
 }
 // 注文明細からクーポンを発行する。同じ商品は1注文で1枚（数量分は出さない）。期間外は付かない。
-function issueCoupons(lines, itemsById, today = todayJst(), features) {
+// timing は order（頼んだ時）/ visit（来店時）。trigger が合うものだけ付く。
+function issueCoupons(lines, itemsById, today = todayJst(), features, timing = "order") {
   if (features && !features.coupon) return []; // クーポン機能オフの間は付かない
   const coupons = [];
   const seen = new Set();
@@ -404,12 +427,13 @@ function issueCoupons(lines, itemsById, today = todayJst(), features) {
     seen.add(line.itemId);
     const item = itemsById.get(line.itemId);
     const coupon = item && resolveCoupon(item.coupon);
-    if (!coupon || !isPeriodActive(coupon, today)) continue;
+    if (!coupon || !isPeriodActive(coupon, today) || !triggerMatches(coupon, timing)) continue;
     coupons.push({
       id: `c${coupons.length + 1}`,
       itemId: item.id,
       itemName: item.name,
       text: coupon.text,
+      trigger: coupon.trigger,
       issuedDate: today,
       validFrom: coupon.validFrom,
       validUntil: coupon.validUntil,
@@ -426,7 +450,7 @@ const LOTTERY_MAX_DRAWS = 50; // 1注文で引ける回数の上限（数量分�
 function validateLottery(input) {
   if (input === null) return { ok: true, value: null, errors: [] };
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { ok: false, errors: ["当たり設定（lottery）は { style, chance, prizeItemId?, prizeText? } の形か、解除なら null で送ってください。"] };
+    return { ok: false, errors: ["当たり設定（lottery）は { style, chance, trigger?, prizeItemId?, prizeText? } の形か、解除なら null で送ってください。"] };
   }
   const errors = [];
   const style = input.style === undefined ? "instant" : input.style;
@@ -448,7 +472,9 @@ function validateLottery(input) {
   if (!prizeItemId && !prizeText) errors.push("当たりのサービス品（lottery.prizeItemId か lottery.prizeText）を送ってください。");
   const period = validatePeriod(input, "当たり・ガチャ");
   errors.push(...period.errors);
-  return { ok: !errors.length, value: errors.length ? null : { style, chance, prizeItemId, prizeText, ...period.value }, errors };
+  const trigger = validateTrigger(input, "当たり・ガチャ");
+  errors.push(...trigger.errors);
+  return { ok: !errors.length, value: errors.length ? null : { style, chance, trigger: trigger.value, prizeItemId, prizeText, ...period.value }, errors };
 }
 // 保存済み設定の読み取り用。不正・未設定は null（当たりなし）に寄せる。
 function resolveLottery(input) {
@@ -459,12 +485,13 @@ function resolveLottery(input) {
 }
 // 注文明細から抽選を作る。数量分引く（2個頼めば2回）。判定はサーバー側でここだけ。
 // rng はテスト用に差し替え可能（0以上1未満）。
-function drawLotteries(lines, itemsById, rng = Math.random, today = todayJst(), features) {
+// timing は order（頼んだ時）/ visit（来店時）。trigger が合うものだけ引く。
+function drawLotteries(lines, itemsById, rng = Math.random, today = todayJst(), features, timing = "order") {
   const draws = [];
   for (const line of lines || []) {
     const item = itemsById.get(line.itemId);
     const lottery = item && resolveLottery(item.lottery);
-    if (!lottery || !isPeriodActive(lottery, today)) continue; // 期間外（今日だけ等）は引かない
+    if (!lottery || !isPeriodActive(lottery, today) || !triggerMatches(lottery, timing)) continue; // 期間外・タイミング違いは引かない
     if (features && ((lottery.style === "gacha" && !features.gacha) || (lottery.style !== "gacha" && !features.atari))) continue; // 機能オフの間は引かない
     for (let i = 0; i < (line.qty || 1) && draws.length < LOTTERY_MAX_DRAWS; i++) {
       draws.push({
@@ -472,6 +499,7 @@ function drawLotteries(lines, itemsById, rng = Math.random, today = todayJst(), 
         itemId: item.id,
         itemName: item.name,
         style: lottery.style,
+        trigger: lottery.trigger,
         chance: lottery.chance,
         prizeItemId: lottery.prizeItemId,
         prizeText: lottery.prizeText,
@@ -497,9 +525,51 @@ function lotteryPrizeLine(draw, itemsById) {
 // 画面・APIへ出す形。回していないガチャの結果とサービス品は伏せる（回す楽しみと不正防止）。
 function publicLotteryDraw(draw) {
   if (!draw) return draw;
-  const base = { id: draw.id, itemId: draw.itemId, itemName: draw.itemName, style: draw.style, chance: draw.chance, revealed: !!draw.revealed };
+  const base = { id: draw.id, itemId: draw.itemId, itemName: draw.itemName, style: draw.style, trigger: resolveTrigger(draw), chance: draw.chance, revealed: !!draw.revealed };
   if (!draw.revealed) return base;
   return { ...base, result: draw.result, prizeItemId: draw.prizeItemId || null, prizeText: draw.prizeText || "", prizeName: draw.prizeName || "" };
+}
+
+// 来店お楽しみ: 席QRを読み込んでモバイルオーダーを開いた時点で出る当たり・ガチャ・クーポン。
+// trigger が visit / both の商品が対象。注文しなくても出る代わり、
+// 1席・1来店で1回だけ（会計でその来店分は閉じ、次のお客さんがまた引ける）。
+// 会計せずに帰った場合に備え、同じ席の分は当日・6時間で期限切れにする。
+const VISIT_FUN_TTL_MS = 6 * 3600 * 1000;
+function visitFunOffers(items, features, today = todayJst()) {
+  const offers = [];
+  for (const item of items || []) {
+    if (item.available === false) continue;
+    const lottery = resolveLottery(item.lottery);
+    if (lottery && triggerMatches(lottery, "visit") && isPeriodActive(lottery, today)
+      && (!features || (lottery.style === "gacha" ? features.gacha : features.atari))) {
+      offers.push({ itemId: item.id, itemName: item.name, kind: lottery.style === "gacha" ? "gacha" : "atari",
+        chance: lottery.chance, prizeItemId: lottery.prizeItemId, prizeText: lottery.prizeText, prizeName: lottery.prizeName || "" });
+    }
+    const coupon = resolveCoupon(item.coupon);
+    if (coupon && triggerMatches(coupon, "visit") && isPeriodActive(coupon, today)
+      && (!features || features.coupon)) {
+      offers.push({ itemId: item.id, itemName: item.name, kind: "coupon", text: coupon.text });
+    }
+  }
+  return offers;
+}
+// 来店分の抽選・クーポンを作る。商品ごとに1回ずつ（数量の概念がないため）。
+function buildVisitFun(items, features, rng = Math.random, today = todayJst()) {
+  const available = (items || []).filter(i => i.available !== false);
+  const itemsById = new Map(available.map(i => [i.id, i]));
+  const lines = available.map(i => ({ itemId: i.id, qty: 1 }));
+  return {
+    draws: drawLotteries(lines, itemsById, rng, today, features, "visit"),
+    coupons: issueCoupons(lines, itemsById, today, features, "visit"),
+  };
+}
+// 保存済みの来店分がまだその来店のものか。閉じた（会計済み）・日付違い・期限切れは別来店として扱う。
+function isVisitFunActive(record, nowMs = Date.now(), today = todayJst()) {
+  if (!record || record.status !== "open") return false;
+  if (record.date && record.date !== today) return false;
+  const claimedAtMs = typeof record.claimedAtMs === "number" ? record.claimedAtMs : null;
+  if (claimedAtMs !== null && nowMs - claimedAtMs > VISIT_FUN_TTL_MS) return false;
+  return true;
 }
 
 // メニュー1件の検証。partial=true は PATCH 用（渡された項目だけ検証）。
@@ -1016,6 +1086,8 @@ module.exports = {
   LOTTERY_STYLES, LOTTERY_MAX_DRAWS, validateLottery, resolveLottery, drawLotteries, lotteryPrizeLine, publicLotteryDraw,
   validatePeriod, isPeriodActive, COUPON_MAX_PER_ORDER, validateCoupon, resolveCoupon, issueCoupons,
   resolveFunFeatures, publicMenuItem,
+  FUN_TRIGGERS, validateTrigger, resolveTrigger, triggerMatches,
+  VISIT_FUN_TTL_MS, visitFunOffers, buildVisitFun, isVisitFunActive,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
   CARD_THEMES, CARD_PRESETS, CARD_QR_SIZES, PAPER_SIZES, DEFAULT_CARD, resolveCardSettings, cardPrintLayout,
 };

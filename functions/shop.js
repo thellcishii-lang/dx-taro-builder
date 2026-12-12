@@ -65,6 +65,14 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const result = await store.revealGacha(db(), r[1], r[3], r[5], typeof body.seatId === "string" ? body.seatId : "");
       return send(result.status, result.body);
     }
+    // ---- 公開エンドポイント: 来店ガチャを開く ----
+    // POST /shop-api/public/{siteId}/visit/{visitId}/gacha/{drawId} { seatId }
+    if (r[0] === "public" && r.length === 6 && r[2] === "visit" && r[4] === "gacha" && req.method === "POST") {
+      const found = await publicSite(r[1]);
+      if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
+      const result = await store.revealVisitGacha(db(), r[1], r[3], r[5], typeof body.seatId === "string" ? body.seatId : "");
+      return send(result.status, result.body);
+    }
     // ---- 公開エンドポイント ----
     if (r[0] === "public" && r.length === 3) {
       const siteId = r[1];
@@ -85,6 +93,15 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       if (req.method === "GET" && r[2] === "seat-status") {
         // お客さん画面: 席の注文状況と直近のレシート（会計後3時間以内のみ）
         const result = await store.seatStatus(db(), siteId, settings, typeof req.query.seat === "string" ? req.query.seat : "", site.name || "");
+        return send(result.status, result.body);
+      }
+      if (req.method === "GET" && r[2] === "visit") {
+        // 来店お楽しみ: 引けるものと、既に引いた分（1席・1来店で1回）
+        const result = await store.visitFunStatus(db(), siteId, settings, typeof req.query.seat === "string" ? req.query.seat : "");
+        return send(result.status, result.body);
+      }
+      if (req.method === "POST" && r[2] === "visit") {
+        const result = await store.claimVisitFun(db(), siteId, settings, typeof body.seatId === "string" ? body.seatId : "");
         return send(result.status, result.body);
       }
       if (req.method === "POST" && r[2] === "orders") {
@@ -174,6 +191,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       if (rest[0] === "reservations" && rest.length === 2 && req.method === "PATCH") {
         const result = await store.updateReservation(db(), siteId, rest[1], body);
         return send(result.status, result.body);
+      }
+      if (rest[0] === "visit-fun" && rest.length === 1 && req.method === "GET") {
+        // POSレジ用: その日の来店お楽しみ（当たり・ガチャ待ち・クーポン発行が分かる）
+        return send(200, { visitFun: await store.listVisitFun(db(), siteId, { date: req.query.date }) });
       }
       if (rest[0] === "summary" && rest.length === 1 && req.method === "GET") {
         // 分析のベース集計: ?range=today|week|month / ?from=&to= / ?date=（その日だけ）

@@ -10,7 +10,7 @@ test("当たり設定の検証: 形式・確率・サービス品", () => {
   assert.equal(shop.validateLottery(null).value, null);
   const v = shop.validateLottery({ style: "gacha", chance: 20, prizeText: "ドリンク" });
   assert.equal(v.ok, true);
-  assert.deepEqual(v.value, { style: "gacha", chance: 20, prizeItemId: null, prizeText: "ドリンク", validFrom: null, validUntil: null });
+  assert.deepEqual(v.value, { style: "gacha", chance: 20, trigger: "order", prizeItemId: null, prizeText: "ドリンク", validFrom: null, validUntil: null });
   // style 省略は instant
   assert.equal(shop.validateLottery({ chance: 10, prizeItemId: "x" }).value.style, "instant");
   assert.equal(shop.validateLottery({ style: "slot", chance: 10, prizeText: "味玉" }).ok, false);
@@ -27,13 +27,13 @@ test("商品検証に当たり設定が入る（登録・変更・解除）", ()
   assert.equal(v.value.lottery.style, "instant");
   assert.equal(shop.validateItem({ name: "ラーメン", price: 800 }).value.lottery, null);
   assert.equal(shop.validateItem({ lottery: null }, { partial: true }).value.lottery, null);
-  assert.equal(shop.validateItem({ lottery: { style: "gacha", chance: 20, prizeItemId: "drink" } }, { partial: true }).ok, true);
+  assert.equal(shop.validateItem({ lottery: { style: "gacha", chance: 20, trigger: "order", prizeItemId: "drink" } }, { partial: true }).ok, true);
   assert.equal(shop.validateItem({ lottery: { chance: 200, prizeText: "味玉" } }, { partial: true }).ok, false);
 });
 
 const items = new Map([
   ["ramen", { id: "ramen", name: "ラーメン", price: 800, available: true, lottery: { style: "instant", chance: 10, prizeItemId: null, prizeText: "味玉" } }],
-  ["gyoza", { id: "gyoza", name: "餃子", price: 400, available: true, lottery: { style: "gacha", chance: 20, prizeItemId: "drink", prizeText: "", prizeName: "ドリンク" } }],
+  ["gyoza", { id: "gyoza", name: "餃子", price: 400, available: true, lottery: { style: "gacha", chance: 20, trigger: "order", prizeItemId: "drink", prizeText: "", prizeName: "ドリンク" } }],
   ["drink", { id: "drink", name: "ドリンク", price: 300, available: true, lottery: null }],
   ["chahan", { id: "chahan", name: "チャーハン", price: 900, available: true, lottery: null }],
 ]);
@@ -88,7 +88,7 @@ test("回していないガチャの結果は画面・APIに出ない", () => {
   const shaped = store.orderShape("o1", { items: [], total: 400, status: "new", source: "mobile", lottery: [draw] });
   assert.equal(shaped.lottery[0].result, undefined);
   // 商品の形に当たり設定が乗る
-  const item = store.itemShape("gyoza", { name: "餃子", price: 400, lottery: { style: "gacha", chance: 20, prizeItemId: "drink", prizeName: "ドリンク" } });
+  const item = store.itemShape("gyoza", { name: "餃子", price: 400, lottery: { style: "gacha", chance: 20, trigger: "order", prizeItemId: "drink", prizeName: "ドリンク" } });
   assert.equal(item.lottery.style, "gacha");
   assert.equal(item.lottery.prizeName, "ドリンク");
   assert.equal(store.itemShape("x", { name: "X", price: 100 }).lottery, null);

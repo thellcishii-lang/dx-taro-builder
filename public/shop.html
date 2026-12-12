@@ -288,18 +288,24 @@ function setFunFeatures(src) {
   const f = src || {};
   funFeatures = { atari: f.atariEnabled === true, gacha: f.gachaEnabled === true, coupon: f.couponEnabled === true };
 }
+// 出るタイミング（trigger）: order=頼んだ時 / visit=来店時（QR読み込み）/ both=両方
+function triggerLabel(setting) {
+  return setting && setting.trigger === "visit" ? "来店で"
+    : setting && setting.trigger === "both" ? "来店でも注文でも" : "";
+}
 function lotteryBadge(item, items) {
   if (!item.lottery || !periodActive(item.lottery)) return "";
   if (item.lottery.style === "gacha" ? !funFeatures.gacha : !funFeatures.atari) return "";
   const prize = lotteryPrizeLabel(item.lottery, items);
   const suffix = periodSuffix(item.lottery);
+  const when = triggerLabel(item.lottery);
   return item.lottery.style === "gacha"
-    ? `<div><span class="lottery-badge">🎰 ガチャ付き 当たれば${esc(prize)}サービス${suffix}</span></div>`
-    : `<div><span class="lottery-badge">🎯 当たり付き 当たれば${esc(prize)}サービス${suffix}</span></div>`;
+    ? `<div><span class="lottery-badge">🎰 ${when}ガチャ付き 当たれば${esc(prize)}サービス${suffix}</span></div>`
+    : `<div><span class="lottery-badge">🎯 ${when}当たり付き 当たれば${esc(prize)}サービス${suffix}</span></div>`;
 }
 function couponBadge(item) {
   if (!funFeatures.coupon || !item.coupon || !periodActive(item.coupon)) return "";
-  return `<div><span class="coupon-badge">🎟 クーポン付き ${esc(item.coupon.text)}${periodSuffix(item.coupon)}</span></div>`;
+  return `<div><span class="coupon-badge">🎟 ${triggerLabel(item.coupon)}クーポン付き ${esc(item.coupon.text)}${periodSuffix(item.coupon)}</span></div>`;
 }
 function funBadges(item, items) { return lotteryBadge(item, items) + couponBadge(item); }
 // 発行済みクーポンの表示。お客さん画面は店に見せられる大きなカード、POSは発行が分かる行。
@@ -308,7 +314,7 @@ function couponsHtml(order, { customer = false } = {}) {
   if (!coupons.length) return "";
   if (customer) {
     return coupons.map(c => `<div class="coupon-card">
-      <div class="muted" style="font-size:12px">🎟 クーポン（${esc(c.itemName)}を頼んで付きました${c.issuedDate ? `・${esc(c.issuedDate)}発行` : ""}）</div>
+      <div class="muted" style="font-size:12px">🎟 クーポン（${c.trigger === "visit" ? "来店で付きました" : `${esc(c.itemName)}を頼んで付きました`}${c.issuedDate ? `・${esc(c.issuedDate)}発行` : ""}）</div>
       <div class="coupon-text">${esc(c.text)}</div>
       <div class="muted" style="font-size:12px">お店でこの画面を見せてください</div>
     </div>`).join("");
@@ -332,6 +338,28 @@ function lotteryDrawsHtml(order, { pendingButton = false } = {}) {
     }
     return "";
   }).join("");
+}
+// 来店お楽しみ（QR読み込み時に出る分）の表示。お客さん画面は回すボタン＋クーポンカード、
+// POSは当たり・ガチャ待ち・クーポン発行が分かる行。
+function visitFunHtml(visit, { customer = false } = {}) {
+  if (!visit) return "";
+  const draws = visit.lottery || [];
+  const parts = draws.map(d => {
+    if (!d.revealed) {
+      return `<div class="row" style="margin-top:6px"><span class="badge hot">🎰 来店ガチャ</span>
+        <span class="muted">${esc(d.itemName)}のガチャが引けます</span>
+        ${customer ? `<button class="small orange" data-visit-gacha="${esc(d.id)}" data-visit-name="${esc(d.itemName)}">ガチャを回す</button>` : `<span class="muted">（お客さんが回す待ち）</span>`}</div>`;
+    }
+    if (d.result === "win") {
+      return customer
+        ? `<div class="lottery-win">🎯 当たり！ ${esc(lotteryPrizeLabel(d))}をサービスします</div>`
+        : `<div class="row" style="margin-top:6px"><span class="badge hot">🎯 来店当たり！</span>
+            <span class="pos-prize">${esc(lotteryPrizeLabel(d))}をサービスしてください</span></div>`;
+    }
+    return customer ? `<div class="muted" style="margin-top:6px">🎰 ${esc(d.itemName)}のガチャははずれでした。また来てね</div>` : "";
+  });
+  parts.push(couponsHtml(visit, { customer }));
+  return parts.join("");
 }
 const fmtDt = iso => iso ? new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
 function receiptHtml(d) {
@@ -430,9 +458,9 @@ const PREVIEW_SAMPLE_ITEMS = [
   { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true, sampleKind: "ramen", imageUrl: SAMPLE_FOOD_PHOTOS.ramen,
     lottery: { style: "instant", chance: 10, prizeItemId: null, prizeText: "味玉", prizeName: "" } },
   { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true, sampleKind: "gyoza", imageUrl: SAMPLE_FOOD_PHOTOS.gyoza,
-    lottery: { style: "gacha", chance: 20, prizeItemId: null, prizeText: "ドリンク", prizeName: "" } },
+    lottery: { style: "gacha", trigger: "visit", chance: 20, prizeItemId: null, prizeText: "ドリンク", prizeName: "" } },
   { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true, sampleKind: "chahan", imageUrl: SAMPLE_FOOD_PHOTOS.chahan,
-    coupon: { text: "次回ドリンク無料", validFrom: null, validUntil: null } },
+    coupon: { text: "次回ドリンク無料", trigger: "both", validFrom: null, validUntil: null } },
   { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true, sampleKind: "drink", imageUrl: SAMPLE_FOOD_PHOTOS.drink },
 ];
 function sampleFoodKind(item) {
@@ -528,12 +556,25 @@ async function renderPreview() {
       { status: "preparing", createdAt: nowIso, total: items[1].price * 2, items: [{ name: items[1].name, price: items[1].price, qty: 2 }] },
     ];
     const sampleTotal = sampleOpen.reduce((sum, o) => sum + o.total, 0);
+    // 来店お楽しみ（QR読み込み時）の見本。来店で出る設定がある時だけ本番と同じ位置に出す。
+    const visitOffers = items.filter(i =>
+      (i.lottery && (i.lottery.trigger === "visit" || i.lottery.trigger === "both") && periodActive(i.lottery)
+        && (i.lottery.style === "gacha" ? funFeatures.gacha : funFeatures.atari))
+      || (i.coupon && (i.coupon.trigger === "visit" || i.coupon.trigger === "both") && periodActive(i.coupon) && funFeatures.coupon));
+    const visitCard = visitOffers.length ? `
+        <div class="card"><h2>🎰 来店お楽しみ</h2>
+          ${visitOffers.map(i => funBadges(i, items)).join("")}
+          <p class="muted">席のQRを読み込んだお客さんへのお楽しみです。1来店で1回だけ引けます。</p>
+          <button class="orange" id="pvClaimVisit" style="width:100%;padding:14px;font-size:17px">来店ガチャを回す（プレビュー）</button>
+          <p class="muted" id="pvVisitDone"></p>
+        </div>` : "";
     $("app").innerHTML = previewBanner(sampleNote) + `
       <div id="menuView">
         <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount">${yen(sampleTotal)}</span>
           <span class="grow"></span><button class="ghost" id="historyBtn">注文履歴</button>
         </div>
+        ${visitCard}
         <div class="card"><h2>メニュー</h2>${previewMenuGrid(items, "pvq")}</div>
         <div class="card">
           <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="pvTotal">¥0</span></div>
@@ -550,6 +591,7 @@ async function renderPreview() {
         </div>
       </div>`;
     bindPreviewCart(items, "pvq", "pvTotal");
+    if ($("pvClaimVisit")) $("pvClaimVisit").onclick = () => pvMsg("pvVisitDone");
     $("submitOrder").onclick = () => pvMsg("pvDone");
     $("historyBtn").onclick = () => { $("menuView").classList.add("hidden"); $("historyView").classList.remove("hidden"); window.scrollTo(0, 0); };
     $("historyBackBtn").onclick = () => { $("historyView").classList.add("hidden"); $("menuView").classList.remove("hidden"); window.scrollTo(0, 0); };
@@ -630,11 +672,14 @@ function historyOrderHtml(o) {
   </div>`;
 }
 // 未会計分＋現在の合計、会計済み分（この端末で注文した分だけ渡される想定）
-function historyHtml(openOrders, openTotal, paidOrders, paidTotal) {
+function historyHtml(openOrders, openTotal, paidOrders, paidTotal, visitFun = null) {
+  const visitHtml = visitFun ? `<div class="history-order">
+    <div class="row"><span class="badge hot">来店お楽しみ</span><span class="muted">QR読み込みで出た分</span></div>
+    ${visitFunHtml(visitFun, { customer: true })}</div>` : "";
   if (!openOrders.length && !paidOrders.length) {
-    return `<p class="muted">まだ注文はありません。メニューから注文すると、ここに履歴と現在の合計が出ます。</p>`;
+    return visitHtml + `<p class="muted">まだ注文はありません。メニューから注文すると、ここに履歴と現在の合計が出ます。</p>`;
   }
-  let html = "";
+  let html = visitHtml;
   if (openOrders.length) {
     html += openOrders.map(historyOrderHtml).join("");
     html += `<div class="row history-grand"><span class="muted">現在の合計（未会計）</span><span class="grow"></span><strong class="total">${yen(openTotal)}</strong></div>
@@ -718,6 +763,7 @@ async function renderOrder() {
           <span class="cart-note" id="cartNote"></span><span class="grow"></span>
           <button class="ghost" id="historyBtn">注文履歴</button>
         </div>
+        <div id="visitFun"></div>
         <div class="card"><h2>メニュー</h2><div class="menu-grid" id="menuGrid"></div></div>
         <div class="card">
           <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="cartTotal">¥0</span></div>
@@ -768,7 +814,7 @@ async function renderOrder() {
         const orderedAt = parseInt(sessionStorage.getItem(orderedKey) || "0", 10);
         const myPaid = orderedAt ? (st.paidOrders || []).filter(o => o.paidAt && Date.parse(o.paidAt) >= orderedAt - 60000) : [];
         const myPaidTotal = myPaid.reduce((sum, o) => sum + (o.total || 0), 0);
-        $("seatStatus").innerHTML = historyHtml(st.openOrders, st.openTotal, myPaid, myPaidTotal);
+        $("seatStatus").innerHTML = historyHtml(st.openOrders, st.openTotal, myPaid, myPaidTotal, st.visitFun || null);
         // 履歴に残っている未開封ガチャ（回し忘れ・通信失敗）もここから回せる
         $("seatStatus").querySelectorAll("[data-gacha-order]").forEach(b => b.onclick = async () => {
           await playGacha({ itemName: b.dataset.gachaName || "注文" }, () => publicApi(
@@ -776,6 +822,7 @@ async function renderOrder() {
             { method: "POST", body: { seatId: seat.id } }));
           loadSeatStatus();
         });
+        bindVisitGachaButtons($("seatStatus"), st.visitFun);
         const r = st.lastReceipt;
         if (r && !st.openOrders.length && orderedAt && r.paidAt && Date.parse(r.paidAt) >= orderedAt - 60000 && receiptShownNo !== r.receiptNo) {
           receiptShownNo = r.receiptNo;
@@ -783,6 +830,54 @@ async function renderOrder() {
         }
       } catch (_) { /* ポーリング失敗は次回に任せる */ }
     }
+    // 来店お楽しみ: QRを読み込んで開いた時点で、注文しなくてもガチャ等が引ける。
+    // 1席・1来店で1回だけ（サーバー側で制限。会計で次のお客さんがまた引ける）。
+    function bindVisitGachaButtons(host, visit) {
+      if (!host || !visit) return;
+      host.querySelectorAll("[data-visit-gacha]").forEach(b => b.onclick = async () => {
+        await playGacha({ itemName: b.dataset.visitName || "来店" }, () => publicApi(
+          `visit/${visit.id}/gacha/${b.dataset.visitGacha}`,
+          { method: "POST", body: { seatId: seat.id } }));
+        loadVisitFun(); loadSeatStatus();
+      });
+    }
+    async function loadVisitFun() {
+      if (!seat) return;
+      try {
+        const data = await publicApi(`visit?seat=${encodeURIComponent(seat.id)}`);
+        const host = $("visitFun");
+        if (data.visit) {
+          host.innerHTML = `<div class="card"><h2>🎰 来店お楽しみ</h2>${visitFunHtml(data.visit, { customer: true })}</div>`;
+          bindVisitGachaButtons(host, data.visit);
+          return;
+        }
+        const offers = data.offers || [];
+        if (!offers.length) { host.innerHTML = ""; return; }
+        const label = offers.every(o => o.kind === "gacha") ? "来店ガチャを回す"
+          : offers.every(o => o.kind === "coupon") ? "来店クーポンを受け取る" : "来店お楽しみを受け取る";
+        host.innerHTML = `<div class="card"><h2>🎰 来店お楽しみ</h2>
+          ${offers.map(o => o.kind === "coupon"
+            ? `<div><span class="coupon-badge">🎟 来店クーポン ${esc(o.text)}</span></div>`
+            : `<div><span class="lottery-badge">${o.kind === "gacha" ? "🎰 来店ガチャ" : "🎯 来店当たり"} 当たれば${esc(lotteryPrizeLabel(o, data.items))}サービス</span></div>`).join("")}
+          <p class="muted">席のQRを読み込んだお客さんへのお楽しみです。1来店で1回だけ引けます。</p>
+          <button class="orange" id="claimVisitFun" style="width:100%;padding:14px;font-size:17px">${label}</button>
+        </div>`;
+        $("claimVisitFun").onclick = async () => {
+          $("claimVisitFun").disabled = true;
+          try {
+            const claimed = await publicApi("visit", { method: "POST", body: { seatId: seat.id } });
+            await loadVisitFun();
+            // ガチャはその場で1回ずつ回してもらう（結果はサーバーで決まっていて回すまで伏せてある）
+            for (const draw of ((claimed.visit || {}).lottery || []).filter(d => !d.revealed)) {
+              await playGacha(draw, () => publicApi(
+                `visit/${claimed.visit.id}/gacha/${draw.id}`, { method: "POST", body: { seatId: seat.id } }));
+            }
+            loadVisitFun(); loadSeatStatus();
+          } catch (e) { showErr(e); $("claimVisitFun").disabled = false; }
+        };
+      } catch (_) { /* 来店カードの取得失敗はメニュー表示を止めない */ }
+    }
+    loadVisitFun();
     loadSeatStatus();
     setInterval(loadSeatStatus, 5000);
     $("submitOrder").onclick = async () => {
@@ -955,7 +1050,9 @@ async function renderPos() {
   async function loadOrders() {
     try {
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
-      const [{ orders }, summary] = await Promise.all([ownerApi(`orders?date=${today}`), ownerApi(`summary?date=${today}`)]);
+      const [{ orders }, summary, visitData] = await Promise.all([ownerApi(`orders?date=${today}`), ownerApi(`summary?date=${today}`), ownerApi(`visit-fun?date=${today}`).catch(() => ({ visitFun: [] }))]);
+      const visitFunList = (visitData.visitFun || []).filter(v =>
+        (v.lottery || []).some(d => !d.revealed || d.result === "win") || (v.coupons || []).length);
       $("summaryLine").textContent = `本日売上 ${yen(summary.sales)}（${summary.paidOrders}件）・未会計 ${summary.openOrders}件`;
       const ids = new Set(orders.map(o => o.id));
       if (knownOrderIds && soundOn && orders.some(o => o.status === "new" && !knownOrderIds.has(o.id))) beep();
@@ -983,7 +1080,13 @@ async function renderPos() {
           note: ($("orderList").querySelector(`[data-receipt-note="${CSS.escape(k)}"]`) || {}).value || "飲食代として",
         };
       });
-      $("orderList").innerHTML = groupList.length ? groupList.map(g => `
+      const visitHtml = visitFunList.map(v => `
+        <div class="order">
+          <div class="row"><strong style="font-size:17px">${esc(v.seatName || "")}</strong>
+            <span class="badge hot">来店お楽しみ</span><span class="muted">QR読み込みで出た分</span></div>
+          ${visitFunHtml(v)}
+        </div>`).join("");
+      $("orderList").innerHTML = visitHtml + (groupList.length ? groupList.map(g => `
         <div class="order ${g.hasNew ? "new" : ""}">
           <div class="row"><strong style="font-size:17px">${esc(g.seatName)}</strong>
             ${g.hasNew ? `<span class="badge hot">新規注文</span>` : ""}
@@ -1018,7 +1121,7 @@ async function renderPos() {
             <input data-receipt-name="${esc(g.seatId || "")}" maxlength="50" placeholder="宛名（空欄なら上様）" style="width:200px">
             <input data-receipt-note="${esc(g.seatId || "")}" maxlength="50" value="飲食代として" style="width:160px">
           </div>
-        </div>`).join("") : `<p class="muted">未会計の注文はありません。</p>`;
+        </div>`).join("") : `<p class="muted">未会計の注文はありません。</p>`);
       for (const [k, v] of Object.entries(receiptInputs)) {
         const check = $("orderList").querySelector(`[data-receipt-check="${CSS.escape(k)}"]`);
         if (!check) continue;

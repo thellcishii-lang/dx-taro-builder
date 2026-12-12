@@ -401,7 +401,7 @@ test("注文履歴画面: メニューに小さな合計＋履歴ボタン、別
   // 履歴は別画面で、戻るボタンがある
   assert.match(shopHtml, /id="historyView" class="hidden"/);
   assert.match(shopHtml, /id="historyBackBtn">← メニューに戻る</);
-  assert.match(shopHtml, /historyHtml\(st\.openOrders, st\.openTotal, myPaid, myPaidTotal\)/);
+  assert.match(shopHtml, /historyHtml\(st\.openOrders, st\.openTotal, myPaid, myPaidTotal, st\.visitFun/);
   // 会計済み履歴はこの端末で注文した分だけ
   assert.match(shopHtml, /myPaid = orderedAt \?/);
   // customCssで履歴ボタンが消えないガード

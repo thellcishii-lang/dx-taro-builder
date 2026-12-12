@@ -136,6 +136,9 @@ service cloud.firestore {
       match /reservations/{docId} {
         allow read, write: if false;
       }
+      match /funVisits/{docId} {
+        allow read, write: if false;
+      }
     }
     // マイ書庫に保管中のサイト。sites とは別コレクションなので、
     // 5サイト・全200ページの上限には数えない。公開URLも持たない。

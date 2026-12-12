@@ -935,6 +935,7 @@
             <div class="shop-fun-howto hidden" data-fun-howto="atariEnabled">
               <p><strong>付け方:</strong> AIに頼んでください。例:「ラーメンに10%で味玉サービスの当たり付けて」「今日だけ餃子に当たり付けて」。</p>
               <p class="muted">「今日はこれだな」という商品に付けておくと、モバイルオーダーでその商品を頼んだお客さんに、設定した確率でサービス品が付きます。結果は注文したその場で出て、当たればサービス品は0円で注文に入り、POSレジにも「当たり！」と出ます。判定はサーバー側で、数量分引けます（2個頼めば2回）。有効期間（今日だけ・期間指定）も付けられます。下の商品一覧でも、商品ごとに同じ設定ができます。</p>
+              <p class="muted">出るタイミングも選べます。例:「QR読み込んだら当たりが出るようにして（来店当たり）」「今日はこの商品が当たり商品にして」「来店でも注文でも出るようにして」。来店分は1席・1来店で1回だけです。使い方が分からなければ、AIに「この当たりとかどう使うの？」と聞いてください。活用例を提案してくれます。</p>
             </div>
           </div>
           <div>
@@ -942,6 +943,7 @@
             <div class="shop-fun-howto hidden" data-fun-howto="gachaEnabled">
               <p><strong>付け方:</strong> AIに頼んでください。例:「餃子はガチャで、20%でドリンクサービスにして」「今日だけラーメンにガチャ付けて」。</p>
               <p class="muted">モバイルオーダーでその商品を頼むと、注文後にお客さんが画面でガチャを回して結果が出ます。当たればサービス品が0円で注文に入り、POSレジにも「当たり！」と出ます（回すまでは「ガチャ待ち」）。回し忘れても注文履歴から回せます。判定はサーバー側で、数量分引けます。有効期間（今日だけ・期間指定）も付けられます。下の商品一覧でも、商品ごとに同じ設定ができます。</p>
+              <p class="muted">出るタイミングも選べます。例:「QR読み込んだらガチャ回せるようにして（来店ガチャ。注文しなくても引けます）」「餃子頼んだらガチャ、来店でも引けるようにして」。来店分は1席・1来店で1回だけ、会計すると次のお客さんがまた引けます。使い方が分からなければ、AIに「このガチャとかどう使うの？」と聞いてください。活用例を提案してくれます。</p>
             </div>
           </div>
           <div>
@@ -949,6 +951,7 @@
             <div class="shop-fun-howto hidden" data-fun-howto="couponEnabled">
               <p><strong>付け方:</strong> AIに頼んでください。例:「今日はラーメン頼むと次回餃子無料クーポン付けて」「ドリンクに10%オフクーポン付けて」。</p>
               <p class="muted">商品に付けておくと、頼んだお客さんにクーポン（例: 次回ドリンク無料、10%オフ）が付き、注文履歴に大きく出て店に見せられます。POSレジにも「クーポン発行」と出ます。有効期間（今日だけ・期間指定）を付けると、その日だけメニューに「クーポン付き」のバッジが出て、翌日には自動で消えます。下の商品一覧でも、商品ごとに同じ設定ができます。</p>
+              <p class="muted">出るタイミングも選べます。例:「QR読み込んだら次回使えるクーポンが出るようにして（来店クーポン）」「雨の日だけクーポン付けて」。来店分は1席・1来店で1回だけです。使い方が分からなければ、AIに「このクーポンとかどう使うの？」と聞いてください。活用例を提案してくれます。</p>
             </div>
           </div>
           <p class="muted" id="shopFunMsg"></p>
@@ -3170,8 +3173,8 @@ async function loadShopItems(){
             ${lotOn ? `
             <select data-lottery-style="${escapeHtml(i.id)}" style="width:100%;margin-top:6px">
               <option value=""${!lot ? " selected" : ""}>付けない</option>
-              ${fun.atari ? `<option value="instant"${lot && lot.style === "instant" ? " selected" : ""}>当たり（注文したその場で結果）</option>` : ""}
-              ${fun.gacha ? `<option value="gacha"${lot && lot.style === "gacha" ? " selected" : ""}>ガチャ（注文後に回して結果）</option>` : ""}
+              ${fun.atari ? `<option value="instant"${lot && lot.style === "instant" ? " selected" : ""}>当たり（その場で結果）</option>` : ""}
+              ${fun.gacha ? `<option value="gacha"${lot && lot.style === "gacha" ? " selected" : ""}>ガチャ（回して結果）</option>` : ""}
             </select>
             <label style="display:block;font-size:12px;margin-top:8px">当選確率（%）</label>
             <input type="number" min="0" max="100" step="any" data-lottery-chance="${escapeHtml(i.id)}"
@@ -3184,6 +3187,12 @@ async function loadShopItems(){
             <label style="display:block;font-size:12px;margin-top:8px">サービス内容（テキストで書く場合）</label>
             <input type="text" maxlength="100" data-lottery-prize-text="${escapeHtml(i.id)}"
               value="${escapeHtml(lot ? (lot.prizeText || "") : "")}" placeholder="例: 味玉1個サービス" style="width:100%">
+            <label style="display:block;font-size:12px;margin-top:8px">出るタイミング</label>
+            <select data-lottery-trigger="${escapeHtml(i.id)}" style="width:100%">
+              <option value="order"${!lot || !lot.trigger || lot.trigger === "order" ? " selected" : ""}>頼んだ時</option>
+              <option value="visit"${lot && lot.trigger === "visit" ? " selected" : ""}>来店時（QR読み込み時・注文しなくても）</option>
+              <option value="both"${lot && lot.trigger === "both" ? " selected" : ""}>来店でも注文でも</option>
+            </select>
             <label style="display:block;font-size:12px;margin-top:8px">当たり・ガチャの期間（空欄は常時。今日だけなら両方に今日の日付）</label>
             <div class="row"><input type="date" data-lottery-from="${escapeHtml(i.id)}" value="${escapeHtml(lot ? (lot.validFrom || "") : "")}" style="flex:1">
             <span class="muted">〜</span>
@@ -3192,6 +3201,12 @@ async function loadShopItems(){
             <label style="display:block;font-size:12px;margin-top:12px">🎟 クーポン（頼んだお客さんに付く。空欄は付けない）</label>
             <input type="text" maxlength="100" data-coupon-text="${escapeHtml(i.id)}"
               value="${escapeHtml(cpn ? (cpn.text || "") : "")}" placeholder="例: 次回ドリンク無料" style="width:100%">
+            <label style="display:block;font-size:12px;margin-top:8px">出るタイミング</label>
+            <select data-coupon-trigger="${escapeHtml(i.id)}" style="width:100%">
+              <option value="order"${!cpn || !cpn.trigger || cpn.trigger === "order" ? " selected" : ""}>頼んだ時</option>
+              <option value="visit"${cpn && cpn.trigger === "visit" ? " selected" : ""}>来店時（QR読み込み時・注文しなくても）</option>
+              <option value="both"${cpn && cpn.trigger === "both" ? " selected" : ""}>来店でも注文でも</option>
+            </select>
             <label style="display:block;font-size:12px;margin-top:8px">クーポンの期間（空欄は常時）</label>
             <div class="row"><input type="date" data-coupon-from="${escapeHtml(i.id)}" value="${escapeHtml(cpn ? (cpn.validFrom || "") : "")}" style="flex:1">
             <span class="muted">〜</span>
@@ -3228,6 +3243,7 @@ async function loadShopItems(){
           if (!(chance > 0 && chance <= 100)) { msg.textContent = "当選確率は0より大きく100以下で入れてください。"; return; }
           if (!prizeItemId && !prizeText) { msg.textContent = "サービス品を選ぶか、内容を書いてください。"; return; }
           body.lottery = { style, chance, prizeItemId, prizeText,
+            trigger: (host.querySelector(`[data-lottery-trigger="${CSS.escape(id)}"]`) || {}).value || "order",
             validFrom: host.querySelector(`[data-lottery-from="${CSS.escape(id)}"]`).value || null,
             validUntil: host.querySelector(`[data-lottery-until="${CSS.escape(id)}"]`).value || null };
         } else if (!existingStyleOff) {
@@ -3238,6 +3254,7 @@ async function loadShopItems(){
       if (couponEl) {
         const couponText = couponEl.value.trim();
         body.coupon = couponText ? { text: couponText,
+          trigger: (host.querySelector(`[data-coupon-trigger="${CSS.escape(id)}"]`) || {}).value || "order",
           validFrom: host.querySelector(`[data-coupon-from="${CSS.escape(id)}"]`).value || null,
           validUntil: host.querySelector(`[data-coupon-until="${CSS.escape(id)}"]`).value || null } : null;
       }
