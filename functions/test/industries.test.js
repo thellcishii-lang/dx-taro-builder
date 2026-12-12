@@ -158,12 +158,16 @@ test("画面・窓口に業種が入っている（申し込み必須表示／�
   assert.match(consoleHtml, /const industry = userPlan === "light" \? userIndustry : null;/);
   assert.doesNotMatch(consoleHtml, /番号で入力/);
   assert.doesNotMatch(consoleHtml, /業種の番号が正しくありません/);
-  // 7業種＋プリセット表示＋逃げ道。旧10業種の選択肢は残っていない。
+  // 7業種＋プリセット表示（設定は隠さず全部出す）。旧10業種の選択肢は残っていない。
   for (const id of ["restaurant", "beauty", "school", "retail", "hotel", "reservation", "siteonly"]) {
     assert.match(consoleHtml, new RegExp(`id: "${id}"`));
   }
   assert.doesNotMatch(consoleHtml, /id: "(esthetics|salon|clinic|office|construction|other)"/);
-  assert.match(consoleHtml, /業種によらず全機能を表示する/);
+  assert.doesNotMatch(consoleHtml, /shopShowAll/); // 意味の分からないチェックは廃止、設定は全部出す
+  assert.match(consoleHtml, /この業種で通常使わないものは、ONにしなければ出てきません/);
+  assert.match(consoleHtml, /id="shopOrderPreviewBtn"/);
+  assert.match(consoleHtml, /id="shopPosPreviewBtn"/);
+  assert.match(consoleHtml, /shop-preview-panel/); // 右から半分幅のプレビュー
   assert.match(consoleHtml, /この業種はサイトのみ/);
   assert.match(consoleHtml, /物販は近日リリースです。まだ使えません/);
   assert.match(consoleHtml, /都度払い.*coming|payPerUse: \{ name: "都度払い", status: "coming" \}/);
