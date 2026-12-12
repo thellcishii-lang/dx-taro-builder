@@ -87,8 +87,8 @@
 
 <script>
   // プラン一覧はサーバー（GET /billing/plans）から取得して描画する。
-  // 決済設定（Stripe price ID）が済んだプランと、近日リリースのプランが返る。
-  // 近日リリース（comingSoon）のプランは表示だけして選択できない。
+  // 決済設定（Stripe price ID）が済んだプランだけが返る。
+  // comingSoon のプランはサーバー側で表示対象から外れている。
   const planList = document.getElementById("planList");
   const submitBtn = document.getElementById("submitBtn");
   submitBtn.disabled = true;

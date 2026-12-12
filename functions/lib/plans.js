@@ -2,9 +2,10 @@
 // 金額（Stripe price ID）は環境変数から読む。
 // price ID が未設定のプランは申し込み画面に出さず、申し込みも受け付けない。
 // price ID を設定すれば、そのプランは自動で申し込み画面に現れる。
-// ただし comingSoon: true のプラン（会員予約付きプラン。会員登録・予約の枠が未実装）は、
-// price ID が設定されていても申し込み画面では「近日リリース」で選択不可とし、
-// サーバー側でも申し込みを受け付けない。公開時は comingSoon を外すだけでよい。
+// ただし comingSoon: true のプラン（会員予約付きプラン）は表示を眠らせている
+// （2026-12-12: 予約は全プラン入りになったため、申し込み画面に出さない）。
+// 定義自体は残し、price ID が設定されていても申し込み画面には出さず、
+// サーバー側でも申し込みを受け付けない。再度出すときは comingSoon を外す。
 //
 // 環境変数（functions/.env に書く。秘密ではないが .env はコミットしない）:
 //   STRIPE_PRICE_ID_LIGHT     ライトの price ID (price_...)
@@ -91,7 +92,7 @@ function getPlan(planId) {
   return PLANS[planId] || null;
 }
 
-// 近日リリース（まだ申し込めない）プランか
+// 表示を眠らせた（申し込めない）プランか
 function isComingSoon(planId) {
   const plan = getPlan(planId);
   return !!(plan && plan.comingSoon);
@@ -122,17 +123,17 @@ function stripeSecretKey() {
 }
 
 // そのプランで Stripe Checkout を作れる状態か。
-// 近日リリースのプランは price ID があっても不可（申し込みも受け付けない）。
+// 眠らせたプランは price ID があっても不可（申し込みも受け付けない）。
 function checkoutConfigured(planId) {
   return !isComingSoon(planId) && !!(stripeSecretKey() && priceId(planId));
 }
 
 // 申し込み画面に出すプランの一覧。
-// 決済設定が済んだプランと、近日リリースのプラン（選択不可で表示）を返す。
-// price ID 未設定の通常プランは表示されない。
+// 決済設定が済んだプランだけを返す。comingSoon のプラン（会員予約付きプラン）は
+// 定義を眠らせたまま表示しない。price ID 未設定の通常プランも表示されない。
 function availablePlans() {
   return Object.values(PLANS)
-    .filter((plan) => checkoutConfigured(plan.id) || plan.comingSoon)
+    .filter((plan) => checkoutConfigured(plan.id))
     .map((plan) => ({
       id: plan.id,
       name: plan.name,

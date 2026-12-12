@@ -63,7 +63,7 @@ function validateSignup(body) {
 }
 
 // GET /billing/plans — 申し込み画面に出すプランと業種一覧を返す。
-// 決済設定済みのプランと、近日リリースのプラン（comingSoon: true、選択不可）。
+// 決済設定済みのプランだけ。comingSoon のプラン（会員予約付き）は表示しない。
 async function handlePlans(req, res) {
   const industryList = industries.INDUSTRIES.map((ind) => ({
     id: ind.id,
@@ -81,10 +81,10 @@ async function handleSignup(req, res) {
   const { data, errors } = validateSignup(req.body || {});
   if (errors.length) return send(422, { error: "validation", messages: errors });
 
-  // 近日リリースのプランは受け付けない（price ID が設定されていても不可）
+  // 表示を眠らせたプランは受け付けない（price ID が設定されていても不可）
   if (plans.isComingSoon(data.plan)) {
     const plan = plans.getPlan(data.plan);
-    return send(422, { error: "plan_coming_soon", messages: [`${plan.name}は近日リリースのため、現在お申し込みを受け付けておりません。`] });
+    return send(422, { error: "plan_coming_soon", messages: [`${plan.name}は現在お申し込みを受け付けておりません。`] });
   }
 
   // 決済設定が済んでいないプランは受け付けない（申し込み画面にも出していない）

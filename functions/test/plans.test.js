@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const plans = require("../lib/plans");
 
-test("4段プラン＋会員予約（近日リリース）", () => {
+test("4段プラン＋会員予約（定義は眠らせて表示しない）", () => {
   assert.deepStrictEqual(Object.keys(plans.PLANS), ["light", "standard", "pro", "promax", "ec"]);
   assert.strictEqual(plans.getPlan("light").maxSites, 1);
   assert.strictEqual(plans.getPlan("light").maxPages, 30);
@@ -15,6 +15,23 @@ test("4段プラン＋会員予約（近日リリース）", () => {
   assert.strictEqual(plans.isComingSoon("ec"), true);
   assert.strictEqual(plans.priceLabel("light"), "月額 3,800円（税別）");
   assert.strictEqual(plans.priceLabel("promax"), "月額 29,800円（税別）");
+});
+
+test("申し込み画面: 会員予約プランは price ID があっても出さない", () => {
+  const prev = { ...process.env };
+  process.env.STRIPE_SECRET_KEY = "sk_test_dummy";
+  process.env.STRIPE_PRICE_ID_LIGHT = "price_light";
+  process.env.STRIPE_PRICE_ID_EC = "price_ec";
+  try {
+    const ids = plans.availablePlans().map((p) => p.id);
+    assert.ok(ids.includes("light"));
+    assert.ok(!ids.includes("ec"));
+    assert.strictEqual(plans.checkoutConfigured("ec"), false);
+    // 定義自体は残り、既存アカウントの上限判定も従来どおり
+    assert.deepStrictEqual(plans.limitsForUser({ plan: "ec", billingStatus: "active" }), { maxSites: 5, maxPages: 200, trialSites: 3 });
+  } finally {
+    process.env = prev;
+  }
 });
 
 test("上限判定: プラン別／レガシーはプロ相当", () => {
