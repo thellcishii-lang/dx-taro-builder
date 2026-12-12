@@ -7,31 +7,78 @@
 // サーバー側でも申し込みを受け付けない。公開時は comingSoon を外すだけでよい。
 //
 // 環境変数（functions/.env に書く。秘密ではないが .env はコミットしない）:
-//   STRIPE_PRICE_ID_STANDARD  通常プランの price ID (price_...)
+//   STRIPE_PRICE_ID_LIGHT     ライトの price ID (price_...)
+//   STRIPE_PRICE_ID_STANDARD  スタンダードの price ID
+//   STRIPE_PRICE_ID_PRO       プロの price ID
+//   STRIPE_PRICE_ID_PROMAX    プロマックスの price ID
 //   STRIPE_PRICE_ID_EC        会員予約付きプランの price ID（内部IDは ec のまま） (price_...)
-//   PLAN_PRICE_LABEL_STANDARD 申し込み画面に出す料金表記（任意）
-//   PLAN_PRICE_LABEL_EC       同上
+//   PLAN_PRICE_LABEL_<PLAN>   申し込み画面に出す料金表記（任意。未設定なら下の既定表記）
 //   PUBLIC_BASE_URL           公開側の基底URL（既定: https://dx-taro.web.app）
 
 const PLANS = {
+  light: {
+    id: "light",
+    name: "ライト",
+    description: "1サイト・30ページまで",
+    maxSites: 1,
+    maxPages: 30,
+    priceEnv: "STRIPE_PRICE_ID_LIGHT",
+    priceLabelEnv: "PLAN_PRICE_LABEL_LIGHT",
+    defaultPriceLabel: "月額 3,800円（税別）",
+  },
   standard: {
     id: "standard",
-    name: "通常プラン",
-    description: "5サイト・合計200ページまで",
+    name: "スタンダード",
+    description: "最大3サイト・合計120ページまで",
+    maxSites: 3,
+    maxPages: 120,
     priceEnv: "STRIPE_PRICE_ID_STANDARD",
     priceLabelEnv: "PLAN_PRICE_LABEL_STANDARD",
-    defaultPriceLabel: "料金は正式リリース時に確定します",
+    defaultPriceLabel: "月額 8,800円（税別）",
+  },
+  pro: {
+    id: "pro",
+    name: "プロ",
+    description: "最大5サイト・合計200ページまで",
+    maxSites: 5,
+    maxPages: 200,
+    priceEnv: "STRIPE_PRICE_ID_PRO",
+    priceLabelEnv: "PLAN_PRICE_LABEL_PRO",
+    defaultPriceLabel: "月額 12,800円（税別）",
+  },
+  promax: {
+    id: "promax",
+    name: "プロマックス",
+    description: "最大25サイト・合計600ページまで",
+    maxSites: 25,
+    maxPages: 600,
+    priceEnv: "STRIPE_PRICE_ID_PROMAX",
+    priceLabelEnv: "PLAN_PRICE_LABEL_PROMAX",
+    defaultPriceLabel: "月額 29,800円（税別）",
   },
   ec: {
     id: "ec",
     name: "会員予約付きプラン",
-    description: "5サイト・合計200ページまで＋会員登録・予約ページ（予約が命の店向け）",
+    description: "最大5サイト・合計200ページまで＋会員登録・予約ページ（予約が命の店向け）",
+    maxSites: 5,
+    maxPages: 200,
     priceEnv: "STRIPE_PRICE_ID_EC",
     priceLabelEnv: "PLAN_PRICE_LABEL_EC",
-    defaultPriceLabel: "料金は正式リリース時に確定します",
+    defaultPriceLabel: "月額 16,800円（税別）",
     comingSoon: true,
   },
 };
+
+// アカウントのサイト/ページ上限。billingStatus が無いレガシーアカウント
+// （申し込み経由でない既存アカウント）は従来どおりプロ相当（5サイト・200ページ）。
+// プラン不明の場合もプロ相当に倒す（既存利用者を締め出さないため）。
+function limitsForUser(userData) {
+  const d = userData || {};
+  if (!("billingStatus" in d)) return { maxSites: PLANS.pro.maxSites, maxPages: PLANS.pro.maxPages };
+  const plan = PLANS[d.plan];
+  if (!plan) return { maxSites: PLANS.pro.maxSites, maxPages: PLANS.pro.maxPages };
+  return { maxSites: plan.maxSites, maxPages: plan.maxPages };
+}
 
 function getPlan(planId) {
   return PLANS[planId] || null;
@@ -92,4 +139,4 @@ function publicBaseUrl() {
   return (process.env.PUBLIC_BASE_URL || "https://dx-taro.web.app").replace(/\/+$/, "");
 }
 
-module.exports = { PLANS, getPlan, isComingSoon, priceId, priceLabel, planIdForPrice, stripeSecretKey, checkoutConfigured, availablePlans, publicBaseUrl };
+module.exports = { PLANS, limitsForUser, getPlan, isComingSoon, priceId, priceLabel, planIdForPrice, stripeSecretKey, checkoutConfigured, availablePlans, publicBaseUrl };

@@ -6,6 +6,7 @@ const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const mail = require("./lib/mail");
+const { limitsForUser } = require("./lib/plans");
 const { validateDomainRequest, domainRequestShape } = require("./lib/domain-requests");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
@@ -13,8 +14,11 @@ const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 admin.initializeApp();
 const db = admin.firestore();
 
-const MAX_SITES = 5;
-const MAX_PAGES = 200;
+// サイト/ページ上限はプラン別（lib/plans.js の limitsForUser）。
+async function planLimits(uid) {
+  const userSnap = await db.doc(`users/${uid}`).get();
+  return limitsForUser(userSnap.exists ? userSnap.data() : {});
+}
 
 function sha256(s) {
   return crypto.createHash("sha256").update(s).digest("hex");
@@ -253,7 +257,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
     }
 
     // GET /api/v1/archive — MY書庫に保管中のサイト一覧（サイト単位）。
-    // 保管中は5サイト・全200ページの上限に数えず、公開もされない。
+    // 保管中はプランのサイト・ページ上限に数えず、公開もされない。
     // ?q=名前・メモ、?folderId=フォルダID（none は未分類）で絞れる。
     // PATCH /api/v1/archive/{id} { "folderId"?, "note"? } でフォルダ移動・メモ付け。
     // サイトを書庫へ入れる／取り出す自体はコンソールの操作。
@@ -379,7 +383,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
     }
 
     // /api/v1/archived-pages — MY書庫のページ単位保管。
-    // 保管中は全200ページの上限に数えない。取り出しは GET でHTMLを読んで
+    // 保管中はプランのページ上限に数えない。取り出しは GET でHTMLを読んで
     // 対象サイトへ POST /sites/{siteId}/pages する（上限・課金ゲートはそちらで効く）。
     // 取り出した後も書庫の保管は残る。
     if (r[0] === "archived-pages" && (r.length === 1 || r.length === 2)) {
@@ -494,8 +498,9 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       if (req.method === "POST") {
         const blocked = await billingBlockedStatus(uid);
         if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、サイトを作成できません。" });
+        const { maxSites } = await planLimits(uid);
         const { sites } = await totalPages(uid);
-        if (sites.size >= MAX_SITES) return send(409, { error: "site_limit", message: `サイトは最大${MAX_SITES}件です。` });
+        if (sites.size >= maxSites) return send(409, { error: "site_limit", message: `サイトは最大${maxSites}件です（ご契約プランの上限）。` });
         if (!body.name) return send(400, { error: "name_required" });
         const ref = await db.collection("sites").add({ ownerId: uid, name: body.name, status: "draft", createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
         return send(201, { id: ref.id, name: body.name, status: "draft" });
@@ -583,8 +588,9 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         if (req.method === "POST") {
           const blocked = await billingBlockedStatus(uid);
           if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、ページを作成できません。" });
+          const { maxPages } = await planLimits(uid);
           const { total } = await totalPages(uid);
-          if (total >= MAX_PAGES) return send(409, { error: "page_limit", message: `全サイト合計で最大${MAX_PAGES}ページです。` });
+          if (total >= maxPages) return send(409, { error: "page_limit", message: `全サイト合計で最大${maxPages}ページです（ご契約プランの上限）。` });
           if (!body.html) return send(400, { error: "html_required" });
           const existing = await db.collection(`sites/${r[1]}/pages`).get();
           const sortOrder = typeof body.sortOrder === "number" ? body.sortOrder

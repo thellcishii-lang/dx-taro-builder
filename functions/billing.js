@@ -43,7 +43,7 @@ function validateSignup(body) {
     contactName: String(body.contactName || "").trim(),
     email: String(body.email || "").trim().toLowerCase(),
     password: String(body.password || ""),
-    plan: String(body.plan || "standard"),
+    plan: String(body.plan || "light"),
     agreedToTerms: body.agreedToTerms === true || body.agreedToTerms === "true",
   };
   if (!data.companyName) errors.push("会社名（屋号）を入力してください。");

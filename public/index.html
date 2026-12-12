@@ -223,7 +223,7 @@
   h1{ font-size:20px; margin:0 0 4px; }
   h2{ font-size:16px; margin:0 0 10px; }
   .backlink{ color:var(--navy); font-weight:700; cursor:pointer; font-size:14px; }
-  /* MY書庫（保管中のサイト・ページとパーツ。5サイト・200ページの上限には数えない） */
+  /* MY書庫（保管中のサイト・ページとパーツ。プランの上限には数えない） */
   .archive-section-title{ margin:22px 0 4px; font-size:15px; }
   .archive-tabs{ display:flex; gap:8px; flex-wrap:wrap; margin:16px 0 4px; }
   .archive-tab{ background:#fff; color:var(--navy); border:1.5px solid var(--line); border-radius:999px; padding:8px 18px; }
@@ -567,7 +567,7 @@
       <div class="row">
         <div class="grow">
           <h1>あなたのサイト</h1>
-          <div class="muted"><span id="siteCount">0</span> / 5 サイト ・ 全ページ <span id="pageCount">0</span> / 200 ページ</div>
+          <div class="muted"><span id="siteCount">0</span> / <span id="siteLimit">5</span> サイト ・ 全ページ <span id="pageCount">0</span> / <span id="pageLimit">200</span> ページ</div>
         </div>
         <button class="orange" id="addSiteBtn">＋ サイトを作る</button>
       </div>
@@ -578,7 +578,7 @@
 
     <div class="card" id="archiveCard">
       <h2>MY書庫</h2>
-      <p class="muted">残しておきたいものの保管場所です。「この部品」と思ったらページ単位で、編集中だけど取っておきたいときはサイトごと入れます。書庫の中は、5サイト・全200ページの上限には数えません。サイト単位とページ単位で分けて探せて、それぞれフォルダ分けもできます。</p>
+      <p class="muted">残しておきたいものの保管場所です。「この部品」と思ったらページ単位で、編集中だけど取っておきたいときはサイトごと入れます。書庫の中は、プランのサイト・ページ上限には数えません。サイト単位とページ単位で分けて探せて、それぞれフォルダ分けもできます。</p>
 
       <div class="archive-tabs" role="tablist">
         <button class="archive-tab selected" id="archiveTabSite" data-archive-tab="site">サイト単位<span class="count" id="archiveSiteCount"></span></button>
@@ -1135,7 +1135,10 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
 import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 
-const MAX_SITES = 5, MAX_PAGES = 200;
+// サイト/ページ上限はプラン別。billingStatus が無いレガシーアカウントはプロ相当（5/200）。
+const PLAN_LIMITS = { light: [1, 30], standard: [3, 120], pro: [5, 200], promax: [25, 600], ec: [5, 200] };
+const PLAN_NAMES = { light: "ライト", standard: "スタンダード", pro: "プロ", promax: "プロマックス", ec: "会員予約付きプラン" };
+let MAX_SITES = 5, MAX_PAGES = 200;
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
@@ -1267,10 +1270,14 @@ async function loadBilling(){
     $("billingCard").classList.add("hidden");
     return;
   }
+  const lim = PLAN_LIMITS[d.plan] || PLAN_LIMITS.pro;
+  MAX_SITES = lim[0]; MAX_PAGES = lim[1];
+  $("siteLimit").textContent = MAX_SITES;
+  $("pageLimit").textContent = MAX_PAGES;
   const status = d.billingStatus;
   billingRestricted = status !== "active";
   $("billingCard").classList.remove("hidden");
-  $("billingStatusLabel").textContent = BILLING_LABELS[status] || status;
+  $("billingStatusLabel").textContent = (PLAN_NAMES[d.plan] ? PLAN_NAMES[d.plan] + "・" : "") + (BILLING_LABELS[status] || status);
   $("billingText").textContent =
     status === "active" ? "ご契約は有効です。" :
     status === "pending" ? "お申し込みを受け付けています。お支払いが完了すると、サイトの作成・公開ができるようになります。" :
@@ -1288,7 +1295,7 @@ $("signupBtn").onclick = async () => {
   $("authErr").textContent = "";
   try{
     const cred = await createUserWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
-    await setDoc(doc(db, "users", cred.user.uid), { email: cred.user.email, plan: "standard", createdAt: serverTimestamp() });
+    await setDoc(doc(db, "users", cred.user.uid), { email: cred.user.email, plan: "pro", createdAt: serverTimestamp() });
   }catch(e){ $("authErr").textContent = "登録できませんでした: " + e.message; }
 };
 $("logoutBtn").onclick = () => signOut(auth);
@@ -1327,7 +1334,7 @@ async function loadSites(){
 
 // MY書庫: 保管中のサイト・ページとパーツの置き場所。
 // 保管中のサイトは sites とは別コレクション（archivedSites）に移すので、
-// 5サイト・全200ページの上限には数えない。取り出すときは新規サイト（下書き）を作る。
+// プランの上限には数えない。取り出すときは新規サイト（下書き）を作る。
 // 進捗メモは表に出さず、AIが裏で読み書きする引き継ぎとしてだけ残す。
 function formatStoredDate(value){
   return value?.toDate ? value.toDate().toLocaleString("ja-JP") : "";
@@ -1595,7 +1602,7 @@ async function archiveSite(siteId){
   if(!site) return;
   const message =
     `サイト「${site.name}」をMY書庫に入れますか？\n\n` +
-    `・5サイト・全200ページの上限には数えなくなります\n` +
+    `・プランのサイト・ページ上限には数えなくなります\n` +
     `・現在の公開URLは止まり、保管中は公開されません\n` +
     `・ページと公開履歴は書庫に残ります\n` +
     `・取り出すときは、新規サイト（下書き）として作られます。公開するには改めて「公開する」が必要です`;
@@ -1704,7 +1711,7 @@ async function deleteArchivedSite(archiveId){
 }
 
 // ページ単位の書庫保管。サイト全体と同じく「入れる」と元サイトからは外れ、
-// 全200ページの上限に数えなくなる。取り出すときは選んだサイトに新しいページとして入り、
+// プランのページ上限に数えなくなる。取り出すときは選んだサイトに新しいページとして入り、
 // 書庫側の保管はそのまま残る（パーツと同じ保管概念。何度でも取り出せる）。
 async function archivePage(pageId){
   const page = currentPages.find(p => p.id === pageId);
@@ -1715,7 +1722,7 @@ async function archivePage(pageId){
   if(note === null) return;
   const message =
     `ページ「${page.title || page.path || "(無題)"}」をMY書庫に入れますか？\n\n` +
-    `・このサイトからは外れ、全200ページの上限には数えなくなります\n` +
+    `・このサイトからは外れ、プランのページ上限には数えなくなります\n` +
     `・公開中のサイトでも、次に「公開する」までは公開版は変わりません\n` +
     `・取り出すときは、選んだサイトに新しいページとして入ります。取り出した後も書庫の保管は残ります`;
   if(!confirm(message)) return;
@@ -1780,7 +1787,7 @@ async function restoreArchivedPage(archivePageId){
   }
   const message =
     `保管中のページ「${archived.name || archived.title || "(無題のページ)"}」を、サイト「${site.name}」に新しいページとして取り出しますか？\n\n` +
-    `・パスは ${path} で、全200ページの上限に数えられます\n` +
+    `・パスは ${path} で、プランのページ上限に数えられます\n` +
     `・取り出した後も、書庫の保管はそのまま残ります`;
   if(!confirm(message)) return;
   $("archiveErr").textContent = "";
@@ -4372,7 +4379,7 @@ $("baseConfirmCancelBtn").onclick = () => $("baseConfirmModal").classList.add("h
 $("baseConfirmOkBtn").onclick = async () => {
   if(!selectedBase || !baseContext) return;
   const siteId = baseContext.siteId;
-  // 全ページ上限（200）を超える採用は、途中で切らずに止める
+  // 全ページ上限を超える採用は、途中で切らずに止める
   if(totalPagesExcept(siteId) + selectedBase.pages.length > MAX_PAGES){
     $("baseConfirmErr").textContent =
       `全ページの上限（${MAX_PAGES}ページ）を超えるため、このBaseは反映できません。他のサイトのページを減らしてからお試しください。`;
