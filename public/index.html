@@ -725,6 +725,16 @@
       <h3 style="font-size:14px;margin:20px 0 6px">カード決済・タッチ決済（Stripe連携）</h3>
       <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。タッチ決済は連携が有効になってから使えます。</p>
       <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
+      <details style="margin-top:20px">
+        <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
+        <div class="muted" style="margin-top:8px;line-height:1.8">
+          <p style="margin:0 0 8px">プリンターはお店で用意してください。こちらの印刷はブラウザ印刷です。レジで使う端末（iPad・Android・PC）のOSがプリンターとして認識できる機種だけ印刷できます。専用アプリからしか印刷できない機種では出せません。用紙は80mmが標準で、印刷レイアウトは80mmとA4の両方に対応しています。</p>
+          <p style="margin:0 0 8px"><strong>レジ端末がiPad・iPhoneの場合:</strong> 印刷先に出るのはAirPrint対応機だけです。AirPrint対応モデル（例: Star TSP654II AirPrint）や、AirPrint対応の家庭用・業務用プリンターなら出せます。Epson TMシリーズ（TM-m30IIIなど）はAirPrint非対応のため、iPad・iPhoneの印刷先には出ません。Bluetooth接続の機種は、MFi認証機でないとiPadと安定してつながらないことがあります。</p>
+          <p style="margin:0 0 8px"><strong>レジ端末がAndroidの場合:</strong> Mopria対応機、またはBluetooth印刷サービス対応機が目安です。EpsonやStarのWi-Fi・Bluetoothモデルは専用アプリ経由が前提のことが多いので、買う前に「Androidの印刷画面にそのプリンターが出るか」を確認してください。</p>
+          <p style="margin:0 0 8px"><strong>レジ端末がPC（Windows・Mac）の場合:</strong> ドライバーを入れてOSのプリンターとして登録できれば、Epson TM-m30IIIやStar TSP143・mC-Print3などの80mm機も使えます。</p>
+          <p style="margin:0"><strong>買う前に確認:</strong> ①レジ端末の印刷画面にその機種が出るか（iPadならAirPrint対応、AndroidならMopria対応が目安） ②専用アプリからしか印刷できない機種ではないか ③用紙幅が80mmか（A4プリンターでも印刷はできます） ④接続方法（Wi-Fi・Bluetooth・USB）がレジ端末と合うか。迷ったら、買う前にメーカーの対応表でレジ端末との組み合わせを確認してください。</p>
+        </div>
+      </details>
       <div class="err" id="shopErr"></div>
     </div>
 
