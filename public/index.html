@@ -685,8 +685,17 @@
       <h2>お店機能（予約・POSレジ・モバイルオーダー）</h2>
       <p class="muted">飲食店向けのお店機能です。全プランに入っています。ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
       <label class="row" style="gap:8px"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
+      <div style="margin-top:10px">
+        <label>席リスト（1行に1席。席ごとにQRを発行します。注文は席ごとにまとまります）</label>
+        <textarea id="shopSeatList" rows="6" placeholder="カウンター1&#10;カウンター2&#10;ボックス1&#10;テーブル1"></textarea>
+        <div class="row" style="margin-top:8px">
+          <input type="text" id="shopSeatPrefix" placeholder="例: カウンター" style="width:160px">
+          <input type="number" id="shopSeatCount" min="1" max="100" value="5" style="width:80px">
+          <button type="button" class="small ghost" id="shopSeatAddBtn">席をまとめて追加</button>
+          <span class="muted">名前を変えても、貼ってあるQRはそのまま使えます。行を消すとその席のQRは使えなくなります。</span>
+        </div>
+      </div>
       <div class="row" style="align-items:flex-end">
-        <div><label>卓数</label><input type="number" id="shopTables" min="1" max="200" style="width:100px"></div>
         <div><label>時間帯あたりの席数</label><input type="number" id="shopSeats" min="1" max="1000" style="width:120px"></div>
         <div class="grow"><label>予約の時間帯（カンマ区切り）</label><input type="text" id="shopSlots" placeholder="11:30, 12:00, 18:00, 19:00"></div>
         <button class="orange" id="shopSaveBtn">設定を保存</button>
@@ -1959,6 +1968,7 @@ async function shopApi(rest, { method = "GET", body } = {}){
   if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "お店機能の操作に失敗しました。");
   return data;
 }
+let shopCurrentSeats = [];
 function shopUrl(mode, extra = ""){ return `${location.origin}/shop.html?site=${currentSite.id}&mode=${mode}${extra}`; }
 function renderShopUrls(settings){
   const rows = [
@@ -1966,8 +1976,8 @@ function renderShopUrls(settings){
     ["予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage")],
     ["予約フォーム（お客さん用）", shopUrl("reserve")],
   ];
-  for(let t = 1; t <= Math.min(settings.tables || 0, 50); t++){
-    rows.push([`モバイルオーダー ${t}番テーブル（席に貼るQR）`, shopUrl("order", `&table=${t}`)]);
+  for(const seat of (settings.seats || [])){
+    rows.push([`モバイルオーダー ${seat.name}（席に貼るQR）`, shopUrl("order", `&seat=${encodeURIComponent(seat.id)}`)]);
   }
   $("shopUrls").innerHTML = rows.map(([label, url]) => `
     <div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">
@@ -1987,7 +1997,8 @@ async function loadShopSettings(){
   try{
     const { settings } = await shopApi("settings");
     $("shopEnabled").checked = !!settings.enabled;
-    $("shopTables").value = settings.tables;
+    shopCurrentSeats = settings.seats || [];
+    $("shopSeatList").value = shopCurrentSeats.map(x => x.name).join("\n");
     $("shopSeats").value = settings.seatsPerSlot;
     $("shopSlots").value = (settings.reservationSlots || []).join(", ");
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
@@ -1998,17 +2009,42 @@ async function loadShopSettings(){
     }
   }catch(e){ $("shopErr").textContent = e.message; }
 }
+$("shopSeatAddBtn").onclick = () => {
+  const prefix = $("shopSeatPrefix").value.trim();
+  const count = Math.max(1, Math.min(100, parseInt($("shopSeatCount").value, 10) || 0));
+  if(!prefix){ $("shopErr").textContent = "席の名前の頭（例: カウンター）を入れてください。"; return; }
+  const lines = $("shopSeatList").value.split("\n").map(x => x.trim()).filter(Boolean);
+  for(let i = 1; i <= count; i++){
+    const name = prefix + i;
+    if(!lines.includes(name)) lines.push(name);
+  }
+  $("shopSeatList").value = lines.join("\n");
+  $("shopErr").textContent = "";
+};
 $("shopSaveBtn").onclick = async () => {
   if(!currentSite) return;
   $("shopErr").textContent = "";
   const slots = $("shopSlots").value.split(",").map(s => s.trim()).filter(Boolean);
   try{
+    // 席IDはQRに埋まっているので、名前が同じ席・同じ行の席はIDを引き継ぐ（改名してもQRは生きる）
+    const seatNames = $("shopSeatList").value.split("\n").map(x => x.trim()).filter(Boolean);
+    const usedIds = new Set();
+    const seats = seatNames.map((name, i) => {
+      let seat = shopCurrentSeats.find(x => x.name === name && !usedIds.has(x.id));
+      if(!seat && shopCurrentSeats[i] && !usedIds.has(shopCurrentSeats[i].id)
+         && !seatNames.includes(shopCurrentSeats[i].name)) seat = shopCurrentSeats[i];
+      const id = seat ? seat.id : "seat-" + Math.random().toString(36).slice(2, 10);
+      usedIds.add(id);
+      return { id, name };
+    });
     const { settings } = await shopApi("settings", { method: "PUT", body: {
       enabled: $("shopEnabled").checked,
-      tables: parseInt($("shopTables").value, 10),
+      seats,
       seatsPerSlot: parseInt($("shopSeats").value, 10),
       reservationSlots: slots,
     }});
+    shopCurrentSeats = settings.seats || [];
+    $("shopSeatList").value = shopCurrentSeats.map(x => x.name).join("\n");
     renderShopUrls(settings);
     $("shopErr").textContent = "";
     alert("お店機能の設定を保存しました。");

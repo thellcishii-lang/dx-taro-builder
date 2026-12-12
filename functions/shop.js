@@ -64,7 +64,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const { site, settings } = found;
       if (req.method === "GET" && r[2] === "menu") {
         const items = (await store.listItems(db(), siteId)).filter(i => i.available);
-        return send(200, { siteName: site.name || "", tables: settings.tables, items });
+        return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
         return send(200, { siteName: site.name || "", reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot });
@@ -129,6 +129,11 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           const result = await store.createOrder(db(), siteId, settings, body, "pos");
           return send(result.status, result.body);
         }
+      }
+      if (rest[0] === "orders" && rest.length === 2 && rest[1] === "pay-seat" && req.method === "POST") {
+        // 席単位の会計（その席の未会計注文をまとめて paid に）
+        const result = await store.paySeatOrders(db(), siteId, body);
+        return send(result.status, result.body);
       }
       if (rest[0] === "orders" && rest.length === 2 && req.method === "PATCH") {
         const result = await store.updateOrder(db(), siteId, rest[1], body);

@@ -7,13 +7,17 @@ function iso(v) { return v && v.toDate ? v.toDate().toISOString() : null; }
 function now() { return admin.firestore.FieldValue.serverTimestamp(); }
 
 function settingsShape(d) {
-  return { ...shop.DEFAULT_SETTINGS, ...(d || {}) };
+  const merged = { ...shop.DEFAULT_SETTINGS, ...(d || {}) };
+  // 席リストは常に返す（旧設定は卓数から 1卓,2卓… を作る）
+  merged.seats = shop.resolveSeats(merged);
+  merged.tables = merged.seats.length;
+  return merged;
 }
 function itemShape(id, d) {
   return { id, name: d.name || "", price: d.price || 0, category: d.category || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function orderShape(id, d) {
-  return { id, table: d.table, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
+  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
 }
 function reservationShape(id, d) {
   return { id, date: d.date, time: d.time, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
@@ -70,7 +74,9 @@ async function createOrder(db, siteId, settings, body, source) {
   const built = shop.buildOrderLines(body.items, new Map(items.map(i => [i.id, i])));
   if (!built.ok) return { status: 422, body: { error: "validation", messages: built.errors } };
   if (source === "mobile") {
-    const recent = await db.collection(`sites/${siteId}/orders`).where("table", "==", v.value.table).get();
+    const recent = v.value.seatId
+      ? await db.collection(`sites/${siteId}/orders`).where("seatId", "==", v.value.seatId).get()
+      : await db.collection(`sites/${siteId}/orders`).where("table", "==", v.value.table).get();
     const cutoff = Date.now() - 30 * 1000;
     const dup = recent.docs.some(d => {
       const c = d.data().createdAt;
@@ -79,7 +85,7 @@ async function createOrder(db, siteId, settings, body, source) {
     if (dup) return { status: 429, body: { error: "too_many_orders", message: "注文を受け付けたばかりです。少し待ってからもう一度どうぞ。" } };
   }
   const ref = await db.collection(`sites/${siteId}/orders`).add({
-    table: v.value.table, note: v.value.note, items: built.lines, total: built.total,
+    table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: built.lines, total: built.total,
     status: source === "pos" && body.paid === true ? "paid" : "new",
     source, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
     orderDate: shop.todayJst(), paidDate: source === "pos" && body.paid === true ? shop.todayJst() : null,
@@ -118,6 +124,29 @@ async function updateOrder(db, siteId, orderId, body) {
   await ref.update(patch);
   const after = await ref.get();
   return { status: 200, body: orderShape(orderId, after.data()) };
+}
+
+// 席単位の会計: その席の未会計注文（追加注文含む）をまとめて paid にする。
+// seatId が null の場合はテイクアウト等のまとまり。旧注文（seatIdなし・卓番のみ）も拾う。
+async function paySeatOrders(db, siteId, body) {
+  const b = body || {};
+  const seatId = typeof b.seatId === "string" && b.seatId ? b.seatId : null;
+  const paymentMethod = shop.PAYMENT_METHODS.includes(b.paymentMethod) ? b.paymentMethod : "cash";
+  const snap = await db.collection(`sites/${siteId}/orders`).get();
+  const legacyTable = seatId && /^t(\d+)$/.test(seatId) ? parseInt(seatId.slice(1), 10) : null;
+  const targets = snap.docs.filter(d => {
+    const o = d.data();
+    if (!["new", "preparing", "served"].includes(o.status)) return false;
+    if (seatId) return o.seatId === seatId || (!o.seatId && legacyTable !== null && o.table === legacyTable);
+    return !o.seatId && !o.table;
+  });
+  if (!targets.length) return { status: 409, body: { error: "no_open_orders", message: "その席に未会計の注文はありません。" } };
+  const batch = db.batch();
+  for (const d of targets) {
+    batch.update(d.ref, { status: "paid", paymentMethod, paidAt: now(), paidDate: shop.todayJst(), updatedAt: now() });
+  }
+  await batch.commit();
+  return { status: 200, body: { ok: true, seatId, paidOrders: targets.length, total: targets.reduce((sum, d) => sum + (d.data().total || 0), 0), paymentMethod } };
 }
 
 // 予約作成。席数はトランザクション内で数えてから入れる（同時予約で溢れないように）。
@@ -188,6 +217,6 @@ module.exports = {
   settingsShape, itemShape, orderShape, reservationShape,
   getSite, getSettings, updateSettings,
   listItems, createItem, updateItem, deleteItem,
-  createOrder, listOrders, updateOrder,
+  createOrder, listOrders, updateOrder, paySeatOrders,
   createReservation, listReservations, updateReservation, summary,
 };

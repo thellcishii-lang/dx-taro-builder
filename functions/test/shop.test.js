@@ -42,6 +42,47 @@ test("注文リクエスト: 卓番の範囲（モバイルは1から、POSは0�
   assert.equal(shop.validateOrderRequest({ table: 11 }, s, { source: "pos" }).ok, false);
 });
 
+test("席リスト: 名前付き席、旧設定は1卓・2卓として移行", () => {
+  assert.deepEqual(shop.resolveSeats({ tables: 3 }).map(x => x.name), ["1卓", "2卓", "3卓"]);
+  const seats = [{ id: "counter1", name: "カウンター1" }, { id: "box1", name: "ボックス1" }];
+  assert.deepEqual(shop.resolveSeats({ seats, tables: 10 }), seats);
+  const v = shop.validateSettings({ seats });
+  assert.equal(v.ok, true);
+  assert.equal(v.value.tables, 2);
+  assert.equal(shop.validateSeats(["カウンター1", "カウンター1"]).ok, false);
+  assert.equal(shop.validateSeats([{ id: "bad id!", name: "席" }]).ok, false);
+  assert.equal(shop.validateSeats([]).ok, false);
+  assert.deepEqual(shop.validateSeats(["ボックス1"]).value, [{ id: "s1", name: "ボックス1" }]);
+});
+
+test("注文リクエスト: 席IDで席名を保持、旧卓番も受ける", () => {
+  const s = { seats: [{ id: "counter1", name: "カウンター1" }, { id: "box1", name: "ボックス1" }] };
+  const v = shop.validateOrderRequest({ seatId: "box1" }, s, { source: "mobile" });
+  assert.equal(v.ok, true);
+  assert.deepEqual([v.value.seatId, v.value.seatName, v.value.table], ["box1", "ボックス1", 2]);
+  assert.equal(shop.validateOrderRequest({ seatId: "nope" }, s, { source: "mobile" }).ok, false);
+  assert.equal(shop.validateOrderRequest({}, s, { source: "mobile" }).ok, false);
+  const pos = shop.validateOrderRequest({}, s, { source: "pos" });
+  assert.equal(pos.ok, true);
+  assert.equal(pos.value.seatId, null);
+});
+
+test("席ごとのまとめ: 追加注文は同じ席に入り、合計が出る", () => {
+  const groups = shop.groupOrdersBySeat([
+    { id: "1", seatId: "box1", seatName: "ボックス1", status: "served", total: 1200, createdAt: "2026-12-12T10:00:00Z" },
+    { id: "2", seatId: "counter1", seatName: "カウンター1", status: "new", total: 800, createdAt: "2026-12-12T10:05:00Z" },
+    { id: "3", seatId: "box1", seatName: "ボックス1", status: "new", total: 400, createdAt: "2026-12-12T10:10:00Z" },
+    { id: "4", seatId: "box1", seatName: "ボックス1", status: "paid", total: 9999, createdAt: "2026-12-12T09:00:00Z" },
+    { id: "5", table: 0, status: "new", total: 500, createdAt: "2026-12-12T10:01:00Z" },
+  ]);
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].seatName, "ボックス1");
+  assert.equal(groups[0].total, 1600);
+  assert.equal(groups[0].orders.length, 2);
+  assert.equal(groups[0].hasNew, true);
+  assert.equal(groups[2].seatName, "テイクアウト等");
+});
+
 test("予約検証: 過去日・受付外時間・電話番号", () => {
   const s = { ...shop.DEFAULT_SETTINGS, reservationSlots: ["18:00", "19:00"] };
   const now = new Date("2026-12-12T03:00:00Z"); // JST 12:00

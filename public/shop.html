@@ -89,7 +89,8 @@ import { firebaseConfig } from "./firebase-config.js";
 const params = new URLSearchParams(location.search);
 const siteId = params.get("site") || "";
 const mode = params.get("mode") || "order";
-const tableParam = parseInt(params.get("table") || "0", 10);
+const tableParam = parseInt(params.get("table") || "0", 10); // 旧QR互換
+const seatParam = params.get("seat") || ""; // 席ごとのQR
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
@@ -136,7 +137,8 @@ else {
 async function renderOrder() {
   try {
     const data = await publicApi("menu");
-    $("headSub").textContent = data.siteName + (tableParam ? ` ・ ${tableParam}番テーブル` : "");
+    const seat = (data.seats || []).find(x => x.id === seatParam) || (tableParam ? (data.seats || [])[tableParam - 1] : null);
+    $("headSub").textContent = data.siteName + (seat ? ` ・ ${seat.name}` : "");
     const cart = new Map();
     $("app").innerHTML = `
       <div class="card"><h2>メニュー</h2><div class="menu-grid" id="menuGrid"></div></div>
@@ -161,11 +163,11 @@ async function renderOrder() {
     grid.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refresh(); });
     $("submitOrder").onclick = async () => {
       clearErr();
-      if (!tableParam) return showErr(new Error("テーブルのQRコードから開いてください。"));
+      if (!seat) return showErr(new Error("席のQRコードから開いてください。"));
       if (!cart.size) return showErr(new Error("商品を選んでください。"));
       $("submitOrder").disabled = true;
       try {
-        await publicApi("orders", { method: "POST", body: { table: tableParam, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+        await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
         cart.clear(); data.items.forEach(i => { const el = $("qty-" + i.id); if (el) el.textContent = "0"; }); refresh();
         $("orderDone").textContent = "ご注文を受け付けました。お会計はレジでお願いします。";
       } catch (e) { showErr(e); }
@@ -220,8 +222,10 @@ async function renderPos() {
     <div class="card"><h2>レジ会計</h2>
       <div class="menu-grid" id="posMenu"></div>
       <div class="row" style="margin-top:14px">
-        <label style="margin:0">卓番 <input id="posTable" type="number" min="0" max="${settings.tables}" value="0" style="width:80px"></label>
-        <span class="muted">0 = テイクアウト等</span><span class="grow"></span><span class="total" id="posTotal">¥0</span>
+        <label style="margin:0">席 <select id="posSeat" style="width:auto">
+          <option value="">テイクアウト等</option>
+          ${(settings.seats || []).map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}
+        </select></label><span class="grow"></span><span class="total" id="posTotal">¥0</span>
       </div>
       <div class="row" style="margin-top:12px">
         <button class="orange" data-pay="cash">現金で会計</button>
@@ -263,7 +267,7 @@ async function renderPos() {
     clearErr();
     if (!cart.size) return showErr(new Error("商品を選んでください。"));
     try {
-      await ownerApi("orders", { method: "POST", body: { table: parseInt($("posTable").value, 10) || 0, paid: true, paymentMethod: b.dataset.pay, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+      await ownerApi("orders", { method: "POST", body: { seatId: $("posSeat").value || undefined, paid: true, paymentMethod: b.dataset.pay, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
       cart.clear(); items.forEach(i => { const el = $("pq-" + i.id); if (el) el.textContent = "0"; }); refreshCart();
       loadOrders();
     } catch (e) { showErr(e); }
@@ -280,23 +284,52 @@ async function renderPos() {
       if (knownOrderIds && soundOn && orders.some(o => o.status === "new" && !knownOrderIds.has(o.id))) beep();
       knownOrderIds = ids;
       const open = orders.filter(o => ["new", "preparing", "served"].includes(o.status));
-      $("orderList").innerHTML = open.length ? open.map(o => `
-        <div class="order ${o.status === "new" ? "new" : ""}">
-          <div class="row"><strong>${o.table ? o.table + "番テーブル" : "テイクアウト等"}</strong>
-            <span class="badge ${o.status === "new" ? "hot" : ""}">${ORDER_LABEL[o.status]}</span>
-            <span class="muted">${o.source === "mobile" ? "モバイルオーダー" : "レジ"}</span>
-            <span class="grow"></span><strong>${yen(o.total)}</strong></div>
-          <div class="muted" style="margin:6px 0">${o.items.map(i => `${esc(i.name)}×${i.qty}`).join("、")}${o.note ? "／" + esc(o.note) : ""}</div>
-          <div class="row">
-            ${o.status === "new" ? `<button class="small" data-act="preparing" data-id="${o.id}">調理中にする</button>` : ""}
-            ${o.status !== "served" ? `<button class="small ghost" data-act="served" data-id="${o.id}">提供済み</button>` : ""}
-            <button class="small orange" data-act="paid" data-id="${o.id}">会計済みにする</button>
-            <button class="small ghost" data-act="cancelled" data-id="${o.id}">取消</button>
+      // 席ごとにまとめる（追加注文も同じ席のまとまりに入る）。席なしは最後。
+      const groups = new Map();
+      for (const o of [...open].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))) {
+        const seatId = o.seatId || (o.table ? `t${o.table}` : null);
+        const seatName = o.seatName || (o.table ? `${o.table}卓` : "テイクアウト等");
+        const key = seatId || "__takeout__";
+        if (!groups.has(key)) groups.set(key, { seatId, seatName, orders: [], total: 0, hasNew: false });
+        const g = groups.get(key);
+        g.orders.push(o); g.total += o.total || 0;
+        if (o.status === "new") g.hasNew = true;
+      }
+      const groupList = [...groups.values()].sort((a, b) => (a.seatId === null) - (b.seatId === null));
+      $("orderList").innerHTML = groupList.length ? groupList.map(g => `
+        <div class="order ${g.hasNew ? "new" : ""}">
+          <div class="row"><strong style="font-size:17px">${esc(g.seatName)}</strong>
+            ${g.hasNew ? `<span class="badge hot">新規注文</span>` : ""}
+            <span class="muted">${g.orders.length}件</span>
+            <span class="grow"></span><span class="muted">席の合計</span><strong class="total">${yen(g.total)}</strong></div>
+          ${g.orders.map(o => `
+          <div style="border-top:1px solid var(--line);padding:8px 0 2px;margin-top:8px">
+            <div class="row"><span class="badge ${o.status === "new" ? "hot" : ""}">${ORDER_LABEL[o.status]}</span>
+              <span class="muted">${o.source === "mobile" ? "モバイルオーダー" : "レジ"}</span>
+              <span class="grow"></span><strong>${yen(o.total)}</strong></div>
+            <div class="muted" style="margin:6px 0">${o.items.map(i => `${esc(i.name)}×${i.qty}`).join("、")}${o.note ? "／" + esc(o.note) : ""}</div>
+            <div class="row">
+              ${o.status === "new" ? `<button class="small" data-act="preparing" data-id="${o.id}">調理中にする</button>` : ""}
+              ${o.status !== "served" ? `<button class="small ghost" data-act="served" data-id="${o.id}">提供済み</button>` : ""}
+              <button class="small ghost" data-act="cancelled" data-id="${o.id}">取消</button>
+            </div>
+          </div>`).join("")}
+          <div class="row" style="margin-top:12px">
+            <span class="muted">この席をまとめて会計:</span>
+            <button class="small orange" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="cash">現金 ${yen(g.total)}</button>
+            <button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="card">カード</button>
+            <button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="qr">QR決済</button>
           </div>
         </div>`).join("") : `<p class="muted">未会計の注文はありません。</p>`;
       $("orderList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
         try { await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act, paymentMethod: "cash" } }); loadOrders(); }
         catch (e) { showErr(e); }
+      });
+      $("orderList").querySelectorAll("[data-pay-seat]").forEach(b => b.onclick = async () => {
+        try {
+          await ownerApi("orders/pay-seat", { method: "POST", body: { seatId: b.dataset.paySeat || null, paymentMethod: b.dataset.payMethod } });
+          loadOrders();
+        } catch (e) { showErr(e); }
       });
     } catch (e) { showErr(e); }
   }

@@ -29,7 +29,8 @@ function canTransitionReservation(from, to) {
 
 const DEFAULT_SETTINGS = {
   enabled: false,
-  tables: 10,
+  tables: 10, // 旧設定。seats が無い場合は 1卓,2卓… として扱う（移行互換）
+  seats: null, // [{id, name}] 例: カウンター1、ボックス1。席ごとのQRはこの id で発行する
   reservationSlots: ["11:30", "12:00", "12:30", "18:00", "18:30", "19:00", "19:30"],
   seatsPerSlot: 20,
   connectAccountId: null,
@@ -53,6 +54,38 @@ function isValidDateStr(s) {
 
 function isValidTimeStr(s) {
   return typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+}
+
+// 席リスト。seats が未設定の旧設定は卓数から 1卓,2卓… を作る。
+function resolveSeats(settings) {
+  const s = settings || {};
+  if (Array.isArray(s.seats) && s.seats.length) {
+    return s.seats.filter(x => x && typeof x.id === "string" && typeof x.name === "string" && x.name.trim())
+      .map(x => ({ id: x.id, name: x.name.trim() }));
+  }
+  const n = isInt(s.tables) && s.tables >= 1 ? Math.min(s.tables, 200) : DEFAULT_SETTINGS.tables;
+  return Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: `${i + 1}卓` }));
+}
+function findSeat(settings, seatId) {
+  return resolveSeats(settings).find(x => x.id === seatId) || null;
+}
+// 席リストの検証。文字列配列（名前だけ）も受け付け、id は位置から振る。
+function validateSeats(input) {
+  if (!Array.isArray(input) || !input.length || input.length > 200) {
+    return { ok: false, errors: ["席リスト（seats）は1〜200件の配列で送ってください。"] };
+  }
+  const seats = []; const ids = new Set(); const names = new Set(); const errors = [];
+  input.forEach((raw, i) => {
+    const name = typeof raw === "string" ? raw.trim() : (raw && typeof raw.name === "string" ? raw.name.trim() : "");
+    let id = raw && typeof raw === "object" && typeof raw.id === "string" ? raw.id.trim() : "";
+    if (!name || name.length > 30) { errors.push(`席名は1〜30字で送ってください（${i + 1}件目）。`); return; }
+    if (names.has(name)) { errors.push(`席名「${name}」が重複しています。`); return; }
+    if (!id) id = `s${i + 1}`;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { errors.push(`席ID（id）は英数字・-・_ で40字までです（${name}）。`); return; }
+    if (ids.has(id)) { errors.push(`席ID「${id}」が重複しています。`); return; }
+    ids.add(id); names.add(name); seats.push({ id, name });
+  });
+  return { ok: !errors.length, value: seats, errors };
 }
 
 // メニュー1件の検証。partial=true は PATCH 用（渡された項目だけ検証）。
@@ -98,6 +131,11 @@ function validateSettings(body) {
     if (!isInt(b.tables) || b.tables < 1 || b.tables > 200) errors.push("卓数（tables）は1〜200の整数で送ってください。");
     else out.tables = b.tables;
   }
+  if (b.seats !== undefined) {
+    const v = validateSeats(b.seats);
+    if (!v.ok) errors.push(...v.errors);
+    else { out.seats = v.value; out.tables = v.value.length; }
+  }
   if (b.seatsPerSlot !== undefined) {
     if (!isInt(b.seatsPerSlot) || b.seatsPerSlot < 1 || b.seatsPerSlot > 1000) errors.push("時間帯あたりの席数（seatsPerSlot）は1〜1000の整数で送ってください。");
     else out.seatsPerSlot = b.seatsPerSlot;
@@ -107,7 +145,7 @@ function validateSettings(body) {
       errors.push("予約の時間帯（reservationSlots）は \"18:00\" 形式の配列（48件まで）で送ってください。");
     } else out.reservationSlots = [...new Set(b.reservationSlots)].sort();
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / tables / reservationSlots / seatsPerSlot のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationSlots / seatsPerSlot のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -135,17 +173,47 @@ function buildOrderLines(requested, itemsById) {
 function validateOrderRequest(body, settings, { source } = {}) {
   const b = body || {};
   const errors = [];
-  // 卓番: モバイルオーダーは 1..tables 必須。POS は 0（テイクアウト等）も可。
-  const minTable = source === "pos" ? 0 : 1;
-  if (!isInt(b.table) || b.table < minTable || b.table > settings.tables) {
-    errors.push(`卓番（table）は${minTable}〜${settings.tables}の整数で送ってください。`);
+  const seats = resolveSeats(settings);
+  let seat = null;
+  // 席は seatId で指定する。旧QRの卓番（table）もそのまま受け付ける。
+  if (typeof b.seatId === "string" && b.seatId) {
+    seat = seats.find(x => x.id === b.seatId) || null;
+    if (!seat) errors.push("その席は登録されていません。席のQRコードから開き直してください。");
+  } else if (isInt(b.table) && b.table >= 1) {
+    seat = seats[b.table - 1] || null;
+    if (!seat) errors.push(`卓番（table）は1〜${seats.length}の整数で送ってください。`);
+  } else if (source !== "pos") {
+    errors.push("席（seatId）を送ってください。席のQRコードから開いてください。");
   }
+  // POSで席なし = テイクアウト等。table は旧データ互換の席番号（0=席なし）。
+  const table = seat ? seats.indexOf(seat) + 1 : 0;
   let note = "";
   if (b.note !== undefined) {
     if (typeof b.note !== "string" || b.note.length > 200) errors.push("備考（note）は200字までです。");
     else note = b.note.trim();
   }
-  return { ok: !errors.length, value: { table: b.table, note }, errors };
+  return { ok: !errors.length, value: { table, seatId: seat ? seat.id : null, seatName: seat ? seat.name : null, note }, errors };
+}
+
+// 未会計の注文を席ごとにまとめる（追加注文も同じ席のまとまりに入る）。
+// 席IDが無い旧注文は卓番から席名を作る。席なし（テイクアウト等）は最後。
+function groupOrdersBySeat(orders) {
+  const groups = new Map();
+  for (const o of orders || []) {
+    if (!["new", "preparing", "served"].includes(o.status)) continue;
+    const seatId = o.seatId || (o.table ? `t${o.table}` : null);
+    const seatName = o.seatName || (o.table ? `${o.table}卓` : "テイクアウト等");
+    const key = seatId || "__takeout__";
+    if (!groups.has(key)) groups.set(key, { seatId, seatName, orders: [], total: 0, hasNew: false });
+    const g = groups.get(key);
+    g.orders.push(o); g.total += o.total || 0;
+    if (o.status === "new") g.hasNew = true;
+  }
+  const list = [...groups.values()];
+  for (const g of list) g.orders.sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  list.sort((a, b) => (a.seatId === null) - (b.seatId === null)
+    || String(a.orders[0]?.createdAt || "").localeCompare(String(b.orders[0]?.createdAt || "")));
+  return list;
 }
 
 function validateReservation(body, settings, now = new Date()) {
@@ -219,4 +287,5 @@ module.exports = {
   DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
   validateReservation, seatsRemaining, summarizeOrders, connectStateFromAccount,
+  resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
 };

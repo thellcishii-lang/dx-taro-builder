@@ -548,6 +548,16 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           const item = await shopStore.updateItem(db, siteId, r[4], v.value);
           return item ? send(200, item) : send(404, { error: "item_not_found", message: "商品が見つかりません。" });
         }
+        if (r[3] === "settings" && r.length === 4) {
+          if (req.method === "GET") return send(200, { settings: await shopStore.getSettings(db, siteId) });
+          if (req.method === "PUT") {
+            const blocked = await billingBlockedStatus(uid);
+            if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、お店機能の設定を変更できません。" });
+            const v = shopLib.validateSettings(body);
+            if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+            return send(200, { settings: await shopStore.updateSettings(db, siteId, v.value) });
+          }
+        }
         if (r[3] === "reservations" && r.length === 4 && req.method === "GET") {
           const date = typeof req.query.date === "string" ? req.query.date : shopLib.todayJst();
           return send(200, { date, reservations: await shopStore.listReservations(db, siteId, { date }) });
