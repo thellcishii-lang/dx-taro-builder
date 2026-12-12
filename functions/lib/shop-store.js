@@ -10,7 +10,7 @@ function settingsShape(d) {
   const merged = { ...shop.DEFAULT_SETTINGS, ...(d || {}) };
   if (!d || d.orderLayout === undefined) delete merged.orderLayout;
   if (!d || d.posLayout === undefined) delete merged.posLayout;
-  // 席リストは常に返す（旧設定は卓数から 1卓,2卓… を作る）
+  // 席リストは常に返す（未設定は空。旧設定の卓数が残る場合だけ 1卓,2卓… へ移行）
   merged.seats = shop.resolveSeats(merged);
   merged.tables = merged.seats.length;
   merged.orderTheme = shop.resolveTheme(shop.ORDER_THEMES, merged.orderTheme);

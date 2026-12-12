@@ -1,6 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const shop = require("../lib/shop");
+const fs = require("node:fs");
+const path = require("node:path");
 
 test("メニュー検証: 正常・価格不正・部分更新", () => {
   assert.equal(shop.validateItem({ name: "ラーメン", price: 800 }).ok, true);
@@ -42,17 +44,35 @@ test("注文リクエスト: 卓番の範囲（モバイルは1から、POSは0�
   assert.equal(shop.validateOrderRequest({ table: 11 }, s, { source: "pos" }).ok, false);
 });
 
-test("席リスト: 名前付き席、旧設定は1卓・2卓として移行", () => {
+test("席リスト: 種類×数量で登録するまで空、旧設定の卓数だけ移行", () => {
+  // 未設定なら席は出ない（デフォルト10席は廃止）
+  assert.deepEqual(shop.resolveSeats({}), []);
+  assert.deepEqual(shop.resolveSeats(shop.DEFAULT_SETTINGS), []);
+  assert.equal(shop.DEFAULT_SETTINGS.tables, 0);
+  // 旧設定で卓数が残っている場合だけ 1卓,2卓… として移行（貼ってあるQRを生かす）
   assert.deepEqual(shop.resolveSeats({ tables: 3 }).map(x => x.name), ["1卓", "2卓", "3卓"]);
   const seats = [{ id: "counter1", name: "カウンター1" }, { id: "box1", name: "ボックス1" }];
   assert.deepEqual(shop.resolveSeats({ seats, tables: 10 }), seats);
+  assert.deepEqual(shop.resolveSeats({ seats: [], tables: 10 }), []);
   const v = shop.validateSettings({ seats });
   assert.equal(v.ok, true);
   assert.equal(v.value.tables, 2);
   assert.equal(shop.validateSeats(["カウンター1", "カウンター1"]).ok, false);
   assert.equal(shop.validateSeats([{ id: "bad id!", name: "席" }]).ok, false);
-  assert.equal(shop.validateSeats([]).ok, false);
+  // 空の席リストも保存できる（数量を0にして席を消す）
+  assert.deepEqual(shop.validateSeats([]), { ok: true, value: [], errors: [] });
   assert.deepEqual(shop.validateSeats(["ボックス1"]).value, [{ id: "s1", name: "ボックス1" }]);
+});
+
+test("コンソール席設定: 種類×数量入力、左右グループ表示、QRも種類別", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+  assert.match(html, /id="shopSeatTypeRows"/);
+  assert.match(html, /席の種類を追加/);
+  assert.match(html, /カウンター × 5、ボックス × 3/);
+  assert.match(html, /消えた席のQRは使えなくなります/);
+  assert.match(html, /まだ席はありません。種類と数量を入れると/);
+  assert.match(html, /モバイルオーダーQR（席に貼る。種類ごとに番号が振られます）/);
+  assert.doesNotMatch(html, /shopSeatList/);
 });
 
 test("注文リクエスト: 席IDで席名を保持、旧卓番も受ける", () => {

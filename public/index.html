@@ -797,14 +797,13 @@
       <p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
       <label class="row" style="gap:8px" id="shopEnabledRow"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
       <div style="margin-top:10px" id="shopSeatSection">
-        <label>席リスト（1行に1席。席ごとにQRを発行します。注文は席ごとにまとまります）</label>
-        <textarea id="shopSeatList" rows="6" placeholder="カウンター1&#10;カウンター2&#10;ボックス1&#10;テーブル1"></textarea>
+        <label>席（種類と数量を入れると、その席が出てきます。席ごとにQRを発行し、注文は席ごとにまとまります）</label>
+        <div id="shopSeatTypeRows"></div>
         <div class="row" style="margin-top:8px">
-          <input type="text" id="shopSeatPrefix" placeholder="例: カウンター" style="width:160px">
-          <input type="number" id="shopSeatCount" min="1" max="100" value="5" style="width:80px">
-          <button type="button" class="small ghost" id="shopSeatAddBtn">席をまとめて追加</button>
-          <span class="muted">名前を変えても、貼ってあるQRはそのまま使えます。行を消すとその席のQRは使えなくなります。</span>
+          <button type="button" class="small ghost" id="shopSeatTypeAddBtn">＋ 席の種類を追加</button>
+          <span class="muted">例: カウンター × 5、ボックス × 3。数量を減らしたり種類を消したりすると、消えた席のQRは使えなくなります（残る席のQRはそのまま使えます）。</span>
         </div>
+        <div id="shopSeatPreview" style="margin-top:10px"></div>
       </div>
       <div id="shopThemeSection" style="margin-top:14px">
         <h3 style="font-size:14px;margin:0 0 6px">画面のベース（見た目の出発点）</h3>
@@ -2207,6 +2206,87 @@ $("shopPosPreviewBtn").onclick = () => {
   if(!currentSite) return;
   openShopPreview("POSレジ プレビュー", shopUrl("pos"), "お店用画面です");
 };
+
+// 席は「種類 × 数量」で入れる。保存形は従来どおり seats:[{id,name}] で、
+// 既存席は名前（カウンター1等）から種類と数量を推定してグループ表示する。席IDは変えない。
+function parseSeatName(name){
+  const m = String(name || "").match(/^(.*?)(\d+)$/);
+  if(m && m[1]) return { type: m[1], num: parseInt(m[2], 10) };
+  return { type: String(name || ""), num: null };
+}
+function seatGroupsFromSeats(seats){
+  const groups = [];
+  for(const seat of (seats || [])){
+    const { type, num } = parseSeatName(seat.name);
+    let g = groups.find(x => x.type === type);
+    if(!g){ g = { type, count: 0, numbered: num !== null }; groups.push(g); }
+    g.count++;
+    if(num !== null) g.numbered = true;
+  }
+  return groups;
+}
+function seatTypeRowHtml(g){
+  return `<div class="row shop-seat-type-row" data-numbered="${g.numbered ? "1" : "0"}" style="margin-top:6px">
+    <input type="text" class="seat-type-name" value="${escapeHtml(g.type)}" placeholder="例: カウンター" style="width:180px">
+    <span>×</span>
+    <input type="number" class="seat-type-count" min="0" max="100" value="${g.count || ""}" placeholder="数量" style="width:90px">
+    <span class="muted">席</span>
+    <button type="button" class="small ghost seat-type-remove">この種類を消す</button>
+  </div>`;
+}
+function renderSeatTypeRows(groups){
+  const rows = groups && groups.length ? groups : [
+    { type: "カウンター", count: 0, numbered: true },
+    { type: "ボックス", count: 0, numbered: true },
+  ];
+  $("shopSeatTypeRows").innerHTML = rows.map(seatTypeRowHtml).join("");
+  document.querySelectorAll(".shop-seat-type-row").forEach(row => {
+    row.querySelector(".seat-type-remove").onclick = () => { row.remove(); renderSeatPreview(); };
+    row.querySelectorAll("input").forEach(inp => inp.addEventListener("input", renderSeatPreview));
+  });
+  renderSeatPreview();
+}
+function readSeatTypeRows(){
+  return [...document.querySelectorAll(".shop-seat-type-row")].map(row => ({
+    type: row.querySelector(".seat-type-name").value.trim(),
+    count: Math.max(0, Math.min(100, parseInt(row.querySelector(".seat-type-count").value, 10) || 0)),
+    numbered: row.dataset.numbered === "1",
+  })).filter(g => g.type && g.count > 0);
+}
+// 種類×数量から席を作る。同じ名前の既存席はIDを引き継ぎ、
+// 名前が変わっても同じ種類の同じ順番の席はIDを引き継ぐ（貼ってあるQRを生かす）。
+function seatsFromTypeRows(rows){
+  const usedIds = new Set();
+  const seats = [];
+  for(const g of rows){
+    const oldOfType = shopCurrentSeats.filter(x => parseSeatName(x.name).type === g.type);
+    for(let i = 1; i <= g.count; i++){
+      const name = (g.numbered || g.count > 1) ? g.type + i : g.type;
+      let seat = shopCurrentSeats.find(x => x.name === name && !usedIds.has(x.id));
+      if(!seat && oldOfType[i - 1] && !usedIds.has(oldOfType[i - 1].id)) seat = oldOfType[i - 1];
+      const id = seat ? seat.id : "seat-" + Math.random().toString(36).slice(2, 10);
+      usedIds.add(id);
+      seats.push({ id, name });
+    }
+  }
+  return seats;
+}
+function renderSeatPreview(){
+  const rows = readSeatTypeRows();
+  if(!rows.length){
+    $("shopSeatPreview").innerHTML = `<p class="muted">まだ席はありません。種類と数量を入れると、ここに席が出てきます。</p>`;
+    return;
+  }
+  $("shopSeatPreview").innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">` +
+    rows.map(g => {
+      const names = Array.from({ length: g.count }, (_, i) => (g.numbered || g.count > 1) ? g.type + (i + 1) : g.type);
+      return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px">
+        <strong>${escapeHtml(g.type)}</strong> <span class="muted">${g.count}席</span>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${names.map(n =>
+          `<span style="border:1px solid var(--line);border-radius:999px;padding:3px 10px">${escapeHtml(n)}</span>`).join("")}</div>
+      </div>`;
+    }).join("") + `</div>`;
+}
 function renderShopUrls(settings){
   const mode = shopPresetMode();
   const rows = [];
@@ -2215,9 +2295,13 @@ function renderShopUrls(settings){
     rows.push(["予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage")]);
     rows.push(["予約フォーム（お客さん用）", shopUrl("reserve")]);
   }
+  const seatQrGroups = [];
   if(mode === "all"){
     for(const seat of (settings.seats || [])){
-      rows.push([`モバイルオーダー ${seat.name}（席に貼るQR）`, shopUrl("order", `&seat=${encodeURIComponent(seat.id)}`), `モバイルオーダー プレビュー（${seat.name}）`]);
+      const { type } = parseSeatName(seat.name);
+      let g = seatQrGroups.find(x => x.type === type);
+      if(!g){ g = { type, seats: [] }; seatQrGroups.push(g); }
+      g.seats.push(seat);
     }
   }
   $("shopUrls").innerHTML = rows.map(([label, url, previewTitle]) => `
@@ -2227,7 +2311,21 @@ function renderShopUrls(settings){
       ${previewTitle ? `<button class="small" data-shop-preview="${escapeHtml(url)}" data-shop-preview-title="${escapeHtml(previewTitle)}">プレビュー</button>` : ""}
       <button class="small ghost" data-copy-url="${escapeHtml(url)}">URLをコピー</button>
       <a href="${escapeHtml(url)}" target="_blank" rel="noopener"><button class="small" type="button">開く</button></a>
-    </div>`).join("");
+    </div>`).join("") +
+    (seatQrGroups.length ? `<h3 style="font-size:14px;margin:16px 0 6px">モバイルオーダーQR（席に貼る。種類ごとに番号が振られます）</h3>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">` +
+      seatQrGroups.map(g => `<div style="border:1px solid var(--line);border-radius:10px;padding:10px">
+        <strong>${escapeHtml(g.type)}</strong> <span class="muted">${g.seats.length}席</span>
+        ${g.seats.map(seat => {
+          const url = shopUrl("order", `&seat=${encodeURIComponent(seat.id)}`);
+          return `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)">
+            <img src="/shop-api/qr?text=${encodeURIComponent(url)}" alt="QR ${escapeHtml(seat.name)}" width="72" height="72" style="flex:none">
+            <div class="grow"><strong>${escapeHtml(seat.name)}</strong><div class="muted" style="word-break:break-all;font-size:11px">${escapeHtml(url)}</div></div>
+            <button class="small" data-shop-preview="${escapeHtml(url)}" data-shop-preview-title="モバイルオーダー プレビュー（${escapeHtml(seat.name)}）">プレビュー</button>
+            <button class="small ghost" data-copy-url="${escapeHtml(url)}">URLをコピー</button>
+          </div>`;
+        }).join("")}
+      </div>`).join("") + `</div>` : "");
   document.querySelectorAll("[data-shop-preview]").forEach(b => b.onclick = () =>
     openShopPreview(b.dataset.shopPreviewTitle, b.dataset.shopPreview, ""));
   document.querySelectorAll("[data-copy-url]").forEach(b => b.onclick = async () => {
@@ -2243,7 +2341,7 @@ async function loadShopSettings(){
     shopLastSettings = settings;
     $("shopEnabled").checked = !!settings.enabled;
     shopCurrentSeats = settings.seats || [];
-    $("shopSeatList").value = shopCurrentSeats.map(x => x.name).join("\n");
+    renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     $("shopSeats").value = settings.seatsPerSlot;
     $("shopOrderTheme").value = settings.orderTheme || "simple";
     $("shopPosTheme").value = settings.posTheme || "simple";
@@ -2258,34 +2356,26 @@ async function loadShopSettings(){
     }
   }catch(e){ $("shopErr").textContent = e.message; }
 }
-$("shopSeatAddBtn").onclick = () => {
-  const prefix = $("shopSeatPrefix").value.trim();
-  const count = Math.max(1, Math.min(100, parseInt($("shopSeatCount").value, 10) || 0));
-  if(!prefix){ $("shopErr").textContent = "席の名前の頭（例: カウンター）を入れてください。"; return; }
-  const lines = $("shopSeatList").value.split("\n").map(x => x.trim()).filter(Boolean);
-  for(let i = 1; i <= count; i++){
-    const name = prefix + i;
-    if(!lines.includes(name)) lines.push(name);
-  }
-  $("shopSeatList").value = lines.join("\n");
-  $("shopErr").textContent = "";
+$("shopSeatTypeAddBtn").onclick = () => {
+  const host = $("shopSeatTypeRows");
+  host.insertAdjacentHTML("beforeend", seatTypeRowHtml({ type: "", count: 0, numbered: true }));
+  const row = host.lastElementChild;
+  row.querySelector(".seat-type-remove").onclick = () => { row.remove(); renderSeatPreview(); };
+  row.querySelectorAll("input").forEach(inp => inp.addEventListener("input", renderSeatPreview));
+  row.querySelector(".seat-type-name").focus();
 };
 $("shopSaveBtn").onclick = async () => {
   if(!currentSite) return;
   $("shopErr").textContent = "";
   const slots = $("shopSlots").value.split(",").map(s => s.trim()).filter(Boolean);
   try{
-    // 席IDはQRに埋まっているので、名前が同じ席・同じ行の席はIDを引き継ぐ（改名してもQRは生きる）
-    const seatNames = $("shopSeatList").value.split("\n").map(x => x.trim()).filter(Boolean);
-    const usedIds = new Set();
-    const seats = seatNames.map((name, i) => {
-      let seat = shopCurrentSeats.find(x => x.name === name && !usedIds.has(x.id));
-      if(!seat && shopCurrentSeats[i] && !usedIds.has(shopCurrentSeats[i].id)
-         && !seatNames.includes(shopCurrentSeats[i].name)) seat = shopCurrentSeats[i];
-      const id = seat ? seat.id : "seat-" + Math.random().toString(36).slice(2, 10);
-      usedIds.add(id);
-      return { id, name };
-    });
+    // 席は種類×数量から作る。既存席のIDは引き継ぐ（貼ってあるQRを生かす）。
+    // 数量を減らして消えた席のQRは使えなくなる。
+    const seatRows = readSeatTypeRows();
+    const typeNames = seatRows.map(g => g.type);
+    if(new Set(typeNames).size !== typeNames.length) throw new Error("席の種類名が重複しています。同じ種類は1行にまとめてください。");
+    const seats = seatsFromTypeRows(seatRows);
+    if(seats.length > 200) throw new Error("席は合計200席までです。数量を減らしてください。");
     const { settings } = await shopApi("settings", { method: "PUT", body: {
       enabled: $("shopEnabled").checked,
       seats,
@@ -2298,7 +2388,7 @@ $("shopSaveBtn").onclick = async () => {
     }});
     shopLastSettings = settings;
     shopCurrentSeats = settings.seats || [];
-    $("shopSeatList").value = shopCurrentSeats.map(x => x.name).join("\n");
+    renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderShopUrls(settings);
     $("shopErr").textContent = "";
     alert("お店機能の設定を保存しました。");

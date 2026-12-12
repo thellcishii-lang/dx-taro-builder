@@ -94,7 +94,7 @@ function defaultLayoutFor(kind, themeId) {
 
 const DEFAULT_SETTINGS = {
   enabled: false,
-  tables: 10, // 旧設定。seats が無い場合は 1卓,2卓… として扱う（移行互換）
+  tables: 0, // 旧設定互換。席は種類×数量で登録するまで空（デフォルトで席は出さない）
   seats: null, // [{id, name}] 例: カウンター1、ボックス1。席ごとのQRはこの id で発行する
   reservationSlots: ["11:30", "12:00", "12:30", "18:00", "18:30", "19:00", "19:30"],
   seatsPerSlot: 20,
@@ -126,14 +126,16 @@ function isValidTimeStr(s) {
   return typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 }
 
-// 席リスト。seats が未設定の旧設定は卓数から 1卓,2卓… を作る。
+// 席リスト。seats が配列ならそれが正（空配列=席なし）。
+// seats 未設定で旧設定の卓数（tables）が残っている場合だけ 1卓,2卓… として移行する。
+// 未設定なら空。デフォルトで席が並ぶことはない。
 function resolveSeats(settings) {
   const s = settings || {};
-  if (Array.isArray(s.seats) && s.seats.length) {
+  if (Array.isArray(s.seats)) {
     return s.seats.filter(x => x && typeof x.id === "string" && typeof x.name === "string" && x.name.trim())
       .map(x => ({ id: x.id, name: x.name.trim() }));
   }
-  const n = isInt(s.tables) && s.tables >= 1 ? Math.min(s.tables, 200) : DEFAULT_SETTINGS.tables;
+  const n = isInt(s.tables) && s.tables >= 1 ? Math.min(s.tables, 200) : 0;
   return Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: `${i + 1}卓` }));
 }
 function findSeat(settings, seatId) {
@@ -156,8 +158,8 @@ function resolveSeat(settings, seatId) {
 }
 // 席リストの検証。文字列配列（名前だけ）も受け付け、id は位置から振る。
 function validateSeats(input) {
-  if (!Array.isArray(input) || !input.length || input.length > 200) {
-    return { ok: false, errors: ["席リスト（seats）は1〜200件の配列で送ってください。"] };
+  if (!Array.isArray(input) || input.length > 200) {
+    return { ok: false, errors: ["席リスト（seats）は0〜200件の配列で送ってください。"] };
   }
   const seats = []; const ids = new Set(); const names = new Set(); const errors = [];
   input.forEach((raw, i) => {
