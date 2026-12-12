@@ -185,11 +185,45 @@ test("売上集計: paid のみ、支払い方法別", () => {
   assert.deepEqual(s.byPaymentMethod, { cash: 1600, card: 800 });
 });
 
-test("Connect状態: charges_enabled で初めてタッチ決済有効", () => {
+test("Connect状態: 旧形式（V1）でも壊れない", () => {
   assert.deepEqual(shop.connectStateFromAccount(null), { connectStatus: "not_started", tapToPayEnabled: false });
   assert.equal(shop.connectStateFromAccount({ charges_enabled: true }).tapToPayEnabled, true);
   assert.equal(shop.connectStateFromAccount({ charges_enabled: false, requirements: {} }).connectStatus, "pending");
   assert.equal(shop.connectStateFromAccount({ charges_enabled: false, requirements: { disabled_reason: "requirements.past_due" } }).connectStatus, "restricted");
+});
+
+test("Connect V2: アカウント作成パラメータ（日本・手数料と負債はStripe側・type指定なし）", () => {
+  const params = shop.buildConnectAccountParams({ displayName: "まるみ", contactEmail: "a@example.com" });
+  assert.equal(params.identity.country, "jp");
+  assert.equal(params.dashboard, "full");
+  assert.equal(params.defaults.responsibilities.fees_collector, "stripe");
+  assert.equal(params.defaults.responsibilities.losses_collector, "stripe");
+  assert.equal(params.configuration.merchant.capabilities.card_payments.requested, true);
+  assert.deepEqual(params.configuration.customer, {});
+  assert.equal("type" in params, false);
+  assert.equal(params.contact_email, "a@example.com");
+});
+
+test("Connect V2: オンボーディングリンクと状態判定", () => {
+  const link = shop.buildAccountLinkParams("acct_1", "https://dx-taro.web.app", "site1");
+  assert.equal(link.use_case.type, "account_onboarding");
+  assert.deepEqual(link.use_case.account_onboarding.configurations, ["merchant", "customer"]);
+  const active = { configuration: { merchant: { capabilities: { card_payments: { status: "active" } } } }, requirements: { summary: { minimum_deadline: { status: "eventually_due" } } } };
+  assert.deepEqual(shop.connectStateFromAccount(active), { connectStatus: "active", tapToPayEnabled: true });
+  const due = { configuration: { merchant: { capabilities: { card_payments: { status: "pending" } } } }, requirements: { summary: { minimum_deadline: { status: "currently_due" } } } };
+  assert.equal(shop.connectStateFromAccount(due).connectStatus, "restricted");
+  const pastDue = { configuration: { merchant: { capabilities: { card_payments: { status: "active" } } } }, requirements: { summary: { minimum_deadline: { status: "past_due" } } } };
+  assert.equal(shop.connectStateFromAccount(pastDue).connectStatus, "restricted");
+});
+
+test("席会計Checkout: direct charge用パラメータ（手数料なし・成功URLで戻る）", () => {
+  const params = shop.buildSeatCheckoutParams({ siteName: "まるみ", seatName: "カウンター1", total: 2400, base: "https://dx-taro.web.app", siteId: "s1", seatId: "counter1", orderIds: ["o1", "o2"] });
+  assert.equal(params.mode, "payment");
+  assert.equal(params.line_items[0].price_data.unit_amount, 2400);
+  assert.equal(params.line_items[0].price_data.currency, "jpy");
+  assert.equal("payment_intent_data" in params, false);
+  assert.match(params.success_url, /cardPaid=1&session_id=\{CHECKOUT_SESSION_ID\}/);
+  assert.equal(params.metadata.orderIds, "o1,o2");
 });
 
 test("日付ユーティリティ", () => {

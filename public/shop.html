@@ -572,6 +572,14 @@ async function renderReserve() {
 const ORDER_LABEL = { new: "新規", preparing: "調理中", served: "提供済み", paid: "会計済み", cancelled: "取消" };
 async function renderPos() {
   const { settings, siteName } = await ownerApi("settings");
+  // Stripe Checkout から戻ってきたら、session を確認して会計済みに反映する
+  if (params.get("cardPaid") === "1" && params.get("session_id")) {
+    try {
+      const r = await ownerApi("connect/checkout-confirm", { method: "POST", body: { sessionId: params.get("session_id") } });
+      if (r.receiptData) setTimeout(() => showReceipt(r.receiptData), 300);
+    } catch (e) { setTimeout(() => showErr(e), 300); }
+    history.replaceState(null, "", location.pathname + "?site=" + encodeURIComponent(siteId) + "&mode=pos");
+  }
   applyTheme(settings.posTheme, settings.customCss, settings.posLayout);
   $("headSub").textContent = siteName;
   const items = (await ownerApi("items")).items.filter(i => i.available);
@@ -604,8 +612,8 @@ async function renderPos() {
         <button data-pay="qr">QR決済で会計</button>
         <button class="ghost" id="posOrderBtn">注文として入れる（会計は後）</button>
         ${settings.tapToPayEnabled
-          ? `<button class="orange" id="tapPayBtn">タッチ決済</button>`
-          : `<button disabled title="Stripe Connect審査通過後に有効化されます">タッチ決済（審査後に有効化）</button>`}
+          ? `<span class="muted">カード決済は、上の注文一覧で席ごとに「カード決済（Stripe）」からできます。</span>`
+          : `<button disabled title="Stripe連携が有効になると使えます">カード決済（Stripe連携後に有効化）</button>`}
       </div>
       <p class="muted">商品の登録・値段の変更は、あなたのAIに話しかけてください（「ラーメン800円で登録して」）。</p>
     </div>`;
@@ -665,8 +673,6 @@ async function renderPos() {
       loadOrders();
     } catch (e) { showErr(e); }
   };
-  const tapBtn = $("tapPayBtn");
-  if (tapBtn) tapBtn.onclick = () => showErr(new Error("タッチ決済の実行は次の実装で有効化します。今はカードで会計として記録してください。"));
 
   async function loadOrders() {
     try {
@@ -720,7 +726,9 @@ async function renderPos() {
           <div class="row" style="margin-top:12px">
             <span class="muted">この席をまとめて会計:</span>
             <button class="small orange" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="cash">現金 ${yen(g.total)}</button>
-            <button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="card">カード</button>
+            ${settings.tapToPayEnabled
+              ? `<button class="small orange" data-card-seat="${esc(g.seatId || "")}">カード決済（Stripe） ${yen(g.total)}</button>`
+              : `<button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="card">カード</button>`}
             <button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="qr">QR決済</button>
           </div>
           <div class="row" style="margin-top:8px">
@@ -741,6 +749,12 @@ async function renderPos() {
       $("orderList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
         try { await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act, paymentMethod: "cash" } }); loadOrders(); }
         catch (e) { showErr(e); }
+      });
+      $("orderList").querySelectorAll("[data-card-seat]").forEach(b => b.onclick = async () => {
+        try {
+          const r = await ownerApi("connect/checkout-seat", { method: "POST", body: { seatId: b.dataset.cardSeat || null } });
+          if (r.url) location.href = r.url; // Stripe の決済画面へ。成功したらこの画面に戻って確定する
+        } catch (e) { showErr(e); }
       });
       $("orderList").querySelectorAll("[data-pay-seat]").forEach(b => b.onclick = async () => {
         try {

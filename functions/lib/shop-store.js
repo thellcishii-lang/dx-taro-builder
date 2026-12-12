@@ -185,29 +185,40 @@ async function updateOrder(db, siteId, orderId, body) {
 
 // 席単位の会計: その席の未会計注文（追加注文含む）をまとめて paid にする。
 // seatId が null の場合はテイクアウト等のまとまり。旧注文（seatIdなし・卓番のみ）も拾う。
+// その席の未会計注文（追加注文含む）。旧注文（seatIdなし・卓番のみ）も拾う。
+async function openSeatOrders(db, siteId, seatId) {
+  const snap = await db.collection(`sites/${siteId}/orders`).get();
+  const legacyTable = seatId && /^t(\d+)$/.test(seatId) ? parseInt(seatId.slice(1), 10) : null;
+  return snap.docs.filter(d => {
+    const o = d.data();
+    if (!["new", "preparing", "served"].includes(o.status)) return false;
+    if (seatId) return o.seatId === seatId || (!o.seatId && legacyTable !== null && o.table === legacyTable);
+    return !o.seatId && !o.table;
+  }).map(d => orderShape(d.id, d.data()));
+}
+
 async function paySeatOrders(db, siteId, body, siteName) {
   const b = body || {};
   const seatId = typeof b.seatId === "string" && b.seatId ? b.seatId : null;
   const paymentMethod = shop.PAYMENT_METHODS.includes(b.paymentMethod) ? b.paymentMethod : "cash";
   const receiptV = shop.validateReceiptRequest(b);
   if (!receiptV.ok) return { status: 422, body: { error: "validation", messages: receiptV.errors } };
-  const snap = await db.collection(`sites/${siteId}/orders`).get();
-  const legacyTable = seatId && /^t(\d+)$/.test(seatId) ? parseInt(seatId.slice(1), 10) : null;
-  const targets = snap.docs.filter(d => {
-    const o = d.data();
-    if (!["new", "preparing", "served"].includes(o.status)) return false;
-    if (seatId) return o.seatId === seatId || (!o.seatId && legacyTable !== null && o.table === legacyTable);
-    return !o.seatId && !o.table;
-  });
+  let orders = await openSeatOrders(db, siteId, seatId);
+  // カード決済の確定時は、決済対象だった注文だけを会計済みにする
+  // （決済中に追加された注文まで無料で会計済みにしないため）。
+  if (Array.isArray(b.orderIds) && b.orderIds.length) {
+    const ids = new Set(b.orderIds);
+    orders = orders.filter(o => ids.has(o.id));
+  }
+  const targets = orders;
   if (!targets.length) return { status: 409, body: { error: "no_open_orders", message: "その席に未会計の注文はありません。" } };
-  const orders = targets.map(d => orderShape(d.id, d.data()));
   const seatName = orders.find(o => o.seatName)?.seatName || null;
   // 会計記録を先に作り、注文に会計ID・レシート番号・領収書希望を刻む。
   // 現金でもカードでも流れは同じ: お客さん画面にレシート表示＋レジ側でも印刷できる。
   const checkout = await recordCheckout(db, siteId, { seatId, seatName, orders, paymentMethod, receipt: receiptV.value });
   const batch = db.batch();
   for (const d of targets) {
-    batch.update(d.ref, { status: "paid", paymentMethod, paidAt: now(), paidDate: shop.todayJst(), updatedAt: now(), checkoutId: checkout.id, receiptNo: checkout.receiptNo, receipt: receiptV.value });
+    batch.update(db.doc(`sites/${siteId}/orders/${d.id}`), { status: "paid", paymentMethod, paidAt: now(), paidDate: shop.todayJst(), updatedAt: now(), checkoutId: checkout.id, receiptNo: checkout.receiptNo, receipt: receiptV.value });
   }
   await batch.commit();
   const paidAt = new Date().toISOString();
@@ -323,6 +334,6 @@ module.exports = {
   settingsShape, itemShape, orderShape, reservationShape,
   getSite, getSettings, updateSettings,
   listItems, createItem, updateItem, deleteItem,
-  createOrder, listOrders, updateOrder, paySeatOrders, seatStatus, recordCheckout,
+  createOrder, listOrders, updateOrder, paySeatOrders, openSeatOrders, seatStatus, recordCheckout,
   createReservation, listReservations, updateReservation, summary,
 };

@@ -636,14 +636,78 @@ function buildReceipt({ siteName, seatName, orders, paymentMethod, paidAt, check
   };
 }
 
+// Stripe Connect V2 アカウント作成パラメータ。
+// お金はお店自身のアカウントへ直接入り、運営は預からない。
+// 手数料・負債の負担も Stripe 側（fees_collector / losses_collector: "stripe"）。
+// type: "express" 等の旧指定は使わない（V2 の configuration で表す）。
+function buildConnectAccountParams({ displayName, contactEmail } = {}) {
+  const params = {
+    display_name: displayName || "お店",
+    identity: { country: "jp" },
+    dashboard: "full",
+    defaults: { responsibilities: { fees_collector: "stripe", losses_collector: "stripe" } },
+    configuration: {
+      customer: {},
+      merchant: { capabilities: { card_payments: { requested: true } } },
+    },
+  };
+  if (contactEmail) params.contact_email = contactEmail;
+  return params;
+}
+
+// V2 オンボーディングリンクのパラメータ。終わったらコンソールのサイト設定へ戻る。
+function buildAccountLinkParams(accountId, base, siteId) {
+  return {
+    account: accountId,
+    use_case: {
+      type: "account_onboarding",
+      account_onboarding: {
+        configurations: ["merchant", "customer"],
+        refresh_url: `${base}/?connect=refresh&site=${siteId}`,
+        return_url: `${base}/?connect=return&site=${siteId}`,
+      },
+    },
+  };
+}
+
 // Stripe Connect アカウントの状態から、こちらの表示状態を決める。
-// タッチ決済は charges_enabled になって初めて有効化する（審査通過後）。
+// V2: merchant の card_payments が active で初めて決済可能。
+// requirements の期限が currently_due / past_due なら追加確認が必要。
+// 旧形式（V1: charges_enabled / requirements.disabled_reason）で保存された
+// アカウントでも壊れないよう、両方の形を読む。
 function connectStateFromAccount(account) {
   if (!account) return { connectStatus: "not_started", tapToPayEnabled: false };
-  if (account.charges_enabled) return { connectStatus: "active", tapToPayEnabled: true };
+  const cardStatus = account.configuration?.merchant?.capabilities?.card_payments?.status;
+  const deadlineStatus = account.requirements?.summary?.minimum_deadline?.status;
+  if (cardStatus === "active" || account.charges_enabled) {
+    if (deadlineStatus === "past_due") return { connectStatus: "restricted", tapToPayEnabled: false };
+    return { connectStatus: "active", tapToPayEnabled: true };
+  }
+  if (deadlineStatus === "currently_due" || deadlineStatus === "past_due") {
+    return { connectStatus: "restricted", tapToPayEnabled: false };
+  }
   const req = account.requirements || {};
   if (req.disabled_reason) return { connectStatus: "restricted", tapToPayEnabled: false };
   return { connectStatus: "pending", tapToPayEnabled: false };
+}
+
+// 席会計の Stripe Checkout（direct charge）パラメータ。
+// application_fee は付けない（運営は手数料を取らない方針）。
+function buildSeatCheckoutParams({ siteName, seatName, total, base, siteId, seatId, orderIds }) {
+  return {
+    mode: "payment",
+    line_items: [{
+      price_data: {
+        currency: "jpy",
+        unit_amount: total,
+        product_data: { name: `${siteName || "お店"}${seatName ? `（${seatName}）` : ""} お会計` },
+      },
+      quantity: 1,
+    }],
+    success_url: `${base}/shop.html?site=${siteId}&mode=pos&cardPaid=1&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${base}/shop.html?site=${siteId}&mode=pos&cardCancelled=1`,
+    metadata: { siteId, seatId: seatId || "", orderIds: (orderIds || []).join(",") },
+  };
 }
 
 module.exports = {
@@ -652,6 +716,7 @@ module.exports = {
   DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
   validateReservation, seatsRemaining, summarizeOrders, connectStateFromAccount,
+  buildConnectAccountParams, buildAccountLinkParams, buildSeatCheckoutParams,
   validateReservationWindows, resolveReservationWindows, reservationWindowLabel, reservationInWindow,
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,

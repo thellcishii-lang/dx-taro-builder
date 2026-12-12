@@ -2,8 +2,9 @@
 // 公開: /shop-api/public/{siteId}/menu|orders|reservations|reserve-info（公開中サイト＋お店機能ONのみ）
 // 所有者: /shop-api/sites/{siteId}/...（Firebase IDトークン認証）
 // AI窓口（dxk_）側は index.js の /api/v1/sites/{id}/shop/** を参照。
-// タッチ決済は Stripe Connect 審査通過（charges_enabled）後に有効化する前提で、
-// ここでは連携入口・状態表示まで。決済実行は審査後に足す。
+// Stripe Connect は V2 API（v2.core.accounts / accountLinks）を使う。
+// お金はお店自身のアカウントへ直接入り、運営は預からない・手数料も取らない。
+// 席会計のカード決済は direct charge の Checkout。サブスクは土台のみ。
 const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
@@ -19,12 +20,12 @@ function stripeClient() {
   return key ? require("stripe")(key) : null;
 }
 
-async function ownerUid(req) {
+async function ownerAuth(req) {
   const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
   if (!m) return null;
   try {
     const decoded = await admin.auth().verifyIdToken(m[1]);
-    return decoded.uid;
+    return { uid: decoded.uid, email: decoded.email || null };
   } catch (_) { return null; }
 }
 
@@ -89,8 +90,9 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
 
     // ---- 所有者エンドポイント ----
     if (r[0] === "sites" && r.length >= 3) {
-      const uid = await ownerUid(req);
-      if (!uid) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+      const auth = await ownerAuth(req);
+      if (!auth) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+      const uid = auth.uid;
       const siteId = r[1];
       const site = await store.getSite(db(), siteId);
       if (!site || site.ownerId !== uid) return send(404, { error: "site_not_found", message: "サイトが見つかりません。" });
@@ -165,7 +167,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         return send(200, await store.summary(db(), siteId, req.query.date));
       }
 
-      // ---- Stripe Connect 連携入口・状態 ----
+      // ---- Stripe Connect（V2）連携入口・状態 ----
       // お金はお店自身の Stripe アカウントへ直接入る（運営は預からない）。
       // 審査中などでアカウント作成が失敗しても、エラー状態を保存して画面に返すだけ。
       if (rest[0] === "connect" && rest.length === 2 && rest[1] === "start" && req.method === "POST") {
@@ -174,22 +176,17 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         try {
           let accountId = settings.connectAccountId;
           if (!accountId) {
-            const account = await stripe.accounts.create({
-              type: "standard",
-              country: "JP",
-              capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-              metadata: { siteId, ownerId: uid },
-            });
+            // V2 アカウント作成。type: "express" 等は使わず configuration で表す。
+            const account = await stripe.v2.core.accounts.create(
+              shop.buildConnectAccountParams({ displayName: site.name || "お店", contactEmail: auth.email })
+            );
             accountId = account.id;
             await store.updateSettings(db(), siteId, { connectAccountId: accountId, connectStatus: "pending", connectError: null });
           }
           const base = plans.publicBaseUrl();
-          const link = await stripe.accountLinks.create({
-            account: accountId,
-            refresh_url: `${base}/?connect=refresh&site=${siteId}`,
-            return_url: `${base}/?connect=return&site=${siteId}`,
-            type: "account_onboarding",
-          });
+          const link = await stripe.v2.core.accountLinks.create(
+            shop.buildAccountLinkParams(accountId, base, siteId)
+          );
           return send(200, { url: link.url, connectAccountId: accountId, connectStatus: "pending" });
         } catch (e) {
           console.error("connect start failed", e && e.message);
@@ -204,13 +201,129 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         const stripe = stripeClient();
         if (!stripe) return send(200, { connectStatus: settings.connectStatus, tapToPayEnabled: settings.tapToPayEnabled, connectError: settings.connectError });
         try {
-          const account = await stripe.accounts.retrieve(settings.connectAccountId);
+          // V2: merchant 構成と requirements を含めて状態を読む。
+          let account;
+          try {
+            account = await stripe.v2.core.accounts.retrieve(settings.connectAccountId, {
+              include: ["configuration.merchant", "requirements"],
+            });
+          } catch (_) {
+            // 旧形式で作られたアカウントでも壊れないよう V1 で読み直す。
+            account = await stripe.accounts.retrieve(settings.connectAccountId);
+          }
           const state = shop.connectStateFromAccount(account);
           const updated = await store.updateSettings(db(), siteId, { ...state, connectError: null });
-          return send(200, { connectStatus: updated.connectStatus, tapToPayEnabled: updated.tapToPayEnabled, chargesEnabled: !!account.charges_enabled, detailsSubmitted: !!account.details_submitted });
+          return send(200, {
+            connectStatus: updated.connectStatus,
+            tapToPayEnabled: updated.tapToPayEnabled,
+            cardPaymentsActive: state.connectStatus === "active",
+            onboardingComplete: state.connectStatus !== "restricted",
+          });
         } catch (e) {
           console.error("connect status failed", e && e.message);
           return send(200, { connectStatus: settings.connectStatus, tapToPayEnabled: settings.tapToPayEnabled, connectError: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+
+      // ---- 席会計のカード決済（Stripe Checkout / direct charge）----
+      // 連携が有効な場合のみ。application_fee は付けない（運営は手数料を取らない）。
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "checkout-seat" && req.method === "POST") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        if (!settings.connectAccountId || !settings.tapToPayEnabled) {
+          return send(409, { error: "connect_not_active", message: "Stripe連携が有効になっていません。サイト設定で連携を完了してください。" });
+        }
+        const seatId = typeof body.seatId === "string" && body.seatId ? body.seatId : null;
+        const orders = await store.openSeatOrders(db(), siteId, seatId);
+        if (!orders.length) return send(409, { error: "no_open_orders", message: "その席に未会計の注文はありません。" });
+        const total = orders.reduce((sum, o) => sum + (o.total || 0), 0);
+        if (!(total > 0)) return send(422, { error: "validation", messages: ["合計金額が0円のためカード決済できません。"] });
+        try {
+          const session = await stripe.checkout.sessions.create(
+            shop.buildSeatCheckoutParams({
+              siteName: site.name || "", seatName: orders.find(o => o.seatName)?.seatName || null,
+              total, base: plans.publicBaseUrl(), siteId, seatId, orderIds: orders.map(o => o.id),
+            }),
+            { stripeAccount: settings.connectAccountId } // direct charge: お店のアカウントで決済
+          );
+          return send(200, { url: session.url, sessionId: session.id, total });
+        } catch (e) {
+          console.error("connect checkout failed", e && e.message);
+          return send(502, { error: "checkout_failed", message: "カード決済画面を作れませんでした。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+      // Checkout 成功URLから戻った時の確定。session を確認してから会計済みに反映する。
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "checkout-confirm" && req.method === "POST") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        if (!settings.connectAccountId) return send(409, { error: "connect_not_active", message: "Stripe連携がありません。" });
+        const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+        if (!sessionId) return send(422, { error: "validation", messages: ["sessionId が必要です。"] });
+        try {
+          const session = await stripe.checkout.sessions.retrieve(sessionId, { stripeAccount: settings.connectAccountId });
+          if (session.payment_status !== "paid") {
+            return send(409, { error: "not_paid", message: "決済が完了していません。" });
+          }
+          const meta = session.metadata || {};
+          if (meta.siteId !== siteId) return send(403, { error: "session_mismatch", message: "このサイトの決済ではありません。" });
+          const result = await store.paySeatOrders(db(), siteId, {
+            seatId: meta.seatId || null,
+            orderIds: String(meta.orderIds || "").split(",").filter(Boolean),
+            paymentMethod: "card",
+            receipt: body.receipt, receiptName: body.receiptName, receiptNote: body.receiptNote,
+          }, site.name || "");
+          // 既に会計済み（戻り画面の再読み込み等）なら成功として扱う
+          if (result.status === 409 && result.body.error === "no_open_orders") {
+            return send(200, { ok: true, alreadyPaid: true });
+          }
+          return send(result.status, result.body);
+        } catch (e) {
+          console.error("connect checkout confirm failed", e && e.message);
+          return send(502, { error: "checkout_confirm_failed", message: "決済の確認に失敗しました。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+
+      // ---- サブスク（サブスク-taro）土台 ----
+      // 連携アカウント向け月額課金の Checkout と、オン/オフ状態APIの骨格。
+      // 価格IDは環境変数 SHOP_SUBSCRIPTION_PRICE_ID（未設定なら分かりやすいエラー）。
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "subscription-checkout" && req.method === "POST") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        const priceId = process.env.SHOP_SUBSCRIPTION_PRICE_ID || null;
+        if (!priceId) return send(503, { error: "subscription_price_not_configured", message: "サブスクの価格がまだ設定されていません（SHOP_SUBSCRIPTION_PRICE_ID）。" });
+        if (!settings.connectAccountId) return send(409, { error: "connect_not_active", message: "先にStripe連携を完了してください。" });
+        try {
+          const base = plans.publicBaseUrl();
+          const session = await stripe.checkout.sessions.create({
+            customer_account: settings.connectAccountId, // V2: 顧客と連携アカウントは同じID
+            mode: "subscription",
+            line_items: [{ price: priceId, quantity: 1 }],
+            success_url: `${base}/?subscription=return&site=${siteId}`,
+            cancel_url: `${base}/?subscription=cancel&site=${siteId}`,
+          });
+          return send(200, { url: session.url, sessionId: session.id });
+        } catch (e) {
+          console.error("subscription checkout failed", e && e.message);
+          return send(502, { error: "subscription_checkout_failed", message: "サブスク申込画面を作れませんでした。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "subscription-status" && req.method === "GET") {
+        // 決済完了でオン、不履行でオフ、の判定APIの骨格。
+        if (!settings.connectAccountId) return send(200, { active: false, status: "not_connected" });
+        const stripe = stripeClient();
+        if (!stripe) return send(200, { active: false, status: "stripe_not_configured" });
+        try {
+          const subs = await stripe.subscriptions.list({ customer_account: settings.connectAccountId, limit: 10 });
+          const sub = (subs.data || []).find(x => ["active", "trialing", "past_due"].includes(x.status));
+          return send(200, {
+            active: !!sub && sub.status !== "past_due",
+            status: sub ? sub.status : "none",
+            subscriptionId: sub ? sub.id : null,
+            currentPeriodEnd: sub && sub.current_period_end ? new Date(sub.current_period_end * 1000).toISOString() : null,
+          });
+        } catch (e) {
+          console.error("subscription status failed", e && e.message);
+          return send(200, { active: false, status: "error", detail: String(e && e.message || e).slice(0, 300) });
         }
       }
       return send(404, { error: "not_found" });

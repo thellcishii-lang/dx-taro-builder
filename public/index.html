@@ -914,7 +914,7 @@
 
       <div class="shop-section" id="shopConnectSection">
         <h3>カード決済・タッチ決済（Stripe連携）</h3>
-        <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。タッチ決済は連携が有効になってから使えます。</p>
+        <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。カード決済は連携が有効になってから、POSレジの席会計で使えます。</p>
         <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
         <details style="margin-top:16px">
           <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
@@ -2267,7 +2267,7 @@ $("domainSubmitBtn").onclick = async () => {
 };
 
 // お店機能: コンソールは設定とQR/URL発行だけ。運用画面（POSレジ・予約管理）は別画面。
-const CONNECT_LABELS = { not_started: "未連携", pending: "連携手続き中（本人確認・銀行口座の登録待ち）", active: "連携済み（タッチ決済が使えます）", restricted: "追加の確認が必要です", error: "連携を開始できませんでした（審査の状況をご確認ください）" };
+const CONNECT_LABELS = { not_started: "未連携", pending: "連携手続き中（本人確認・銀行口座の登録待ち）", active: "連携済み（カード決済が使えます）", restricted: "追加の確認が必要です", error: "連携を開始できませんでした（審査の状況をご確認ください）" };
 async function shopApi(rest, { method = "GET", body } = {}){
   const token = await user.getIdToken();
   const res = await fetch(`/shop-api/sites/${currentSite.id}/${rest}`, {
