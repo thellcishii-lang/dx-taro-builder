@@ -30,12 +30,15 @@ function settingsShape(d) {
   return merged;
 }
 function itemShape(id, d) {
-  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), coupon: shop.resolveCoupon(d.coupon), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function orderShape(id, d) {
   // 当たり・ガチャの抽選。回していないガチャの結果は、どの画面・APIにも出さない。
   const lottery = Array.isArray(d.lottery) ? d.lottery.map(shop.publicLotteryDraw) : [];
-  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
+  // 発行済みクーポン（お客さん画面で店に見せる形。POSにも発行が分かるよう同じ形で出す）
+  const coupons = Array.isArray(d.coupons) ? d.coupons.filter(c => c && typeof c.text === "string")
+    .map(c => ({ id: c.id || null, itemId: c.itemId || null, itemName: c.itemName || "", text: c.text, issuedDate: c.issuedDate || null, validFrom: c.validFrom || null, validUntil: c.validUntil || null })) : [];
+  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
 }
 function reservationShape(id, d) {
   return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
@@ -119,12 +122,14 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
   // お客さんが回した時（revealGacha）に当たっていればサービス品を足す。
   const itemsById = new Map(items.map(i => [i.id, i]));
   const draws = source === "mobile" ? shop.drawLotteries(built.lines, itemsById) : [];
+  // クーポン: モバイルオーダーで対象商品を頼むと付く（期間内のみ。POS入力は対象外）。
+  const coupons = source === "mobile" ? shop.issueCoupons(built.lines, itemsById) : [];
   const lines = [...built.lines];
   for (const draw of draws) {
     if (draw.style === "instant" && draw.result === "win") lines.push(shop.lotteryPrizeLine(draw, itemsById));
   }
   const ref = await db.collection(`sites/${siteId}/orders`).add({
-    table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: lines, total: built.total, lottery: draws,
+    table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: lines, total: built.total, lottery: draws, coupons,
     status: source === "pos" && body.paid === true ? "paid" : "new",
     source, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
     orderDate: shop.todayJst(), paidDate: source === "pos" && body.paid === true ? shop.todayJst() : null,
@@ -306,9 +311,9 @@ async function seatStatus(db, siteId, settings, seatId, siteName) {
   const paid = [...recentPaid].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   return { status: 200, body: {
     seatId: seat.id, seatName: seat.name,
-    openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, createdAt: o.createdAt })),
+    openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, createdAt: o.createdAt })),
     openTotal: open.reduce((sum, o) => sum + (o.total || 0), 0),
-    paidOrders: paid.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, createdAt: o.createdAt, paidAt: o.paidAt, paymentMethod: o.paymentMethod })),
+    paidOrders: paid.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, createdAt: o.createdAt, paidAt: o.paidAt, paymentMethod: o.paymentMethod })),
     paidTotal: paid.reduce((sum, o) => sum + (o.total || 0), 0),
     lastReceipt,
   } };

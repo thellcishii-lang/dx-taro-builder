@@ -320,6 +320,78 @@ function validateSeats(input) {
   return { ok: !errors.length, value: seats, errors };
 }
 
+// お楽しみ（当たり・ガチャ・クーポン）の有効期間。「今日だけ」「今週末まで」の日替わり用。
+// validFrom / validUntil は YYYY-MM-DD（どちらか片方だけでも可、両方なしは常時）。
+// 期間外はメニューにバッジが出ず、注文しても付かない（設定自体は残る）。
+function validatePeriod(input, label) {
+  const errors = [];
+  const read = (field) => {
+    const v = input ? input[field] : undefined;
+    if (v === undefined || v === null || v === "") return null;
+    if (!isValidDateStr(v)) { errors.push(`${label}の期間（${field}）は YYYY-MM-DD 形式で送ってください。`); return null; }
+    return v;
+  };
+  const validFrom = read("validFrom");
+  const validUntil = read("validUntil");
+  if (validFrom && validUntil && validFrom > validUntil) {
+    errors.push(`${label}の期間は開始日（validFrom）が終了日（validUntil）以前になるようにしてください。`);
+  }
+  return { value: { validFrom, validUntil }, errors };
+}
+function isPeriodActive(setting, today = todayJst()) {
+  if (!setting) return false;
+  if (setting.validFrom && today < setting.validFrom) return false;
+  if (setting.validUntil && today > setting.validUntil) return false;
+  return true;
+}
+
+// クーポン: 商品に付けると、モバイルオーダーでその商品を頼んだお客さんにクーポンが付く。
+// 内容はテキスト（例: 次回ドリンク無料、10%オフ）。お客さん画面（注文履歴）に大きく出て、
+// 店に見せられる形。判定・割引の自動適用はしない（内容はお店が画面を見て対応する）。
+const COUPON_MAX_PER_ORDER = 10;
+function validateCoupon(input) {
+  if (input === null) return { ok: true, value: null, errors: [] };
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["クーポン設定（coupon）は { text, validFrom?, validUntil? } の形か、解除なら null で送ってください。"] };
+  }
+  const errors = [];
+  let text = "";
+  if (typeof input.text !== "string" || !input.text.trim()) errors.push("クーポンの内容（coupon.text）を送ってください（例: 次回ドリンク無料）。");
+  else if (input.text.trim().length > 100) errors.push("クーポンの内容（coupon.text）は100字までです。");
+  else text = input.text.trim();
+  const period = validatePeriod(input, "クーポン");
+  errors.push(...period.errors);
+  return { ok: !errors.length, value: errors.length ? null : { text, ...period.value }, errors };
+}
+function resolveCoupon(input) {
+  if (!input || typeof input !== "object") return null;
+  const v = validateCoupon(input);
+  return v.ok ? v.value : null;
+}
+// 注文明細からクーポンを発行する。同じ商品は1注文で1枚（数量分は出さない）。期間外は付かない。
+function issueCoupons(lines, itemsById, today = todayJst()) {
+  const coupons = [];
+  const seen = new Set();
+  for (const line of lines || []) {
+    if (coupons.length >= COUPON_MAX_PER_ORDER) break;
+    if (seen.has(line.itemId)) continue;
+    seen.add(line.itemId);
+    const item = itemsById.get(line.itemId);
+    const coupon = item && resolveCoupon(item.coupon);
+    if (!coupon || !isPeriodActive(coupon, today)) continue;
+    coupons.push({
+      id: `c${coupons.length + 1}`,
+      itemId: item.id,
+      itemName: item.name,
+      text: coupon.text,
+      issuedDate: today,
+      validFrom: coupon.validFrom,
+      validUntil: coupon.validUntil,
+    });
+  }
+  return coupons;
+}
+
 // 当たり・ガチャ: 商品ごとに設定する。style は instant（注文確定時にその場で判定・表示）か
 // gacha（注文後にお客さん画面で回して結果が出る）。商品ごとに選べるので、両方併用もできる。
 // chance は当選確率（%）。サービス品は商品（prizeItemId）か内容テキスト（prizeText）。
@@ -348,7 +420,9 @@ function validateLottery(input) {
     else prizeText = input.prizeText.trim();
   }
   if (!prizeItemId && !prizeText) errors.push("当たりのサービス品（lottery.prizeItemId か lottery.prizeText）を送ってください。");
-  return { ok: !errors.length, value: errors.length ? null : { style, chance, prizeItemId, prizeText }, errors };
+  const period = validatePeriod(input, "当たり・ガチャ");
+  errors.push(...period.errors);
+  return { ok: !errors.length, value: errors.length ? null : { style, chance, prizeItemId, prizeText, ...period.value }, errors };
 }
 // 保存済み設定の読み取り用。不正・未設定は null（当たりなし）に寄せる。
 function resolveLottery(input) {
@@ -359,12 +433,12 @@ function resolveLottery(input) {
 }
 // 注文明細から抽選を作る。数量分引く（2個頼めば2回）。判定はサーバー側でここだけ。
 // rng はテスト用に差し替え可能（0以上1未満）。
-function drawLotteries(lines, itemsById, rng = Math.random) {
+function drawLotteries(lines, itemsById, rng = Math.random, today = todayJst()) {
   const draws = [];
   for (const line of lines || []) {
     const item = itemsById.get(line.itemId);
     const lottery = item && resolveLottery(item.lottery);
-    if (!lottery) continue;
+    if (!lottery || !isPeriodActive(lottery, today)) continue; // 期間外（今日だけ等）は引かない
     for (let i = 0; i < (line.qty || 1) && draws.length < LOTTERY_MAX_DRAWS; i++) {
       draws.push({
         id: `d${draws.length + 1}`,
@@ -438,7 +512,12 @@ function validateItem(body, { partial = false } = {}) {
     if (!v.ok) errors.push(...v.errors);
     else out.lottery = v.value;
   } else if (!partial) out.lottery = null;
-  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery のどれかを送ってください。");
+  if (b.coupon !== undefined) {
+    const v = validateCoupon(b.coupon);
+    if (!v.ok) errors.push(...v.errors);
+    else out.coupon = v.value;
+  } else if (!partial) out.coupon = null;
+  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery / coupon のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -903,6 +982,7 @@ module.exports = {
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
   validateReceiptRequest, receiptNumber, buildReceipt,
   LOTTERY_STYLES, LOTTERY_MAX_DRAWS, validateLottery, resolveLottery, drawLotteries, lotteryPrizeLine, publicLotteryDraw,
+  validatePeriod, isPeriodActive, COUPON_MAX_PER_ORDER, validateCoupon, resolveCoupon, issueCoupons,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
   CARD_THEMES, CARD_PRESETS, CARD_QR_SIZES, PAPER_SIZES, DEFAULT_CARD, resolveCardSettings, cardPrintLayout,
 };

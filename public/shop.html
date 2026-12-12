@@ -98,6 +98,13 @@
     background:linear-gradient(90deg,#ff5a00,#e91e63); color:#fff; margin:2px 0 6px; }
   .lottery-win{ background:linear-gradient(135deg,#fff3e0,#ffe3ec); color:#7c2d12; border:2px solid #ff5a00;
     border-radius:var(--radius); padding:14px 16px; margin:12px 0; font-weight:900; font-size:17px; text-align:center; }
+  .coupon-badge{ display:inline-block; font-size:11px; font-weight:900; padding:2px 9px; border-radius:99px;
+    background:linear-gradient(90deg,#0f766e,#16a34a); color:#fff; margin:2px 0 6px; }
+  .coupon-win{ background:linear-gradient(135deg,#ecfdf5,#dcfce7); color:#14532d; border:2px dashed #16a34a;
+    border-radius:var(--radius); padding:14px 16px; margin:12px 0; font-weight:900; font-size:17px; text-align:center; }
+  .coupon-card{ border:2px dashed #16a34a; background:#f0fdf4; color:#14532d; border-radius:12px;
+    padding:12px 14px; margin:8px 0; }
+  .coupon-card .coupon-text{ font-size:19px; font-weight:900; }
   .history-line.prize .nm, .pos-prize{ color:#c2410c; font-weight:900; }
   .gacha-overlay{ position:fixed; inset:0; background:rgba(5,10,20,.72); z-index:50;
     display:flex; align-items:center; justify-content:center; padding:20px; }
@@ -259,12 +266,48 @@ function lotteryPrizeLabel(lottery, items) {
   const prize = lottery.prizeItemId && items ? items.find(i => i.id === lottery.prizeItemId) : null;
   return (prize && prize.name) || lottery.prizeName || lottery.prizeText || "サービス品";
 }
+// 有効期間（今日だけ・期間指定）。期間外はバッジを出さない（その日の出方だけ見せる）。
+const todayJstStr = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+function periodActive(setting) {
+  if (!setting) return false;
+  const today = todayJstStr();
+  return (!setting.validFrom || today >= setting.validFrom) && (!setting.validUntil || today <= setting.validUntil);
+}
+function periodSuffix(setting) {
+  const today = todayJstStr();
+  if (setting.validFrom === today && setting.validUntil === today) return "（今日だけ）";
+  if (setting.validUntil && setting.validUntil >= today) {
+    const [, m, d] = setting.validUntil.split("-");
+    return `（${Number(m)}/${Number(d)}まで）`;
+  }
+  return "";
+}
 function lotteryBadge(item, items) {
-  if (!item.lottery) return "";
+  if (!item.lottery || !periodActive(item.lottery)) return "";
   const prize = lotteryPrizeLabel(item.lottery, items);
+  const suffix = periodSuffix(item.lottery);
   return item.lottery.style === "gacha"
-    ? `<div><span class="lottery-badge">🎰 ガチャ付き 当たれば${esc(prize)}サービス</span></div>`
-    : `<div><span class="lottery-badge">🎯 当たり付き 当たれば${esc(prize)}サービス</span></div>`;
+    ? `<div><span class="lottery-badge">🎰 ガチャ付き 当たれば${esc(prize)}サービス${suffix}</span></div>`
+    : `<div><span class="lottery-badge">🎯 当たり付き 当たれば${esc(prize)}サービス${suffix}</span></div>`;
+}
+function couponBadge(item) {
+  if (!item.coupon || !periodActive(item.coupon)) return "";
+  return `<div><span class="coupon-badge">🎟 クーポン付き ${esc(item.coupon.text)}${periodSuffix(item.coupon)}</span></div>`;
+}
+function funBadges(item, items) { return lotteryBadge(item, items) + couponBadge(item); }
+// 発行済みクーポンの表示。お客さん画面は店に見せられる大きなカード、POSは発行が分かる行。
+function couponsHtml(order, { customer = false } = {}) {
+  const coupons = order.coupons || [];
+  if (!coupons.length) return "";
+  if (customer) {
+    return coupons.map(c => `<div class="coupon-card">
+      <div class="muted" style="font-size:12px">🎟 クーポン（${esc(c.itemName)}を頼んで付きました${c.issuedDate ? `・${esc(c.issuedDate)}発行` : ""}）</div>
+      <div class="coupon-text">${esc(c.text)}</div>
+      <div class="muted" style="font-size:12px">お店でこの画面を見せてください</div>
+    </div>`).join("");
+  }
+  return coupons.map(c => `<div class="row" style="margin-top:6px"><span class="badge hot">🎟 クーポン発行</span>
+    <span class="pos-prize">${esc(c.itemName)}で「${esc(c.text)}」クーポンを発行しました</span></div>`).join("");
 }
 // 注文の抽選表示（履歴・POS共通）。pendingGacha は回せるボタンを出す（お客さん画面のみ）。
 function lotteryDrawsHtml(order, { pendingButton = false } = {}) {
@@ -381,7 +424,8 @@ const PREVIEW_SAMPLE_ITEMS = [
     lottery: { style: "instant", chance: 10, prizeItemId: null, prizeText: "味玉", prizeName: "" } },
   { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true, sampleKind: "gyoza", imageUrl: SAMPLE_FOOD_PHOTOS.gyoza,
     lottery: { style: "gacha", chance: 20, prizeItemId: null, prizeText: "ドリンク", prizeName: "" } },
-  { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true, sampleKind: "chahan", imageUrl: SAMPLE_FOOD_PHOTOS.chahan },
+  { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true, sampleKind: "chahan", imageUrl: SAMPLE_FOOD_PHOTOS.chahan,
+    coupon: { text: "次回ドリンク無料", validFrom: null, validUntil: null } },
   { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true, sampleKind: "drink", imageUrl: SAMPLE_FOOD_PHOTOS.drink },
 ];
 function sampleFoodKind(item) {
@@ -442,7 +486,7 @@ async function loadPreviewData() {
 }
 function previewMenuGrid(items, prefix) {
   return `<div class="menu-grid">${items.map(i => `
-    <div class="menu-item">${menuItemImage(i, true)}<div class="nm">${esc(i.name)}</div>${lotteryBadge(i, items)}<div class="pr">${yen(i.price)}</div>
+    <div class="menu-item">${menuItemImage(i, true)}<div class="nm">${esc(i.name)}</div>${funBadges(i, items)}<div class="pr">${yen(i.price)}</div>
     <div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" id="${prefix}-${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div></div>`).join("")}</div>`;
 }
 function bindPreviewCart(items, prefix, totalId) {
@@ -574,6 +618,7 @@ function historyOrderHtml(o) {
       <span class="muted">${fmtTime(o.createdAt)} の注文</span><span class="grow"></span><strong>${yen(o.total)}</strong></div>
     ${(o.items || []).map(i => `<div class="history-line ${i.lotteryPrize ? "prize" : ""}"><span class="nm">${i.lotteryPrize ? "🎯 " : ""}${esc(i.name)} ×${i.qty}</span><span class="amt">${i.price != null ? yen(i.price * i.qty) : ""}</span></div>`).join("")}
     ${lotteryDrawsHtml(o, { pendingButton: true })}
+    ${couponsHtml(o, { customer: true })}
   </div>`;
 }
 // 未会計分＋現在の合計、会計済み分（この端末で注文した分だけ渡される想定）
@@ -688,7 +733,7 @@ async function renderOrder() {
     $("historyBackBtn").onclick = () => showView(false);
     const grid = $("menuGrid");
     grid.innerHTML = data.items.length ? data.items.map(i => `
-      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div>${lotteryBadge(i, data.items)}<div class="pr">${yen(i.price)}</div>
+      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div>${funBadges(i, data.items)}<div class="pr">${yen(i.price)}</div>
       <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="qty-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
       : `<p class="muted">メニューは準備中です。</p>`;
     const priceOf = id => (data.items.find(i => i.id === id) || {}).price || 0;
@@ -743,10 +788,11 @@ async function renderOrder() {
         $("orderDone").textContent = "ご注文を受け付けました。現在の合計は上に出ています。詳しくは「注文履歴」で見られます。お会計はレジでお願いします。";
         // 当たり（その場判定）: 当たった分を大きく出す。サービス品は明細に0円で入っている。
         const wins = (placed.lottery || []).filter(d => d.revealed && d.result === "win");
-        if (wins.length) {
-          $("orderDone").innerHTML = wins.map(d =>
-            `<div class="lottery-win">🎯 当たり！ ${esc(d.itemName)}で${esc(lotteryPrizeLabel(d, data.items))}をサービスします</div>`).join("");
-        }
+        const banners = wins.map(d =>
+            `<div class="lottery-win">🎯 当たり！ ${esc(d.itemName)}で${esc(lotteryPrizeLabel(d, data.items))}をサービスします</div>`)
+          .concat((placed.coupons || []).map(c =>
+            `<div class="coupon-win">🎟 クーポンが付きました！ ${esc(c.text)}<br><span style="font-size:13px;font-weight:700">注文履歴に残っています。お店で見せてください</span></div>`));
+        if (banners.length) $("orderDone").innerHTML = banners.join("");
         loadSeatStatus();
         // ガチャ: 注文後に1回ずつ回してもらう。結果はサーバーで決まっていて回すまで伏せてある。
         for (const draw of (placed.lottery || []).filter(d => !d.revealed)) {
@@ -943,6 +989,7 @@ async function renderPos() {
               ? `<span class="pos-prize">🎯 ${esc(i.name)}×${i.qty}（0円）</span>`
               : `${esc(i.name)}×${i.qty}`).join("、")}${o.note ? "／" + esc(o.note) : ""}</div>
             ${lotteryDrawsHtml(o)}
+            ${couponsHtml(o)}
             <div class="row">
               ${o.status === "new" ? `<button class="small" data-act="preparing" data-id="${o.id}">調理中にする</button>` : ""}
               ${o.status !== "served" ? `<button class="small ghost" data-act="served" data-id="${o.id}">提供済み</button>` : ""}

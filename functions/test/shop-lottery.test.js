@@ -10,7 +10,7 @@ test("当たり設定の検証: 形式・確率・サービス品", () => {
   assert.equal(shop.validateLottery(null).value, null);
   const v = shop.validateLottery({ style: "gacha", chance: 20, prizeText: "ドリンク" });
   assert.equal(v.ok, true);
-  assert.deepEqual(v.value, { style: "gacha", chance: 20, prizeItemId: null, prizeText: "ドリンク" });
+  assert.deepEqual(v.value, { style: "gacha", chance: 20, prizeItemId: null, prizeText: "ドリンク", validFrom: null, validUntil: null });
   // style 省略は instant
   assert.equal(shop.validateLottery({ chance: 10, prizeItemId: "x" }).value.style, "instant");
   assert.equal(shop.validateLottery({ style: "slot", chance: 10, prizeText: "味玉" }).ok, false);
