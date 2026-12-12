@@ -150,6 +150,15 @@ test("画面・窓口に業種が入っている（申し込み必須表示／�
   assert.match(consoleHtml, /siteIndustry/);
   assert.match(consoleHtml, /契約時の業種で固定です/);
   assert.match(consoleHtml, /サイトごとに業種を選べます/);
+  // サイト作成時の業種は番号入力ではなく、スクロール一覧で選び下の欄に入る。
+  assert.match(consoleHtml, /id="createSiteModal"/);
+  assert.match(consoleHtml, /industry-option/);
+  assert.match(consoleHtml, /data-create-industry/);
+  assert.match(consoleHtml, /id="createSiteIndustryField"/);
+  assert.match(consoleHtml, /選んだ業種/);
+  assert.match(consoleHtml, /\.industry-options\{[^}]*overflow-y:auto/);
+  assert.doesNotMatch(consoleHtml, /番号で入力/);
+  assert.doesNotMatch(consoleHtml, /業種の番号が正しくありません/);
   // 7業種＋プリセット表示＋逃げ道。旧10業種の選択肢は残っていない。
   for (const id of ["restaurant", "beauty", "school", "retail", "hotel", "reservation", "siteonly"]) {
     assert.match(consoleHtml, new RegExp(`id: "${id}"`));
