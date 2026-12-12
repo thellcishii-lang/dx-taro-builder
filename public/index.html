@@ -555,6 +555,19 @@
   .shop-preview-ctl-note{ margin:8px 0 0; font-size:12px; }
   .shop-preview-frame{ flex:1; width:100%; border:none; background:#fff; display:block; }
   @media (max-width:760px){ .shop-preview-panel{ width:100vw; min-width:0; } }
+  /* 席QRカードのデザイン・印刷（右から半分幅のパネルで、見ながら変わる） */
+  .shop-card-body{ flex:1; overflow:auto; padding:14px 16px 20px; background:#f8fafc; }
+  .shop-card-body label{ font-size:12px; font-weight:800; color:var(--muted,#64748b); display:block; margin:12px 0 4px; }
+  .shop-card-body label:first-child{ margin-top:0; }
+  .shop-card-body select, .shop-card-body input[type="number"], .shop-card-body input[type="text"]{ width:auto; }
+  .shop-card-stage{ display:flex; justify-content:center; padding:18px 8px; background:repeating-conic-gradient(#eef2f7 0% 25%, #fff 0% 50%) 0 0/22px 22px; border:1px solid var(--line); border-radius:12px; margin-top:14px; }
+  .seat-qr-card{ box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; overflow:hidden; flex:none; }
+  .seat-qr-card .card-shop{ font-weight:700; line-height:1.3; }
+  .seat-qr-card .card-seat{ font-weight:900; line-height:1.2; }
+  .seat-qr-card .card-qr{ background:#fff; display:flex; align-items:center; justify-content:center; }
+  .seat-qr-card .card-qr img{ width:100%; height:100%; display:block; }
+  .seat-qr-card .card-msg{ font-weight:700; line-height:1.35; }
+  .shop-card-layout-note{ border:1px solid var(--line); border-radius:10px; background:#fff; padding:10px 12px; margin-top:10px; line-height:1.7; }
   .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
   .modal-box h2{ font-size:18px; }
   .warn{ background:#fff4ec; border:1px solid #ffd9bd; border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.7; }
@@ -831,6 +844,8 @@
         <div class="row" style="margin-top:8px">
           <button type="button" class="small ghost" id="shopSeatTypeAddBtn">＋ 席の種類を追加</button>
           <span class="grow"></span>
+          <button type="button" class="small" id="shopCardDesignBtn">カードのデザインをする</button>
+          <button type="button" class="small" id="shopCardPrintBtn">印刷画面を開く</button>
           <button type="button" class="small" id="shopOrderPreviewBtn">モバイルオーダーをプレビュー</button>
           <button class="orange shop-save-btn">設定を保存</button>
         </div>
@@ -1212,6 +1227,69 @@
       <p class="muted shop-preview-ctl-note">色と配置を押すと、プレビューがその場で即座に変わります（見比べ用で、まだ保存されません）。気に入ったら「この組み合わせで保存」を押してください。</p>
     </div>
     <div id="shopPreviewFrameHost" style="flex:1;display:flex"></div>
+  </div>
+</div>
+
+<!-- 席QRカードのデザイン・印刷（右から半分幅で出す。大きさ・色を変えると見ながら変わる） -->
+<div class="shop-preview-overlay hidden" id="shopCardOverlay" role="dialog" aria-modal="true" aria-labelledby="shopCardTitle">
+  <div class="shop-preview-panel">
+    <div class="shop-preview-head">
+      <h2 id="shopCardTitle">席QRカードのデザイン</h2>
+      <span class="muted" id="shopCardNote">席に貼るカードです</span>
+      <span style="flex:1"></span>
+      <button type="button" class="small" id="shopCardCloseBtn">閉じる ✕</button>
+    </div>
+    <div class="shop-card-body">
+      <p class="muted" style="margin:0">カードの大きさとデザインを決めてください。変えると下のプレビューがその場で変わります。AIに「カードは名刺サイズで、黒地にして」と話しかけても変えられます（AIが変えた分は、この画面を開き直すと反映されます）。</p>
+      <label for="shopCardPreset">カードの大きさ（プリセット）</label>
+      <div class="row">
+        <select id="shopCardPreset">
+          <option value="meishi">名刺サイズ（91×55mm）</option>
+          <option value="square">正方形（100×100mm）</option>
+          <option value="hagaki">はがき（100×148mm）</option>
+          <option value="pop">卓上POP（100×150mm）</option>
+          <option value="a6">A6（105×148mm）</option>
+          <option value="a5">A5・大きめ（148×210mm）</option>
+          <option value="custom">自由入力</option>
+        </select>
+        <input type="number" id="shopCardWidthMm" min="30" max="420" step="1" style="width:84px" aria-label="カードの幅（mm）">
+        <span>×</span>
+        <input type="number" id="shopCardHeightMm" min="30" max="420" step="1" style="width:84px" aria-label="カードの高さ（mm）">
+        <span class="muted">mm</span>
+      </div>
+      <label>色テーマ</label>
+      <div class="shop-preview-btns" id="shopCardThemeBtns" role="group" aria-label="カードの色テーマ"></div>
+      <label for="shopCardMessage">案内文（空にすると出ません）</label>
+      <input type="text" id="shopCardMessage" maxlength="60" style="width:min(420px,100%)">
+      <div class="row" style="margin-top:10px;gap:18px">
+        <label class="row" style="gap:6px;margin:0"><input type="checkbox" id="shopCardShowShop" style="width:auto"> 店名を出す</label>
+        <label class="row" style="gap:6px;margin:0"><input type="checkbox" id="shopCardShowSeat" style="width:auto"> 席名を出す</label>
+        <span class="row" style="gap:6px"><label for="shopCardQrSize" style="margin:0">QRの大きさ</label>
+          <select id="shopCardQrSize">
+            <option value="small">小さめ</option>
+            <option value="standard">標準</option>
+            <option value="large">大きめ</option>
+          </select></span>
+      </div>
+      <div class="shop-card-stage"><div id="shopCardPreviewHost"></div></div>
+      <p class="muted" id="shopCardPreviewNote" style="text-align:center"></p>
+      <div class="row" style="margin-top:6px">
+        <button type="button" class="small orange" id="shopCardSaveBtn">このデザインで保存</button>
+        <span class="muted" id="shopCardSaveNote" style="font-size:12px"></span>
+      </div>
+      <label for="shopCardPaper">印刷する用紙</label>
+      <div class="row">
+        <select id="shopCardPaper">
+          <option value="a4">A4（210×297mm）</option>
+          <option value="a5">A5（148×210mm）</option>
+          <option value="b5">B5（182×257mm）</option>
+          <option value="hagaki">はがき（100×148mm）</option>
+        </select>
+        <button type="button" class="small orange" id="shopCardPrintOpenBtn">印刷画面を開く</button>
+      </div>
+      <div class="shop-card-layout-note" id="shopCardLayoutNote"></div>
+      <p class="muted">印刷画面では、カードを実寸（mm）で並べ、切り取り線を付けます。全席分をまとめて印刷できます。プリンターの印刷設定では「実際のサイズ（100%）」を選んでください。</p>
+    </div>
   </div>
 </div>
 
@@ -2483,6 +2561,239 @@ function shopUrlRowHtml(label, url, previewTitle){
       <a href="${escapeHtml(url)}" target="_blank" rel="noopener"><button class="small" type="button">開く</button></a>
     </div>`;
 }
+// 席QRカードのデザインと印刷。大きさはmmで持ち、印刷は実寸で並べる。
+// AIが shop/settings でカード設定を変えたら、パネルを開き直した時に反映される。
+const SHOP_CARD_PRESETS = [
+  { id: "meishi", name: "名刺サイズ", widthMm: 91, heightMm: 55 },
+  { id: "square", name: "正方形", widthMm: 100, heightMm: 100 },
+  { id: "hagaki", name: "はがき", widthMm: 100, heightMm: 148 },
+  { id: "pop", name: "卓上POP", widthMm: 100, heightMm: 150 },
+  { id: "a6", name: "A6", widthMm: 105, heightMm: 148 },
+  { id: "a5", name: "A5（大きめ）", widthMm: 148, heightMm: 210 },
+];
+const SHOP_CARD_THEMES = [
+  { id: "simple", label: "シンプル白", bg: "#ffffff", fg: "#14213d", sub: "#5b6b82", border: "#14213d", accent: "#ff5a00" },
+  { id: "dark", label: "夜の店ダーク", bg: "#101418", fg: "#f5f7fa", sub: "#aeb9c6", border: "#f5f7fa", accent: "#ffb066" },
+  { id: "colorful", label: "元気カラフル", bg: "#fff3e0", fg: "#6d28a8", sub: "#9a5bb5", border: "#ff8a3d", accent: "#e91e63" },
+];
+const SHOP_CARD_QR_RATIOS = { small: 0.52, standard: 0.66, large: 0.8 };
+const SHOP_PAPER_SIZES = [
+  { id: "a4", name: "A4", widthMm: 210, heightMm: 297 },
+  { id: "a5", name: "A5", widthMm: 148, heightMm: 210 },
+  { id: "b5", name: "B5", widthMm: 182, heightMm: 257 },
+  { id: "hagaki", name: "はがき", widthMm: 100, heightMm: 148 },
+];
+const SHOP_CARD_DEFAULT = { cardWidthMm: 100, cardHeightMm: 148, cardTheme: "simple", cardMessage: "スマホで読み取って注文", cardShowShopName: true, cardShowSeatName: true, cardQrSize: "standard" };
+let shopCardDesign = { ...SHOP_CARD_DEFAULT };
+function resolveShopCardDesign(settings){
+  const s = settings || {};
+  const mm = (v, fb) => (typeof v === "number" && Number.isFinite(v) && v >= 30 && v <= 420 ? Math.round(v) : fb);
+  return {
+    cardWidthMm: mm(s.cardWidthMm, SHOP_CARD_DEFAULT.cardWidthMm),
+    cardHeightMm: mm(s.cardHeightMm, SHOP_CARD_DEFAULT.cardHeightMm),
+    cardTheme: SHOP_CARD_THEMES.some(t => t.id === s.cardTheme) ? s.cardTheme : "simple",
+    cardMessage: typeof s.cardMessage === "string" && s.cardMessage.length <= 60 ? s.cardMessage : SHOP_CARD_DEFAULT.cardMessage,
+    cardShowShopName: typeof s.cardShowShopName === "boolean" ? s.cardShowShopName : true,
+    cardShowSeatName: typeof s.cardShowSeatName === "boolean" ? s.cardShowSeatName : true,
+    cardQrSize: SHOP_CARD_QR_RATIOS[s.cardQrSize] ? s.cardQrSize : "standard",
+  };
+}
+function shopCardTheme(){ return SHOP_CARD_THEMES.find(t => t.id === shopCardDesign.cardTheme) || SHOP_CARD_THEMES[0]; }
+// 用紙に何枚入るか（サーバーの cardPrintLayout と同じ計算）。
+function shopCardPrintLayout(paperId, count){
+  const paper = SHOP_PAPER_SIZES.find(p => p.id === paperId) || SHOP_PAPER_SIZES[0];
+  const cw = shopCardDesign.cardWidthMm, ch = shopCardDesign.cardHeightMm;
+  const marginMm = 10, gapMm = 4;
+  const tryO = (orientation, pw, ph) => {
+    const cols = Math.max(0, Math.floor((pw - marginMm * 2 + gapMm) / (cw + gapMm)));
+    const rows = Math.max(0, Math.floor((ph - marginMm * 2 + gapMm) / (ch + gapMm)));
+    return { orientation, paperWidthMm: pw, paperHeightMm: ph, cols, rows, perPage: cols * rows };
+  };
+  const portrait = tryO("portrait", paper.widthMm, paper.heightMm);
+  const landscape = tryO("landscape", paper.heightMm, paper.widthMm);
+  const best = landscape.perPage > portrait.perPage ? landscape : portrait;
+  if(best.perPage >= 1){
+    const pages = count > 0 ? Math.ceil(count / best.perPage) : 0;
+    let message = `${paper.name}なら${best.orientation === "landscape" ? "横向きで" : ""}横${best.cols}枚×縦${best.rows}枚で、1枚の用紙に${best.perPage}枚入ります。`;
+    if(count > 0) message += `全${count}席分は${pages}ページです。`;
+    return { paper, ...best, pages, fits: true, scaledToFit: false, marginMm, gapMm, message };
+  }
+  const fitsPaperItself = (cw <= paper.widthMm && ch <= paper.heightMm) || (cw <= paper.heightMm && ch <= paper.widthMm);
+  const orientation = cw > paper.widthMm && cw <= paper.heightMm ? "landscape" : "portrait";
+  const message = fitsPaperItself
+    ? `${paper.name}では余白を取ると横幅が足りないので、1枚ずつの印刷になります。`
+    : `カード（${cw}×${ch}mm）が${paper.name}（${paper.widthMm}×${paper.heightMm}mm）より大きいので、縮小して1枚ずつの印刷になります。実寸で出したい場合は、大きい用紙を選ぶかカードを小さくしてください。`;
+  return {
+    paper, orientation,
+    paperWidthMm: orientation === "landscape" ? paper.heightMm : paper.widthMm,
+    paperHeightMm: orientation === "landscape" ? paper.widthMm : paper.heightMm,
+    cols: 1, rows: 1, perPage: 1, pages: count > 0 ? count : 0,
+    fits: false, scaledToFit: true, marginMm: 0, gapMm: 0, message,
+  };
+}
+// カード1枚のHTML。unit は "px"（プレビュー、scale倍）か "mm"（印刷、実寸）。
+function seatQrCardHtml(seatName, url, unit, scale){
+  const d = shopCardDesign, th = shopCardTheme();
+  const u = (mm) => unit === "mm" ? `${mm}mm` : `${Math.round(mm * scale)}px`;
+  const short = Math.min(d.cardWidthMm, d.cardHeightMm);
+  const qrMm = Math.max(18, Math.min(short * (SHOP_CARD_QR_RATIOS[d.cardQrSize] || 0.66), d.cardHeightMm * 0.62));
+  const padMm = Math.max(3, short * 0.05);
+  return `<div class="seat-qr-card" style="width:${u(d.cardWidthMm)};height:${u(d.cardHeightMm)};background:${th.bg};color:${th.fg};border:${unit === "mm" ? "0.4mm" : "2px"} solid ${th.border};border-radius:${u(Math.max(2, short * 0.04))};padding:${u(padMm)};gap:${u(Math.max(1.5, short * 0.03))}">
+    ${d.cardShowShopName && currentSite && currentSite.name ? `<div class="card-shop" style="font-size:${u(Math.max(3.2, short * 0.055))};color:${th.sub}">${escapeHtml(currentSite.name)}</div>` : ""}
+    ${d.cardShowSeatName ? `<div class="card-seat" style="font-size:${u(Math.max(5, short * 0.11))}">${escapeHtml(seatName)}</div>` : ""}
+    <div class="card-qr" style="width:${u(qrMm)};height:${u(qrMm)};padding:${u(Math.max(1, qrMm * 0.03))};border-radius:${u(Math.max(1.5, short * 0.025))}"><img src="${location.origin}/shop-api/qr?text=${encodeURIComponent(url)}" alt="QR ${escapeHtml(seatName)}"></div>
+    ${d.cardMessage ? `<div class="card-msg" style="font-size:${u(Math.max(3.4, short * 0.06))};color:${th.accent}">${escapeHtml(d.cardMessage)}</div>` : ""}
+  </div>`;
+}
+function shopCardSampleSeat(){
+  const seat = (shopLastSettings && shopLastSettings.seats && shopLastSettings.seats[0]) || null;
+  return seat
+    ? { name: seat.name, url: shopUrl("order", `&seat=${encodeURIComponent(seat.id)}`) }
+    : { name: "カウンター1", url: shopUrl("order", "&seat=n1") };
+}
+function renderShopCardPanel(){
+  const d = shopCardDesign;
+  const preset = SHOP_CARD_PRESETS.find(p => p.widthMm === d.cardWidthMm && p.heightMm === d.cardHeightMm);
+  $("shopCardPreset").value = preset ? preset.id : "custom";
+  $("shopCardWidthMm").value = d.cardWidthMm;
+  $("shopCardHeightMm").value = d.cardHeightMm;
+  $("shopCardMessage").value = d.cardMessage;
+  $("shopCardShowShop").checked = d.cardShowShopName;
+  $("shopCardShowSeat").checked = d.cardShowSeatName;
+  $("shopCardQrSize").value = d.cardQrSize;
+  $("shopCardThemeBtns").innerHTML = SHOP_CARD_THEMES.map(t =>
+    `<button type="button" data-card-theme="${t.id}" class="${t.id === d.cardTheme ? "active" : ""}" aria-pressed="${t.id === d.cardTheme}">${t.label}</button>`).join("");
+  document.querySelectorAll("[data-card-theme]").forEach(b => b.onclick = () => {
+    shopCardDesign.cardTheme = b.dataset.cardTheme;
+    $("shopCardSaveNote").textContent = "";
+    renderShopCardPanel();
+  });
+  // プレビューはパネル幅に合わせて縮小表示（実寸は下に明記）
+  const sample = shopCardSampleSeat();
+  const scale = Math.min(3.2, 420 / d.cardWidthMm, 520 / d.cardHeightMm);
+  $("shopCardPreviewHost").innerHTML = seatQrCardHtml(sample.name, sample.url, "px", scale);
+  $("shopCardPreviewNote").textContent = `実寸は ${d.cardWidthMm}×${d.cardHeightMm}mm です（プレビューは縮小表示）。${(shopLastSettings && shopLastSettings.seats && shopLastSettings.seats.length) ? "" : "席が未登録のためサンプル表示です。"}`;
+  const count = (shopLastSettings && shopLastSettings.seats && shopLastSettings.seats.length) || 0;
+  const layout = shopCardPrintLayout($("shopCardPaper").value, count);
+  $("shopCardLayoutNote").textContent = layout.message + (count ? "" : "席を登録して保存すると、全席分をまとめて印刷できます。");
+}
+function readShopCardPanel(){
+  const clampMm = (v, fb) => Math.max(30, Math.min(420, Math.round(Number(v)) || fb));
+  shopCardDesign = {
+    cardWidthMm: clampMm($("shopCardWidthMm").value, shopCardDesign.cardWidthMm),
+    cardHeightMm: clampMm($("shopCardHeightMm").value, shopCardDesign.cardHeightMm),
+    cardTheme: shopCardDesign.cardTheme,
+    cardMessage: $("shopCardMessage").value.slice(0, 60),
+    cardShowShopName: $("shopCardShowShop").checked,
+    cardShowSeatName: $("shopCardShowSeat").checked,
+    cardQrSize: $("shopCardQrSize").value,
+  };
+}
+async function openShopCardPanel(focusPrint){
+  if(!currentSite) return;
+  // AIが変えたカード設定も反映できるよう、開く時に設定を取り直す
+  try{
+    const { settings } = await shopApi("settings");
+    shopLastSettings = settings;
+    shopCardDesign = resolveShopCardDesign(settings);
+  }catch(_){ /* 取れなければ今のデザインで開く */ }
+  $("shopCardSaveNote").textContent = "";
+  renderShopCardPanel();
+  $("shopCardOverlay").classList.remove("hidden");
+  if(focusPrint) $("shopCardPaper").focus();
+}
+function closeShopCardPanel(){ $("shopCardOverlay").classList.add("hidden"); }
+$("shopCardDesignBtn").onclick = () => openShopCardPanel(false);
+$("shopCardPrintBtn").onclick = () => openShopCardPanel(true);
+$("shopCardCloseBtn").onclick = closeShopCardPanel;
+$("shopCardOverlay").addEventListener("click", (e) => { if(e.target === $("shopCardOverlay")) closeShopCardPanel(); });
+document.addEventListener("keydown", (e) => { if(e.key === "Escape" && !$("shopCardOverlay").classList.contains("hidden")) closeShopCardPanel(); });
+$("shopCardPreset").addEventListener("change", () => {
+  const p = SHOP_CARD_PRESETS.find(x => x.id === $("shopCardPreset").value);
+  if(p){ shopCardDesign.cardWidthMm = p.widthMm; shopCardDesign.cardHeightMm = p.heightMm; }
+  $("shopCardSaveNote").textContent = "";
+  renderShopCardPanel();
+});
+for(const id of ["shopCardWidthMm", "shopCardHeightMm", "shopCardMessage", "shopCardShowShop", "shopCardShowSeat", "shopCardQrSize"]){
+  $(id).addEventListener("input", () => { readShopCardPanel(); $("shopCardSaveNote").textContent = ""; renderShopCardPanel(); });
+}
+$("shopCardPaper").addEventListener("change", renderShopCardPanel);
+$("shopCardSaveBtn").onclick = async () => {
+  if(!currentSite) return;
+  readShopCardPanel();
+  const btn = $("shopCardSaveBtn");
+  btn.disabled = true;
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { ...shopCardDesign } });
+    shopLastSettings = settings;
+    shopCardDesign = resolveShopCardDesign(settings);
+    renderShopCardPanel();
+    $("shopCardSaveNote").textContent = "保存しました";
+  }catch(e){ $("shopCardSaveNote").textContent = e.message; }
+  finally{ btn.disabled = false; }
+};
+// 印刷画面: 用紙にカードを実寸（mm）で並べ、切り取り線を付けて全席分を出す。
+$("shopCardPrintOpenBtn").onclick = () => {
+  if(!currentSite) return;
+  readShopCardPanel();
+  const seats = (shopLastSettings && shopLastSettings.seats) || [];
+  if(!seats.length){
+    $("shopCardLayoutNote").textContent = "席がまだ登録されていません。席の種類と数量を入れて「設定を保存」してから、印刷画面を開いてください。";
+    return;
+  }
+  const layout = shopCardPrintLayout($("shopCardPaper").value, seats.length);
+  const d = shopCardDesign;
+  const pages = [];
+  for(let i = 0; i < seats.length; i += layout.perPage) pages.push(seats.slice(i, i + layout.perPage));
+  const pageHtml = pages.map(pageSeats => {
+    const cards = pageSeats.map((seat, idx) => {
+      const col = idx % layout.cols, row = Math.floor(idx / layout.cols);
+      let w = d.cardWidthMm, h = d.cardHeightMm, left, top;
+      if(layout.scaledToFit){
+        const scale = Math.min(1, (layout.paperWidthMm - 10) / w, (layout.paperHeightMm - 10) / h);
+        w = Math.floor(w * scale); h = Math.floor(h * scale);
+        left = (layout.paperWidthMm - w) / 2; top = (layout.paperHeightMm - h) / 2;
+      }else{
+        left = layout.marginMm + col * (w + layout.gapMm);
+        top = layout.marginMm + row * (h + layout.gapMm);
+      }
+      const url = shopUrl("order", `&seat=${encodeURIComponent(seat.id)}`);
+      const saved = { ...shopCardDesign };
+      if(layout.scaledToFit){ shopCardDesign = { ...saved, cardWidthMm: w, cardHeightMm: h }; }
+      const html = seatQrCardHtml(seat.name, url, "mm", 1);
+      shopCardDesign = saved;
+      return `<div class="print-card" style="left:${left}mm;top:${top}mm;width:${w}mm;height:${h}mm">${html}</div>`;
+    }).join("");
+    return `<div class="print-page">${cards}</div>`;
+  }).join("");
+  const win = window.open("", "_blank");
+  if(!win){
+    $("shopCardLayoutNote").textContent = "印刷画面を開けませんでした。ブラウザのポップアップ許可を確認してください。";
+    return;
+  }
+  win.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>席QRカード印刷</title>
+<style>
+  @page{ size:${layout.paperWidthMm}mm ${layout.paperHeightMm}mm; margin:0; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:sans-serif; background:#e8edf3; }
+  .print-bar{ position:sticky; top:0; background:#14213d; color:#fff; padding:12px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .print-bar button{ background:#ff5a00; color:#fff; border:none; border-radius:8px; padding:10px 22px; font-size:15px; font-weight:800; cursor:pointer; }
+  .print-page{ position:relative; width:${layout.paperWidthMm}mm; height:${layout.paperHeightMm}mm; background:#fff; margin:12px auto; overflow:hidden; page-break-after:always; }
+  .print-card{ position:absolute; outline:0.25mm dashed #94a3b8; outline-offset:1.2mm; }
+  .seat-qr-card{ box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; overflow:hidden; }
+  .seat-qr-card .card-shop{ font-weight:700; line-height:1.3; }
+  .seat-qr-card .card-seat{ font-weight:900; line-height:1.2; }
+  .seat-qr-card .card-qr{ background:#fff; display:flex; align-items:center; justify-content:center; }
+  .seat-qr-card .card-qr img{ width:100%; height:100%; display:block; }
+  .seat-qr-card .card-msg{ font-weight:700; line-height:1.35; }
+  @media print{ body{ background:#fff; } .print-bar{ display:none; } .print-page{ margin:0; } }
+</style></head><body>
+<div class="print-bar"><strong>席QRカード印刷</strong><span>${escapeHtml(layout.message)}切り取り線に沿って切って、席に貼ってください。印刷設定は「実際のサイズ（100%）」で。</span><button onclick="window.print()">印刷する</button></div>
+${pageHtml}
+</body></html>`);
+  win.document.close();
+};
+
 // 席QRカードを画像（PNG）にしてカードごとにコピーする。
 // Word・メール・LINE等にそのまま貼り付けて、印刷して席に貼るためのもの。
 // クリップボード画像コピーが使えない環境ではPNGダウンロードに切り替える。
@@ -2493,24 +2804,41 @@ async function seatCardPngBlob(seatName, url){
     qrImg.onload = resolve; qrImg.onerror = reject;
     qrImg.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qrSvg);
   });
-  const W = 800, H = 1020;
+  // カードの大きさ（mm）・色・案内文を反映する。8px/mm で描く。
+  const d = shopCardDesign, th = shopCardTheme();
+  const px = 8;
+  const W = Math.round(d.cardWidthMm * px), H = Math.round(d.cardHeightMm * px);
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = "#111827"; ctx.lineWidth = 6;
-  ctx.strokeRect(18, 18, W - 36, H - 36);
-  ctx.fillStyle = "#111827"; ctx.textAlign = "center";
-  if(currentSite && currentSite.name){
-    ctx.font = "700 40px sans-serif";
-    ctx.fillText(currentSite.name, W / 2, 110, W - 120);
+  const short = Math.min(W, H);
+  ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = th.border; ctx.lineWidth = Math.max(3, short * 0.008);
+  const inset = Math.max(8, short * 0.025);
+  ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const qrMm = Math.max(18, Math.min(Math.min(d.cardWidthMm, d.cardHeightMm) * (SHOP_CARD_QR_RATIOS[d.cardQrSize] || 0.66), d.cardHeightMm * 0.62));
+  const qrSize = qrMm * px;
+  const lines = [];
+  if(d.cardShowShopName && currentSite && currentSite.name) lines.push({ text: currentSite.name, font: `700 ${Math.max(20, short * 0.055)}px sans-serif`, color: th.sub, h: Math.max(26, short * 0.075) });
+  if(d.cardShowSeatName) lines.push({ text: seatName, font: `900 ${Math.max(30, short * 0.11)}px sans-serif`, color: th.fg, h: Math.max(38, short * 0.14) });
+  const msgH = d.cardMessage ? Math.max(28, short * 0.085) : 0;
+  const totalH = lines.reduce((s, l) => s + l.h, 0) + qrSize + msgH;
+  let y = Math.max(inset * 1.6, (H - totalH) / 2);
+  for(const line of lines){
+    ctx.font = line.font; ctx.fillStyle = line.color;
+    ctx.fillText(line.text, W / 2, y + line.h / 2, W - inset * 4);
+    y += line.h;
   }
-  ctx.font = "900 92px sans-serif";
-  ctx.fillText(seatName, W / 2, 230, W - 120);
-  const qrSize = 560;
-  ctx.drawImage(qrImg, (W - qrSize) / 2, 280, qrSize, qrSize);
-  ctx.font = "700 44px sans-serif";
-  ctx.fillText("スマホで読み取って注文", W / 2, 930, W - 120);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect((W - qrSize) / 2, y, qrSize, qrSize);
+  ctx.drawImage(qrImg, (W - qrSize) / 2, y, qrSize, qrSize);
+  y += qrSize;
+  if(d.cardMessage){
+    ctx.font = `700 ${Math.max(20, short * 0.06)}px sans-serif`;
+    ctx.fillStyle = th.accent;
+    ctx.fillText(d.cardMessage, W / 2, y + msgH / 2, W - inset * 4);
+  }
   return await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
 }
 async function copySeatCard(seatName, url, btn){
@@ -2561,7 +2889,7 @@ function renderShopUrls(settings){
   }
   $("shopSeatUrls").innerHTML = seatQrGroups.length
     ? `<h4 style="font-size:14px;margin:16px 0 6px">モバイルオーダーQR（席に貼る。種類ごとに番号が振られます）</h4>
-    <p class="muted">「カードをコピー」を押すと、席名とQRのカード画像をコピーできます。Wordやメールに貼り付けて印刷し、席に貼ってください。</p>
+    <p class="muted">「カードをコピー」を押すと、席名とQRのカード画像をコピーできます。Wordやメールに貼り付けて印刷し、席に貼ってください。カードの大きさとデザインは上の「カードのデザインをする」で決められ、「印刷画面を開く」と用紙に実寸で並べて全席分を印刷できます。</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">` +
       seatQrGroups.map(g => `<div style="border:1px solid var(--line);border-radius:10px;padding:10px">
         <strong>${escapeHtml(g.type)}</strong> <span class="muted">${g.seats.length}席</span>
@@ -2599,6 +2927,7 @@ async function loadShopSettings(){
     $("shopPosTheme").value = settings.posTheme || "simple";
     $("shopOrderLayout").value = settings.orderLayout || "grid";
     $("shopPosLayout").value = settings.posLayout || "list";
+    shopCardDesign = resolveShopCardDesign(settings);
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
     renderShopUrls(settings);
     if(settings.connectAccountId){
@@ -2639,6 +2968,7 @@ async function saveShopSettings(){
       posTheme: $("shopPosTheme").value,
       orderLayout: $("shopOrderLayout").value,
       posLayout: $("shopPosLayout").value,
+      ...shopCardDesign,
     }});
     shopLastSettings = settings;
     shopCurrentSeats = settings.seats || [];

@@ -50,6 +50,99 @@ const POS_LAYOUTS = [
   { id: "grid", name: "席グリッド型", note: "席の注文を格子に並べて全体を見渡す" },
   { id: "big", name: "大きなボタン型", note: "会計ボタンと文字が大きく押し間違いを減らす" },
 ];
+// 席QRカード（席に貼るカード）のデザイン。大きさはmmで持ち、印刷の実寸に合わせる。
+// AIに「カードは名刺サイズで、黒地に」と言えば、設定を変えて印刷まで案内できる。
+const CARD_THEMES = [
+  { id: "simple", name: "シンプル白", note: "白地に紺。印刷向きで迷ったらこれ" },
+  { id: "dark", name: "夜の店ダーク", note: "黒地で落ち着いた雰囲気。居酒屋・バー向け" },
+  { id: "colorful", name: "元気カラフル", note: "明るい色。カフェ・ファミリー向け" },
+];
+const CARD_PRESETS = [
+  { id: "meishi", name: "名刺サイズ", widthMm: 91, heightMm: 55 },
+  { id: "square", name: "正方形", widthMm: 100, heightMm: 100 },
+  { id: "hagaki", name: "はがき", widthMm: 100, heightMm: 148 },
+  { id: "pop", name: "卓上POP", widthMm: 100, heightMm: 150 },
+  { id: "a6", name: "A6", widthMm: 105, heightMm: 148 },
+  { id: "a5", name: "A5（大きめ）", widthMm: 148, heightMm: 210 },
+];
+const CARD_QR_SIZES = [
+  { id: "small", name: "小さめ", ratio: 0.52 },
+  { id: "standard", name: "標準", ratio: 0.66 },
+  { id: "large", name: "大きめ", ratio: 0.8 },
+];
+// 印刷用紙。widthMm×heightMm は縦向きの寸法。
+const PAPER_SIZES = [
+  { id: "a4", name: "A4", widthMm: 210, heightMm: 297 },
+  { id: "a5", name: "A5", widthMm: 148, heightMm: 210 },
+  { id: "b5", name: "B5", widthMm: 182, heightMm: 257 },
+  { id: "hagaki", name: "はがき", widthMm: 100, heightMm: 148 },
+];
+const CARD_MM_MIN = 30;
+const CARD_MM_MAX = 420;
+const CARD_MESSAGE_MAX = 60;
+const DEFAULT_CARD = {
+  cardWidthMm: 100,
+  cardHeightMm: 148,
+  cardTheme: "simple",
+  cardMessage: "スマホで読み取って注文",
+  cardShowShopName: true,
+  cardShowSeatName: true,
+  cardQrSize: "standard",
+};
+function resolveCardSettings(settings) {
+  const s = settings || {};
+  const mm = (v, fallback) => (typeof v === "number" && Number.isFinite(v) && v >= CARD_MM_MIN && v <= CARD_MM_MAX ? Math.round(v) : fallback);
+  return {
+    cardWidthMm: mm(s.cardWidthMm, DEFAULT_CARD.cardWidthMm),
+    cardHeightMm: mm(s.cardHeightMm, DEFAULT_CARD.cardHeightMm),
+    cardTheme: CARD_THEMES.some(t => t.id === s.cardTheme) ? s.cardTheme : DEFAULT_CARD.cardTheme,
+    cardMessage: typeof s.cardMessage === "string" && s.cardMessage.length <= CARD_MESSAGE_MAX ? s.cardMessage : DEFAULT_CARD.cardMessage,
+    cardShowShopName: typeof s.cardShowShopName === "boolean" ? s.cardShowShopName : DEFAULT_CARD.cardShowShopName,
+    cardShowSeatName: typeof s.cardShowSeatName === "boolean" ? s.cardShowSeatName : DEFAULT_CARD.cardShowSeatName,
+    cardQrSize: CARD_QR_SIZES.some(t => t.id === s.cardQrSize) ? s.cardQrSize : DEFAULT_CARD.cardQrSize,
+  };
+}
+// カードが用紙に何枚入るかの計算。用紙は縦・横どちら向きでも試し、多く入る方を選ぶ。
+// 余白 marginMm（四辺）とカード間のすき間 gapMm（切り取り線の分）を引いて数える。
+// 1枚も入らない大きさは、縮小して1枚ずつ印刷する形として理由を返す。
+function cardPrintLayout(cardWidthMm, cardHeightMm, paperId, { marginMm = 10, gapMm = 4, count = 0 } = {}) {
+  const paper = PAPER_SIZES.find(p => p.id === paperId) || PAPER_SIZES[0];
+  const cw = Number(cardWidthMm), ch = Number(cardHeightMm);
+  if (!(cw > 0) || !(ch > 0)) {
+    return { ok: false, paper, perPage: 0, cols: 0, rows: 0, pages: 0, orientation: "portrait", fits: false, scaledToFit: false, message: "カードの大きさを入れてください。" };
+  }
+  const tryOrientation = (orientation, pw, ph) => {
+    const usableW = pw - marginMm * 2;
+    const usableH = ph - marginMm * 2;
+    const cols = Math.floor((usableW + gapMm) / (cw + gapMm));
+    const rows = Math.floor((usableH + gapMm) / (ch + gapMm));
+    return { orientation, paperWidthMm: pw, paperHeightMm: ph, cols: Math.max(0, cols), rows: Math.max(0, rows), perPage: Math.max(0, cols) * Math.max(0, rows) };
+  };
+  const portrait = tryOrientation("portrait", paper.widthMm, paper.heightMm);
+  const landscape = tryOrientation("landscape", paper.heightMm, paper.widthMm);
+  const best = landscape.perPage > portrait.perPage ? landscape : portrait;
+  if (best.perPage >= 1) {
+    const pages = count > 0 ? Math.ceil(count / best.perPage) : 0;
+    const orientLabel = best.orientation === "landscape" ? "横向きで" : "";
+    let message = `${paper.name}なら${orientLabel}横${best.cols}枚×縦${best.rows}枚で、1枚の用紙に${best.perPage}枚入ります。`;
+    if (count > 0) message += `全${count}席分は${pages}ページです。`;
+    return { ok: true, paper, ...best, pages, fits: true, scaledToFit: false, marginMm, gapMm, message };
+  }
+  // 余白を引くと入らない。カード自体が用紙より大きいか、横幅が足りないかで理由を分ける。
+  const fitsPaperItself = (cw <= paper.widthMm && ch <= paper.heightMm) || (cw <= paper.heightMm && ch <= paper.widthMm);
+  const orientation = cw > paper.widthMm && cw <= paper.heightMm ? "landscape" : "portrait";
+  const paperWidthMm = orientation === "landscape" ? paper.heightMm : paper.widthMm;
+  const paperHeightMm = orientation === "landscape" ? paper.widthMm : paper.heightMm;
+  const message = fitsPaperItself
+    ? `${paper.name}では余白を取ると横幅が足りないので、1枚ずつの印刷になります。`
+    : `カード（${cw}×${ch}mm）が${paper.name}（${paper.widthMm}×${paper.heightMm}mm）より大きいので、縮小して1枚ずつの印刷になります。実寸で出したい場合は、大きい用紙を選ぶかカードを小さくしてください。`;
+  return {
+    ok: true, paper, orientation, paperWidthMm, paperHeightMm,
+    cols: 1, rows: 1, perPage: 1, pages: count > 0 ? count : 0,
+    fits: false, scaledToFit: true, marginMm: 0, gapMm: 0, message,
+  };
+}
+
 const CUSTOM_CSS_MAX = 20000;
 // 自由変形は広く許すが、操作に必須の要素が消える・押せなくなる記述だけ止める。
 function validateCustomCss(css) {
@@ -112,6 +205,14 @@ const DEFAULT_SETTINGS = {
   orderLayout: "grid", // モバイルオーダー・予約フォームの配置スタイル
   posLayout: "list", // POSレジ・予約管理の配置スタイル
   customCss: "", // AIが自由変形するための追加CSS（全お店画面に適用）
+  // 席QRカードのデザイン（大きさはmm。印刷の実寸に合わせる）
+  cardWidthMm: DEFAULT_CARD.cardWidthMm,
+  cardHeightMm: DEFAULT_CARD.cardHeightMm,
+  cardTheme: DEFAULT_CARD.cardTheme,
+  cardMessage: DEFAULT_CARD.cardMessage,
+  cardShowShopName: DEFAULT_CARD.cardShowShopName,
+  cardShowSeatName: DEFAULT_CARD.cardShowSeatName,
+  cardQrSize: DEFAULT_CARD.cardQrSize,
 };
 
 function isInt(v) { return Number.isInteger(v); }
@@ -313,7 +414,31 @@ function validateSettings(body) {
     if (!v.ok) errors.push(...v.errors);
     else out.customCss = v.value;
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss のどれかを送ってください。");
+  // 席QRカードのデザイン（大きさmm・色・案内文・店名/席名の有無・QRの大きさ）
+  for (const f of ["cardWidthMm", "cardHeightMm"]) {
+    if (b[f] === undefined) continue;
+    if (typeof b[f] !== "number" || !Number.isFinite(b[f]) || b[f] < CARD_MM_MIN || b[f] > CARD_MM_MAX) {
+      errors.push(`${f}（カードの${f === "cardWidthMm" ? "幅" : "高さ"}）は${CARD_MM_MIN}〜${CARD_MM_MAX}の数値（mm）で送ってください。`);
+    } else out[f] = Math.round(b[f]);
+  }
+  if (b.cardTheme !== undefined) {
+    if (!CARD_THEMES.some(t => t.id === b.cardTheme)) errors.push(`cardTheme は ${CARD_THEMES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out.cardTheme = b.cardTheme;
+  }
+  if (b.cardMessage !== undefined) {
+    if (typeof b.cardMessage !== "string" || b.cardMessage.length > CARD_MESSAGE_MAX) errors.push(`cardMessage（カードの案内文）は${CARD_MESSAGE_MAX}字までの文字列で送ってください（空文字で案内文なし）。`);
+    else out.cardMessage = b.cardMessage;
+  }
+  for (const f of ["cardShowShopName", "cardShowSeatName"]) {
+    if (b[f] === undefined) continue;
+    if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
+    else out[f] = b[f];
+  }
+  if (b.cardQrSize !== undefined) {
+    if (!CARD_QR_SIZES.some(t => t.id === b.cardQrSize)) errors.push(`cardQrSize は ${CARD_QR_SIZES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out.cardQrSize = b.cardQrSize;
+  }
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -526,4 +651,5 @@ module.exports = {
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
   validateReceiptRequest, receiptNumber, buildReceipt,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
+  CARD_THEMES, CARD_PRESETS, CARD_QR_SIZES, PAPER_SIZES, DEFAULT_CARD, resolveCardSettings, cardPrintLayout,
 };

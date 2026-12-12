@@ -25,6 +25,8 @@ function settingsShape(d) {
   merged.orderLayout = shop.resolveLayout(shop.ORDER_LAYOUTS, merged.orderLayout, shop.defaultLayoutFor("order", merged.orderTheme));
   merged.posLayout = shop.resolveLayout(shop.POS_LAYOUTS, merged.posLayout, shop.defaultLayoutFor("pos", merged.posTheme));
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
+  // 席QRカードのデザイン（未設定・不正値は既定に寄せる）
+  Object.assign(merged, shop.resolveCardSettings(merged));
   return merged;
 }
 function itemShape(id, d) {
