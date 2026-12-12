@@ -74,6 +74,20 @@ service cloud.firestore {
       match /memo/{docId} {
         allow read, write: if isOwner(siteId);
       }
+      // お店機能（設定・メニュー・注文・予約）。公開注文・予約の受付と所有者操作は
+      // すべて Functions（/shop-api/** と AI窓口）経由。クライアント直接アクセスは不可。
+      match /shopSettings/{docId} {
+        allow read, write: if false;
+      }
+      match /shopItems/{docId} {
+        allow read, write: if false;
+      }
+      match /orders/{docId} {
+        allow read, write: if false;
+      }
+      match /reservations/{docId} {
+        allow read, write: if false;
+      }
     }
     // マイ書庫に保管中のサイト。sites とは別コレクションなので、
     // 5サイト・全200ページの上限には数えない。公開URLも持たない。

@@ -681,6 +681,23 @@
       <div class="err" id="domainErr"></div>
     </div>
 
+    <div class="card" id="shopCard">
+      <h2>お店機能（予約・POSレジ・モバイルオーダー）</h2>
+      <p class="muted">飲食店向けのお店機能です。全プランに入っています。ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
+      <label class="row" style="gap:8px"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
+      <div class="row" style="align-items:flex-end">
+        <div><label>卓数</label><input type="number" id="shopTables" min="1" max="200" style="width:100px"></div>
+        <div><label>時間帯あたりの席数</label><input type="number" id="shopSeats" min="1" max="1000" style="width:120px"></div>
+        <div class="grow"><label>予約の時間帯（カンマ区切り）</label><input type="text" id="shopSlots" placeholder="11:30, 12:00, 18:00, 19:00"></div>
+        <button class="orange" id="shopSaveBtn">設定を保存</button>
+      </div>
+      <div id="shopUrls" style="margin-top:16px"></div>
+      <h3 style="font-size:14px;margin:20px 0 6px">カード決済・タッチ決済（Stripe連携）</h3>
+      <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。タッチ決済は連携が有効になってから使えます。</p>
+      <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
+      <div class="err" id="shopErr"></div>
+    </div>
+
     <div class="card">
       <div class="row">
         <h2 class="grow" style="margin:0">ページ <span class="muted" style="font-weight:400">（⠿ をつまんでドラッグすると順番を入れ替えられます）</span></h2>
@@ -1930,6 +1947,87 @@ $("domainSubmitBtn").onclick = async () => {
   }
 };
 
+// お店機能: コンソールは設定とQR/URL発行だけ。運用画面（POSレジ・予約管理）は別画面。
+const CONNECT_LABELS = { not_started: "未連携", pending: "連携手続き中（本人確認・銀行口座の登録待ち）", active: "連携済み（タッチ決済が使えます）", restricted: "追加の確認が必要です", error: "連携を開始できませんでした（審査の状況をご確認ください）" };
+async function shopApi(rest, { method = "GET", body } = {}){
+  const token = await user.getIdToken();
+  const res = await fetch(`/shop-api/sites/${currentSite.id}/${rest}`, {
+    method, headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "お店機能の操作に失敗しました。");
+  return data;
+}
+function shopUrl(mode, extra = ""){ return `${location.origin}/shop.html?site=${currentSite.id}&mode=${mode}${extra}`; }
+function renderShopUrls(settings){
+  const rows = [
+    ["POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos")],
+    ["予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage")],
+    ["予約フォーム（お客さん用）", shopUrl("reserve")],
+  ];
+  for(let t = 1; t <= Math.min(settings.tables || 0, 50); t++){
+    rows.push([`モバイルオーダー ${t}番テーブル（席に貼るQR）`, shopUrl("order", `&table=${t}`)]);
+  }
+  $("shopUrls").innerHTML = rows.map(([label, url]) => `
+    <div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">
+      <img src="/shop-api/qr?text=${encodeURIComponent(url)}" alt="QR" width="84" height="84" style="flex:none">
+      <div class="grow"><strong>${escapeHtml(label)}</strong><div class="muted" style="word-break:break-all">${escapeHtml(url)}</div></div>
+      <button class="small ghost" data-copy-url="${escapeHtml(url)}">URLをコピー</button>
+      <a href="${escapeHtml(url)}" target="_blank" rel="noopener"><button class="small" type="button">開く</button></a>
+    </div>`).join("");
+  document.querySelectorAll("[data-copy-url]").forEach(b => b.onclick = async () => {
+    try{ await navigator.clipboard.writeText(b.dataset.copyUrl); b.textContent = "コピーしました"; }
+    catch(_){ prompt("URLをコピーしてください", b.dataset.copyUrl); }
+  });
+}
+async function loadShopSettings(){
+  $("shopErr").textContent = "";
+  if(!currentSite) return;
+  try{
+    const { settings } = await shopApi("settings");
+    $("shopEnabled").checked = !!settings.enabled;
+    $("shopTables").value = settings.tables;
+    $("shopSeats").value = settings.seatsPerSlot;
+    $("shopSlots").value = (settings.reservationSlots || []).join(", ");
+    $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
+    renderShopUrls(settings);
+    if(settings.connectAccountId){
+      const st = await shopApi("connect/status").catch(() => null);
+      if(st) $("connectStatus").textContent = CONNECT_LABELS[st.connectStatus] || st.connectStatus;
+    }
+  }catch(e){ $("shopErr").textContent = e.message; }
+}
+$("shopSaveBtn").onclick = async () => {
+  if(!currentSite) return;
+  $("shopErr").textContent = "";
+  const slots = $("shopSlots").value.split(",").map(s => s.trim()).filter(Boolean);
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: {
+      enabled: $("shopEnabled").checked,
+      tables: parseInt($("shopTables").value, 10),
+      seatsPerSlot: parseInt($("shopSeats").value, 10),
+      reservationSlots: slots,
+    }});
+    renderShopUrls(settings);
+    $("shopErr").textContent = "";
+    alert("お店機能の設定を保存しました。");
+  }catch(e){ $("shopErr").textContent = e.message; }
+};
+$("connectStartBtn").onclick = async () => {
+  if(!currentSite) return;
+  $("shopErr").textContent = "";
+  const btn = $("connectStartBtn"); btn.disabled = true;
+  try{
+    const data = await shopApi("connect/start", { method: "POST", body: {} });
+    if(data.url) location.href = data.url;
+  }catch(e){
+    $("shopErr").textContent = e.message;
+    $("connectStatus").textContent = CONNECT_LABELS.error;
+    btn.disabled = false;
+  }
+};
+
 $("addSiteBtn").onclick = async () => {
   const name = prompt("サイトの名前（お店の名前など）");
   if(!name) return;
@@ -1958,6 +2056,7 @@ async function openSite(siteId){
   $("siteStatus").textContent = s.status === "published" ? "公開中" : "下書き";
   updatePublicUrl();
   void loadDomainRequest();
+  void loadShopSettings();
   show("siteView");
 }
 $("backBtn").onclick = async () => { stopPagesListener(); await loadSites(); show("sitesView"); };

@@ -37,6 +37,13 @@
         }
       },
       {
+        "source": "/shop-api/**",
+        "function": {
+          "functionId": "shop",
+          "region": "asia-northeast1"
+        }
+      },
+      {
         "source": "/operator-api/**",
         "function": {
           "functionId": "operatorApi",

@@ -6,6 +6,8 @@ const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const mail = require("./lib/mail");
+const shopLib = require("./lib/shop");
+const shopStore = require("./lib/shop-store");
 const { limitsForUser } = require("./lib/plans");
 const { validateDomainRequest, domainRequestShape } = require("./lib/domain-requests");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
@@ -518,6 +520,47 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         return send(200, { ok: true });
       }
 
+      // お店機能（予約・POSレジ・モバイルオーダー）。サイトごと、全プラン共通。
+      // メニュー登録はAIの仕事（「ラーメン800円」→ POST items）。予約・注文・売上は読み取り。
+      // GET/POST /api/v1/sites/:id/shop/items, PATCH/DELETE .../shop/items/:itemId
+      // GET .../shop/reservations?date=YYYY-MM-DD, GET .../shop/orders?date=&status=, GET .../shop/summary?date=
+      if (r[2] === "shop" && r.length >= 4) {
+        const siteId = r[1];
+        if (r[3] === "items" && r.length === 4) {
+          if (req.method === "GET") return send(200, { items: await shopStore.listItems(db, siteId) });
+          if (req.method === "POST") {
+            const blocked = await billingBlockedStatus(uid);
+            if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、メニューを登録できません。" });
+            const v = shopLib.validateItem(body);
+            if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+            return send(201, await shopStore.createItem(db, siteId, v.value));
+          }
+        }
+        if (r[3] === "items" && r.length === 5 && (req.method === "PATCH" || req.method === "DELETE")) {
+          const blocked = await billingBlockedStatus(uid);
+          if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、メニューを変更できません。" });
+          if (req.method === "DELETE") {
+            const ok = await shopStore.deleteItem(db, siteId, r[4]);
+            return ok ? send(200, { ok: true }) : send(404, { error: "item_not_found", message: "商品が見つかりません。" });
+          }
+          const v = shopLib.validateItem(body, { partial: true });
+          if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+          const item = await shopStore.updateItem(db, siteId, r[4], v.value);
+          return item ? send(200, item) : send(404, { error: "item_not_found", message: "商品が見つかりません。" });
+        }
+        if (r[3] === "reservations" && r.length === 4 && req.method === "GET") {
+          const date = typeof req.query.date === "string" ? req.query.date : shopLib.todayJst();
+          return send(200, { date, reservations: await shopStore.listReservations(db, siteId, { date }) });
+        }
+        if (r[3] === "orders" && r.length === 4 && req.method === "GET") {
+          return send(200, { orders: await shopStore.listOrders(db, siteId, { date: req.query.date, status: req.query.status }) });
+        }
+        if (r[3] === "summary" && r.length === 4 && req.method === "GET") {
+          return send(200, await shopStore.summary(db, siteId, req.query.date));
+        }
+        return send(404, { error: "not_found" });
+      }
+
       // GET /api/v1/sites/:id/preview-state
       // ユーザーがコンソールのプレビューで指定した場所・試しの色・テーマカラーを読む。
       // これは「ここ」「この感じで」を伝えるための共有状態で、サイトの内容ではない。
@@ -634,6 +677,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
   }
 });
 
-// 申し込み・課金（/billing/**）と運営用窓口（/operator-api/**）
+// 申し込み・課金（/billing/**）と運営用窓口（/operator-api/**）とお店機能（/shop-api/**）
+exports.shop = require("./shop").shop;
 exports.billing = require("./billing").billing;
 exports.operatorApi = require("./operator").operatorApi;

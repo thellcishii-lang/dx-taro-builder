@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>お店機能 — DX-taro</title>
+<link rel="icon" type="image/png" href="/favicon-32.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>
+// 運用画面はPOSレジと予約管理で別々にホーム画面へ貼れるよう、modeごとに名前とアイコンを分ける
+(function(){
+  var mode = new URLSearchParams(location.search).get("mode") || "order";
+  var conf = {
+    "pos": ["POSレジ", "/shop-pos-icon.png"],
+    "reserve-manage": ["予約管理", "/shop-reserve-icon.png"],
+    "order": ["モバイルオーダー", "/apple-touch-icon.png"],
+    "reserve": ["ご予約", "/shop-reserve-icon.png"]
+  }[mode] || ["お店機能", "/apple-touch-icon.png"];
+  document.title = conf[0] + " — DX-taro";
+  var icon = document.querySelector('link[rel="apple-touch-icon"]'); if(icon) icon.href = conf[1];
+  var meta = document.createElement("meta"); meta.name = "apple-mobile-web-app-title"; meta.content = conf[0];
+  document.head.appendChild(meta);
+})();
+</script>
+<style>
+  :root{ --navy:#0b1e3a; --orange:#ff5a00; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
+  header{ background:var(--navy); color:#fff; padding:14px 18px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:10; }
+  header h1{ font-size:18px; margin:0; } header .sub{ font-size:13px; color:#c8d3e6; }
+  main{ max-width:900px; margin:0 auto; padding:18px 14px 80px; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:14px; }
+  .card h2{ margin:0 0 12px; font-size:16px; }
+  button{ font:inherit; cursor:pointer; border:none; border-radius:8px; padding:9px 15px; background:var(--navy); color:#fff; font-weight:700; }
+  button.orange{ background:var(--orange); }
+  button.ghost{ background:#fff; color:var(--navy); border:1px solid var(--line); }
+  button.small{ padding:5px 10px; font-size:13px; }
+  button:disabled{ opacity:.45; cursor:not-allowed; }
+  .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grow{ flex:1; min-width:0; }
+  .muted{ color:var(--muted); font-size:13px; }
+  .err{ color:#c0392b; font-size:14px; margin-top:10px; white-space:pre-wrap; }
+  label{ display:block; font-size:13px; font-weight:700; margin:14px 0 6px; }
+  input, select, textarea{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .hidden{ display:none !important; }
+  .menu-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .menu-item{ border:1px solid var(--line); border-radius:10px; padding:12px; background:#fff; }
+  .menu-item .nm{ font-weight:800; } .menu-item .pr{ color:var(--orange); font-weight:800; margin:4px 0 8px; }
+  .qty{ display:flex; align-items:center; gap:8px; } .qty button{ width:34px; height:34px; padding:0; border-radius:99px; }
+  .qty .n{ font-weight:800; min-width:22px; text-align:center; }
+  .order{ border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#fff; }
+  .order.new{ border-color:var(--orange); background:#fff7f0; }
+  .badge{ font-size:11px; font-weight:800; padding:2px 8px; border-radius:99px; background:#e8edf5; color:var(--navy); }
+  .badge.hot{ background:var(--orange); color:#fff; }
+  .total{ font-size:20px; font-weight:900; }
+  .slots{ display:flex; gap:8px; flex-wrap:wrap; }
+  .slot{ border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; background:#fff; }
+  .slot.full{ opacity:.5; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "firebase/app": "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js",
+  "firebase/auth": "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js"
+} }
+</script>
+</head>
+<body>
+<header><h1 id="headTitle">お店機能</h1><span class="sub" id="headSub"></span><span class="grow"></span><span class="sub" id="headUser"></span></header>
+<main>
+  <section id="loginView" class="card hidden" style="max-width:420px;margin:8vh auto 0">
+    <h2>ログイン</h2>
+    <p class="muted">お店の管理画面と同じメールアドレスとパスワードでログインしてください。</p>
+    <label>メールアドレス</label><input type="email" id="email" autocomplete="email">
+    <label>パスワード</label><input type="password" id="password" autocomplete="current-password">
+    <div class="row" style="margin-top:16px"><button class="orange" id="loginBtn">ログイン</button></div>
+    <div class="err" id="loginErr"></div>
+  </section>
+  <div id="app"></div>
+  <div class="err" id="appErr"></div>
+</main>
+<script type="module">
+import { initializeApp } from "firebase/app";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword } from "firebase/auth";
+import { firebaseConfig } from "./firebase-config.js";
+
+const params = new URLSearchParams(location.search);
+const siteId = params.get("site") || "";
+const mode = params.get("mode") || "order";
+const tableParam = parseInt(params.get("table") || "0", 10);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
+const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", reserve: "ご予約" };
+$("headTitle").textContent = TITLES[mode] || "お店機能";
+
+const auth = getAuth(initializeApp(firebaseConfig));
+let user = null;
+
+async function api(path, { method = "GET", body, owner = false } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (owner) {
+    if (!user) throw new Error("ログインが必要です。");
+    headers.Authorization = "Bearer " + await user.getIdToken();
+  }
+  const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || ("エラーが発生しました（" + res.status + "）"));
+  return data;
+}
+const ownerApi = (rest, opts) => api(`/shop-api/sites/${siteId}/${rest}`, { ...opts, owner: true });
+const publicApi = (rest, opts) => api(`/shop-api/public/${siteId}/${rest}`, opts);
+function showErr(e) { $("appErr").textContent = e.message || String(e); }
+function clearErr() { $("appErr").textContent = ""; }
+
+if (!siteId) { showErr(new Error("URLにサイトの指定がありません。管理画面のお店機能から開いてください。")); }
+else if (mode === "order") renderOrder();
+else if (mode === "reserve") renderReserve();
+else {
+  onAuthStateChanged(auth, u => {
+    user = u;
+    $("headUser").textContent = u ? u.email : "";
+    $("loginView").classList.toggle("hidden", !!u);
+    if (u) { clearErr(); mode === "pos" ? renderPos() : renderReserveManage(); }
+  });
+  $("loginBtn").onclick = async () => {
+    $("loginErr").textContent = "";
+    try { await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value); }
+    catch (e) { $("loginErr").textContent = "ログインできませんでした: " + e.message; }
+  };
+}
+
+/* ---------- お客さん: モバイルオーダー ---------- */
+async function renderOrder() {
+  try {
+    const data = await publicApi("menu");
+    $("headSub").textContent = data.siteName + (tableParam ? ` ・ ${tableParam}番テーブル` : "");
+    const cart = new Map();
+    $("app").innerHTML = `
+      <div class="card"><h2>メニュー</h2><div class="menu-grid" id="menuGrid"></div></div>
+      <div class="card">
+        <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="cartTotal">¥0</span></div>
+        <label>備考（任意）</label><input id="orderNote" maxlength="200" placeholder="例: 辛さ控えめで">
+        <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する</button></div>
+        <p class="muted" id="orderDone"></p>
+      </div>`;
+    const grid = $("menuGrid");
+    grid.innerHTML = data.items.length ? data.items.map(i => `
+      <div class="menu-item"><div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+      <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="qty-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
+      : `<p class="muted">メニューは準備中です。</p>`;
+    const priceOf = id => (data.items.find(i => i.id === id) || {}).price || 0;
+    const refresh = () => {
+      let total = 0;
+      for (const [id, qty] of cart) { total += priceOf(id) * qty; const el = $("qty-" + id); if (el) el.textContent = qty; }
+      $("cartTotal").textContent = yen(total);
+    };
+    grid.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refresh(); });
+    grid.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refresh(); });
+    $("submitOrder").onclick = async () => {
+      clearErr();
+      if (!tableParam) return showErr(new Error("テーブルのQRコードから開いてください。"));
+      if (!cart.size) return showErr(new Error("商品を選んでください。"));
+      $("submitOrder").disabled = true;
+      try {
+        await publicApi("orders", { method: "POST", body: { table: tableParam, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+        cart.clear(); data.items.forEach(i => { const el = $("qty-" + i.id); if (el) el.textContent = "0"; }); refresh();
+        $("orderDone").textContent = "ご注文を受け付けました。お会計はレジでお願いします。";
+      } catch (e) { showErr(e); }
+      $("submitOrder").disabled = false;
+    };
+  } catch (e) { showErr(e); }
+}
+
+/* ---------- お客さん: 予約フォーム ---------- */
+async function renderReserve() {
+  try {
+    const info = await publicApi("reserve-info");
+    $("headSub").textContent = info.siteName;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+    $("app").innerHTML = `
+      <div class="card"><h2>ご予約</h2>
+        <label>日付</label><input type="date" id="rDate" min="${today}" value="${today}">
+        <label>時間</label><select id="rTime">${info.reservationSlots.map(t => `<option>${t}</option>`).join("")}</select>
+        <label>人数</label><input type="number" id="rParty" min="1" max="50" value="2">
+        <label>お名前</label><input id="rName" maxlength="50">
+        <label>電話番号</label><input id="rPhone" type="tel" autocomplete="tel">
+        <label>備考（任意）</label><input id="rNote" maxlength="300">
+        <div class="row" style="margin-top:16px"><button class="orange grow" id="submitReserve">予約する</button></div>
+        <p class="muted" id="reserveDone"></p>
+      </div>`;
+    $("submitReserve").onclick = async () => {
+      clearErr(); $("submitReserve").disabled = true;
+      try {
+        const r = await publicApi("reservations", { method: "POST", body: {
+          date: $("rDate").value, time: $("rTime").value, partySize: parseInt($("rParty").value, 10),
+          name: $("rName").value, phone: $("rPhone").value, note: $("rNote").value } });
+        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}・${r.partySize}名様）。`;
+      } catch (e) { showErr(e); }
+      $("submitReserve").disabled = false;
+    };
+  } catch (e) { showErr(e); }
+}
+
+/* ---------- お店: POSレジ ---------- */
+const ORDER_LABEL = { new: "新規", preparing: "調理中", served: "提供済み", paid: "会計済み", cancelled: "取消" };
+async function renderPos() {
+  const { settings, siteName } = await ownerApi("settings");
+  $("headSub").textContent = siteName;
+  const items = (await ownerApi("items")).items.filter(i => i.available);
+  const cart = new Map();
+  let knownOrderIds = null, soundOn = false, audioCtx = null;
+  $("app").innerHTML = `
+    <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文</h2>
+      <button class="small ghost" id="soundBtn">注文の音をONにする</button>
+      <span class="muted" id="summaryLine"></span></div>
+      <div id="orderList" style="margin-top:12px"></div></div>
+    <div class="card"><h2>レジ会計</h2>
+      <div class="menu-grid" id="posMenu"></div>
+      <div class="row" style="margin-top:14px">
+        <label style="margin:0">卓番 <input id="posTable" type="number" min="0" max="${settings.tables}" value="0" style="width:80px"></label>
+        <span class="muted">0 = テイクアウト等</span><span class="grow"></span><span class="total" id="posTotal">¥0</span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="orange" data-pay="cash">現金で会計</button>
+        <button data-pay="card">カードで会計</button>
+        <button data-pay="qr">QR決済で会計</button>
+        ${settings.tapToPayEnabled
+          ? `<button class="orange" id="tapPayBtn">タッチ決済</button>`
+          : `<button disabled title="Stripe Connect審査通過後に有効化されます">タッチ決済（審査後に有効化）</button>`}
+      </div>
+      <p class="muted">商品の登録・値段の変更は、あなたのAIに話しかけてください（「ラーメン800円で登録して」）。</p>
+    </div>`;
+  $("soundBtn").onclick = () => {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    soundOn = !soundOn;
+    $("soundBtn").textContent = soundOn ? "注文の音: ON" : "注文の音をONにする";
+    if (soundOn) beep();
+  };
+  function beep() {
+    if (!audioCtx) return;
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(0.2, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
+    o.start(); o.stop(audioCtx.currentTime + 0.6);
+  }
+  const grid = $("posMenu");
+  grid.innerHTML = items.length ? items.map(i => `
+    <div class="menu-item"><div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+    <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="pq-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
+    : `<p class="muted">メニューがまだありません。AIに「ラーメン800円で登録して」と頼んでください。</p>`;
+  const refreshCart = () => {
+    let total = 0;
+    for (const [id, qty] of cart) { total += (items.find(i => i.id === id) || {}).price * qty || 0; const el = $("pq-" + id); if (el) el.textContent = qty; }
+    $("posTotal").textContent = yen(total);
+  };
+  grid.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refreshCart(); });
+  grid.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refreshCart(); });
+  document.querySelectorAll("[data-pay]").forEach(b => b.onclick = async () => {
+    clearErr();
+    if (!cart.size) return showErr(new Error("商品を選んでください。"));
+    try {
+      await ownerApi("orders", { method: "POST", body: { table: parseInt($("posTable").value, 10) || 0, paid: true, paymentMethod: b.dataset.pay, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+      cart.clear(); items.forEach(i => { const el = $("pq-" + i.id); if (el) el.textContent = "0"; }); refreshCart();
+      loadOrders();
+    } catch (e) { showErr(e); }
+  });
+  const tapBtn = $("tapPayBtn");
+  if (tapBtn) tapBtn.onclick = () => showErr(new Error("タッチ決済の実行は次の実装で有効化します。今はカードで会計として記録してください。"));
+
+  async function loadOrders() {
+    try {
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+      const [{ orders }, summary] = await Promise.all([ownerApi(`orders?date=${today}`), ownerApi(`summary?date=${today}`)]);
+      $("summaryLine").textContent = `本日売上 ${yen(summary.sales)}（${summary.paidOrders}件）・未会計 ${summary.openOrders}件`;
+      const ids = new Set(orders.map(o => o.id));
+      if (knownOrderIds && soundOn && orders.some(o => o.status === "new" && !knownOrderIds.has(o.id))) beep();
+      knownOrderIds = ids;
+      const open = orders.filter(o => ["new", "preparing", "served"].includes(o.status));
+      $("orderList").innerHTML = open.length ? open.map(o => `
+        <div class="order ${o.status === "new" ? "new" : ""}">
+          <div class="row"><strong>${o.table ? o.table + "番テーブル" : "テイクアウト等"}</strong>
+            <span class="badge ${o.status === "new" ? "hot" : ""}">${ORDER_LABEL[o.status]}</span>
+            <span class="muted">${o.source === "mobile" ? "モバイルオーダー" : "レジ"}</span>
+            <span class="grow"></span><strong>${yen(o.total)}</strong></div>
+          <div class="muted" style="margin:6px 0">${o.items.map(i => `${esc(i.name)}×${i.qty}`).join("、")}${o.note ? "／" + esc(o.note) : ""}</div>
+          <div class="row">
+            ${o.status === "new" ? `<button class="small" data-act="preparing" data-id="${o.id}">調理中にする</button>` : ""}
+            ${o.status !== "served" ? `<button class="small ghost" data-act="served" data-id="${o.id}">提供済み</button>` : ""}
+            <button class="small orange" data-act="paid" data-id="${o.id}">会計済みにする</button>
+            <button class="small ghost" data-act="cancelled" data-id="${o.id}">取消</button>
+          </div>
+        </div>`).join("") : `<p class="muted">未会計の注文はありません。</p>`;
+      $("orderList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
+        try { await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act, paymentMethod: "cash" } }); loadOrders(); }
+        catch (e) { showErr(e); }
+      });
+    } catch (e) { showErr(e); }
+  }
+  await loadOrders();
+  setInterval(loadOrders, 10000);
+}
+
+/* ---------- お店: 予約管理 ---------- */
+async function renderReserveManage() {
+  const { siteName } = await ownerApi("settings");
+  $("headSub").textContent = siteName;
+  let date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+  $("app").innerHTML = `
+    <div class="card"><div class="row">
+      <button class="small ghost" id="prevDay">← 前日</button>
+      <input type="date" id="manageDate" value="${date}" style="width:auto">
+      <button class="small ghost" id="nextDay">翌日 →</button>
+      <button class="small" id="todayBtn">今日</button>
+      <span class="grow"></span><span class="muted" id="reserveSummary"></span></div>
+      <h2 style="margin-top:16px">時間帯ごとの残席</h2><div class="slots" id="slotList"></div>
+      <h2 style="margin-top:18px">予約一覧</h2><div id="reserveList"></div>
+    </div>`;
+  const shift = days => {
+    const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + days);
+    date = d.toISOString().slice(0, 10); $("manageDate").value = date; load();
+  };
+  $("prevDay").onclick = () => shift(-1);
+  $("nextDay").onclick = () => shift(1);
+  $("todayBtn").onclick = () => { date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date()); $("manageDate").value = date; load(); };
+  $("manageDate").onchange = e => { date = e.target.value; load(); };
+  async function load() {
+    try {
+      clearErr();
+      const data = await ownerApi(`reservations?date=${date}`);
+      const active = data.reservations.filter(r => r.status !== "cancelled");
+      $("reserveSummary").textContent = `${active.length}組・${active.reduce((s, r) => s + r.partySize, 0)}名`;
+      $("slotList").innerHTML = data.slots.map(s =>
+        `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${s.time} 残り${Math.max(0, s.remaining)}席</span>`).join("") || `<span class="muted">予約枠が未設定です</span>`;
+      $("reserveList").innerHTML = data.reservations.length ? data.reservations.map(r => `
+        <div class="order">
+          <div class="row"><strong>${r.time}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
+            <span class="badge ${r.status === "booked" ? "hot" : ""}">${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status]}</span>
+            <span class="grow"></span><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div>
+          ${r.note ? `<div class="muted" style="margin:6px 0">${esc(r.note)}</div>` : ""}
+          <div class="row" style="margin-top:8px">
+            ${r.status === "booked" ? `<button class="small orange" data-act="arrived" data-id="${r.id}">来店済みにする</button>
+            <button class="small ghost" data-act="cancelled" data-id="${r.id}">キャンセル</button>` : ""}
+          </div>
+        </div>`).join("") : `<p class="muted">この日の予約はありません。</p>`;
+      $("reserveList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
+        try { await ownerApi(`reservations/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act } }); load(); }
+        catch (e) { showErr(e); }
+      });
+    } catch (e) { showErr(e); }
+  }
+  await load();
+}
+</script>
+</body>
+</html>

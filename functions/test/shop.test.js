@@ -1,0 +1,100 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const shop = require("../lib/shop");
+
+test("メニュー検証: 正常・価格不正・部分更新", () => {
+  assert.equal(shop.validateItem({ name: "ラーメン", price: 800 }).ok, true);
+  assert.equal(shop.validateItem({ name: "ラーメン", price: -1 }).ok, false);
+  assert.equal(shop.validateItem({ name: "ラーメン", price: 800.5 }).ok, false);
+  assert.equal(shop.validateItem({ price: 900 }, { partial: true }).ok, true);
+  assert.equal(shop.validateItem({}, { partial: true }).ok, false);
+});
+
+test("設定検証: 卓数・時間帯の重複除去と並び替え", () => {
+  const v = shop.validateSettings({ enabled: true, tables: 12, reservationSlots: ["19:00", "18:00", "18:00"] });
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.value.reservationSlots, ["18:00", "19:00"]);
+  assert.equal(shop.validateSettings({ tables: 0 }).ok, false);
+  assert.equal(shop.validateSettings({ reservationSlots: ["25:00"] }).ok, false);
+  assert.equal(shop.validateSettings({ connectStatus: "active" }).ok, false);
+});
+
+test("注文明細: 価格スナップショットと合計、売り切れ・数量上限", () => {
+  const items = new Map([
+    ["a", { id: "a", name: "ラーメン", price: 800, available: true }],
+    ["b", { id: "b", name: "餃子", price: 400, available: false }],
+  ]);
+  const built = shop.buildOrderLines([{ itemId: "a", qty: 2 }], items);
+  assert.equal(built.ok, true);
+  assert.equal(built.total, 1600);
+  assert.equal(built.lines[0].name, "ラーメン");
+  assert.equal(shop.buildOrderLines([{ itemId: "b", qty: 1 }], items).ok, false);
+  assert.equal(shop.buildOrderLines([{ itemId: "a", qty: 51 }], items).ok, false);
+  assert.equal(shop.buildOrderLines([{ itemId: "x", qty: 1 }], items).ok, false);
+  assert.equal(shop.buildOrderLines([], items).ok, false);
+});
+
+test("注文リクエスト: 卓番の範囲（モバイルは1から、POSは0可）", () => {
+  const s = { ...shop.DEFAULT_SETTINGS, tables: 10 };
+  assert.equal(shop.validateOrderRequest({ table: 3 }, s, { source: "mobile" }).ok, true);
+  assert.equal(shop.validateOrderRequest({ table: 0 }, s, { source: "mobile" }).ok, false);
+  assert.equal(shop.validateOrderRequest({ table: 0 }, s, { source: "pos" }).ok, true);
+  assert.equal(shop.validateOrderRequest({ table: 11 }, s, { source: "pos" }).ok, false);
+});
+
+test("予約検証: 過去日・受付外時間・電話番号", () => {
+  const s = { ...shop.DEFAULT_SETTINGS, reservationSlots: ["18:00", "19:00"] };
+  const now = new Date("2026-12-12T03:00:00Z"); // JST 12:00
+  const good = { date: "2026-12-13", time: "18:00", partySize: 4, name: "山田", phone: "090-1234-5678" };
+  const v = shop.validateReservation(good, s, now);
+  assert.equal(v.ok, true);
+  assert.equal(v.value.phone, "09012345678");
+  assert.equal(shop.validateReservation({ ...good, date: "2026-12-11" }, s, now).ok, false);
+  assert.equal(shop.validateReservation({ ...good, time: "17:00" }, s, now).ok, false);
+  assert.equal(shop.validateReservation({ ...good, phone: "123" }, s, now).ok, false);
+  assert.equal(shop.validateReservation({ ...good, partySize: 0 }, s, now).ok, false);
+});
+
+test("席数判定: キャンセル分は数えない", () => {
+  const existing = [
+    { status: "booked", partySize: 10 },
+    { status: "arrived", partySize: 5 },
+    { status: "cancelled", partySize: 8 },
+  ];
+  assert.equal(shop.seatsRemaining(existing, 20), 5);
+});
+
+test("状態遷移: 前進のみ、確定後は変更不可", () => {
+  assert.equal(shop.canTransitionOrder("new", "preparing"), true);
+  assert.equal(shop.canTransitionOrder("new", "paid"), true);
+  assert.equal(shop.canTransitionOrder("served", "new"), false);
+  assert.equal(shop.canTransitionOrder("paid", "cancelled"), false);
+  assert.equal(shop.canTransitionReservation("booked", "arrived"), true);
+  assert.equal(shop.canTransitionReservation("arrived", "booked"), false);
+  assert.equal(shop.canTransitionReservation("cancelled", "booked"), false);
+});
+
+test("売上集計: paid のみ、支払い方法別", () => {
+  const s = shop.summarizeOrders([
+    { status: "paid", total: 1600, paymentMethod: "cash" },
+    { status: "paid", total: 800, paymentMethod: "card" },
+    { status: "new", total: 9999 },
+    { status: "cancelled", total: 500 },
+  ]);
+  assert.equal(s.sales, 2400);
+  assert.equal(s.paidOrders, 2);
+  assert.deepEqual(s.byPaymentMethod, { cash: 1600, card: 800 });
+});
+
+test("Connect状態: charges_enabled で初めてタッチ決済有効", () => {
+  assert.deepEqual(shop.connectStateFromAccount(null), { connectStatus: "not_started", tapToPayEnabled: false });
+  assert.equal(shop.connectStateFromAccount({ charges_enabled: true }).tapToPayEnabled, true);
+  assert.equal(shop.connectStateFromAccount({ charges_enabled: false, requirements: {} }).connectStatus, "pending");
+  assert.equal(shop.connectStateFromAccount({ charges_enabled: false, requirements: { disabled_reason: "requirements.past_due" } }).connectStatus, "restricted");
+});
+
+test("日付ユーティリティ", () => {
+  assert.equal(shop.isValidDateStr("2026-02-29"), false);
+  assert.equal(shop.isValidDateStr("2026-12-12"), true);
+  assert.equal(shop.todayJst(new Date("2026-12-12T16:00:00Z")), "2026-12-13");
+});

@@ -1,0 +1,222 @@
+// お店機能（飲食店向け: 予約・POSレジ・モバイルオーダー・タッチ決済土台）の純粋ロジック。
+// Firestore に触れない検証・計算だけをここに置き、テストできるようにする。
+// 金額はすべて税込・円の整数。支払いは会計時（注文時は決済しない）。
+
+const ORDER_STATUSES = ["new", "preparing", "served", "paid", "cancelled"];
+const RESERVATION_STATUSES = ["booked", "arrived", "cancelled"];
+const PAYMENT_METHODS = ["cash", "card", "qr", "other"];
+
+// 状態遷移: 逆戻りと、確定済み（paid/cancelled）からの変更を止める。
+const ORDER_TRANSITIONS = {
+  new: ["preparing", "served", "paid", "cancelled"],
+  preparing: ["served", "paid", "cancelled"],
+  served: ["paid", "cancelled"],
+  paid: [],
+  cancelled: [],
+};
+const RESERVATION_TRANSITIONS = {
+  booked: ["arrived", "cancelled"],
+  arrived: ["cancelled"],
+  cancelled: [],
+};
+
+function canTransitionOrder(from, to) {
+  return (ORDER_TRANSITIONS[from] || []).includes(to);
+}
+function canTransitionReservation(from, to) {
+  return (RESERVATION_TRANSITIONS[from] || []).includes(to);
+}
+
+const DEFAULT_SETTINGS = {
+  enabled: false,
+  tables: 10,
+  reservationSlots: ["11:30", "12:00", "12:30", "18:00", "18:30", "19:00", "19:30"],
+  seatsPerSlot: 20,
+  connectAccountId: null,
+  connectStatus: "not_started", // not_started / pending / active / restricted / error
+  connectError: null,
+  tapToPayEnabled: false,
+};
+
+function isInt(v) { return Number.isInteger(v); }
+
+// 日本時間の今日（YYYY-MM-DD）。now はテスト用に差し替え可能。
+function todayJst(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+function isValidDateStr(s) {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+function isValidTimeStr(s) {
+  return typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+}
+
+// メニュー1件の検証。partial=true は PATCH 用（渡された項目だけ検証）。
+function validateItem(body, { partial = false } = {}) {
+  const b = body || {};
+  const out = {};
+  const errors = [];
+  if (!partial || b.name !== undefined) {
+    if (typeof b.name !== "string" || !b.name.trim()) errors.push("商品名（name）を送ってください。");
+    else if (b.name.trim().length > 100) errors.push("商品名は100字までです。");
+    else out.name = b.name.trim();
+  }
+  if (!partial || b.price !== undefined) {
+    if (!isInt(b.price) || b.price < 0 || b.price > 1000000) errors.push("価格（price）は0〜1,000,000の整数（税込円）で送ってください。");
+    else out.price = b.price;
+  }
+  if (b.category !== undefined) {
+    if (typeof b.category !== "string" || b.category.length > 50) errors.push("カテゴリ（category）は50字までの文字列で送ってください。");
+    else out.category = b.category.trim();
+  } else if (!partial) out.category = "";
+  if (b.available !== undefined) {
+    if (typeof b.available !== "boolean") errors.push("available は true / false で送ってください。");
+    else out.available = b.available;
+  } else if (!partial) out.available = true;
+  if (b.sortOrder !== undefined) {
+    if (typeof b.sortOrder !== "number" || !Number.isFinite(b.sortOrder)) errors.push("sortOrder は数値で送ってください。");
+    else out.sortOrder = b.sortOrder;
+  }
+  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / available / sortOrder のどれかを送ってください。");
+  return { ok: !errors.length, value: out, errors };
+}
+
+// 設定の検証（部分更新）。connect 系はサーバーだけが書くので受け付けない。
+function validateSettings(body) {
+  const b = body || {};
+  const out = {};
+  const errors = [];
+  if (b.enabled !== undefined) {
+    if (typeof b.enabled !== "boolean") errors.push("enabled は true / false で送ってください。");
+    else out.enabled = b.enabled;
+  }
+  if (b.tables !== undefined) {
+    if (!isInt(b.tables) || b.tables < 1 || b.tables > 200) errors.push("卓数（tables）は1〜200の整数で送ってください。");
+    else out.tables = b.tables;
+  }
+  if (b.seatsPerSlot !== undefined) {
+    if (!isInt(b.seatsPerSlot) || b.seatsPerSlot < 1 || b.seatsPerSlot > 1000) errors.push("時間帯あたりの席数（seatsPerSlot）は1〜1000の整数で送ってください。");
+    else out.seatsPerSlot = b.seatsPerSlot;
+  }
+  if (b.reservationSlots !== undefined) {
+    if (!Array.isArray(b.reservationSlots) || b.reservationSlots.length > 48 || !b.reservationSlots.every(isValidTimeStr)) {
+      errors.push("予約の時間帯（reservationSlots）は \"18:00\" 形式の配列（48件まで）で送ってください。");
+    } else out.reservationSlots = [...new Set(b.reservationSlots)].sort();
+  }
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / tables / reservationSlots / seatsPerSlot のどれかを送ってください。");
+  return { ok: !errors.length, value: out, errors };
+}
+
+// 注文の明細を、現在のメニュー（itemsById: Map）で価格スナップショット化して合計を出す。
+// クライアントが送る価格は信じない。
+function buildOrderLines(requested, itemsById) {
+  const errors = [];
+  if (!Array.isArray(requested) || !requested.length) return { ok: false, errors: ["注文明細（items）を送ってください。"] };
+  if (requested.length > 30) return { ok: false, errors: ["明細は30行までです。"] };
+  const lines = [];
+  let total = 0;
+  for (const r of requested) {
+    const item = r && itemsById.get(r.itemId);
+    if (!item) { errors.push("メニューにない商品が含まれています。"); continue; }
+    if (item.available === false) { errors.push(`「${item.name}」は現在注文できません。`); continue; }
+    if (!isInt(r.qty) || r.qty < 1 || r.qty > 50) { errors.push(`「${item.name}」の数量は1〜50で送ってください。`); continue; }
+    const line = { itemId: item.id, name: item.name, price: item.price, qty: r.qty, subtotal: item.price * r.qty };
+    lines.push(line);
+    total += line.subtotal;
+  }
+  if (!errors.length && total > 500000) errors.push("合計金額が上限（500,000円）を超えています。");
+  return { ok: !errors.length, lines, total, errors };
+}
+
+function validateOrderRequest(body, settings, { source } = {}) {
+  const b = body || {};
+  const errors = [];
+  // 卓番: モバイルオーダーは 1..tables 必須。POS は 0（テイクアウト等）も可。
+  const minTable = source === "pos" ? 0 : 1;
+  if (!isInt(b.table) || b.table < minTable || b.table > settings.tables) {
+    errors.push(`卓番（table）は${minTable}〜${settings.tables}の整数で送ってください。`);
+  }
+  let note = "";
+  if (b.note !== undefined) {
+    if (typeof b.note !== "string" || b.note.length > 200) errors.push("備考（note）は200字までです。");
+    else note = b.note.trim();
+  }
+  return { ok: !errors.length, value: { table: b.table, note }, errors };
+}
+
+function validateReservation(body, settings, now = new Date()) {
+  const b = body || {};
+  const errors = [];
+  const value = {};
+  if (!isValidDateStr(b.date)) errors.push("日付（date）は YYYY-MM-DD 形式で送ってください。");
+  else {
+    const today = todayJst(now);
+    const limit = new Date(now.getTime() + 90 * 24 * 3600 * 1000);
+    if (b.date < today) errors.push("過去の日付は予約できません。");
+    else if (b.date > todayJst(limit)) errors.push("予約は90日先までです。");
+    else value.date = b.date;
+  }
+  if (!isValidTimeStr(b.time)) errors.push("時刻（time）は HH:MM 形式で送ってください。");
+  else if (settings.reservationSlots.length && !settings.reservationSlots.includes(b.time)) {
+    errors.push(`その時間帯は受け付けていません（受付: ${settings.reservationSlots.join(" / ")}）。`);
+  } else value.time = b.time;
+  if (!isInt(b.partySize) || b.partySize < 1 || b.partySize > 50) errors.push("人数（partySize）は1〜50の整数で送ってください。");
+  else value.partySize = b.partySize;
+  if (typeof b.name !== "string" || !b.name.trim() || b.name.trim().length > 50) errors.push("お名前（name）を50字までで送ってください。");
+  else value.name = b.name.trim();
+  const phone = typeof b.phone === "string" ? b.phone.replace(/[\s-]/g, "") : "";
+  if (!/^\+?\d{10,15}$/.test(phone)) errors.push("電話番号（phone）を正しく送ってください。");
+  else value.phone = phone;
+  if (b.note !== undefined) {
+    if (typeof b.note !== "string" || b.note.length > 300) errors.push("備考（note）は300字までです。");
+    else value.note = b.note.trim();
+  } else value.note = "";
+  return { ok: !errors.length, value, errors };
+}
+
+// その時間帯にあと何席入るか。existing は同日同時刻の予約（status 付き）。
+function seatsRemaining(existing, seatsPerSlot) {
+  const used = existing
+    .filter(r => r.status === "booked" || r.status === "arrived")
+    .reduce((sum, r) => sum + (r.partySize || 0), 0);
+  return seatsPerSlot - used;
+}
+
+// 売上集計: paid の注文だけを数える。
+function summarizeOrders(orders) {
+  const paid = orders.filter(o => o.status === "paid");
+  const byPaymentMethod = {};
+  for (const o of paid) {
+    const m = o.paymentMethod || "cash";
+    byPaymentMethod[m] = (byPaymentMethod[m] || 0) + (o.total || 0);
+  }
+  return {
+    orders: orders.length,
+    paidOrders: paid.length,
+    cancelledOrders: orders.filter(o => o.status === "cancelled").length,
+    sales: paid.reduce((s, o) => s + (o.total || 0), 0),
+    byPaymentMethod,
+  };
+}
+
+// Stripe Connect アカウントの状態から、こちらの表示状態を決める。
+// タッチ決済は charges_enabled になって初めて有効化する（審査通過後）。
+function connectStateFromAccount(account) {
+  if (!account) return { connectStatus: "not_started", tapToPayEnabled: false };
+  if (account.charges_enabled) return { connectStatus: "active", tapToPayEnabled: true };
+  const req = account.requirements || {};
+  if (req.disabled_reason) return { connectStatus: "restricted", tapToPayEnabled: false };
+  return { connectStatus: "pending", tapToPayEnabled: false };
+}
+
+module.exports = {
+  ORDER_STATUSES, RESERVATION_STATUSES, PAYMENT_METHODS,
+  canTransitionOrder, canTransitionReservation,
+  DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
+  validateItem, validateSettings, buildOrderLines, validateOrderRequest,
+  validateReservation, seatsRemaining, summarizeOrders, connectStateFromAccount,
+};

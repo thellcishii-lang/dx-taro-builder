@@ -1,0 +1,193 @@
+// お店機能の Firestore 読み書き。HTTP 層（shop.js）と AI窓口（index.js）の両方から使う。
+// データ: sites/{siteId}/shopSettings/current, shopItems, orders, reservations
+const admin = require("firebase-admin");
+const shop = require("./shop");
+
+function iso(v) { return v && v.toDate ? v.toDate().toISOString() : null; }
+function now() { return admin.firestore.FieldValue.serverTimestamp(); }
+
+function settingsShape(d) {
+  return { ...shop.DEFAULT_SETTINGS, ...(d || {}) };
+}
+function itemShape(id, d) {
+  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+}
+function orderShape(id, d) {
+  return { id, table: d.table, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
+}
+function reservationShape(id, d) {
+  return { id, date: d.date, time: d.time, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+}
+
+async function getSite(db, siteId) {
+  const snap = await db.doc(`sites/${siteId}`).get();
+  return snap.exists ? { id: siteId, ...snap.data() } : null;
+}
+async function getSettings(db, siteId) {
+  const snap = await db.doc(`sites/${siteId}/shopSettings/current`).get();
+  return settingsShape(snap.exists ? snap.data() : null);
+}
+async function updateSettings(db, siteId, patch) {
+  await db.doc(`sites/${siteId}/shopSettings/current`).set({ ...patch, updatedAt: now() }, { merge: true });
+  return getSettings(db, siteId);
+}
+
+async function listItems(db, siteId) {
+  const snap = await db.collection(`sites/${siteId}/shopItems`).get();
+  const list = snap.docs.map(d => itemShape(d.id, d.data()));
+  list.sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name, "ja"));
+  return list;
+}
+async function createItem(db, siteId, value) {
+  if (value.sortOrder === undefined) {
+    const items = await listItems(db, siteId);
+    value.sortOrder = items.reduce((m, i) => Math.max(m, i.sortOrder ?? -10), -10) + 10;
+  }
+  const ref = await db.collection(`sites/${siteId}/shopItems`).add({ ...value, createdAt: now(), updatedAt: now() });
+  const snap = await ref.get();
+  return itemShape(ref.id, snap.exists ? snap.data() : value);
+}
+async function updateItem(db, siteId, itemId, patch) {
+  const ref = db.doc(`sites/${siteId}/shopItems/${itemId}`);
+  if (!(await ref.get()).exists) return null;
+  await ref.update({ ...patch, updatedAt: now() });
+  const snap = await ref.get();
+  return itemShape(itemId, snap.data());
+}
+async function deleteItem(db, siteId, itemId) {
+  const ref = db.doc(`sites/${siteId}/shopItems/${itemId}`);
+  if (!(await ref.get()).exists) return false;
+  await ref.delete();
+  return true;
+}
+
+// 注文作成。価格はメニューから取り直す（クライアント申告を信じない）。
+// 連投ガード: 同じ卓から30秒以内のモバイル注文は止める。
+async function createOrder(db, siteId, settings, body, source) {
+  const v = shop.validateOrderRequest(body, settings, { source });
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  const items = await listItems(db, siteId);
+  const built = shop.buildOrderLines(body.items, new Map(items.map(i => [i.id, i])));
+  if (!built.ok) return { status: 422, body: { error: "validation", messages: built.errors } };
+  if (source === "mobile") {
+    const recent = await db.collection(`sites/${siteId}/orders`).where("table", "==", v.value.table).get();
+    const cutoff = Date.now() - 30 * 1000;
+    const dup = recent.docs.some(d => {
+      const c = d.data().createdAt;
+      return d.data().source === "mobile" && c && c.toMillis && c.toMillis() > cutoff;
+    });
+    if (dup) return { status: 429, body: { error: "too_many_orders", message: "注文を受け付けたばかりです。少し待ってからもう一度どうぞ。" } };
+  }
+  const ref = await db.collection(`sites/${siteId}/orders`).add({
+    table: v.value.table, note: v.value.note, items: built.lines, total: built.total,
+    status: source === "pos" && body.paid === true ? "paid" : "new",
+    source, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
+    orderDate: shop.todayJst(), paidDate: source === "pos" && body.paid === true ? shop.todayJst() : null,
+    paidAt: source === "pos" && body.paid === true ? now() : null,
+    createdAt: now(), updatedAt: now(),
+  });
+  const snap = await ref.get();
+  return { status: 201, body: orderShape(ref.id, snap.exists ? snap.data() : {}) };
+}
+
+async function listOrders(db, siteId, { date, status } = {}) {
+  let q = db.collection(`sites/${siteId}/orders`);
+  if (date) q = q.where("orderDate", "==", date);
+  const snap = await q.get();
+  let list = snap.docs.map(d => orderShape(d.id, d.data()));
+  if (status) list = list.filter(o => o.status === status);
+  list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  return list.slice(0, 500);
+}
+
+async function updateOrder(db, siteId, orderId, body) {
+  const ref = db.doc(`sites/${siteId}/orders/${orderId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return { status: 404, body: { error: "order_not_found", message: "注文が見つかりません。" } };
+  const to = body && body.status;
+  if (!shop.ORDER_STATUSES.includes(to)) return { status: 422, body: { error: "validation", messages: [`status は ${shop.ORDER_STATUSES.join(" / ")} のどれかで送ってください。`] } };
+  if (!shop.canTransitionOrder(snap.data().status, to)) {
+    return { status: 409, body: { error: "invalid_transition", message: `「${snap.data().status}」から「${to}」へは変更できません。` } };
+  }
+  const patch = { status: to, updatedAt: now() };
+  if (to === "paid") {
+    patch.paymentMethod = shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash";
+    patch.paidAt = now();
+    patch.paidDate = shop.todayJst();
+  }
+  await ref.update(patch);
+  const after = await ref.get();
+  return { status: 200, body: orderShape(orderId, after.data()) };
+}
+
+// 予約作成。席数はトランザクション内で数えてから入れる（同時予約で溢れないように）。
+async function createReservation(db, siteId, settings, body) {
+  const v = shop.validateReservation(body, settings);
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  const col = db.collection(`sites/${siteId}/reservations`);
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(col.where("date", "==", v.value.date));
+    const sameSlot = snap.docs.map(d => d.data()).filter(r => r.time === v.value.time);
+    // 同じ電話・同じ日時の二重予約を止める
+    if (sameSlot.some(r => r.phone === v.value.phone && r.status !== "cancelled")) {
+      return { status: 409, body: { error: "duplicate_reservation", message: "同じ電話番号で同じ時間のご予約が既にあります。" } };
+    }
+    if (shop.seatsRemaining(sameSlot, settings.seatsPerSlot) < v.value.partySize) {
+      return { status: 409, body: { error: "slot_full", message: "その時間帯は満席です。別の時間をお選びください。" } };
+    }
+    const ref = col.doc();
+    tx.set(ref, { ...v.value, status: "booked", createdAt: now(), updatedAt: now() });
+    return { status: 201, body: { id: ref.id, ...v.value, status: "booked" } };
+  });
+  return result;
+}
+
+async function listReservations(db, siteId, { date } = {}) {
+  let q = db.collection(`sites/${siteId}/reservations`);
+  if (date) q = q.where("date", "==", date);
+  const snap = await q.get();
+  const list = snap.docs.map(d => reservationShape(d.id, d.data()));
+  list.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+  return list.slice(0, 500);
+}
+
+async function updateReservation(db, siteId, reservationId, body) {
+  const ref = db.doc(`sites/${siteId}/reservations/${reservationId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return { status: 404, body: { error: "reservation_not_found", message: "予約が見つかりません。" } };
+  const to = body && body.status;
+  if (!shop.RESERVATION_STATUSES.includes(to)) return { status: 422, body: { error: "validation", messages: [`status は ${shop.RESERVATION_STATUSES.join(" / ")} のどれかで送ってください。`] } };
+  if (!shop.canTransitionReservation(snap.data().status, to)) {
+    return { status: 409, body: { error: "invalid_transition", message: `「${snap.data().status}」から「${to}」へは変更できません。` } };
+  }
+  await ref.update({ status: to, updatedAt: now() });
+  const after = await ref.get();
+  return { status: 200, body: reservationShape(reservationId, after.data()) };
+}
+
+// 日別売上（会計日ベース）＋その日の予約件数。
+async function summary(db, siteId, date) {
+  const d = shop.isValidDateStr(date) ? date : shop.todayJst();
+  const [paidSnap, dayOrders, reservations] = await Promise.all([
+    db.collection(`sites/${siteId}/orders`).where("paidDate", "==", d).get(),
+    listOrders(db, siteId, { date: d }),
+    listReservations(db, siteId, { date: d }),
+  ]);
+  const paid = paidSnap.docs.map(x => orderShape(x.id, x.data()));
+  const s = shop.summarizeOrders(paid);
+  return {
+    date: d, sales: s.sales, paidOrders: s.paidOrders, byPaymentMethod: s.byPaymentMethod,
+    ordersToday: dayOrders.length,
+    openOrders: dayOrders.filter(o => ["new", "preparing", "served"].includes(o.status)).length,
+    reservations: reservations.filter(r => r.status !== "cancelled").length,
+    reservationGuests: reservations.filter(r => r.status !== "cancelled").reduce((sum, r) => sum + (r.partySize || 0), 0),
+  };
+}
+
+module.exports = {
+  settingsShape, itemShape, orderShape, reservationShape,
+  getSite, getSettings, updateSettings,
+  listItems, createItem, updateItem, deleteItem,
+  createOrder, listOrders, updateOrder,
+  createReservation, listReservations, updateReservation, summary,
+};
