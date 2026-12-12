@@ -317,19 +317,32 @@ else {
 
 
 /* ---------- 所有者プレビュー（コンソールから。下書き・OFF・メニューなしでも見える） ---------- */
+// サンプルメニューは料理写真付き（public/shop-sample/ の生成写真。外部URL依存なし）。
+// モバイルオーダーとPOSレジのプレビューで同じ品目・同じ写真を使う。
+const SAMPLE_FOOD_PHOTOS = {
+  ramen: "/shop-sample/ramen.jpg",
+  gyoza: "/shop-sample/gyoza.jpg",
+  chahan: "/shop-sample/chahan.jpg",
+  drink: "/shop-sample/drink.jpg",
+  plate: "/shop-sample/plate.jpg",
+};
 const PREVIEW_SAMPLE_ITEMS = [
-  { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true, sampleKind: "ramen" },
-  { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true, sampleKind: "gyoza" },
-  { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true, sampleKind: "chahan" },
-  { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true, sampleKind: "drink" },
+  { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true, sampleKind: "ramen", imageUrl: SAMPLE_FOOD_PHOTOS.ramen },
+  { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true, sampleKind: "gyoza", imageUrl: SAMPLE_FOOD_PHOTOS.gyoza },
+  { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true, sampleKind: "chahan", imageUrl: SAMPLE_FOOD_PHOTOS.chahan },
+  { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true, sampleKind: "drink", imageUrl: SAMPLE_FOOD_PHOTOS.drink },
 ];
-// 商品画像: 登録画像があればそれを、無ければ料理写真風のSVG（外部URL依存なし）。
-// サンプルは品目ごとの絵、実メニューで画像が無い場合も同じ絵で見栄えを保つ。
-function sampleFoodImage(item) {
-  const kind = item.sampleKind || (/ラーメン|麺/.test(item.name || "") ? "ramen"
+function sampleFoodKind(item) {
+  return item.sampleKind || (/ラーメン|麺/.test(item.name || "") ? "ramen"
     : /餃子/.test(item.name || "") ? "gyoza"
     : /チャーハン|ご飯|丼/.test(item.name || "") ? "chahan"
     : /ドリンク|飲|茶|コーヒー|ジュース/.test(item.name || "") ? "drink" : "plate");
+}
+// 商品画像: 登録画像があればそれを出す（本番・プレビュー共通）。
+// 画像が無い場合、本番のお客さん画面は料理イラストSVG（実物と違う写真で誤解させない）、
+// プレビューは料理写真で見栄えを確認できるようにする。
+function sampleFoodImage(item) {
+  const kind = sampleFoodKind(item);
   const art = {
     ramen: `<ellipse cx="320" cy="300" rx="205" ry="105" fill="#1f3a5f"/><ellipse cx="320" cy="282" rx="178" ry="82" fill="#f6c453"/><path d="M180 270q70-42 140 0t140 0" stroke="#fff3c4" stroke-width="17" fill="none" stroke-linecap="round"/><path d="M205 305q58-34 115 0t115 0" stroke="#ffe08a" stroke-width="15" fill="none" stroke-linecap="round"/><circle cx="255" cy="252" r="34" fill="#fff7ed"/><circle cx="255" cy="252" r="16" fill="#f59e0b"/><circle cx="392" cy="258" r="30" fill="#f8b4c4"/><rect x="405" y="105" width="12" height="190" rx="6" fill="#92400e" transform="rotate(24 411 200)"/><rect x="445" y="105" width="12" height="190" rx="6" fill="#b45309" transform="rotate(24 451 200)"/>`,
     gyoza: `<ellipse cx="320" cy="300" rx="215" ry="105" fill="#fff" stroke="#e2e8f0" stroke-width="10"/>${[0,1,2,3,4].map(i=>`<path d="M${150+i*72} 310q36-78 72 0q-36 30-72 0" fill="#f3c47c" stroke="#d99a45" stroke-width="6"/>`).join("")}<circle cx="505" cy="205" r="42" fill="#334155"/><circle cx="505" cy="205" r="30" fill="#7c2d12"/>`,
@@ -340,8 +353,11 @@ function sampleFoodImage(item) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff7ed"/><stop offset="1" stop-color="#ffe4e6"/></linearGradient></defs><rect width="640" height="480" fill="url(#g)"/>${art}</svg>`;
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
-function menuItemImage(item) {
-  return `<img class="menu-img" src="${esc(item.imageUrl || sampleFoodImage(item))}" alt="${esc(item.name)}" loading="lazy">`;
+function menuItemImage(item, preview = false) {
+  // プレビューで画像が無い品目は料理写真、本番はイラスト。写真が読めなければイラストに落とす。
+  const src = item.imageUrl || (preview ? SAMPLE_FOOD_PHOTOS[sampleFoodKind(item)] : sampleFoodImage(item));
+  const fallback = preview && !item.imageUrl ? ` onerror="this.onerror=null;this.src='${sampleFoodImage(item)}'"` : "";
+  return `<img class="menu-img" src="${esc(src)}" alt="${esc(item.name)}" loading="lazy"${fallback}>`;
 }
 function previewBanner(extra) {
   return `<div class="preview-banner">プレビュー表示です。サイトが下書きでも、お店機能がOFFでも見られます。注文・予約・会計は確定しません。${extra || ""}</div>`;
@@ -374,7 +390,7 @@ async function loadPreviewData() {
 }
 function previewMenuGrid(items, prefix) {
   return `<div class="menu-grid">${items.map(i => `
-    <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+    <div class="menu-item">${menuItemImage(i, true)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
     <div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" id="${prefix}-${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div></div>`).join("")}</div>`;
 }
 function bindPreviewCart(items, prefix, totalId) {

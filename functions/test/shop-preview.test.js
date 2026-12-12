@@ -154,7 +154,29 @@ test("商品一覧: 画像と一緒に並び、AI登録の案内・プレビュ�
   // 注文画面: サンプル画像（SVG・外部URL依存なし）と実商品画像
   assert.ok(shopHtml.includes("sampleFoodImage"));
   assert.ok(shopHtml.includes("menuItemImage(i)"));
-  assert.ok(shopHtml.includes("item.imageUrl || sampleFoodImage(item)"));
+  assert.ok(shopHtml.includes("item.imageUrl ||"));
+});
+
+test("プレビュー: サンプルメニューは料理写真付きで、注文・POSで同じ品目・写真", () => {
+  // サンプル品目それぞれに写真（public/shop-sample/、外部URL依存なし）
+  for (const kind of ["ramen", "gyoza", "chahan", "drink", "plate"]) {
+    assert.ok(shopHtml.includes(`"/shop-sample/${kind}.jpg"`), kind);
+    const file = path.join(__dirname, `../../public/shop-sample/${kind}.jpg`);
+    assert.ok(fs.existsSync(file), file);
+    const size = fs.statSync(file).size;
+    assert.ok(size > 5000 && size < 150000, `${kind}.jpg ${size} bytes`);
+  }
+  for (const kind of ["ramen", "gyoza", "chahan", "drink"]) {
+    assert.ok(shopHtml.includes(`imageUrl: SAMPLE_FOOD_PHOTOS.${kind}`), kind);
+  }
+  // 注文プレビューもPOSプレビューも同じ previewMenuGrid（写真付き）を使う
+  assert.ok(shopHtml.includes('previewMenuGrid(items, "pvq")'));
+  assert.ok(shopHtml.includes('previewMenuGrid(items, "pvp")'));
+  assert.ok(shopHtml.includes("menuItemImage(i, true)"));
+  // 実メニューで画像が無い品目もプレビューでは料理写真、本番のお客さん画面はイラストのまま
+  assert.ok(shopHtml.includes("preview ? SAMPLE_FOOD_PHOTOS[sampleFoodKind(item)] : sampleFoodImage(item)"));
+  // 登録画像があれば本番・プレビューともその写真が出る
+  assert.ok(shopHtml.includes("const src = item.imageUrl ||"));
 });
 
 test("375px幅: ヘッダー見出しは折り返さず、メニューは2列に収まる", () => {
