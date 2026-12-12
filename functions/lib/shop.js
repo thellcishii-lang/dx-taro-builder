@@ -27,8 +27,9 @@ function canTransitionReservation(from, to) {
   return (RESERVATION_TRANSITIONS[from] || []).includes(to);
 }
 
-// 画面ベース（テンプレート）。モバイルオーダー用3種・POSレジ用3種。
-// ベースは出発点で、customCss で色・大きさ・配置・角丸・フォントサイズ等を自由に変形できる。
+// 画面ベース（テンプレート）。色テーマ3種と配置スタイル3種を分けて、自由に組み合わせる。
+// 例: 白い色（simple）で配置は大きなボタン型（big）。ベースは出発点で、
+// customCss で色・大きさ・配置・角丸・フォントサイズ等を自由に変形できる。
 const ORDER_THEMES = [
   { id: "simple", name: "シンプル白", note: "白地に紺とオレンジ。迷ったらこれ" },
   { id: "dark", name: "夜の店ダーク", note: "黒地で落ち着いた雰囲気。居酒屋・バー向け" },
@@ -38,6 +39,16 @@ const POS_THEMES = [
   { id: "simple", name: "シンプル白", note: "白地で見やすい標準" },
   { id: "dark", name: "集中ダーク", note: "黒地で目が疲れにくい。夜の営業向け" },
   { id: "colorful", name: "見やすいカラフル", note: "色分けと大きなボタンで押し間違いを減らす" },
+];
+const ORDER_LAYOUTS = [
+  { id: "list", name: "リスト型", note: "メニューを縦一列に並べる。品数が多い店向け" },
+  { id: "grid", name: "カード格子型", note: "カードを格子に並べる標準の配置" },
+  { id: "big", name: "大きなボタン型", note: "大きなカードと数量ボタンで押しやすい" },
+];
+const POS_LAYOUTS = [
+  { id: "list", name: "一覧型", note: "席ごとの注文を縦に並べる標準の配置" },
+  { id: "grid", name: "席グリッド型", note: "席の注文を格子に並べて全体を見渡す" },
+  { id: "big", name: "大きなボタン型", note: "会計ボタンと文字が大きく押し間違いを減らす" },
 ];
 const CUSTOM_CSS_MAX = 20000;
 // 自由変形は広く許すが、操作に必須の要素が消える・押せなくなる記述だけ止める。
@@ -71,6 +82,15 @@ function validateCustomCss(css) {
 function resolveTheme(themes, id) {
   return themes.some(t => t.id === id) ? id : "simple";
 }
+function resolveLayout(layouts, id, fallback) {
+  return layouts.some(t => t.id === id) ? id : fallback;
+}
+// 配置が未設定の旧設定の移行: カラフルは大きな丸み・ボタンが特徴だったので big、
+// それ以外は従来の標準配置（注文=格子、レジ=一覧）にする。
+function defaultLayoutFor(kind, themeId) {
+  if (themeId === "colorful") return "big";
+  return kind === "order" ? "grid" : "list";
+}
 
 const DEFAULT_SETTINGS = {
   enabled: false,
@@ -82,8 +102,10 @@ const DEFAULT_SETTINGS = {
   connectStatus: "not_started", // not_started / pending / active / restricted / error
   connectError: null,
   tapToPayEnabled: false,
-  orderTheme: "simple", // モバイルオーダー・予約フォームのベース
-  posTheme: "simple", // POSレジ・予約管理のベース
+  orderTheme: "simple", // モバイルオーダー・予約フォームの色テーマ
+  posTheme: "simple", // POSレジ・予約管理の色テーマ
+  orderLayout: "grid", // モバイルオーダー・予約フォームの配置スタイル
+  posLayout: "list", // POSレジ・予約管理の配置スタイル
   customCss: "", // AIが自由変形するための追加CSS（全お店画面に適用）
 };
 
@@ -216,12 +238,20 @@ function validateSettings(body) {
     if (!POS_THEMES.some(t => t.id === b.posTheme)) errors.push(`posTheme は ${POS_THEMES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.posTheme = b.posTheme;
   }
+  if (b.orderLayout !== undefined) {
+    if (!ORDER_LAYOUTS.some(t => t.id === b.orderLayout)) errors.push(`orderLayout は ${ORDER_LAYOUTS.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out.orderLayout = b.orderLayout;
+  }
+  if (b.posLayout !== undefined) {
+    if (!POS_LAYOUTS.some(t => t.id === b.posLayout)) errors.push(`posLayout は ${POS_LAYOUTS.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out.posLayout = b.posLayout;
+  }
   if (b.customCss !== undefined) {
     const v = validateCustomCss(b.customCss);
     if (!v.ok) errors.push(...v.errors);
     else out.customCss = v.value;
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationSlots / seatsPerSlot / orderTheme / posTheme / customCss のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -424,5 +454,5 @@ module.exports = {
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
   validateReceiptRequest, receiptNumber, buildReceipt,
-  ORDER_THEMES, POS_THEMES, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme,
+  ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
 };

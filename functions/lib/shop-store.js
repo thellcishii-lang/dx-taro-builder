@@ -8,11 +8,16 @@ function now() { return admin.firestore.FieldValue.serverTimestamp(); }
 
 function settingsShape(d) {
   const merged = { ...shop.DEFAULT_SETTINGS, ...(d || {}) };
+  if (!d || d.orderLayout === undefined) delete merged.orderLayout;
+  if (!d || d.posLayout === undefined) delete merged.posLayout;
   // 席リストは常に返す（旧設定は卓数から 1卓,2卓… を作る）
   merged.seats = shop.resolveSeats(merged);
   merged.tables = merged.seats.length;
   merged.orderTheme = shop.resolveTheme(shop.ORDER_THEMES, merged.orderTheme);
   merged.posTheme = shop.resolveTheme(shop.POS_THEMES, merged.posTheme);
+  // 配置スタイル未設定の旧設定は、色テーマから従来の見た目に近い配置へ移行する
+  merged.orderLayout = shop.resolveLayout(shop.ORDER_LAYOUTS, merged.orderLayout, shop.defaultLayoutFor("order", merged.orderTheme));
+  merged.posLayout = shop.resolveLayout(shop.POS_LAYOUTS, merged.posLayout, shop.defaultLayoutFor("pos", merged.posTheme));
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
   return merged;
 }

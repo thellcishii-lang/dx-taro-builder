@@ -28,12 +28,34 @@
 <style>
   :root{ --navy:#0b1e3a; --orange:#ff5a00; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686;
     --header:#0b1e3a; --header-sub:#c8d3e6; --hot-bg:#fff7f0; --badge-bg:#e8edf5; --radius:12px; --btn-radius:8px; }
-  /* ベース（テンプレート）: simple=シンプル白 / dark=ダーク / colorful=カラフル。
+  /* 色テーマ: simple=シンプル白 / dark=ダーク / colorful=カラフル。
+     配置スタイル（data-layout）と分けて組み合わせる。例: 白い色で大きなボタン型。
      ベースは出発点で、customCss（AIの自由変形）がこの後に重なる。 */
   body[data-theme="dark"]{ --navy:#2b3a4f; --orange:#ff7a29; --bg:#101418; --card:#1b2129; --line:#333d49; --text:#eef2f7; --muted:#9aa7b8;
     --header:#05080c; --header-sub:#8fa0b5; --hot-bg:#2a1e12; --badge-bg:#2b3a4f; }
   body[data-theme="colorful"]{ --navy:#7c2d8e; --orange:#ff5a00; --bg:linear-gradient(160deg,#fff3e0,#ffe3ec 55%,#e0f2f1); --card:#fffdf8; --line:#ffd9b8; --text:#33241a; --muted:#8a6d5c;
-    --header:linear-gradient(90deg,#ff5a00,#e91e63); --header-sub:#ffe3d3; --hot-bg:#fff0e6; --badge-bg:#ffe3ec; --radius:20px; --btn-radius:99px; }
+    --header:linear-gradient(90deg,#ff5a00,#e91e63); --header-sub:#ffe3d3; --hot-bg:#fff0e6; --badge-bg:#ffe3ec; }
+
+  /* 配置スタイル: 色とは別に選ぶ。注文=list/grid/big、レジ=list/grid/big */
+  body[data-layout="list"] .menu-grid{ grid-template-columns:1fr; gap:8px; }
+  body[data-layout="list"] .menu-item{ display:flex; align-items:center; gap:12px; padding:10px 14px; }
+  body[data-layout="list"] .menu-item .nm{ flex:1; }
+  body[data-layout="list"] .menu-item .pr{ margin:0; }
+  body[data-layout="grid"] .menu-grid{ grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
+  body[data-mode="pos"][data-layout="grid"] #orderList, body[data-mode="reserve-manage"][data-layout="grid"] #reserveList{
+    display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:12px; align-items:start; }
+  body[data-mode="pos"][data-layout="grid"] #orderList .order{ margin-bottom:0; }
+  body[data-layout="big"]{ --radius:20px; --btn-radius:99px; font-size:17px; }
+  body[data-layout="big"] .menu-grid{ grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
+  body[data-layout="big"] .menu-item{ padding:20px; }
+  body[data-layout="big"] .menu-item .nm{ font-size:19px; }
+  body[data-layout="big"] .menu-item .pr{ font-size:19px; }
+  body[data-layout="big"] .qty button{ width:52px; height:52px; font-size:22px; }
+  body[data-layout="big"] button{ padding:14px 22px; font-size:17px; }
+  body[data-layout="big"] button.small{ padding:10px 18px; font-size:15px; }
+  body[data-layout="big"] .order{ padding:18px; }
+  body[data-layout="big"] .total{ font-size:26px; }
+  body[data-layout="big"] input, body[data-layout="big"] select{ padding:14px; font-size:17px; }
   *{ box-sizing:border-box; }
   body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
   header{ background:var(--header); color:#fff; padding:14px 18px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:10; }
@@ -130,10 +152,13 @@ const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モ
 $("headTitle").textContent = TITLES[mode] || "お店機能";
 document.body.dataset.mode = mode;
 document.body.dataset.theme = "simple";
+document.body.dataset.layout = mode === "pos" || mode === "reserve-manage" ? "list" : "grid";
 // ベース適用＋AIの自由変形（customCss）。customCssはベースの後に重なるので、
 // 色・大きさ・配置・角丸・フォントサイズ等を自由に上書きできる。
-function applyTheme(themeId, customCss) {
+function applyTheme(themeId, customCss, layoutId) {
   document.body.dataset.theme = ["simple", "dark", "colorful"].includes(themeId) ? themeId : "simple";
+  document.body.dataset.layout = ["list", "grid", "big"].includes(layoutId) ? layoutId
+    : (mode === "pos" || mode === "reserve-manage" ? "list" : "grid");
   let el = document.getElementById("shopCustomCss");
   if (!el) { el = document.createElement("style"); el.id = "shopCustomCss"; document.head.appendChild(el); }
   el.textContent = typeof customCss === "string" ? customCss.replace(/<\/?style[^>]*>/gi, "") : "";
@@ -243,7 +268,7 @@ else {
 async function renderOrder() {
   try {
     const data = await publicApi("menu");
-    if (data.theme) applyTheme(data.theme.orderTheme, data.theme.customCss);
+    if (data.theme) applyTheme(data.theme.orderTheme, data.theme.customCss, data.theme.orderLayout);
     // 登録席、または番号席（n1〜n9999。お店が番号でQRを幾つでも出せる）
     const numSeat = /^n(\d{1,4})$/.test(seatParam) && parseInt(seatParam.slice(1), 10) >= 1
       ? { id: "n" + parseInt(seatParam.slice(1), 10), name: parseInt(seatParam.slice(1), 10) + "番" } : null;
@@ -322,7 +347,7 @@ async function renderOrder() {
 async function renderReserve() {
   try {
     const info = await publicApi("reserve-info");
-    if (info.theme) applyTheme(info.theme.orderTheme, info.theme.customCss);
+    if (info.theme) applyTheme(info.theme.orderTheme, info.theme.customCss, info.theme.orderLayout);
     $("headSub").textContent = info.siteName;
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
     $("app").innerHTML = `
@@ -353,7 +378,7 @@ async function renderReserve() {
 const ORDER_LABEL = { new: "新規", preparing: "調理中", served: "提供済み", paid: "会計済み", cancelled: "取消" };
 async function renderPos() {
   const { settings, siteName } = await ownerApi("settings");
-  applyTheme(settings.posTheme, settings.customCss);
+  applyTheme(settings.posTheme, settings.customCss, settings.posLayout);
   $("headSub").textContent = siteName;
   const items = (await ownerApi("items")).items.filter(i => i.available);
   const cart = new Map();
@@ -547,7 +572,7 @@ async function renderPos() {
 /* ---------- お店: 予約管理 ---------- */
 async function renderReserveManage() {
   const { settings, siteName } = await ownerApi("settings");
-  applyTheme(settings.posTheme, settings.customCss);
+  applyTheme(settings.posTheme, settings.customCss, settings.posLayout);
   $("headSub").textContent = siteName;
   let date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
   $("app").innerHTML = `

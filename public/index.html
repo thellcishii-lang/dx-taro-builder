@@ -796,19 +796,33 @@
       </div>
       <div id="shopThemeSection" style="margin-top:14px">
         <h3 style="font-size:14px;margin:0 0 6px">画面のベース（見た目の出発点）</h3>
-        <p class="muted">モバイルオーダーとPOSレジに、それぞれ3つのベースがあります。ベースを選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。</p>
+        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。</p>
         <div class="row" style="align-items:flex-end">
-          <div><label>モバイルオーダー・予約フォーム</label>
+          <div><label>モバイルオーダー・予約フォームの色</label>
             <select id="shopOrderTheme" style="width:220px">
               <option value="simple">シンプル白（迷ったらこれ）</option>
               <option value="dark">夜の店ダーク（居酒屋・バー）</option>
               <option value="colorful">元気カラフル（カフェ・ファミリー）</option>
             </select></div>
-          <div><label>POSレジ・予約管理</label>
+          <div><label>モバイルオーダー・予約フォームの配置</label>
+            <select id="shopOrderLayout" style="width:220px">
+              <option value="list">リスト型（縦一列・品数多め）</option>
+              <option value="grid">カード格子型（標準）</option>
+              <option value="big">大きなボタン型（押しやすい）</option>
+            </select></div>
+        </div>
+        <div class="row" style="align-items:flex-end">
+          <div><label>POSレジ・予約管理の色</label>
             <select id="shopPosTheme" style="width:220px">
               <option value="simple">シンプル白（標準）</option>
               <option value="dark">集中ダーク（夜の営業）</option>
-              <option value="colorful">見やすいカラフル（大きなボタン）</option>
+              <option value="colorful">見やすいカラフル</option>
+            </select></div>
+          <div><label>POSレジ・予約管理の配置</label>
+            <select id="shopPosLayout" style="width:220px">
+              <option value="list">一覧型（標準）</option>
+              <option value="grid">席グリッド型（全体を見渡す）</option>
+              <option value="big">大きなボタン型（押し間違い防止）</option>
             </select></div>
         </div>
       </div>
@@ -2183,6 +2197,8 @@ async function loadShopSettings(){
     $("shopSeats").value = settings.seatsPerSlot;
     $("shopOrderTheme").value = settings.orderTheme || "simple";
     $("shopPosTheme").value = settings.posTheme || "simple";
+    $("shopOrderLayout").value = settings.orderLayout || "grid";
+    $("shopPosLayout").value = settings.posLayout || "list";
     $("shopSlots").value = (settings.reservationSlots || []).join(", ");
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
     renderShopUrls(settings);
@@ -2227,6 +2243,8 @@ $("shopSaveBtn").onclick = async () => {
       reservationSlots: slots,
       orderTheme: $("shopOrderTheme").value,
       posTheme: $("shopPosTheme").value,
+      orderLayout: $("shopOrderLayout").value,
+      posLayout: $("shopPosLayout").value,
     }});
     shopLastSettings = settings;
     shopCurrentSeats = settings.seats || [];

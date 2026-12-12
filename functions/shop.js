@@ -64,10 +64,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const { site, settings } = found;
       if (req.method === "GET" && r[2] === "menu") {
         const items = (await store.listItems(db(), siteId)).filter(i => i.available);
-        return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items, theme: { orderTheme: settings.orderTheme, customCss: settings.customCss } });
+        return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
-        return send(200, { siteName: site.name || "", reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, theme: { orderTheme: settings.orderTheme, customCss: settings.customCss } });
+        return send(200, { siteName: site.name || "", reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "seat-status") {
         // お客さん画面: 席の注文状況と直近のレシート（会計後3時間以内のみ）

@@ -198,6 +198,28 @@ test("画面ベース: 注文用3種・レジ用3種、設定で選べる", () =
   assert.equal(shop.resolveTheme(shop.ORDER_THEMES, "unknown"), "simple");
 });
 
+test("配置スタイル: 色と分けて3種ずつ、自由に組み合わせられる", () => {
+  assert.deepEqual(shop.ORDER_LAYOUTS.map(t => t.id), ["list", "grid", "big"]);
+  assert.deepEqual(shop.POS_LAYOUTS.map(t => t.id), ["list", "grid", "big"]);
+  assert.equal(shop.DEFAULT_SETTINGS.orderLayout, "grid");
+  assert.equal(shop.DEFAULT_SETTINGS.posLayout, "list");
+  // 白い色で配置は大きなボタン型、という組み合わせ
+  const v = shop.validateSettings({ orderTheme: "simple", orderLayout: "big", posTheme: "simple", posLayout: "grid" });
+  assert.equal(v.ok, true);
+  assert.equal(v.value.orderTheme, "simple");
+  assert.equal(v.value.orderLayout, "big");
+  assert.equal(v.value.posLayout, "grid");
+  assert.equal(shop.validateSettings({ orderLayout: "circle" }).ok, false);
+  assert.equal(shop.validateSettings({ posLayout: 123 }).ok, false);
+  // 旧設定（配置未設定）の移行: カラフルはbig、それ以外は標準配置
+  assert.equal(shop.defaultLayoutFor("order", "colorful"), "big");
+  assert.equal(shop.defaultLayoutFor("pos", "colorful"), "big");
+  assert.equal(shop.defaultLayoutFor("order", "dark"), "grid");
+  assert.equal(shop.defaultLayoutFor("pos", "simple"), "list");
+  assert.equal(shop.resolveLayout(shop.ORDER_LAYOUTS, undefined, "grid"), "grid");
+  assert.equal(shop.resolveLayout(shop.POS_LAYOUTS, "big", "list"), "big");
+});
+
 test("自由変形CSS: 色・大きさ・配置は自由、必須要素を消す記述は拒否", () => {
   const okCss = "body{--orange:#c0392b;font-size:18px} .menu-item{border-radius:24px;padding:20px} .qty button{width:48px;height:48px} .menu-grid{grid-template-columns:1fr 1fr}";
   assert.equal(shop.validateCustomCss(okCss).ok, true);
@@ -234,9 +256,18 @@ test("画面ベースの存在確認: shop.htmlのテーマとガード、コン
   const indexHtml = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
   assert.match(indexHtml, /id="shopOrderTheme"/);
   assert.match(indexHtml, /id="shopPosTheme"/);
+  assert.match(shopHtml, /body\[data-layout="list"\]/);
+  assert.match(shopHtml, /body\[data-layout="big"\]/);
+  assert.match(shopHtml, /data\.theme\.orderLayout/);
+  assert.match(shopHtml, /settings\.posLayout/);
+  assert.match(indexHtml, /id="shopOrderLayout"/);
+  assert.match(indexHtml, /id="shopPosLayout"/);
+  assert.match(indexHtml, /白い色で、配置は大きなボタン型/);
   assert.match(indexHtml, /夜の店ダーク/);
   assert.match(indexHtml, /見やすいカラフル/);
   const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
   assert.match(manual, /customCss/);
   assert.match(manual, /まずイメージに近いベースを選んでから手直し/);
+  assert.match(manual, /orderLayout/);
+  assert.match(manual, /色と配置は自由に組み合わせ/);
 });
