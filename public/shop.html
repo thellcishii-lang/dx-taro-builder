@@ -282,8 +282,15 @@ function periodSuffix(setting) {
   }
   return "";
 }
+// お楽しみ機能のオン/オフ（コンソールのボタン／AI窓口で切替）。オフの間はバッジを出さない。
+let funFeatures = { atari: false, gacha: false, coupon: false };
+function setFunFeatures(src) {
+  const f = src || {};
+  funFeatures = { atari: f.atariEnabled === true, gacha: f.gachaEnabled === true, coupon: f.couponEnabled === true };
+}
 function lotteryBadge(item, items) {
   if (!item.lottery || !periodActive(item.lottery)) return "";
+  if (item.lottery.style === "gacha" ? !funFeatures.gacha : !funFeatures.atari) return "";
   const prize = lotteryPrizeLabel(item.lottery, items);
   const suffix = periodSuffix(item.lottery);
   return item.lottery.style === "gacha"
@@ -291,7 +298,7 @@ function lotteryBadge(item, items) {
     : `<div><span class="lottery-badge">🎯 当たり付き 当たれば${esc(prize)}サービス${suffix}</span></div>`;
 }
 function couponBadge(item) {
-  if (!item.coupon || !periodActive(item.coupon)) return "";
+  if (!funFeatures.coupon || !item.coupon || !periodActive(item.coupon)) return "";
   return `<div><span class="coupon-badge">🎟 クーポン付き ${esc(item.coupon.text)}${periodSuffix(item.coupon)}</span></div>`;
 }
 function funBadges(item, items) { return lotteryBadge(item, items) + couponBadge(item); }
@@ -504,6 +511,7 @@ async function renderPreview() {
   $("loginView").classList.add("hidden");
   $("app").innerHTML = `<div class="card"><p class="muted">プレビューを読み込んでいます…</p></div>`;
   const { settings, items, siteName, sampleMenu } = await loadPreviewData();
+  setFunFeatures(settings);
   const posSide = mode === "pos" || mode === "reserve-manage";
   applyTheme(previewThemeOverride || params.get("theme") || (posSide ? settings.posTheme : settings.orderTheme),
     settings.customCss, previewLayoutOverride || params.get("layout") || (posSide ? settings.posLayout : settings.orderLayout));
@@ -695,6 +703,7 @@ async function renderOrder() {
   try {
     const data = await publicApi("menu");
     if (data.theme) applyTheme(data.theme.orderTheme, data.theme.customCss, data.theme.orderLayout);
+    setFunFeatures(data.funFeatures);
     // 登録席、または番号席（n1〜n9999。お店が番号でQRを幾つでも出せる）
     const numSeat = /^n(\d{1,4})$/.test(seatParam) && parseInt(seatParam.slice(1), 10) >= 1
       ? { id: "n" + parseInt(seatParam.slice(1), 10), name: parseInt(seatParam.slice(1), 10) + "番" } : null;

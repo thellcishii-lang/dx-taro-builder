@@ -72,8 +72,12 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
       const { site, settings } = found;
       if (req.method === "GET" && r[2] === "menu") {
-        const items = (await store.listItems(db(), siteId)).filter(i => i.available);
-        return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
+        const funFeatures = shop.resolveFunFeatures(settings);
+        // オフの機能の設定はお客さん向けメニューに出さない（バッジも出ない）
+        const items = (await store.listItems(db(), siteId)).filter(i => i.available)
+          .map(i => shop.publicMenuItem(i, funFeatures));
+        return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items,
+          funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon }, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
         return send(200, { siteName: site.name || "", reservationWindows: settings.reservationWindows, reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });

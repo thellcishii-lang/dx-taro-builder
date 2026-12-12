@@ -205,6 +205,11 @@ const DEFAULT_SETTINGS = {
   orderLayout: "grid", // モバイルオーダー・予約フォームの配置スタイル
   posLayout: "list", // POSレジ・予約管理の配置スタイル
   customCss: "", // AIが自由変形するための追加CSS（全お店画面に適用）
+  // お楽しみ機能のオン/オフ。コンソールの「当たり機能をつける」等のボタンで切り替える。
+  // オフの間は設定欄・メニューバッジを出さず、抽選・クーポン発行もしない（商品側の設定は残る）。
+  atariEnabled: false, // 当たり（注文したその場で結果）
+  gachaEnabled: false, // ガチャ（注文後に回して結果）
+  couponEnabled: false, // クーポン（頼んだお客さんに付く）
   // 席QRカードのデザイン（大きさはmm。印刷の実寸に合わせる）
   cardWidthMm: DEFAULT_CARD.cardWidthMm,
   cardHeightMm: DEFAULT_CARD.cardHeightMm,
@@ -345,6 +350,26 @@ function isPeriodActive(setting, today = todayJst()) {
   return true;
 }
 
+// お楽しみ機能（当たり・ガチャ・クーポン）のオン/オフを解決する。
+// 未設定・不正値はオフ。コンソールのボタン、またはAI窓口（settings の
+// atariEnabled / gachaEnabled / couponEnabled）で切り替える。
+function resolveFunFeatures(settings) {
+  const s = settings || {};
+  return {
+    atari: s.atariEnabled === true,
+    gacha: s.gachaEnabled === true,
+    coupon: s.couponEnabled === true,
+  };
+}
+// お客さん向けメニューに出す商品の形。オフの機能の設定は出さない（バッジも出ない）。
+function publicMenuItem(item, features) {
+  const f = features || resolveFunFeatures(null);
+  const out = { ...item };
+  if (out.lottery && ((out.lottery.style === "gacha" && !f.gacha) || (out.lottery.style !== "gacha" && !f.atari))) out.lottery = null;
+  if (out.coupon && !f.coupon) out.coupon = null;
+  return out;
+}
+
 // クーポン: 商品に付けると、モバイルオーダーでその商品を頼んだお客さんにクーポンが付く。
 // 内容はテキスト（例: 次回ドリンク無料、10%オフ）。お客さん画面（注文履歴）に大きく出て、
 // 店に見せられる形。判定・割引の自動適用はしない（内容はお店が画面を見て対応する）。
@@ -369,7 +394,8 @@ function resolveCoupon(input) {
   return v.ok ? v.value : null;
 }
 // 注文明細からクーポンを発行する。同じ商品は1注文で1枚（数量分は出さない）。期間外は付かない。
-function issueCoupons(lines, itemsById, today = todayJst()) {
+function issueCoupons(lines, itemsById, today = todayJst(), features) {
+  if (features && !features.coupon) return []; // クーポン機能オフの間は付かない
   const coupons = [];
   const seen = new Set();
   for (const line of lines || []) {
@@ -433,12 +459,13 @@ function resolveLottery(input) {
 }
 // 注文明細から抽選を作る。数量分引く（2個頼めば2回）。判定はサーバー側でここだけ。
 // rng はテスト用に差し替え可能（0以上1未満）。
-function drawLotteries(lines, itemsById, rng = Math.random, today = todayJst()) {
+function drawLotteries(lines, itemsById, rng = Math.random, today = todayJst(), features) {
   const draws = [];
   for (const line of lines || []) {
     const item = itemsById.get(line.itemId);
     const lottery = item && resolveLottery(item.lottery);
     if (!lottery || !isPeriodActive(lottery, today)) continue; // 期間外（今日だけ等）は引かない
+    if (features && ((lottery.style === "gacha" && !features.gacha) || (lottery.style !== "gacha" && !features.atari))) continue; // 機能オフの間は引かない
     for (let i = 0; i < (line.qty || 1) && draws.length < LOTTERY_MAX_DRAWS; i++) {
       draws.push({
         id: `d${draws.length + 1}`,
@@ -580,6 +607,11 @@ function validateSettings(body) {
     if (!POS_LAYOUTS.some(t => t.id === b.posLayout)) errors.push(`posLayout は ${POS_LAYOUTS.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.posLayout = b.posLayout;
   }
+  for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled"]) {
+    if (b[f] === undefined) continue;
+    if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
+    else out[f] = b[f];
+  }
   if (b.customCss !== undefined) {
     const v = validateCustomCss(b.customCss);
     if (!v.ok) errors.push(...v.errors);
@@ -609,7 +641,7 @@ function validateSettings(body) {
     if (!CARD_QR_SIZES.some(t => t.id === b.cardQrSize)) errors.push(`cardQrSize は ${CARD_QR_SIZES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.cardQrSize = b.cardQrSize;
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -983,6 +1015,7 @@ module.exports = {
   validateReceiptRequest, receiptNumber, buildReceipt,
   LOTTERY_STYLES, LOTTERY_MAX_DRAWS, validateLottery, resolveLottery, drawLotteries, lotteryPrizeLine, publicLotteryDraw,
   validatePeriod, isPeriodActive, COUPON_MAX_PER_ORDER, validateCoupon, resolveCoupon, issueCoupons,
+  resolveFunFeatures, publicMenuItem,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
   CARD_THEMES, CARD_PRESETS, CARD_QR_SIZES, PAPER_SIZES, DEFAULT_CARD, resolveCardSettings, cardPrintLayout,
 };

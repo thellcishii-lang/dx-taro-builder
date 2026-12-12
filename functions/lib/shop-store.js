@@ -24,6 +24,8 @@ function settingsShape(d) {
   // 配置スタイル未設定の旧設定は、色テーマから従来の見た目に近い配置へ移行する
   merged.orderLayout = shop.resolveLayout(shop.ORDER_LAYOUTS, merged.orderLayout, shop.defaultLayoutFor("order", merged.orderTheme));
   merged.posLayout = shop.resolveLayout(shop.POS_LAYOUTS, merged.posLayout, shop.defaultLayoutFor("pos", merged.posTheme));
+  // お楽しみ機能のオン/オフ（未設定・不正値はオフ）
+  for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled"]) merged[f] = merged[f] === true;
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
   // 席QRカードのデザイン（未設定・不正値は既定に寄せる）
   Object.assign(merged, shop.resolveCardSettings(merged));
@@ -71,8 +73,18 @@ async function enrichLotteryPrizeName(db, siteId, value) {
   }
   return value;
 }
+// 商品に当たり・ガチャ・クーポンを付けたら、対応する機能もオンにする。
+// AIに「ラーメンに当たり付けて」と頼むだけで、メニューにバッジが出る形にするため。
+// （コンソールのボタンで先にオンにしておく形が主。オフに戻すのはボタン／settings で。）
+async function enableFunFeaturesForItem(db, siteId, value) {
+  const patch = {};
+  if (value && value.lottery) patch[value.lottery.style === "gacha" ? "gachaEnabled" : "atariEnabled"] = true;
+  if (value && value.coupon) patch.couponEnabled = true;
+  if (Object.keys(patch).length) await updateSettings(db, siteId, patch);
+}
 async function createItem(db, siteId, value) {
   await enrichLotteryPrizeName(db, siteId, value);
+  await enableFunFeaturesForItem(db, siteId, value);
   if (value.sortOrder === undefined) {
     const items = await listItems(db, siteId);
     value.sortOrder = items.reduce((m, i) => Math.max(m, i.sortOrder ?? -10), -10) + 10;
@@ -85,6 +97,7 @@ async function updateItem(db, siteId, itemId, patch) {
   const ref = db.doc(`sites/${siteId}/shopItems/${itemId}`);
   if (!(await ref.get()).exists) return null;
   await enrichLotteryPrizeName(db, siteId, patch);
+  await enableFunFeaturesForItem(db, siteId, patch);
   await ref.update({ ...patch, updatedAt: now() });
   const snap = await ref.get();
   return itemShape(itemId, snap.data());
@@ -121,9 +134,10 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
   // instant は当たればサービス品（0円）をその場で明細に足す。gacha は結果を伏せて持ち、
   // お客さんが回した時（revealGacha）に当たっていればサービス品を足す。
   const itemsById = new Map(items.map(i => [i.id, i]));
-  const draws = source === "mobile" ? shop.drawLotteries(built.lines, itemsById) : [];
+  const funFeatures = shop.resolveFunFeatures(settings);
+  const draws = source === "mobile" ? shop.drawLotteries(built.lines, itemsById, Math.random, shop.todayJst(), funFeatures) : [];
   // クーポン: モバイルオーダーで対象商品を頼むと付く（期間内のみ。POS入力は対象外）。
-  const coupons = source === "mobile" ? shop.issueCoupons(built.lines, itemsById) : [];
+  const coupons = source === "mobile" ? shop.issueCoupons(built.lines, itemsById, shop.todayJst(), funFeatures) : [];
   const lines = [...built.lines];
   for (const draw of draws) {
     if (draw.style === "instant" && draw.result === "win") lines.push(shop.lotteryPrizeLine(draw, itemsById));

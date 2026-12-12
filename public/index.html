@@ -549,6 +549,16 @@
   .shop-analytics-row .nm{ font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .shop-analytics-row .bar{ grid-column:1 / -1; height:8px; border-radius:999px; background:#f1f5f9; overflow:hidden; }
   .shop-analytics-row .bar i{ display:block; height:100%; border-radius:999px; background:#ff5a00; }
+  /* 当たり・ガチャ・クーポンのオン/オフボタン。オンにすると下に付け方が出る */
+  .shop-fun-btns{ display:grid; gap:10px; margin:10px 0; }
+  .shop-fun-btn{ width:100%; min-height:52px; padding:12px 18px; border-radius:12px; border:2px solid #94a3b8;
+    background:#fff; color:#14213d; font-size:16px; font-weight:800; cursor:pointer; text-align:left; }
+  .shop-fun-btn .state{ float:right; font-size:13px; font-weight:900; color:#64748b; }
+  .shop-fun-btn.active{ border-color:#ff5a00; background:#ff5a00; color:#fff; box-shadow:0 2px 10px rgba(255,90,0,.35); }
+  .shop-fun-btn.active .state{ color:#fff; }
+  .shop-fun-btn:disabled{ opacity:.6; cursor:wait; }
+  .shop-fun-howto{ border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:-2px 0 4px; background:#fff7ed; }
+  .shop-fun-howto p{ margin:6px 0; }
   .shop-items-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:12px; }
   .shop-item-card{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
   .shop-item-card img{ width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#f1f5f9; }
@@ -918,7 +928,31 @@
       <div class="shop-section" id="shopItemsSection">
         <h3>商品一覧</h3>
         <p class="muted">商品の登録はAIに頼んでください。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品はここに画像と一緒に並びます。</p>
-        <p class="muted"><strong>当たり・ガチャ・クーポン:</strong> 商品ごとに付けられます。「今日はこれだな」という商品に当たりを付けておくと、モバイルオーダーでその商品を頼んだお客さんに、設定した確率でサービス品が付きます。形式は2つ: <strong>当たり</strong>は注文したその場で結果が出て、<strong>ガチャ</strong>は注文後にお客さんが画面で回して結果が出ます。商品ごとに選べるので、両方使うこともできます。判定はサーバー側で、数量分引けます（2個頼めば2回）。当たったサービス品は0円で注文に入り、POSレジにも「当たり！」と出ます。AIに「ラーメンに10%で味玉サービスの当たり付けて」「餃子はガチャで、20%でドリンクサービスにして」と頼んでも設定できます。<strong>クーポン</strong>も同じで、商品に付けておくと頼んだお客さんにクーポン（例: 次回ドリンク無料、10%オフ）が付き、注文履歴に大きく出て店に見せられます。どれも<strong>有効期間</strong>（今日だけ・期間指定）を付けられるので、「今日はラーメン頼むと次回餃子無料クーポン付けて」とAIに頼めば、その日だけメニューに「クーポン付き」のバッジが出て、翌日には自動で消えます。付け方はAIに頼むのが主で、下の商品一覧でも同じ設定ができます。</p>
+        <p class="muted"><strong>当たり・ガチャ・クーポン:</strong> 使いたい機能のボタンを押してオンにしてください。オンにすると、その下に付け方が出てきます。付け方はAIに頼むのが主です（下の商品一覧でも設定できます）。オフの間は、お客さん画面にバッジは出ず、抽選やクーポンの発行もされません（付けた設定は残ります）。</p>
+        <div class="shop-fun-btns" id="shopFunBtns">
+          <div>
+            <button type="button" class="shop-fun-btn" data-fun-toggle="atariEnabled" aria-pressed="false">🎯 当たり機能をつける<span class="state">オフ</span></button>
+            <div class="shop-fun-howto hidden" data-fun-howto="atariEnabled">
+              <p><strong>付け方:</strong> AIに頼んでください。例:「ラーメンに10%で味玉サービスの当たり付けて」「今日だけ餃子に当たり付けて」。</p>
+              <p class="muted">「今日はこれだな」という商品に付けておくと、モバイルオーダーでその商品を頼んだお客さんに、設定した確率でサービス品が付きます。結果は注文したその場で出て、当たればサービス品は0円で注文に入り、POSレジにも「当たり！」と出ます。判定はサーバー側で、数量分引けます（2個頼めば2回）。有効期間（今日だけ・期間指定）も付けられます。下の商品一覧でも、商品ごとに同じ設定ができます。</p>
+            </div>
+          </div>
+          <div>
+            <button type="button" class="shop-fun-btn" data-fun-toggle="gachaEnabled" aria-pressed="false">🎰 ガチャ機能をつける<span class="state">オフ</span></button>
+            <div class="shop-fun-howto hidden" data-fun-howto="gachaEnabled">
+              <p><strong>付け方:</strong> AIに頼んでください。例:「餃子はガチャで、20%でドリンクサービスにして」「今日だけラーメンにガチャ付けて」。</p>
+              <p class="muted">モバイルオーダーでその商品を頼むと、注文後にお客さんが画面でガチャを回して結果が出ます。当たればサービス品が0円で注文に入り、POSレジにも「当たり！」と出ます（回すまでは「ガチャ待ち」）。回し忘れても注文履歴から回せます。判定はサーバー側で、数量分引けます。有効期間（今日だけ・期間指定）も付けられます。下の商品一覧でも、商品ごとに同じ設定ができます。</p>
+            </div>
+          </div>
+          <div>
+            <button type="button" class="shop-fun-btn" data-fun-toggle="couponEnabled" aria-pressed="false">🎟 クーポン機能をつける<span class="state">オフ</span></button>
+            <div class="shop-fun-howto hidden" data-fun-howto="couponEnabled">
+              <p><strong>付け方:</strong> AIに頼んでください。例:「今日はラーメン頼むと次回餃子無料クーポン付けて」「ドリンクに10%オフクーポン付けて」。</p>
+              <p class="muted">商品に付けておくと、頼んだお客さんにクーポン（例: 次回ドリンク無料、10%オフ）が付き、注文履歴に大きく出て店に見せられます。POSレジにも「クーポン発行」と出ます。有効期間（今日だけ・期間指定）を付けると、その日だけメニューに「クーポン付き」のバッジが出て、翌日には自動で消えます。下の商品一覧でも、商品ごとに同じ設定ができます。</p>
+            </div>
+          </div>
+          <p class="muted" id="shopFunMsg"></p>
+        </div>
         <div class="row" style="margin-bottom:10px">
           <button type="button" class="small" id="shopItemsPreviewBtn">モバイルオーダーをプレビュー</button>
           <button type="button" class="small ghost" id="shopItemsReloadBtn">商品一覧を更新</button>
@@ -2383,6 +2417,42 @@ async function shopApi(rest, { method = "GET", body } = {}){
 }
 let shopCurrentSeats = [];
 let shopLastSettings = null;
+// 当たり・ガチャ・クーポンのオン/オフ。ボタンで切り替え、オンの機能だけ
+// 下に付け方（AIへの頼み方）が出て、商品一覧の設定欄も出る。
+function shopFunFeatures(){
+  const st = shopLastSettings || {};
+  return { atari: st.atariEnabled === true, gacha: st.gachaEnabled === true, coupon: st.couponEnabled === true };
+}
+function renderShopFunToggles(){
+  const st = shopLastSettings || {};
+  document.querySelectorAll("[data-fun-toggle]").forEach(btn => {
+    const on = st[btn.dataset.funToggle] === true;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", String(on));
+    const state = btn.querySelector(".state");
+    if(state) state.textContent = on ? "オン" : "オフ";
+  });
+  document.querySelectorAll("[data-fun-howto]").forEach(el => {
+    el.classList.toggle("hidden", st[el.dataset.funHowto] !== true);
+  });
+}
+document.querySelectorAll("[data-fun-toggle]").forEach(btn => btn.onclick = async () => {
+  if(!currentSite || btn.disabled) return;
+  const field = btn.dataset.funToggle;
+  const next = !(shopLastSettings && shopLastSettings[field] === true);
+  btn.disabled = true;
+  $("shopFunMsg").textContent = next ? "オンにしています…" : "オフにしています…";
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { [field]: next } });
+    shopLastSettings = settings;
+    renderShopFunToggles();
+    $("shopFunMsg").textContent = next
+      ? "オンにしました。下の付け方を見て、AIに頼んでください。"
+      : "オフにしました。お客さん画面のバッジと抽選・発行は止まります（付けた設定は残ります）。";
+    loadShopItems(); // 商品一覧の設定欄の出し入れを反映する
+  }catch(e){ $("shopFunMsg").textContent = e.message; }
+  btn.disabled = false;
+});
 // このサイトの業種（ライトは契約業種）。旧idは新7業種へ読み替える。
 function currentIndustryId(){
   if(!currentSite) return null;
@@ -3090,19 +3160,18 @@ async function loadShopItems(){
       ? `<div class="shop-items-grid">${shopItemsCache.map(i => {
         const lot = i.lottery || null;
         const cpn = i.coupon || null;
-        return `
-        <div class="shop-item-card">
-          <img src="${escapeHtml(shopItemImage(i))}" alt="${escapeHtml(i.name)}" loading="lazy">
-          <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
-          <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
-          <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div>
+        const fun = shopFunFeatures();
+        const lotOn = fun.atari || fun.gacha;
+        // オンにした機能の設定欄だけ出す（オフの間は出さない。付け方はAIに頼むのが主）
+        const funHtml = (lotOn || fun.coupon) ? `
           <div style="border-top:1px solid #dde3ec;margin-top:10px;padding-top:10px">
-            <div style="font-weight:800;font-size:13px">🎯 当たり・ガチャ・クーポン</div>
+            <div style="font-weight:800;font-size:13px">${[fun.atari ? "🎯 当たり" : "", fun.gacha ? "🎰 ガチャ" : "", fun.coupon ? "🎟 クーポン" : ""].filter(Boolean).join("・")}</div>
             <div class="muted" style="font-size:12px;margin-top:4px">付け方はAIに頼むのが主です（例:「今日はラーメン頼むと次回餃子無料クーポン付けて」）。ここでも同じ設定ができます。</div>
+            ${lotOn ? `
             <select data-lottery-style="${escapeHtml(i.id)}" style="width:100%;margin-top:6px">
               <option value=""${!lot ? " selected" : ""}>付けない</option>
-              <option value="instant"${lot && lot.style === "instant" ? " selected" : ""}>当たり（注文したその場で結果）</option>
-              <option value="gacha"${lot && lot.style === "gacha" ? " selected" : ""}>ガチャ（注文後に回して結果）</option>
+              ${fun.atari ? `<option value="instant"${lot && lot.style === "instant" ? " selected" : ""}>当たり（注文したその場で結果）</option>` : ""}
+              ${fun.gacha ? `<option value="gacha"${lot && lot.style === "gacha" ? " selected" : ""}>ガチャ（注文後に回して結果）</option>` : ""}
             </select>
             <label style="display:block;font-size:12px;margin-top:8px">当選確率（%）</label>
             <input type="number" min="0" max="100" step="any" data-lottery-chance="${escapeHtml(i.id)}"
@@ -3118,43 +3187,64 @@ async function loadShopItems(){
             <label style="display:block;font-size:12px;margin-top:8px">当たり・ガチャの期間（空欄は常時。今日だけなら両方に今日の日付）</label>
             <div class="row"><input type="date" data-lottery-from="${escapeHtml(i.id)}" value="${escapeHtml(lot ? (lot.validFrom || "") : "")}" style="flex:1">
             <span class="muted">〜</span>
-            <input type="date" data-lottery-until="${escapeHtml(i.id)}" value="${escapeHtml(lot ? (lot.validUntil || "") : "")}" style="flex:1"></div>
+            <input type="date" data-lottery-until="${escapeHtml(i.id)}" value="${escapeHtml(lot ? (lot.validUntil || "") : "")}" style="flex:1"></div>` : ""}
+            ${fun.coupon ? `
             <label style="display:block;font-size:12px;margin-top:12px">🎟 クーポン（頼んだお客さんに付く。空欄は付けない）</label>
             <input type="text" maxlength="100" data-coupon-text="${escapeHtml(i.id)}"
               value="${escapeHtml(cpn ? (cpn.text || "") : "")}" placeholder="例: 次回ドリンク無料" style="width:100%">
             <label style="display:block;font-size:12px;margin-top:8px">クーポンの期間（空欄は常時）</label>
             <div class="row"><input type="date" data-coupon-from="${escapeHtml(i.id)}" value="${escapeHtml(cpn ? (cpn.validFrom || "") : "")}" style="flex:1">
             <span class="muted">〜</span>
-            <input type="date" data-coupon-until="${escapeHtml(i.id)}" value="${escapeHtml(cpn ? (cpn.validUntil || "") : "")}" style="flex:1"></div>
+            <input type="date" data-coupon-until="${escapeHtml(i.id)}" value="${escapeHtml(cpn ? (cpn.validUntil || "") : "")}" style="flex:1"></div>` : ""}
             <div class="row" style="margin-top:10px">
               <button type="button" class="small" data-lottery-save="${escapeHtml(i.id)}">設定を保存</button>
               <span class="muted" data-lottery-msg="${escapeHtml(i.id)}"></span>
             </div>
-          </div></div>
+          </div>` : "";
+        return `
+        <div class="shop-item-card">
+          <img src="${escapeHtml(shopItemImage(i))}" alt="${escapeHtml(i.name)}" loading="lazy">
+          <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
+          <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
+          <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div>
+          ${funHtml}</div>
         </div>`; }).join("")}</div>`
       : `<p class="muted">まだ商品がありません。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
     host.querySelectorAll("[data-lottery-save]").forEach(btn => btn.onclick = async () => {
       const id = btn.dataset.lotterySave;
       const msg = host.querySelector(`[data-lottery-msg="${CSS.escape(id)}"]`);
-      const style = host.querySelector(`[data-lottery-style="${CSS.escape(id)}"]`).value;
-      let lottery = null;
-      if (style) {
-        const chance = Number(host.querySelector(`[data-lottery-chance="${CSS.escape(id)}"]`).value);
-        const prizeItemId = host.querySelector(`[data-lottery-prize-item="${CSS.escape(id)}"]`).value || null;
-        const prizeText = host.querySelector(`[data-lottery-prize-text="${CSS.escape(id)}"]`).value.trim();
-        if (!(chance > 0 && chance <= 100)) { msg.textContent = "当選確率は0より大きく100以下で入れてください。"; return; }
-        if (!prizeItemId && !prizeText) { msg.textContent = "サービス品を選ぶか、内容を書いてください。"; return; }
-        lottery = { style, chance, prizeItemId, prizeText,
-          validFrom: host.querySelector(`[data-lottery-from="${CSS.escape(id)}"]`).value || null,
-          validUntil: host.querySelector(`[data-lottery-until="${CSS.escape(id)}"]`).value || null };
+      const fun = shopFunFeatures();
+      const item = shopItemsCache.find(x => x.id === id) || {};
+      // オフの機能の設定欄は出ていない。その分は送らず、付けた設定を残す。
+      const body = {};
+      const styleEl = host.querySelector(`[data-lottery-style="${CSS.escape(id)}"]`);
+      if (styleEl) {
+        const style = styleEl.value;
+        const existingStyleOff = item.lottery && (item.lottery.style === "gacha" ? !fun.gacha : !fun.atari);
+        if (style) {
+          const chance = Number(host.querySelector(`[data-lottery-chance="${CSS.escape(id)}"]`).value);
+          const prizeItemId = host.querySelector(`[data-lottery-prize-item="${CSS.escape(id)}"]`).value || null;
+          const prizeText = host.querySelector(`[data-lottery-prize-text="${CSS.escape(id)}"]`).value.trim();
+          if (!(chance > 0 && chance <= 100)) { msg.textContent = "当選確率は0より大きく100以下で入れてください。"; return; }
+          if (!prizeItemId && !prizeText) { msg.textContent = "サービス品を選ぶか、内容を書いてください。"; return; }
+          body.lottery = { style, chance, prizeItemId, prizeText,
+            validFrom: host.querySelector(`[data-lottery-from="${CSS.escape(id)}"]`).value || null,
+            validUntil: host.querySelector(`[data-lottery-until="${CSS.escape(id)}"]`).value || null };
+        } else if (!existingStyleOff) {
+          body.lottery = null; // オン側の形式を「付けない」にした時だけ外す
+        }
       }
-      const couponText = host.querySelector(`[data-coupon-text="${CSS.escape(id)}"]`).value.trim();
-      const coupon = couponText ? { text: couponText,
-        validFrom: host.querySelector(`[data-coupon-from="${CSS.escape(id)}"]`).value || null,
-        validUntil: host.querySelector(`[data-coupon-until="${CSS.escape(id)}"]`).value || null } : null;
+      const couponEl = host.querySelector(`[data-coupon-text="${CSS.escape(id)}"]`);
+      if (couponEl) {
+        const couponText = couponEl.value.trim();
+        body.coupon = couponText ? { text: couponText,
+          validFrom: host.querySelector(`[data-coupon-from="${CSS.escape(id)}"]`).value || null,
+          validUntil: host.querySelector(`[data-coupon-until="${CSS.escape(id)}"]`).value || null } : null;
+      }
+      if (!Object.keys(body).length) { msg.textContent = "変更はありません。"; return; }
       btn.disabled = true; msg.textContent = "保存しています…";
       try {
-        await shopApi(`items/${id}`, { method: "PATCH", body: { lottery, coupon } });
+        await shopApi(`items/${id}`, { method: "PATCH", body });
         msg.textContent = "保存しました。";
         loadShopItems();
       } catch (e) { msg.textContent = e.message; btn.disabled = false; }
@@ -3243,6 +3333,7 @@ async function loadShopSettings(){
     const { settings } = await shopApi("settings");
     shopLastSettings = settings;
     $("shopEnabled").checked = !!settings.enabled;
+    renderShopFunToggles();
     shopCurrentSeats = settings.seats || [];
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderWindowRows(settings.reservationWindows || []);
