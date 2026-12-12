@@ -671,7 +671,6 @@
           <div class="muted">ページ <span id="sitePageCount">0</span> 件 ・ 状態 <span id="siteStatus"></span></div>
           <div class="muted hidden" id="publicUrlRow">公開URL: <a id="publicUrl" href="#" target="_blank" rel="noopener"></a></div>
         </div>
-        <button class="ghost" id="siteSettingsBtn">サイト設定</button>
         <button class="orange" id="publishBtn">公開する</button>
       </div>
     </div>
@@ -761,6 +760,12 @@
         <span id="siteIndustry"></span>
       </div>
       <p class="muted" style="margin-top:8px">業種に合わせて、使える機能が最初から揃って出ます。</p>
+    </div>
+
+    <div class="card" id="deleteSiteCard">
+      <h2>サイトの削除</h2>
+      <p class="muted">サイトを削除すると、ページと公開履歴もすべて消えます。元に戻せません。</p>
+      <button class="ghost" id="deleteSiteBtn" style="color:#c0392b">サイトを削除</button>
     </div>
 
     <div class="card" id="domainCard">
@@ -861,11 +866,6 @@
       <div class="err" id="shopErr"></div>
     </div>
 
-    <div class="card" id="deleteSiteCard">
-      <h2>サイトの削除</h2>
-      <p class="muted">サイトを削除すると、ページと公開履歴もすべて消えます。元に戻せません。</p>
-      <button class="ghost" id="deleteSiteBtn" style="color:#c0392b">サイトを削除</button>
-    </div>
 
     </div>
   </section>
@@ -2365,8 +2365,6 @@ function setSiteTab(tab){
 }
 $("siteEditTabBtn").onclick = () => setSiteTab("edit");
 $("siteSettingsTabBtn").onclick = () => setSiteTab("settings");
-// 公開ボタンの手前にある「サイト設定」からも設定ページへ行ける
-$("siteSettingsBtn").onclick = () => { setSiteTab("settings"); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
 async function openSite(siteId){
   const s = sites.find(x => x.id === siteId);

@@ -12,11 +12,9 @@ function between(start, end) {
   return html.slice(a, b);
 }
 
-test("サイト詳細: 公開ボタンの手前にサイト設定への入口がある", () => {
-  const settingsBtn = html.indexOf('id="siteSettingsBtn"');
-  const publishBtn = html.indexOf('id="publishBtn"');
-  assert.ok(settingsBtn >= 0 && publishBtn > settingsBtn);
-  assert.match(html, /id="siteSettingsBtn">サイト設定<\/button>/);
+test("サイト詳細: ヘッダーにサイト設定ボタンはなく公開ボタンだけ（切替はタブ）", () => {
+  assert.doesNotMatch(html, /id="siteSettingsBtn"/);
+  assert.match(html, /id="publishBtn">公開する<\/button>/);
 });
 
 test("サイト詳細: 編集とサイト設定の切替タブがある", () => {
@@ -48,6 +46,11 @@ test("サイト設定ビューに業種・ドメイン・お店機能・削除�
   assert.match(settings, /id="connectStartBtn"/);
   assert.match(settings, /レシートプリンターの選び方/);
   assert.match(settings, /id="deleteSiteBtn"/);
+  // 削除は長いお店機能カードの後ろに埋もれさせず、業種カードの直下に置く
+  const industryAt = settings.indexOf('id="industryCard"');
+  const deleteAt = settings.indexOf('id="deleteSiteCard"');
+  const shopAt = settings.indexOf('id="shopCard"');
+  assert.ok(industryAt >= 0 && deleteAt > industryAt && shopAt > deleteAt);
   assert.doesNotMatch(settings, /id="pageList"/);
   assert.doesNotMatch(settings, /id="previewFrame"/);
 });
