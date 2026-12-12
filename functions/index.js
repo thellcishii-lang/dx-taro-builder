@@ -28,7 +28,8 @@ async function planLimits(uid) {
 async function industryContext(uid) {
   const userSnap = await db.doc(`users/${uid}`).get();
   const d = userSnap.exists ? userSnap.data() : {};
-  return { planId: industries.effectivePlanId(d), userIndustry: d.industry || null };
+  // 旧10業種のidで保存されていても新7業種へ読み替える。
+  return { planId: industries.effectivePlanId(d), userIndustry: industries.migrateIndustryId(d.industry) };
 }
 
 function sha256(s) {
@@ -157,7 +158,14 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
     if (req.method === "GET" && r.length === 1 && r[0] === "industries") {
       const ctx = await industryContext(uid);
       return send(200, {
-        industries: industries.INDUSTRIES,
+        industries: industries.INDUSTRIES.map((ind) => ({
+          id: ind.id,
+          name: ind.name,
+          note: ind.note,
+          // 機能プリセット。status "coming" は近日（未実装）で、まだ使えない。
+          features: industries.industryPreset(ind.id),
+          presetLabel: industries.industryPresetLabel(ind.id),
+        })),
         plan: ctx.planId,
         contractIndustry: ctx.userIndustry,
         contractIndustryName: industries.industryName(ctx.userIndustry),
@@ -514,7 +522,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         const list = [];
         for (const d of snap.docs) {
           const c = await db.collection(`sites/${d.id}/pages`).count().get();
-          list.push({ id: d.id, name: d.data().name, status: d.data().status, industry: d.data().industry || null, industryName: industries.industryName(d.data().industry), pages: c.data().count, publicUrl: `https://dx-taro.web.app/s/${d.id}/` });
+          list.push({ id: d.id, name: d.data().name, status: d.data().status, industry: industries.migrateIndustryId(d.data().industry), industryName: industries.industryName(d.data().industry), industryPreset: industries.industryPresetLabel(d.data().industry), pages: c.data().count, publicUrl: `https://dx-taro.web.app/s/${d.id}/` });
         }
         return send(200, { sites: list });
       }

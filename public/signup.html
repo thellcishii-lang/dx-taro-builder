@@ -68,6 +68,7 @@
       <select id="industry">
         <option value="">選択してください</option>
       </select>
+      <p class="muted" id="industryPreset" style="margin:6px 0 0"></p>
       <p class="muted" id="industryNote" style="margin:6px 0 0">ライトプランは業種別です。契約の時に業種を選び、その業種のサイトを作ります。スタンダードから上は、サイトごとに業種を選べます（ここでの選択は任意です）。</p>
 
       <label style="display:flex; gap:8px; align-items:center; font-weight:400">
@@ -116,12 +117,22 @@
         </label>`).join("");
       submitBtn.disabled = firstSelectable < 0;
       const industrySelect = document.getElementById("industry");
-      ((data && data.industries) || []).forEach((ind) => {
+      const industryList = (data && data.industries) || [];
+      industryList.forEach((ind) => {
         const opt = document.createElement("option");
         opt.value = ind.id;
         opt.textContent = ind.name;
         industrySelect.appendChild(opt);
       });
+      // 業種を選ぶと、その業種で使える機能（近日含む）を正直に出す。
+      const syncIndustryPreset = () => {
+        const ind = industryList.find((x) => x.id === industrySelect.value);
+        document.getElementById("industryPreset").textContent = ind
+          ? `${ind.note}。使える機能: ${ind.presetLabel || ""}`
+          : "業種を選ぶと、その業種で使える機能が最初から揃います。";
+      };
+      industrySelect.addEventListener("change", syncIndustryPreset);
+      syncIndustryPreset();
       const syncIndustryRequirement = () => {
         const checked = document.querySelector('input[name="plan"]:checked');
         const isLight = checked && checked.value === "light";

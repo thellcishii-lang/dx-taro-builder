@@ -65,7 +65,15 @@ function validateSignup(body) {
 // GET /billing/plans — 申し込み画面に出すプランと業種一覧を返す。
 // 決済設定済みのプランと、近日リリースのプラン（comingSoon: true、選択不可）。
 async function handlePlans(req, res) {
-  return res.status(200).send(JSON.stringify({ plans: plans.availablePlans(), industries: industries.INDUSTRIES }));
+  const industryList = industries.INDUSTRIES.map((ind) => ({
+    id: ind.id,
+    name: ind.name,
+    note: ind.note,
+    // 機能プリセット。status "coming" は近日（未実装）。
+    features: industries.industryPreset(ind.id),
+    presetLabel: industries.industryPresetLabel(ind.id),
+  }));
+  return res.status(200).send(JSON.stringify({ plans: plans.availablePlans(), industries: industryList }));
 }
 
 async function handleSignup(req, res) {

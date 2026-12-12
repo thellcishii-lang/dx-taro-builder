@@ -32,16 +32,28 @@ service cloud.firestore {
         && "billingStatus" in userData(ownerId)
         && userData(ownerId).get("plan", "") == "light";
     }
+    // 旧10業種のid → 新7業種のidへの読み替え（functions/lib/industries.js と同じ）。
+    // 保存済みデータに旧idが残っていても、同じ業種として扱う。
+    function migrateIndustry(id) {
+      return id == "esthetics" || id == "salon" ? "beauty"
+        : id == "clinic" || id == "office" ? "reservation"
+        : id == "construction" || id == "other" ? "siteonly"
+        : id;
+    }
     // サイト作成時の業種: ライトは契約時の業種（users.industry）と一致すること。
     // 契約業種が未設定の既存ライトは未設定（null）のみ。スタンダード以上は自由。
+    // 旧idで保存された契約業種は新idへ読み替えて比べる（新idで書いても通る）。
     function industryCreateOk(ownerId) {
       return !isLightPlan(ownerId)
-        || request.resource.data.get("industry", null) == userData(ownerId).get("industry", null);
+        || migrateIndustry(request.resource.data.get("industry", null))
+           == migrateIndustry(userData(ownerId).get("industry", null));
     }
     // サイト更新時の業種: ライトは変更不可（契約変更扱い）。スタンダード以上は自由。
+    // 旧id→新idへの同じ業種の書き換えは変更として扱わない。
     function industryUpdateOk(ownerId) {
       return !isLightPlan(ownerId)
-        || request.resource.data.get("industry", null) == resource.data.get("industry", null);
+        || migrateIndustry(request.resource.data.get("industry", null))
+           == migrateIndustry(resource.data.get("industry", null));
     }
     match /users/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;

@@ -692,10 +692,12 @@
     </div>
 
     <div class="card" id="shopCard">
-      <h2>お店機能（予約・POSレジ・モバイルオーダー）</h2>
-      <p class="muted">予約・POSレジ・モバイルオーダーのお店機能です。全プランに入っていて、業種によらず使えます（飲食店はもちろん、エステサロンや美容室の予約にも）。ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
-      <label class="row" style="gap:8px"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
-      <div style="margin-top:10px">
+      <h2>お店機能</h2>
+      <p class="muted" id="shopPreset"></p>
+      <p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
+      <label class="row" style="gap:8px"><input type="checkbox" id="shopShowAll" style="width:auto"> 業種によらず全機能を表示する</label>
+      <label class="row" style="gap:8px" id="shopEnabledRow"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
+      <div style="margin-top:10px" id="shopSeatSection">
         <label>席リスト（1行に1席。席ごとにQRを発行します。注文は席ごとにまとまります）</label>
         <textarea id="shopSeatList" rows="6" placeholder="カウンター1&#10;カウンター2&#10;ボックス1&#10;テーブル1"></textarea>
         <div class="row" style="margin-top:8px">
@@ -705,12 +707,12 @@
           <span class="muted">名前を変えても、貼ってあるQRはそのまま使えます。行を消すとその席のQRは使えなくなります。</span>
         </div>
       </div>
-      <div class="row" style="align-items:flex-end">
+      <div class="row" style="align-items:flex-end" id="shopReserveSettings">
         <div><label>時間帯あたりの席数</label><input type="number" id="shopSeats" min="1" max="1000" style="width:120px"></div>
         <div class="grow"><label>予約の時間帯（カンマ区切り）</label><input type="text" id="shopSlots" placeholder="11:30, 12:00, 18:00, 19:00"></div>
         <button class="orange" id="shopSaveBtn">設定を保存</button>
       </div>
-      <div style="margin-top:18px">
+      <div style="margin-top:18px" id="shopNumberQrSection">
         <h3 style="font-size:14px;margin:0 0 6px">番号QR（幾つでも出せます）</h3>
         <p class="muted">席リストに登録しなくても、番号でQRをどんどん出せます。開始番号と個数を入れると、その範囲のQRが並びます。注文は番号ごとにまとまります。</p>
         <div class="row">
@@ -722,6 +724,7 @@
         <div id="shopNumberQr" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px"></div>
       </div>
       <div id="shopUrls" style="margin-top:16px"></div>
+      <div id="shopConnectSection">
       <h3 style="font-size:14px;margin:20px 0 6px">カード決済・タッチ決済（Stripe連携）</h3>
       <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。タッチ決済は連携が有効になってから使えます。</p>
       <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
@@ -735,6 +738,7 @@
           <p style="margin:0"><strong>買う前に確認:</strong> ①レジ端末の印刷画面にその機種が出るか（iPadならAirPrint対応、AndroidならMopria対応が目安） ②専用アプリからしか印刷できない機種ではないか ③用紙幅が80mmか（A4プリンターでも印刷はできます） ④接続方法（Wi-Fi・Bluetooth・USB）がレジ端末と合うか。迷ったら、買う前にメーカーの対応表でレジ端末との組み合わせを確認してください。</p>
         </div>
       </details>
+      </div>
       <div class="err" id="shopErr"></div>
     </div>
 
@@ -1195,21 +1199,46 @@ import { firebaseConfig } from "./firebase-config.js";
 // サイト/ページ上限はプラン別。billingStatus が無いレガシーアカウントはプロ相当（5/200）。
 const PLAN_LIMITS = { light: [1, 30], standard: [3, 120], pro: [5, 200], promax: [25, 600], ec: [5, 200] };
 const PLAN_NAMES = { light: "ライト", standard: "スタンダード", pro: "プロ", promax: "プロマックス", ec: "会員予約付きプラン" };
-// 業種（functions/lib/industries.js と同じ一覧）。
+// 業種7つと機能プリセット（functions/lib/industries.js と同じ一覧）。
 // ライトは契約時の業種で固定、スタンダード以上はサイトごとに選べる。
+// status "coming" は近日（未実装）で、まだ使えない。物販・サブスク・コース契約・
+// 都度払いが該当し、サブスクはStripe Connect審査後に有効化する前提。
+const INDUSTRY_FEATURES = {
+  reservation: { name: "予約", status: "available" },
+  pos: { name: "POSレジ", status: "available" },
+  mobileOrder: { name: "モバイルオーダー", status: "available" },
+  retail: { name: "物販", status: "coming" },
+  subscription: { name: "サブスク", status: "coming" },
+  course: { name: "コース契約", status: "coming" },
+  payPerUse: { name: "都度払い", status: "coming" },
+};
 const INDUSTRIES = [
-  { id: "restaurant", name: "飲食店" },
-  { id: "esthetics", name: "エステサロン" },
-  { id: "salon", name: "美容室" },
-  { id: "clinic", name: "歯科・クリニック" },
-  { id: "retail", name: "小売店" },
-  { id: "hotel", name: "宿泊" },
-  { id: "school", name: "教室・スクール" },
-  { id: "office", name: "士業・事務所" },
-  { id: "construction", name: "建設・工事" },
-  { id: "other", name: "その他" },
+  { id: "restaurant", name: "飲食店", note: "レストラン・カフェ・居酒屋など", features: ["reservation", "pos", "mobileOrder"] },
+  { id: "beauty", name: "美容・エステ", note: "エステサロン・美容室・ネイル・まつエクなど", features: ["reservation", "payPerUse", "course", "retail", "subscription"] },
+  { id: "school", name: "教室・スクール", note: "習い事・塾・レッスンなど。サブスクは月謝として使います", features: ["reservation", "subscription"] },
+  { id: "retail", name: "小売店", note: "物販のお店", features: ["retail"] },
+  { id: "hotel", name: "宿泊", note: "旅館・ホテル・民泊など。予約は泊数型（近日）", features: ["reservation"] },
+  { id: "reservation", name: "予約だけ", note: "歯科・クリニック・士業・事務所など", features: ["reservation"] },
+  { id: "siteonly", name: "サイトだけ", note: "建設・工事・その他。機能は付けず、サイトのみ", features: [] },
 ];
-const industryName = id => (INDUSTRIES.find(i => i.id === id) || {}).name || null;
+// 旧10業種のidで保存された分は新7業種へ読み替える（保存済みデータを壊さない）。
+const LEGACY_INDUSTRY_MAP = { esthetics: "beauty", salon: "beauty", clinic: "reservation", office: "reservation", construction: "siteonly", other: "siteonly" };
+const migrateIndustryId = id => {
+  if(typeof id !== "string" || !id.trim()) return null;
+  const t = id.trim();
+  if(INDUSTRIES.some(i => i.id === t)) return t;
+  return LEGACY_INDUSTRY_MAP[t] || null;
+};
+const getIndustry = id => INDUSTRIES.find(i => i.id === migrateIndustryId(id)) || null;
+const industryName = id => (getIndustry(id) || {}).name || null;
+const industryPresetLabel = id => {
+  const ind = getIndustry(id);
+  if(!ind || !ind.features.length) return "サイトのみ";
+  return ind.features.map(fid => {
+    const f = INDUSTRY_FEATURES[fid];
+    return f.status === "coming" ? `${f.name}（近日）` : f.name;
+  }).join("・");
+};
 let userPlan = "pro", userIndustry = null; // loadBilling で設定（レガシーはプロ相当）
 let MAX_SITES = 5, MAX_PAGES = 200;
 const app = initializeApp(firebaseConfig);
@@ -1339,7 +1368,7 @@ async function loadBilling(){
   billingRestricted = false;
   const snap = await getDoc(doc(db, "users", user.uid));
   const d = snap.exists() ? snap.data() : {};
-  userIndustry = d.industry || null;
+  userIndustry = migrateIndustryId(d.industry);
   userPlan = ("billingStatus" in d) ? (d.plan || "pro") : "pro";
   if(!("billingStatus" in d)){
     $("billingCard").classList.add("hidden");
@@ -1691,7 +1720,7 @@ async function archiveSite(siteId){
     archiveRef = await addDoc(collection(db, "archivedSites"), {
       ownerId: user.uid,
       name: site.name || "",
-      industry: site.industry || null,
+      industry: migrateIndustryId(site.industry),
       originalSiteId: site.id,
       statusBeforeArchive: site.status || "draft",
       pageCount: site.pageCount || 0,
@@ -1751,7 +1780,7 @@ async function restoreArchivedSite(archiveId){
     siteRef = await addDoc(collection(db, "sites"), {
       ownerId: user.uid,
       name: archived.name || "",
-      industry: userPlan === "light" ? userIndustry : (archived.industry || null),
+      industry: userPlan === "light" ? userIndustry : migrateIndustryId(archived.industry),
       status: "draft",
       restoredFromArchiveId: archived.id,
       createdAt: serverTimestamp(),
@@ -2021,15 +2050,58 @@ async function shopApi(rest, { method = "GET", body } = {}){
   return data;
 }
 let shopCurrentSeats = [];
+let shopLastSettings = null;
+// このサイトの業種（ライトは契約業種）。旧idは新7業種へ読み替える。
+function currentIndustryId(){
+  if(!currentSite) return null;
+  return migrateIndustryId(currentSite.industry) || (userPlan === "light" ? userIndustry : null);
+}
+// 業種プリセットに合わせてお店機能カードの表示を変える。
+// 機能はロックしない。「業種によらず全機能を表示する」で全部出せる逃げ道を残す。
+function shopPresetMode(){
+  if($("shopShowAll").checked) return "all";
+  const id = currentIndustryId();
+  if(!id || id === "restaurant") return "all"; // 飲食店・未設定は全部
+  if(id === "siteonly") return "siteonly";
+  if(id === "retail") return "retail";
+  return "reservation"; // 美容・エステ / 教室・スクール / 宿泊 / 予約だけ は予約中心
+}
+function renderShopPreset(){
+  const mode = shopPresetMode();
+  const ind = getIndustry(currentIndustryId());
+  const presetText = ind
+    ? `業種「${ind.name}」の機能: ${industryPresetLabel(ind.id)}。${ind.note}。`
+    : "業種が未設定のため、全機能を表示しています。業種を選ぶと、その業種で使う機能が最初から揃って出ます。";
+  const extra = mode === "siteonly"
+    ? "この業種はサイトのみで、お店機能は付けていません。必要になったら下のチェックで表示できます。"
+    : mode === "retail"
+      ? "物販は近日リリースです。まだ使えません。"
+      : mode === "reservation" && ind && ind.id === "hotel"
+        ? "泊数型の予約は近日です。今は時間帯の予約として使えます。"
+        : "";
+  $("shopPreset").textContent = presetText + extra;
+  const show = (id, visible) => { $(id).style.display = visible ? "" : "none"; };
+  show("shopSeatSection", mode === "all");
+  show("shopNumberQrSection", mode === "all");
+  show("shopReserveSettings", mode === "all" || mode === "reservation");
+  show("shopConnectSection", mode !== "siteonly");
+  show("shopEnabledRow", mode !== "siteonly");
+  if(shopLastSettings) renderShopUrls(shopLastSettings);
+}
+$("shopShowAll").onchange = () => renderShopPreset();
 function shopUrl(mode, extra = ""){ return `${location.origin}/shop.html?site=${currentSite.id}&mode=${mode}${extra}`; }
 function renderShopUrls(settings){
-  const rows = [
-    ["POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos")],
-    ["予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage")],
-    ["予約フォーム（お客さん用）", shopUrl("reserve")],
-  ];
-  for(const seat of (settings.seats || [])){
-    rows.push([`モバイルオーダー ${seat.name}（席に貼るQR）`, shopUrl("order", `&seat=${encodeURIComponent(seat.id)}`)]);
+  const mode = shopPresetMode();
+  const rows = [];
+  if(mode === "all") rows.push(["POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos")]);
+  if(mode === "all" || mode === "reservation"){
+    rows.push(["予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage")]);
+    rows.push(["予約フォーム（お客さん用）", shopUrl("reserve")]);
+  }
+  if(mode === "all"){
+    for(const seat of (settings.seats || [])){
+      rows.push([`モバイルオーダー ${seat.name}（席に貼るQR）`, shopUrl("order", `&seat=${encodeURIComponent(seat.id)}`)]);
+    }
   }
   $("shopUrls").innerHTML = rows.map(([label, url]) => `
     <div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">
@@ -2048,6 +2120,7 @@ async function loadShopSettings(){
   if(!currentSite) return;
   try{
     const { settings } = await shopApi("settings");
+    shopLastSettings = settings;
     $("shopEnabled").checked = !!settings.enabled;
     shopCurrentSeats = settings.seats || [];
     $("shopSeatList").value = shopCurrentSeats.map(x => x.name).join("\n");
@@ -2095,6 +2168,7 @@ $("shopSaveBtn").onclick = async () => {
       seatsPerSlot: parseInt($("shopSeats").value, 10),
       reservationSlots: slots,
     }});
+    shopLastSettings = settings;
     shopCurrentSeats = settings.seats || [];
     $("shopSeatList").value = shopCurrentSeats.map(x => x.name).join("\n");
     renderShopUrls(settings);
@@ -2149,7 +2223,7 @@ $("addSiteBtn").onclick = async () => {
   // 業種: ライトは契約時の業種が自動で付く。スタンダード以上はサイトごとに選ぶ。
   let industry = userIndustry;
   if(userPlan !== "light"){
-    const list = INDUSTRIES.map((ind, i) => `${i + 1}. ${ind.name}`).join("\n");
+    const list = INDUSTRIES.map((ind, i) => `${i + 1}. ${ind.name}（${industryPresetLabel(ind.id)}）`).join("\n");
     const answer = prompt(`このサイトの業種を選んでください（番号で入力。空欄なら未設定のまま作ります）\n\n${list}`);
     if(answer === null) return;
     const trimmed = answer.trim();
@@ -2176,7 +2250,7 @@ function renderSiteIndustry(){
     box.innerHTML = `<span class="badge">${escapeHtml(name || "未設定")}</span> <span class="muted">ライトプランは業種別で、契約時の業種で固定です。業種を変える場合は契約変更が必要です。</span>`;
     return;
   }
-  const current = currentSite.industry || "";
+  const current = migrateIndustryId(currentSite.industry) || "";
   box.innerHTML = `<select id="siteIndustrySelect" ${billingRestricted ? "disabled" : ""}>
       <option value="">未設定</option>
       ${INDUSTRIES.map(ind => `<option value="${ind.id}" ${ind.id === current ? "selected" : ""}>${escapeHtml(ind.name)}</option>`).join("")}
@@ -2188,6 +2262,7 @@ function renderSiteIndustry(){
       currentSite.industry = industry;
       const listed = sites.find(x => x.id === currentSite.id);
       if(listed) listed.industry = industry;
+      renderShopPreset();
     }catch(err){
       alert("業種を変更できませんでした: " + err.message);
       renderSiteIndustry();
@@ -2215,6 +2290,8 @@ async function openSite(siteId){
   $("siteName").textContent = s.name;
   $("siteStatus").textContent = s.status === "published" ? "公開中" : "下書き";
   renderSiteIndustry();
+  shopLastSettings = null;
+  renderShopPreset();
   updatePublicUrl();
   void loadDomainRequest();
   void loadShopSettings();

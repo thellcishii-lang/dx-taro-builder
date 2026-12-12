@@ -184,7 +184,9 @@ function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
 function fmtDate(iso){ if(!iso) return "-"; var d = new Date(iso); return isNaN(d) ? "-" : d.toLocaleString("ja-JP"); }
 function planLabel(p){ return PLAN_LABELS[p] || p || "-"; }
-var INDUSTRY_LABELS = { restaurant: "飲食店", esthetics: "エステサロン", salon: "美容室", clinic: "歯科・クリニック", retail: "小売店", hotel: "宿泊", school: "教室・スクール", office: "士業・事務所", construction: "建設・工事", other: "その他" };
+var INDUSTRY_LABELS = { restaurant: "飲食店", beauty: "美容・エステ", school: "教室・スクール", retail: "小売店", hotel: "宿泊", reservation: "予約だけ", siteonly: "サイトだけ",
+  // 旧10業種のidで保存された分は新7業種へ読み替えて表示する
+  esthetics: "美容・エステ", salon: "美容・エステ", clinic: "予約だけ", office: "予約だけ", construction: "サイトだけ", other: "サイトだけ" };
 function industryLabel(i){ return INDUSTRY_LABELS[i] || i || null; }
 
 async function api(method, path, body){
