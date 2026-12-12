@@ -558,12 +558,6 @@
   .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
   .modal-box h2{ font-size:18px; }
   .warn{ background:#fff4ec; border:1px solid #ffd9bd; border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.7; }
-  @media print{
-    body.print-number-qr *{ visibility:hidden; }
-    body.print-number-qr #shopNumberQr, body.print-number-qr #shopNumberQr *{ visibility:visible; }
-    body.print-number-qr #shopNumberQr{ position:absolute; left:0; top:0; width:100%; }
-    body.print-number-qr .shop-card-copy{ visibility:hidden; }
-  }
 </style>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -842,17 +836,6 @@
         </div>
         <div id="shopSeatPreview" style="margin-top:10px"></div>
         <div id="shopSeatUrls" style="margin-top:8px"></div>
-        <div style="margin-top:18px" id="shopNumberQrSection">
-          <h4 style="font-size:14px;margin:0 0 6px">番号QR（幾つでも出せます）</h4>
-          <p class="muted">席リストに登録しなくても、番号でQRをどんどん出せます。開始番号と個数を入れると、その範囲のQRが並びます。注文は番号ごとにまとまります。</p>
-          <div class="row">
-            <label style="margin:0">開始番号 <input type="number" id="shopQrStart" min="1" max="9999" value="1" style="width:100px"></label>
-            <label style="margin:0">個数 <input type="number" id="shopQrCount" min="1" max="500" value="10" style="width:90px"></label>
-            <button type="button" class="small" id="shopQrIssueBtn">番号QRを出す</button>
-            <button type="button" class="small ghost" id="shopQrPrintBtn">並べて印刷</button>
-          </div>
-          <div id="shopNumberQr" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px"></div>
-        </div>
       </div>
 
       <div class="shop-section" id="shopPosSection">
@@ -2667,35 +2650,6 @@ async function saveShopSettings(){
   }catch(e){ $("shopErr").textContent = e.message; }
 }
 document.querySelectorAll(".shop-save-btn").forEach(b => b.onclick = saveShopSettings);
-$("shopQrIssueBtn").onclick = () => {
-  if(!currentSite) return;
-  const start = parseInt($("shopQrStart").value, 10);
-  const count = parseInt($("shopQrCount").value, 10);
-  if(!(start >= 1 && start <= 9999) || !(count >= 1 && count <= 500) || start + count - 1 > 9999){
-    $("shopErr").textContent = "開始番号は1〜9999、個数は1〜500で、最後の番号が9999を超えないように入れてください。";
-    return;
-  }
-  $("shopErr").textContent = "";
-  const cards = [];
-  for(let num = start; num < start + count; num++){
-    const url = shopUrl("order", `&seat=n${num}`);
-    cards.push(`<div style="border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center;background:#fff">
-      <div style="font-size:22px;font-weight:900">${num}番</div>
-      <img src="/shop-api/qr?text=${encodeURIComponent(url)}" alt="QR ${num}番" width="120" height="120">
-      <div class="muted">スマホで読み取って注文</div>
-      <div class="muted" style="word-break:break-all;font-size:11px">${escapeHtml(url)}</div>
-      <button type="button" class="small shop-card-copy" data-copy-card="${escapeHtml(url)}" data-copy-card-name="${num}番" style="margin-top:8px">カードをコピー</button>
-    </div>`);
-  }
-  $("shopNumberQr").innerHTML = cards.join("");
-  bindSeatCardCopyButtons($("shopNumberQr"));
-};
-$("shopQrPrintBtn").onclick = () => {
-  if(!$("shopNumberQr").innerHTML){ $("shopQrIssueBtn").click(); if(!$("shopNumberQr").innerHTML) return; }
-  document.body.classList.add("print-number-qr");
-  window.print();
-  setTimeout(() => document.body.classList.remove("print-number-qr"), 500);
-};
 $("connectStartBtn").onclick = async () => {
   if(!currentSite) return;
   $("shopErr").textContent = "";

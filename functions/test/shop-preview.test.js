@@ -71,7 +71,7 @@ test("切替はiframe再読込なしで即座に反映（postMessageでテーマ
   assert.ok(shopHtml.includes("previewThemeOverride || params.get(\"theme\")"));
 });
 
-test("席QRカードはカードごとに画像コピーできる（番号QRも、不可ならPNG保存）", () => {
+test("席QRカードはカードごとに画像コピーできる（不可ならPNG保存）。番号QR発行欄は無い（席リストに一本化）", () => {
   assert.ok(index.includes("カードをコピー"));
   assert.ok(index.includes("data-copy-card"));
   assert.ok(index.includes("data-copy-card-name"));
@@ -81,8 +81,10 @@ test("席QRカードはカードごとに画像コピーできる（番号QRも�
   // クリップボード画像コピー不可の環境ではPNGダウンロードに切り替える
   assert.ok(index.includes("PNGを保存しました"));
   assert.ok(index.includes("席QR-"));
-  // 席QRと番号QRの両方にボタンがあり、印刷時はボタンが出ない
+  // 席QRカードにコピーボタンがある
   assert.ok(index.includes('bindSeatCardCopyButtons($("shopSeatUrls"))'));
-  assert.ok(index.includes('bindSeatCardCopyButtons($("shopNumberQr"))'));
-  assert.ok(index.includes("body.print-number-qr .shop-card-copy"));
+  // 番号QRの発行欄は削除済み（席の入れ方は席リストだけ。既に貼った番号席QRの受付はサーバー側に残る）
+  assert.ok(!index.includes("shopNumberQr"));
+  assert.ok(!index.includes("shopQrIssueBtn"));
+  assert.ok(!index.includes("番号QRを出す"));
 });
