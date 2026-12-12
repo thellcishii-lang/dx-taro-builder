@@ -96,6 +96,47 @@ test("切替ボタンは未選択でも読めて幅広。組み合わせもラ�
   assert.ok(index.includes("${t.label}<br>× ${l.label}"));
 });
 
+test("プレビューはモック形: 中央モーダル・左操作エリア・右に端末実寸枠、保存は下に全幅", () => {
+  // 中央モーダル（右半分パネルではない）
+  assert.ok(index.includes("#shopPreviewOverlay{ display:flex; align-items:center; justify-content:center;"));
+  assert.ok(index.includes("width:min(1180px,100%); height:min(960px,100%);"));
+  assert.ok(index.includes(".shop-preview-body{ flex:1; min-height:0; display:flex; }"));
+  assert.ok(index.includes(".shop-preview-controls{ width:392px;"));
+  // 端末枠は実寸固定で、舞台に合わせて縦横比を保って縮小する
+  assert.ok(index.includes(".shop-preview-device.phone{ width:397px; height:762px;"));
+  assert.ok(index.includes(".shop-preview-device.tablet{ width:824px; height:560px;"));
+  assert.ok(index.includes("SHOP_PREVIEW_DEVICE_SIZE"));
+  assert.ok(index.includes("translate(-50%,-50%) scale("));
+  assert.ok(index.includes("new ResizeObserver(fitShopPreviewDevice)"));
+  // 注文・予約フォームはスマホ枠、POS・予約管理はタブレット枠
+  assert.ok(index.includes('return (mode === "pos" || mode === "reserve-manage") ? "tablet" : "phone";'));
+  // iframeは端末枠の中に入る（パネルいっぱいに伸びない）
+  assert.ok(index.includes("device.appendChild(frame)"));
+  assert.ok(!index.includes('id="shopPreviewFrameHost" style="flex:1;display:flex"'));
+  // 組み合わせは横書きで読める幅、保存ボタンは下の行に全幅（横並びにしない）
+  assert.ok(index.includes(".shop-preview-matrix button{ min-height:58px;"));
+  assert.ok(index.includes("white-space:nowrap; text-align:center; }"));
+  assert.ok(index.includes(".shop-preview-save-btn{ width:100%;"));
+  const matrixRow = index.slice(index.indexOf('id="shopPreviewMatrixRow"'), index.indexOf('id="shopPreviewSaveBtn"'));
+  assert.ok(!matrixRow.includes("shopPreviewSaveNote"));
+});
+
+test("プレビュー表示中は後ろのページをロックし、スクロールは端末枠の中だけ", () => {
+  const open = index.slice(index.indexOf("function openShopPreview"), index.indexOf("function closeShopPreview"));
+  assert.ok(open.includes('document.body.style.overflow = "hidden"'));
+  assert.ok(open.includes('document.documentElement.style.overflow = "hidden"'));
+  const close = index.slice(index.indexOf("function closeShopPreview"), index.indexOf('$("shopPreviewCloseBtn")'));
+  assert.ok(close.includes('document.body.style.overflow = ""'));
+  assert.ok(close.includes('document.documentElement.style.overflow = ""'));
+  // 操作エリア・舞台・iframe・お店画面側でスクロール連鎖を止める
+  assert.ok(index.includes("overflow-y:auto; overscroll-behavior:contain; background:#fff; }"));
+  assert.ok(index.includes(".shop-preview-frame{ flex:1; min-width:0; min-height:0; width:100%; height:100%; border:none; background:#fff; display:block; overscroll-behavior:contain; }"));
+  assert.ok(shopHtml.includes("html,body{ overscroll-behavior:contain; }"));
+  // 狭い画面では縦積み（舞台が上、操作エリアが下）
+  assert.ok(index.includes("@media (max-width:900px){"));
+  assert.ok(index.includes(".shop-preview-controls{ order:2; width:auto;"));
+});
+
 test("席QRカードにプレビューボタンは無い（カードをコピーとURLをコピーは残る）", () => {
   const seatPart = index.slice(index.indexOf("モバイルオーダーQR（席に貼る"), index.indexOf('document.querySelectorAll("[data-shop-preview]")'));
   assert.ok(!seatPart.includes("data-shop-preview"));

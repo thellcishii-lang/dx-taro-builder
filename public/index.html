@@ -542,26 +542,52 @@
   .shop-preview-overlay{ position:fixed; inset:0; z-index:90; background:rgba(11,30,58,.45); }
   .shop-preview-panel{ position:absolute; top:0; right:0; height:100%; width:min(50vw,760px); min-width:min(420px,100vw); background:#fff; box-shadow:-16px 0 48px rgba(11,30,58,.35); display:flex; flex-direction:column; animation:shopPreviewIn .18s ease-out; }
   @keyframes shopPreviewIn{ from{ transform:translateX(40px); opacity:.4; } to{ transform:none; opacity:1; } }
-  .shop-preview-head{ display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); }
+  .shop-preview-head{ display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
   .shop-preview-head h2{ font-size:16px; margin:0; }
-  /* モックのように色×配置を見比べる切替（押すとその場で即座に変わる・保存は別ボタン） */
-  .shop-preview-controls{ padding:10px 16px 12px; border-bottom:1px solid var(--line); background:#f8fafc; }
-  .shop-preview-ctl-row{ display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap; }
-  .shop-preview-ctl-row:first-child{ margin-top:0; }
-  .shop-preview-ctl-label{ font-size:13px; font-weight:800; color:#334155; width:64px; flex:none; }
+  /* 色×配置を見比べる切替（押すとその場で即座に変わる・保存は別ボタン） */
   .shop-preview-btns{ display:flex; gap:8px; flex-wrap:wrap; flex:1; min-width:0; }
   .shop-preview-btns button{ flex:1 1 150px; min-height:48px; padding:12px 18px; border-radius:12px; border:2px solid #94a3b8; background:#fff; color:#14213d; font-size:15px; font-weight:800; cursor:pointer; white-space:normal; line-height:1.35; }
   .shop-preview-btns button:hover{ border-color:#ff5a00; color:#9a3412; }
   .shop-preview-btns button.active{ border-color:#ff5a00; background:#ff5a00; color:#fff; box-shadow:0 2px 10px rgba(255,90,0,.35); }
-  .shop-preview-matrix{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; flex:1; min-width:0; }
-  .shop-preview-matrix button{ min-height:52px; border-radius:10px; border:2px solid #94a3b8; cursor:pointer; font-size:13px; font-weight:800; line-height:1.35; padding:8px 6px; white-space:normal; }
-  .shop-preview-matrix button[data-matrix-theme="simple"]{ background:#fff; color:#334155; }
-  .shop-preview-matrix button[data-matrix-theme="dark"]{ background:#101418; color:#eef2f7; }
-  .shop-preview-matrix button[data-matrix-theme="colorful"]{ background:linear-gradient(135deg,#fff3e0,#ffe3ec 55%,#e0f2f1); color:#7c2d8e; }
-  .shop-preview-matrix button.active{ border-color:#ff5a00; box-shadow:0 0 0 2px #ff5a00 inset; }
-  .shop-preview-ctl-note{ margin:8px 0 0; font-size:12px; }
-  .shop-preview-frame{ flex:1; width:100%; border:none; background:#fff; display:block; }
-  @media (max-width:760px){ .shop-preview-panel{ width:100vw; min-width:0; } }
+  /* お店画面プレビューは承認済みモック形: 中央モーダル、左が操作エリア、右が端末枠の舞台。
+     開いている間は後ろのページをロックし、スクロールは端末枠の中だけにする。 */
+  #shopPreviewOverlay{ display:flex; align-items:center; justify-content:center; padding:14px; background:rgba(8,17,29,.62); overscroll-behavior:contain; }
+  #shopPreviewOverlay.hidden{ display:none; }
+  #shopPreviewOverlay .shop-preview-panel{ position:relative; top:auto; right:auto; width:min(1180px,100%); height:min(960px,100%); max-height:100%; min-width:0; border-radius:18px; overflow:hidden; box-shadow:0 18px 50px rgba(10,25,45,.35); animation:none; }
+  .shop-preview-body{ flex:1; min-height:0; display:flex; }
+  .shop-preview-controls{ width:392px; flex:none; border-right:1px solid var(--line); padding:16px; overflow-y:auto; overscroll-behavior:contain; background:#fff; }
+  .shop-preview-ctl-label{ font-size:12.5px; font-weight:800; color:#5a6a7a; letter-spacing:.04em; margin:14px 0 7px; }
+  .shop-preview-ctl-label:first-child{ margin-top:0; }
+  .shop-preview-controls .shop-preview-btns{ display:grid; grid-template-columns:repeat(3,1fr); gap:7px; }
+  .shop-preview-controls .shop-preview-btns button{ flex:none; min-height:44px; padding:9px 4px; border-radius:10px; font-size:13px; line-height:1.3; white-space:nowrap; }
+  /* 組み合わせマトリクスは操作エリアの横幅いっぱい（横書きで読める幅）。
+     保存ボタンは横並びにせず下の行に全幅で置く（右にはみ出さない）。 */
+  .shop-preview-matrix{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+  .shop-preview-matrix button{ min-height:58px; border-radius:10px; border:1.5px solid #d7dee6; cursor:pointer; font-size:12.5px; font-weight:800; line-height:1.45; padding:8px 6px; white-space:nowrap; text-align:center; }
+  .shop-preview-matrix button[data-matrix-theme="simple"]{ background:#fff; color:#1c2733; }
+  .shop-preview-matrix button[data-matrix-theme="dark"]{ background:#171a21; color:#f2f4f8; border-color:#171a21; }
+  .shop-preview-matrix button[data-matrix-theme="colorful"]{ background:linear-gradient(135deg,#ffe9f4,#e7f0ff); color:#8a2be2; border-color:#e3c8f2; }
+  .shop-preview-matrix button.active{ border-color:#ff5a00; outline:3px solid #ff5a00; outline-offset:-1px; }
+  .shop-preview-save-btn{ width:100%; margin-top:14px; min-height:48px; padding:13px 10px; border:none; border-radius:10px; background:#ff5a00; color:#fff; font-size:14.5px; font-weight:800; cursor:pointer; }
+  .shop-preview-save-btn:disabled{ opacity:.55; cursor:not-allowed; }
+  .shop-preview-save-note{ font-size:12.5px; font-weight:700; color:#1d9e75; min-height:1.6em; margin:8px 0 0; }
+  .shop-preview-ctl-note{ margin:6px 0 0; font-size:12px; }
+  /* 舞台: 端末枠は実寸で描き、舞台に合わせて縦横比を保ったまま縮小する
+     （枠の中身は再レイアウトされないので文字が潰れない） */
+  .shop-preview-stage{ flex:1; min-width:0; min-height:0; position:relative; overflow:hidden; background:radial-gradient(circle at 20% 15%, rgba(120,150,190,.14), transparent 55%), #edf0f4; }
+  .shop-preview-device{ position:absolute; top:50%; left:50%; flex:none; display:flex; background:#0b0d10; box-shadow:0 14px 34px rgba(5,12,22,.4), inset 0 0 0 2px #2c313a; }
+  .shop-preview-device.phone{ width:397px; height:762px; border-radius:46px; padding:11px; }
+  .shop-preview-device.tablet{ width:824px; height:560px; border-radius:26px; padding:12px; }
+  .shop-preview-device .notch{ position:absolute; top:6px; left:50%; transform:translateX(-50%); width:96px; height:20px; background:#0b0d10; border-radius:12px; z-index:5; pointer-events:none; }
+  .shop-preview-frame{ flex:1; min-width:0; min-height:0; width:100%; height:100%; border:none; background:#fff; display:block; overscroll-behavior:contain; }
+  .shop-preview-device.phone .shop-preview-frame{ border-radius:36px; }
+  .shop-preview-device.tablet .shop-preview-frame{ border-radius:16px; }
+  @media (max-width:900px){
+    .shop-preview-body{ flex-direction:column; }
+    .shop-preview-stage{ order:1; }
+    .shop-preview-controls{ order:2; width:auto; border-right:none; border-top:1px solid var(--line); max-height:46%; min-height:0; }
+  }
+  @media (max-width:760px){ .shop-preview-panel{ width:100vw; min-width:0; } #shopPreviewOverlay .shop-preview-panel{ width:100%; } }
   /* 席QRカードのデザイン・印刷（右から半分幅のパネルで、見ながら変わる） */
   .shop-card-body{ flex:1; overflow:auto; padding:14px 16px 20px; background:#f8fafc; }
   .shop-card-body label{ font-size:12px; font-weight:800; color:var(--muted,#64748b); display:block; margin:12px 0 4px; }
@@ -1216,7 +1242,7 @@
   </div>
 </div>
 
-<!-- お店画面プレビュー（右から半分幅で出す） -->
+<!-- お店画面プレビュー（中央モーダル。左が操作エリア、右がスマホ／タブレット実寸の端末枠） -->
 <div class="shop-preview-overlay hidden" id="shopPreviewOverlay" role="dialog" aria-modal="true" aria-labelledby="shopPreviewTitle">
   <div class="shop-preview-panel">
     <div class="shop-preview-head">
@@ -1226,25 +1252,24 @@
       <button type="button" class="small ghost" id="shopPreviewReloadBtn">再読み込み</button>
       <button type="button" class="small" id="shopPreviewCloseBtn">閉じる ✕</button>
     </div>
-    <div class="shop-preview-controls" id="shopPreviewControls">
-      <div class="shop-preview-ctl-row">
-        <span class="shop-preview-ctl-label">色</span>
+    <div class="shop-preview-body">
+      <aside class="shop-preview-controls" id="shopPreviewControls" aria-label="プレビューの操作">
+        <p class="shop-preview-ctl-label">色</p>
         <div class="shop-preview-btns" id="shopPreviewThemeBtns" role="group" aria-label="色テーマ"></div>
-      </div>
-      <div class="shop-preview-ctl-row" id="shopPreviewLayoutRow">
-        <span class="shop-preview-ctl-label">配置</span>
-        <div class="shop-preview-btns" id="shopPreviewLayoutBtns" role="group" aria-label="配置スタイル"></div>
-      </div>
-      <div class="shop-preview-ctl-row" id="shopPreviewMatrixRow">
-        <span class="shop-preview-ctl-label">組み合わせ</span>
-        <div class="shop-preview-matrix" id="shopPreviewMatrix" role="group" aria-label="色と配置の組み合わせ一覧"></div>
-        <span class="grow"></span>
-        <span class="muted" id="shopPreviewSaveNote" style="font-size:12px"></span>
-        <button type="button" class="small orange" id="shopPreviewSaveBtn">この組み合わせで保存</button>
-      </div>
-      <p class="muted shop-preview-ctl-note">色と配置を押すと、プレビューがその場で即座に変わります（見比べ用で、まだ保存されません）。気に入ったら「この組み合わせで保存」を押してください。</p>
+        <div id="shopPreviewLayoutRow">
+          <p class="shop-preview-ctl-label">配置</p>
+          <div class="shop-preview-btns" id="shopPreviewLayoutBtns" role="group" aria-label="配置スタイル"></div>
+        </div>
+        <div id="shopPreviewMatrixRow">
+          <p class="shop-preview-ctl-label">組み合わせ（色 × 配置）</p>
+          <div class="shop-preview-matrix" id="shopPreviewMatrix" role="group" aria-label="色と配置の組み合わせ一覧"></div>
+        </div>
+        <button type="button" class="shop-preview-save-btn" id="shopPreviewSaveBtn">この組み合わせで保存</button>
+        <p class="shop-preview-save-note" id="shopPreviewSaveNote" role="status"></p>
+        <p class="muted shop-preview-ctl-note">色と配置を押すと、プレビューがその場で即座に変わります（見比べ用で、まだ保存されません）。気に入ったら「この組み合わせで保存」を押してください。</p>
+      </aside>
+      <section class="shop-preview-stage" id="shopPreviewFrameHost" aria-label="端末プレビュー"></section>
     </div>
-    <div id="shopPreviewFrameHost" style="flex:1;display:flex"></div>
   </div>
 </div>
 
@@ -2307,7 +2332,9 @@ function renderShopPreset(){
   if(shopLastSettings) renderShopUrls(shopLastSettings);
 }
 function shopUrl(mode, extra = ""){ return `${location.origin}/shop.html?site=${currentSite.id}&mode=${mode}${extra}`; }
-// お店画面プレビュー: 右から半分幅のパネルで実際の画面を出す。開くたびiframeを作り直す。
+// お店画面プレビュー: 中央モーダルで、左が色×配置の操作エリア、右が端末実寸の枠。
+// 注文・予約フォームはスマホ枠、POSレジ・予約管理は横長タブレット枠で実際の画面を出す。
+// 開くたびiframeを作り直す。
 let shopPreviewUrl = "";
 let shopPreviewState = null; // { title, note, baseUrl, mode, side, showLayout, theme, layout }
 // モックのように色3種×配置3種を見比べる。切替はiframe再読込なしで即座に反映し、
@@ -2352,7 +2379,7 @@ function renderShopPreviewControls(){
   $("shopPreviewThemeBtns").innerHTML = SHOP_PREVIEW_THEMES.map(t =>
     `<button type="button" data-preview-theme="${t.id}" class="${t.id === st.theme ? "active" : ""}" aria-pressed="${t.id === st.theme}">${t.label}</button>`).join("");
   $("shopPreviewLayoutRow").style.display = st.showLayout ? "" : "none";
-  $("shopPreviewMatrixRow").style.display = "";
+  $("shopPreviewMatrixRow").style.display = st.showLayout ? "" : "none";
   $("shopPreviewLayoutBtns").innerHTML = shopPreviewLayouts().map(l =>
     `<button type="button" data-preview-layout="${l.id}" class="${l.id === st.layout ? "active" : ""}" aria-pressed="${l.id === st.layout}">${l.label}</button>`).join("");
   // 3×3の組み合わせ一覧（横=色、縦=配置）。押すと色と配置が同時に切り替わる。
@@ -2360,7 +2387,6 @@ function renderShopPreviewControls(){
     ? shopPreviewLayouts().map(l => SHOP_PREVIEW_THEMES.map(t =>
         `<button type="button" data-matrix-theme="${t.id}" data-matrix-layout="${l.id}" class="${t.id === st.theme && l.id === st.layout ? "active" : ""}" title="${t.label} × ${l.label}" aria-label="${t.label} × ${l.label}">${t.label}<br>× ${l.label}</button>`).join("")).join("")
     : "";
-  $("shopPreviewMatrix").style.display = st.showLayout ? "" : "none";
   document.querySelectorAll("[data-preview-theme]").forEach(b => b.onclick = () => setShopPreviewCombo(b.dataset.previewTheme, st.layout));
   document.querySelectorAll("[data-preview-layout]").forEach(b => b.onclick = () => setShopPreviewCombo(st.theme, b.dataset.previewLayout));
   document.querySelectorAll("[data-matrix-theme]").forEach(b => b.onclick = () => setShopPreviewCombo(b.dataset.matrixTheme, b.dataset.matrixLayout));
@@ -2379,17 +2405,48 @@ function setShopPreviewCombo(theme, layout){
     frame.contentWindow.postMessage({ type: "dx-shop-preview-theme", theme: st.theme, layout: st.layout }, location.origin);
   }
 }
+// 端末枠の実寸（スマホ 397×762 で画面幅375、タブレット 824×560）。
+// 舞台が小さい時は縦横比を保ったまま transform で縮小する（中身は再レイアウトしない）。
+const SHOP_PREVIEW_DEVICE_SIZE = { phone: [397, 762], tablet: [824, 560] };
+function shopPreviewDeviceKind(mode){
+  return (mode === "pos" || mode === "reserve-manage") ? "tablet" : "phone";
+}
+function fitShopPreviewDevice(){
+  const host = $("shopPreviewFrameHost");
+  const device = host && host.querySelector(".shop-preview-device");
+  if(!host || !device || $("shopPreviewOverlay").classList.contains("hidden")) return;
+  const [w, h] = SHOP_PREVIEW_DEVICE_SIZE[device.dataset.deviceKind] || SHOP_PREVIEW_DEVICE_SIZE.phone;
+  const availW = host.clientWidth - 20;
+  const availH = host.clientHeight - 20;
+  if(availW <= 0 || availH <= 0) return;
+  const scale = Math.min(1, availW / w, availH / h);
+  device.style.transform = `translate(-50%,-50%) scale(${scale})`;
+}
+window.addEventListener("resize", fitShopPreviewDevice);
+if(window.ResizeObserver) new ResizeObserver(fitShopPreviewDevice).observe($("shopPreviewFrameHost"));
 function loadShopPreviewFrame(){
   const st = shopPreviewState;
   if(!st) return;
   shopPreviewUrl = shopPreviewSrc(st.baseUrl, st.theme, st.layout);
   const host = $("shopPreviewFrameHost");
   host.innerHTML = "";
+  const kind = shopPreviewDeviceKind(st.mode);
+  const device = document.createElement("div");
+  device.className = `shop-preview-device ${kind}`;
+  device.dataset.deviceKind = kind;
+  if(kind === "phone"){
+    const notch = document.createElement("div");
+    notch.className = "notch";
+    notch.setAttribute("aria-hidden", "true");
+    device.appendChild(notch);
+  }
   const frame = document.createElement("iframe");
   frame.className = "shop-preview-frame";
   frame.title = st.title;
   frame.src = shopPreviewUrl;
-  host.appendChild(frame);
+  device.appendChild(frame);
+  host.appendChild(device);
+  fitShopPreviewDevice();
 }
 function openShopPreview(title, url, note){
   let mode = "order";
@@ -2411,9 +2468,15 @@ function openShopPreview(title, url, note){
   renderShopPreviewControls();
   loadShopPreviewFrame();
   $("shopPreviewOverlay").classList.remove("hidden");
+  // 開いている間は後ろのページをロック（スクロールは端末枠の中だけ）
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.overflow = "hidden";
+  fitShopPreviewDevice();
 }
 function closeShopPreview(){
   $("shopPreviewOverlay").classList.add("hidden");
+  document.documentElement.style.overflow = "";
+  document.body.style.overflow = "";
   $("shopPreviewFrameHost").innerHTML = "";
   shopPreviewUrl = "";
   shopPreviewState = null;
