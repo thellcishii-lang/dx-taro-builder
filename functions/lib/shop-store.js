@@ -316,22 +316,32 @@ async function updateReservation(db, siteId, reservationId, body) {
   return { status: 200, body: reservationShape(reservationId, after.data()) };
 }
 
-// 日別売上（会計日ベース）＋その日の予約件数。
-async function summary(db, siteId, date) {
-  const d = shop.isValidDateStr(date) ? date : shop.todayJst();
-  const [paidSnap, dayOrders, reservations] = await Promise.all([
-    db.collection(`sites/${siteId}/orders`).where("paidDate", "==", d).get(),
-    listOrders(db, siteId, { date: d }),
-    listReservations(db, siteId, { date: d }),
+// 分析のベース集計。期間は range（today/week/month）・from/to・date（その日だけ）で指定。
+// 売上は会計日、注文件数は注文日、予約は予約日ベース。名前・連絡先は含めない。
+// 従来の summary の形（date / sales / paidOrders / ordersToday 等）もそのまま返す。
+async function summary(db, siteId, query) {
+  const q = typeof query === "string" ? { date: query } : (query || {});
+  const period = shop.analyticsPeriod(q);
+  const ordersCol = db.collection(`sites/${siteId}/orders`);
+  const [paidSnap, orderSnap, reservationSnap] = await Promise.all([
+    ordersCol.where("paidDate", ">=", period.from).where("paidDate", "<=", period.to).get(),
+    ordersCol.where("orderDate", ">=", period.from).where("orderDate", "<=", period.to).get(),
+    db.collection(`sites/${siteId}/reservations`).where("date", ">=", period.from).where("date", "<=", period.to).get(),
   ]);
-  const paid = paidSnap.docs.map(x => orderShape(x.id, x.data()));
-  const s = shop.summarizeOrders(paid);
+  const a = shop.summarizeAnalytics({
+    paidOrders: paidSnap.docs.map(x => orderShape(x.id, x.data())),
+    orders: orderSnap.docs.map(x => orderShape(x.id, x.data())),
+    reservations: reservationSnap.docs.map(x => reservationShape(x.id, x.data())),
+    from: period.from, to: period.to,
+  });
   return {
-    date: d, sales: s.sales, paidOrders: s.paidOrders, byPaymentMethod: s.byPaymentMethod,
-    ordersToday: dayOrders.length,
-    openOrders: dayOrders.filter(o => ["new", "preparing", "served"].includes(o.status)).length,
-    reservations: reservations.filter(r => r.status !== "cancelled").length,
-    reservationGuests: reservations.filter(r => r.status !== "cancelled").reduce((sum, r) => sum + (r.partySize || 0), 0),
+    ...a,
+    range: period.range,
+    date: period.to,
+    ordersToday: a.orders,
+    // 従来形: 支払い方法別の売上額だけの対応表も残す（新しい形は byPaymentMethodDetail）
+    byPaymentMethod: Object.fromEntries(Object.entries(a.byPaymentMethod).map(([m, v]) => [m, v.sales])),
+    byPaymentMethodDetail: a.byPaymentMethod,
   };
 }
 

@@ -533,6 +533,22 @@
   .shop-section > h3{ font-size:16px; margin:0 0 4px; }
   .shop-section > p.muted{ margin:0 0 10px; }
   .shop-window-row select{ width:110px; }
+  /* 分析のベース表示: 数字カード＋軽い棒（グラフライブラリなし） */
+  .shop-analytics-btns{ display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 12px; }
+  .shop-analytics-btns button{ min-height:40px; padding:8px 18px; border-radius:999px; border:2px solid #94a3b8; background:#fff; color:#14213d; font-size:14px; font-weight:800; cursor:pointer; }
+  .shop-analytics-btns button.active{ border-color:#ff5a00; background:#ff5a00; color:#fff; }
+  .shop-analytics-cards{ display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+  .shop-analytics-card{ border:1px solid var(--line); border-radius:12px; padding:12px 14px; background:#fff; }
+  .shop-analytics-card .label{ font-size:12px; font-weight:800; color:#5a6a7a; }
+  .shop-analytics-card .value{ font-size:22px; font-weight:900; color:#14213d; margin-top:2px; }
+  .shop-analytics-card .sub{ font-size:12px; color:#5a6a7a; margin-top:2px; }
+  .shop-analytics-cols{ display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+  @media (max-width:760px){ .shop-analytics-cols{ grid-template-columns:1fr; } }
+  .shop-analytics-cols h4{ font-size:14px; margin:0 0 8px; }
+  .shop-analytics-row{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; align-items:center; padding:5px 0; font-size:13.5px; }
+  .shop-analytics-row .nm{ font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .shop-analytics-row .bar{ grid-column:1 / -1; height:8px; border-radius:999px; background:#f1f5f9; overflow:hidden; }
+  .shop-analytics-row .bar i{ display:block; height:100%; border-radius:999px; background:#ff5a00; }
   .shop-items-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:12px; }
   .shop-item-card{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
   .shop-item-card img{ width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#f1f5f9; }
@@ -858,6 +874,18 @@
       <p class="muted" id="shopPreset"></p>
       <p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
       <label class="row" style="gap:8px" id="shopEnabledRow"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
+
+      <div class="shop-section" id="shopAnalyticsSection">
+        <h3>分析（売上・注文・予約）</h3>
+        <p class="muted">売上や注文、予約の集計です。深い分析や改善の提案は、AIに「今月の売上を分析して」「人気メニューと弱い時間帯を教えて」と聞いてください。AIがこの集計を読んで答えます。</p>
+        <div class="shop-analytics-btns" id="shopAnalyticsBtns">
+          <button type="button" data-analytics-range="today">今日</button>
+          <button type="button" data-analytics-range="week">今週（直近7日）</button>
+          <button type="button" data-analytics-range="month">今月</button>
+          <button type="button" id="shopAnalyticsReloadBtn">更新</button>
+        </div>
+        <div id="shopAnalyticsBody"><p class="muted">集計を読み込んでいます…</p></div>
+      </div>
 
       <div class="shop-section" id="shopReserveSection">
         <h3>予約</h3>
@@ -3089,6 +3117,60 @@ $("shopItemsPrintBtn").onclick = () => {
   win.document.close();
 };
 
+// 分析のベース表示: summary の期間集計を数字カード＋軽い棒で出す。
+// 深い分析・改善提案はAI連携側（AIが同じ集計を読んで答える）。
+let shopAnalyticsRange = "today";
+const SHOP_PAYMENT_LABELS = { cash: "現金", card: "カード", qr: "QR決済", other: "その他" };
+function shopYen(n){ return "¥" + Number(n || 0).toLocaleString("ja-JP"); }
+function shopAnalyticsBars(rows){
+  const max = Math.max(1, ...rows.map(r => r.sales || 0));
+  return rows.map(r => `
+    <div class="shop-analytics-row">
+      <span class="nm">${escapeHtml(r.label)}</span>
+      <span>${shopYen(r.sales)}${r.sub ? ` <span class="muted">${escapeHtml(r.sub)}</span>` : ""}</span>
+      <span class="bar"><i style="width:${Math.round((r.sales || 0) / max * 100)}%"></i></span>
+    </div>`).join("");
+}
+async function loadShopAnalytics(){
+  const host = $("shopAnalyticsBody");
+  if(!host || !currentSite) return;
+  document.querySelectorAll("[data-analytics-range]").forEach(b =>
+    b.classList.toggle("active", b.dataset.analyticsRange === shopAnalyticsRange));
+  try{
+    const a = await shopApi(`summary?range=${shopAnalyticsRange}`);
+    const periodLabel = a.period && a.period.from !== a.period.to
+      ? `${a.period.from} 〜 ${a.period.to}` : (a.period ? a.period.to : "");
+    const cards = [
+      { label: "売上", value: shopYen(a.sales), sub: periodLabel },
+      { label: "会計件数", value: `${a.checkouts || 0}件`, sub: `注文 ${a.orders || 0}件` },
+      { label: "客単価", value: shopYen(a.averageCheck), sub: "1会計あたり" },
+      { label: "予約", value: `${a.reservations || 0}件`, sub: `${a.reservationGuests || 0}名` },
+    ];
+    const items = (a.byItem || []).slice(0, 5).map(i => ({ label: i.name, sales: i.sales, sub: `${i.qty}個` }));
+    const days = (a.byDay || []).filter(d => d.sales > 0 || shopAnalyticsRange !== "today")
+      .map(d => ({ label: d.date.slice(5).replace("-", "/"), sales: d.sales, sub: d.orders ? `注文${d.orders}件` : "" }));
+    const payments = Object.entries(a.byPaymentMethodDetail || {})
+      .map(([m, v]) => ({ label: SHOP_PAYMENT_LABELS[m] || m, sales: v.sales, sub: `${v.count}件` }))
+      .sort((x, y) => y.sales - x.sales);
+    host.innerHTML = `
+      <div class="shop-analytics-cards">${cards.map(c => `
+        <div class="shop-analytics-card"><div class="label">${c.label}</div>
+        <div class="value">${c.value}</div><div class="sub">${escapeHtml(c.sub || "")}</div></div>`).join("")}</div>
+      ${a.sales || a.orders || a.reservations ? `
+      <div class="shop-analytics-cols">
+        <div><h4>人気メニュー（売上順）</h4>${items.length ? shopAnalyticsBars(items) : `<p class="muted">まだ売上がありません。</p>`}</div>
+        <div><h4>${shopAnalyticsRange === "today" ? "支払い方法" : "日別売上"}</h4>${shopAnalyticsBars(shopAnalyticsRange === "today" ? payments : days)}</div>
+      </div>
+      ${shopAnalyticsRange !== "today" && payments.length ? `<div style="margin-top:16px"><h4 style="font-size:14px;margin:0 0 8px">支払い方法</h4>${shopAnalyticsBars(payments)}</div>` : ""}`
+      : `<p class="muted" style="margin-top:12px">この期間の売上・注文・予約はまだありません。注文や予約が入ると、ここに集計が出ます。</p>`}`;
+  }catch(e){ host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`; }
+}
+document.querySelectorAll("[data-analytics-range]").forEach(b => b.onclick = () => {
+  shopAnalyticsRange = b.dataset.analyticsRange;
+  loadShopAnalytics();
+});
+$("shopAnalyticsReloadBtn").onclick = loadShopAnalytics;
+
 async function loadShopSettings(){
   $("shopErr").textContent = "";
   if(!currentSite) return;
@@ -3107,6 +3189,7 @@ async function loadShopSettings(){
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
     renderShopUrls(settings);
     loadShopItems();
+    loadShopAnalytics();
     if(settings.connectAccountId){
       const st = await shopApi("connect/status").catch(() => null);
       if(st) $("connectStatus").textContent = CONNECT_LABELS[st.connectStatus] || st.connectStatus;

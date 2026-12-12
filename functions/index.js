@@ -639,13 +639,20 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         }
         if (r[3] === "reservations" && r.length === 4 && req.method === "GET") {
           const date = typeof req.query.date === "string" ? req.query.date : shopLib.todayJst();
-          return send(200, { date, reservations: await shopStore.listReservations(db, siteId, { date }) });
+          // AIには名前・時間・人数だけ。電話番号と備考（連絡先が入りうる）は渡さない。
+          const reservations = (await shopStore.listReservations(db, siteId, { date }))
+            .map(({ phone, note, ...rest }) => rest);
+          return send(200, { date, reservations });
         }
         if (r[3] === "orders" && r.length === 4 && req.method === "GET") {
-          return send(200, { orders: await shopStore.listOrders(db, siteId, { date: req.query.date, status: req.query.status }) });
+          // AI分析用。備考と領収書の宛名は渡さない。
+          const orders = (await shopStore.listOrders(db, siteId, { date: req.query.date, status: req.query.status }))
+            .map(({ note, receipt, ...rest }) => rest);
+          return send(200, { orders });
         }
         if (r[3] === "summary" && r.length === 4 && req.method === "GET") {
-          return send(200, await shopStore.summary(db, siteId, req.query.date));
+          // AI分析のベース集計: ?range=today|week|month / ?from=&to= / ?date=
+          return send(200, await shopStore.summary(db, siteId, req.query));
         }
         return send(404, { error: "not_found" });
       }

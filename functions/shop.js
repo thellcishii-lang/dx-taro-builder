@@ -164,7 +164,8 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         return send(result.status, result.body);
       }
       if (rest[0] === "summary" && rest.length === 1 && req.method === "GET") {
-        return send(200, await store.summary(db(), siteId, req.query.date));
+        // 分析のベース集計: ?range=today|week|month / ?from=&to= / ?date=（その日だけ）
+        return send(200, await store.summary(db(), siteId, req.query));
       }
 
       // ---- Stripe Connect（V2）連携入口・状態 ----

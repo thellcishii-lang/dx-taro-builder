@@ -562,6 +562,100 @@ function seatsRemaining(existing, seatsPerSlot) {
   return seatsPerSlot - used;
 }
 
+// 日付文字列（YYYY-MM-DD）を日数分ずらす。
+function shiftDateStr(dateStr, days) {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// 分析の期間を決める。range: today（今日）/ week（直近7日）/ month（今月1日〜今日）。
+// from・to の直接指定も可（最大92日）。date 指定はその日だけ（従来の summary 互換）。
+function analyticsPeriod(query, today = todayJst()) {
+  const q = query || {};
+  if (isValidDateStr(q.from) && isValidDateStr(q.to) && q.from <= q.to) {
+    const from = q.to > shiftDateStr(q.from, 91) ? shiftDateStr(q.to, -91) : q.from;
+    return { range: "custom", from, to: q.to };
+  }
+  if (q.range === "week") return { range: "week", from: shiftDateStr(today, -6), to: today };
+  if (q.range === "month") return { range: "month", from: `${today.slice(0, 8)}01`, to: today };
+  if (isValidDateStr(q.date)) return { range: "day", from: q.date, to: q.date };
+  return { range: "today", from: today, to: today };
+}
+
+// 分析のベース集計。売上は会計日（paidDate）ベース、注文件数は注文日（orderDate）、
+// 予約は予約日ベース。お客さんの名前・連絡先は一切含めない（AIに見せてよい形）。
+// paidOrders: 期間内に会計済みの注文 / orders: 期間内に受けた注文 / reservations: 期間内の予約。
+function summarizeAnalytics({ paidOrders = [], orders = [], reservations = [], from, to } = {}) {
+  const paid = paidOrders.filter(o => o.status === "paid");
+  const sales = paid.reduce((s, o) => s + (o.total || 0), 0);
+  // 会計件数: 同じ会計（checkoutId）の注文は1件に数える。IDが無い旧注文は1注文=1会計。
+  const checkoutKeys = new Set(paid.map(o => o.checkoutId || `order:${o.id}`));
+  const checkouts = checkoutKeys.size;
+  const activeReservations = reservations.filter(r => r.status !== "cancelled");
+
+  const byDayMap = new Map();
+  const dayOf = (date) => {
+    if (!byDayMap.has(date)) byDayMap.set(date, { date, sales: 0, paidOrders: 0, orders: 0, reservations: 0, reservationGuests: 0 });
+    return byDayMap.get(date);
+  };
+  if (isValidDateStr(from) && isValidDateStr(to)) {
+    for (let d = from; d <= to; d = shiftDateStr(d, 1)) dayOf(d);
+  }
+  for (const o of paid) if (o.paidDate) { const d = dayOf(o.paidDate); d.sales += o.total || 0; d.paidOrders += 1; }
+  for (const o of orders) if (o.orderDate) dayOf(o.orderDate).orders += 1;
+  for (const r of activeReservations) if (r.date) { const d = dayOf(r.date); d.reservations += 1; d.reservationGuests += r.partySize || 0; }
+
+  const itemMap = new Map();
+  const seatMap = new Map();
+  const byPaymentMethod = {};
+  const bySource = {};
+  const hourMap = new Map();
+  for (const o of paid) {
+    const m = o.paymentMethod || "cash";
+    byPaymentMethod[m] = byPaymentMethod[m] || { sales: 0, count: 0 };
+    byPaymentMethod[m].sales += o.total || 0; byPaymentMethod[m].count += 1;
+    const src = o.source || "pos";
+    bySource[src] = bySource[src] || { sales: 0, count: 0 };
+    bySource[src].sales += o.total || 0; bySource[src].count += 1;
+    const seatName = o.seatName || (o.table ? `${o.table}卓` : "テイクアウト等");
+    const seat = seatMap.get(seatName) || { seatName, sales: 0, orders: 0 };
+    seat.sales += o.total || 0; seat.orders += 1; seatMap.set(seatName, seat);
+    for (const i of o.items || []) {
+      const item = itemMap.get(i.name) || { name: i.name, qty: 0, sales: 0 };
+      item.qty += i.qty || 0; item.sales += (i.price || 0) * (i.qty || 0);
+      itemMap.set(i.name, item);
+    }
+    if (o.paidAt) {
+      const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", hourCycle: "h23" }).format(new Date(o.paidAt)));
+      if (Number.isInteger(hour)) {
+        const h = hourMap.get(hour) || { hour, sales: 0, count: 0 };
+        h.sales += o.total || 0; h.count += 1; hourMap.set(hour, h);
+      }
+    }
+  }
+  const bySalesDesc = (a, b) => b.sales - a.sales;
+  return {
+    period: { from: from || null, to: to || null },
+    sales,
+    paidOrders: paid.length,
+    checkouts,
+    averageCheck: checkouts ? Math.round(sales / checkouts) : 0,
+    orders: orders.length,
+    cancelledOrders: orders.filter(o => o.status === "cancelled").length,
+    openOrders: orders.filter(o => ["new", "preparing", "served"].includes(o.status)).length,
+    reservations: activeReservations.length,
+    reservationGuests: activeReservations.reduce((s, r) => s + (r.partySize || 0), 0),
+    cancelledReservations: reservations.filter(r => r.status === "cancelled").length,
+    byDay: [...byDayMap.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    byItem: [...itemMap.values()].sort(bySalesDesc).slice(0, 10),
+    bySeat: [...seatMap.values()].sort(bySalesDesc).slice(0, 10),
+    byPaymentMethod,
+    bySource,
+    byHour: [...hourMap.values()].sort((a, b) => a.hour - b.hour),
+  };
+}
+
 // 売上集計: paid の注文だけを数える。
 function summarizeOrders(orders) {
   const paid = orders.filter(o => o.status === "paid");
@@ -715,7 +809,7 @@ module.exports = {
   canTransitionOrder, canTransitionReservation,
   DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
-  validateReservation, seatsRemaining, summarizeOrders, connectStateFromAccount,
+  validateReservation, seatsRemaining, summarizeOrders, shiftDateStr, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,
   buildConnectAccountParams, buildAccountLinkParams, buildSeatCheckoutParams,
   validateReservationWindows, resolveReservationWindows, reservationWindowLabel, reservationInWindow,
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
