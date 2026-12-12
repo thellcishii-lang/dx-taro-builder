@@ -525,14 +525,6 @@
   .modal-overlay{ position:fixed; inset:0; z-index:80; background:rgba(11,30,58,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
   .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
   .modal-box h2{ font-size:18px; }
-  .create-site-box{ max-height:90vh; overflow-y:auto; }
-  .industry-options{ display:grid; grid-template-columns:1fr; gap:8px; max-height:264px; overflow-y:auto; padding:2px; border:1px solid var(--line); border-radius:10px; background:#fbfcfe; }
-  button.industry-option{ background:#fff; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px 12px; text-align:left; font-weight:500; }
-  button.industry-option:hover{ border-color:var(--orange); }
-  button.industry-option.selected{ border-color:var(--orange); background:#fff4ec; box-shadow:inset 0 0 0 1px var(--orange); }
-  .industry-option .ind-name{ display:block; font-weight:800; color:var(--navy); }
-  .industry-option .ind-note{ display:block; font-size:12px; color:var(--muted); margin-top:2px; line-height:1.5; }
-  .industry-option .ind-preset{ display:block; font-size:12px; font-weight:700; color:var(--orange); margin-top:4px; }
   .warn{ background:#fff4ec; border:1px solid #ffd9bd; border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.7; }
   @media print{
     body.print-number-qr *{ visibility:hidden; }
@@ -1090,18 +1082,12 @@
   </div>
 </div>
 
-<!-- サイト作成（名前＋業種をボタンで選ぶ。ライトは契約業種で固定・表示のみ） -->
+<!-- サイト作成（名前だけ。業種はサイト詳細で選ぶ。ライトは契約業種が自動で付く） -->
 <div class="modal-overlay hidden" id="createSiteModal" role="dialog" aria-modal="true" aria-labelledby="createSiteTitle">
-  <div class="modal-box create-site-box">
+  <div class="modal-box">
     <h2 id="createSiteTitle">サイトを作る</h2>
     <label for="createSiteName">サイトの名前（お店の名前など）</label>
     <input type="text" id="createSiteName" placeholder="例: カフェみなも" autocomplete="off">
-    <label>業種（一覧をスクロールして選んでください）</label>
-    <div id="createSiteIndustryFixed" class="hidden"></div>
-    <div class="industry-options" id="createSiteIndustryOptions" role="listbox" aria-label="業種を選ぶ"></div>
-    <label for="createSiteIndustryField">選んだ業種</label>
-    <input type="text" id="createSiteIndustryField" readonly value="未設定" aria-readonly="true">
-    <p class="muted" id="createSiteIndustryHint"></p>
     <div class="err" id="createSiteErr"></div>
     <div class="row" style="margin-top:18px; justify-content:flex-end">
       <button class="ghost" id="createSiteCancelBtn">キャンセル</button>
@@ -2245,50 +2231,12 @@ $("connectStartBtn").onclick = async () => {
   }
 };
 
-// サイト作成モーダル。業種は番号入力ではなく、スクロールできる一覧から選び、
-// 選んだ業種が下の「選んだ業種」欄に入る。
-// ライトは契約時の業種で固定（表示のみ）。スタンダード以上はサイトごとに選べ、未設定も可。
-let createSiteIndustry = null; // スタンダード以上の選択中業種（null = 未設定）
-function renderCreateSiteIndustry(){
-  const fixed = $("createSiteIndustryFixed"), options = $("createSiteIndustryOptions"), hint = $("createSiteIndustryHint"), field = $("createSiteIndustryField");
-  if(userPlan === "light"){
-    options.classList.add("hidden");
-    fixed.classList.remove("hidden");
-    const name = industryName(userIndustry);
-    fixed.innerHTML = `<span class="badge">${escapeHtml(name || "未設定")}</span> <span class="muted">ライトプランは業種別で、契約時の業種で固定です。</span>`;
-    field.value = name || "未設定";
-    hint.textContent = name ? `使える機能: ${industryPresetLabel(userIndustry)}` : "";
-    return;
-  }
-  fixed.classList.add("hidden");
-  options.classList.remove("hidden");
-  const optionBtn = (value, name, note, preset) => `
-    <button type="button" role="option" aria-selected="${createSiteIndustry === value}" class="industry-option ${createSiteIndustry === value ? "selected" : ""}" data-create-industry="${value ?? ""}">
-      <span class="ind-name">${escapeHtml(name)}</span>
-      <span class="ind-note">${escapeHtml(note)}</span>
-      ${preset ? `<span class="ind-preset">${escapeHtml(preset)}</span>` : ""}
-    </button>`;
-  const scrollTop = options.scrollTop; // 選び直してもスクロール位置を保つ
-  options.innerHTML =
-    optionBtn(null, "未設定", "業種は後からサイト詳細でも選べます", "") +
-    INDUSTRIES.map(ind => optionBtn(ind.id, ind.name, ind.note, industryPresetLabel(ind.id))).join("");
-  options.scrollTop = scrollTop;
-  options.querySelectorAll("[data-create-industry]").forEach(btn => {
-    btn.onclick = () => {
-      createSiteIndustry = btn.dataset.createIndustry || null;
-      renderCreateSiteIndustry();
-    };
-  });
-  // 選んだ業種を下の欄に反映する
-  field.value = industryName(createSiteIndustry) || "未設定";
-  hint.textContent = "業種を選ぶと、その業種で使う機能が最初から揃って出ます。";
-}
+// サイト作成モーダルは名前だけ。業種はサイト詳細（編集画面）で選ぶ。
+// ライトは契約時の業種が自動で付き、スタンダード以上は未設定で作成して詳細で選ぶ。
 function closeCreateSiteModal(){ $("createSiteModal").classList.add("hidden"); }
 $("addSiteBtn").onclick = () => {
-  createSiteIndustry = null;
   $("createSiteName").value = "";
   $("createSiteErr").textContent = "";
-  renderCreateSiteIndustry();
   $("createSiteModal").classList.remove("hidden");
   $("createSiteName").focus();
 };
@@ -2298,7 +2246,7 @@ $("createSiteName").addEventListener("keydown", (e) => { if(e.key === "Enter") $
 $("createSiteOkBtn").onclick = async () => {
   const name = $("createSiteName").value.trim();
   if(!name){ $("createSiteErr").textContent = "サイトの名前を入れてください。"; $("createSiteName").focus(); return; }
-  const industry = userPlan === "light" ? userIndustry : createSiteIndustry;
+  const industry = userPlan === "light" ? userIndustry : null;
   const btn = $("createSiteOkBtn"); btn.disabled = true;
   try{
     await addDoc(collection(db, "sites"), { ownerId: user.uid, name, status: "draft", industry, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
