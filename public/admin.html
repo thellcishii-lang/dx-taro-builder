@@ -184,6 +184,8 @@ function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
 function fmtDate(iso){ if(!iso) return "-"; var d = new Date(iso); return isNaN(d) ? "-" : d.toLocaleString("ja-JP"); }
 function planLabel(p){ return PLAN_LABELS[p] || p || "-"; }
+var INDUSTRY_LABELS = { restaurant: "飲食店", esthetics: "エステサロン", salon: "美容室", clinic: "歯科・クリニック", retail: "小売店", hotel: "宿泊", school: "教室・スクール", office: "士業・事務所", construction: "建設・工事", other: "その他" };
+function industryLabel(i){ return INDUSTRY_LABELS[i] || i || null; }
 
 async function api(method, path, body){
   var headers = { "Authorization": "Bearer " + apiKey };
@@ -311,6 +313,7 @@ async function loadApps(){
       '<span class="muted">' + esc(a.contactName || "") + "</span> " +
       '<span class="badge ' + (a.status === "completed" ? "ok" : "warn") + '">' + esc(APP_LABELS[a.status] || a.status || "-") + "</span> " +
       '<span class="badge">' + esc(planLabel(a.plan)) + "</span> " +
+      (industryLabel(a.industry) ? '<span class="badge">' + esc(industryLabel(a.industry)) + "</span> " : "") +
       (a.internal ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
       '<div class="muted">' + fmtDate(a.createdAt) + " ・ " + esc(a.email || "") + "</div>" +
       '</div><span class="muted">詳細 →</span></div>';
@@ -326,7 +329,7 @@ async function showAppDetail(id){
     var a = r.application;
     var rows = [
       ["会社名（屋号）", a.companyName], ["ご担当者名", a.contactName], ["メール", a.email],
-      ["プラン", planLabel(a.plan)], ["状態", APP_LABELS[a.status] || a.status],
+      ["プラン", planLabel(a.plan)], ["業種", industryLabel(a.industry)], ["状態", APP_LABELS[a.status] || a.status],
       ["集計区分", a.internal ? "自社用（集計対象外）" : "お客様（集計対象）"],
       ["申し込み日時", fmtDate(a.createdAt)], ["更新日時", fmtDate(a.updatedAt)],
       ["申し込みID", a.id], ["ユーザーID", a.uid],
@@ -359,6 +362,7 @@ async function loadUsers(){
       '<span class="name">' + esc(u.companyName || u.email || "(名称なし)") + "</span> " +
       '<span class="badge ' + (BILLING_BADGE[u.billingStatus] || "") + '">' + esc(BILLING_LABELS[u.billingStatus] || u.billingStatus) + "</span> " +
       '<span class="badge">' + esc(planLabel(u.plan)) + "</span> " +
+      (industryLabel(u.industry) ? '<span class="badge">' + esc(industryLabel(u.industry)) + "</span> " : "") +
       (u.internal ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
       '<div class="muted">' + esc(u.email || "") + " ・ サイト " + esc(u.sites) + " 件 ・ 登録 " + fmtDate(u.createdAt) + "</div>" +
       "</div>" + btns + "</div>";
@@ -410,7 +414,7 @@ async function showUserDetail(uid){
     var u = r.user;
     var rows = [
       ["会社名（屋号）", u.companyName], ["ご担当者名", u.contactName], ["メール", u.email],
-      ["プラン", planLabel(u.plan)], ["契約状態", BILLING_LABELS[u.billingStatus] || u.billingStatus],
+      ["プラン", planLabel(u.plan)], ["業種", industryLabel(u.industry)], ["契約状態", BILLING_LABELS[u.billingStatus] || u.billingStatus],
       ["集計区分", u.internal ? "自社用（集計対象外）" + (u.internalExplicit ? "" : " ※レガシー既定") : "お客様（集計対象）"],
       ["登録日時", fmtDate(u.createdAt)], ["ユーザーID", u.uid], ["申し込みID", u.applicationId],
       ["Stripe顧客ID", u.stripeCustomerId], ["StripeサブスクリプションID", u.stripeSubscriptionId],

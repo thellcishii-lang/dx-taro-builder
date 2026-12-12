@@ -113,7 +113,8 @@ ${PRODUCT_NAME}へのお申し込みありがとうございます。
 会社名（屋号）: ${app.companyName}
 ご担当者名: ${app.contactName}
 メールアドレス: ${app.email}
-プラン: ${app.planName}
+プラン: ${app.planName}${app.industryName ? `
+業種: ${app.industryName}` : ""}
 
 次に、お支払いのご案内メールをお送りします。
 メールに記載のリンクからお支払い手続きをお願いいたします。
@@ -129,6 +130,7 @@ ${PRODUCT_NAME}へのお申し込みありがとうございます。
           ["ご担当者名", app.contactName],
           ["メールアドレス", app.email],
           ["プラン", app.planName],
+          ...(app.industryName ? [["業種", app.industryName]] : []),
         ]) +
         p(
           "次に、お支払いのご案内メールをお送りします。<br>メールに記載のリンクからお支払い手続きをお願いいたします。<br>お支払いが完了すると、すぐにご利用を開始できます。"
@@ -247,6 +249,7 @@ function operatorSignupMail(event, app) {
   if (app.contactName) rows.push(["ご担当者名", app.contactName]);
   if (app.email) rows.push(["メールアドレス", app.email]);
   rows.push(["プラン", planLabel]);
+  if (app.industryName) rows.push(["業種", app.industryName]);
   if (app.amountLabel) rows.push(["金額", app.amountLabel]);
   if (app.applicationId) rows.push(["申し込みID", app.applicationId]);
 

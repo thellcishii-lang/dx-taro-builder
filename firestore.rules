@@ -18,9 +18,30 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/users/$(ownerId)).data.billingStatus == "active";
     }
     // 課金まわりのフィールドは本人が書き換えられないようにする（Functions のみが変更する）
+    // plan / industry も契約で決まるものなので含める（ライトは業種別で契約業種固定）。
     function touchesBillingFields() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasAny(["billingStatus", "stripeCustomerId", "stripeSubscriptionId", "applicationId"]);
+        .hasAny(["billingStatus", "stripeCustomerId", "stripeSubscriptionId", "applicationId", "plan", "industry"]);
+    }
+    function userData(ownerId) {
+      return get(/databases/$(database)/documents/users/$(ownerId)).data;
+    }
+    // ライト（業種別プラン）か。billingStatus が無いレガシーはプロ相当なので対象外。
+    function isLightPlan(ownerId) {
+      return exists(/databases/$(database)/documents/users/$(ownerId))
+        && "billingStatus" in userData(ownerId)
+        && userData(ownerId).get("plan", "") == "light";
+    }
+    // サイト作成時の業種: ライトは契約時の業種（users.industry）と一致すること。
+    // 契約業種が未設定の既存ライトは未設定（null）のみ。スタンダード以上は自由。
+    function industryCreateOk(ownerId) {
+      return !isLightPlan(ownerId)
+        || request.resource.data.get("industry", null) == userData(ownerId).get("industry", null);
+    }
+    // サイト更新時の業種: ライトは変更不可（契約変更扱い）。スタンダード以上は自由。
+    function industryUpdateOk(ownerId) {
+      return !isLightPlan(ownerId)
+        || request.resource.data.get("industry", null) == resource.data.get("industry", null);
     }
     match /users/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
@@ -52,9 +73,11 @@ service cloud.firestore {
     match /sites/{siteId} {
       allow read, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
       allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
-        && billingOk(resource.data.ownerId);
+        && billingOk(resource.data.ownerId)
+        && industryUpdateOk(resource.data.ownerId);
       allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid
-        && billingOk(request.resource.data.ownerId);
+        && billingOk(request.resource.data.ownerId)
+        && industryCreateOk(request.resource.data.ownerId);
       allow get: if resource.data.status == "published";
       match /pages/{pageId} {
         allow read: if isOwner(siteId) || isPublished(siteId);

@@ -15,6 +15,7 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const plans = require("./lib/plans");
+const industries = require("./lib/industries");
 const mail = require("./lib/mail");
 const errorlog = require("./lib/errorlog");
 
@@ -44,6 +45,7 @@ function validateSignup(body) {
     email: String(body.email || "").trim().toLowerCase(),
     password: String(body.password || ""),
     plan: String(body.plan || "light"),
+    industry: body.industry,
     agreedToTerms: body.agreedToTerms === true || body.agreedToTerms === "true",
   };
   if (!data.companyName) errors.push("会社名（屋号）を入力してください。");
@@ -51,14 +53,19 @@ function validateSignup(body) {
   if (!EMAIL_RE.test(data.email)) errors.push("メールアドレスの形式が正しくありません。");
   if (data.password.length < 6) errors.push("パスワードは6文字以上で入力してください。");
   if (!plans.getPlan(data.plan)) errors.push("プランの指定が正しくありません。");
+  // 業種: ライトは業種別プランで契約時に必須。他プランは任意
+  // （スタンダード以上はサイトごとに業種を選べる）。
+  const industryCheck = industries.validateSignupIndustry(data.plan, data.industry);
+  data.industry = industryCheck.industry;
+  errors.push(...industryCheck.errors);
   if (!data.agreedToTerms) errors.push("利用規約への同意が必要です。");
   return { data, errors };
 }
 
-// GET /billing/plans — 申し込み画面に出すプランを返す。
+// GET /billing/plans — 申し込み画面に出すプランと業種一覧を返す。
 // 決済設定済みのプランと、近日リリースのプラン（comingSoon: true、選択不可）。
 async function handlePlans(req, res) {
-  return res.status(200).send(JSON.stringify({ plans: plans.availablePlans() }));
+  return res.status(200).send(JSON.stringify({ plans: plans.availablePlans(), industries: industries.INDUSTRIES }));
 }
 
 async function handleSignup(req, res) {
@@ -101,6 +108,7 @@ async function handleSignup(req, res) {
     contactName: data.contactName,
     email: data.email,
     plan: data.plan,
+    industry: data.industry,
     status: "pending",
     stripeCheckoutSessionId: null,
     stripeCustomerId: null,
@@ -114,6 +122,7 @@ async function handleSignup(req, res) {
     companyName: data.companyName,
     contactName: data.contactName,
     plan: data.plan,
+    industry: data.industry,
     billingStatus: "pending",
     // お客様アカウントとして明示（自社用フラグ。運営管理画面で切替可能。
     // 集計除外の判定は operator.js の isInternalUser を参照）
@@ -125,7 +134,7 @@ async function handleSignup(req, res) {
     createdAt: now,
   });
 
-  const appView = { ...application, planName: plan.name };
+  const appView = { ...application, planName: plan.name, industryName: industries.industryName(data.industry) };
   // ① 申し込み受付メール
   await mail.sendMail(mail.receivedMail(appView));
 
@@ -148,8 +157,8 @@ async function handleSignup(req, res) {
       customer_email: data.email,
       line_items: [{ price: plans.priceId(data.plan), quantity: 1 }],
       client_reference_id: appRef.id,
-      metadata: { applicationId: appRef.id, uid, plan: data.plan },
-      subscription_data: { metadata: { applicationId: appRef.id, uid, plan: data.plan } },
+      metadata: { applicationId: appRef.id, uid, plan: data.plan, ...(data.industry ? { industry: data.industry } : {}) },
+      subscription_data: { metadata: { applicationId: appRef.id, uid, plan: data.plan, ...(data.industry ? { industry: data.industry } : {}) } },
       success_url: `${base}/signup-complete.html`,
       cancel_url: `${base}/signup.html?canceled=1`,
     });
@@ -214,7 +223,7 @@ async function handleCheckoutCompleted(session) {
 
   const plan = plans.getPlan(app.plan);
   // ③ 決済完了・利用開始メール
-  await mail.sendMail(mail.activatedMail({ ...app, planName: plan ? plan.name : app.plan }));
+  await mail.sendMail(mail.activatedMail({ ...app, planName: plan ? plan.name : app.plan, industryName: industries.industryName(app.industry) }));
 
   // 運営者への決済完了・利用開始通知（info@dx-taro.com と everyone.s.ishii@gmail.com）。
   // 上の status==="completed" チェックで Webhook 再送時の二重通知は防いでいる。
@@ -222,6 +231,7 @@ async function handleCheckoutCompleted(session) {
   await mail.notifyOperator("activated", {
     ...app,
     planName: plan ? plan.name : app.plan,
+    industryName: industries.industryName(app.industry),
     applicationId: appRef.id,
     amountLabel: mail.formatAmount(session.amount_total, session.currency),
   });

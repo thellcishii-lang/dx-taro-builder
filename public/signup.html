@@ -15,7 +15,7 @@
   .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:24px 20px; }
   h1{ font-size:22px; margin:0 0 8px; }
   label{ display:block; font-size:13px; font-weight:700; margin:16px 0 6px; }
-  input[type="text"], input[type="email"], input[type="password"]{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  input[type="text"], input[type="email"], input[type="password"], select{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
   button{ font:inherit; cursor:pointer; border:none; border-radius:8px; padding:11px 20px; background:var(--orange); color:#fff; font-weight:700; width:100%; margin-top:22px; }
   button:disabled{ opacity:.45; cursor:not-allowed; }
   .muted{ color:var(--muted); font-size:13px; }
@@ -64,6 +64,12 @@
       <label>プラン</label>
       <div id="planList"></div>
 
+      <label>業種</label>
+      <select id="industry">
+        <option value="">選択してください</option>
+      </select>
+      <p class="muted" id="industryNote" style="margin:6px 0 0">ライトプランは業種別です。契約の時に業種を選び、その業種のサイトを作ります。スタンダードから上は、サイトごとに業種を選べます（ここでの選択は任意です）。</p>
+
       <label style="display:flex; gap:8px; align-items:center; font-weight:400">
         <input type="checkbox" id="agreedToTerms" required style="width:auto">
         <span><a href="https://dx-taro.com/terms/" target="_blank" rel="noopener">利用規約</a>に同意します</span>
@@ -109,6 +115,23 @@
           </span>
         </label>`).join("");
       submitBtn.disabled = firstSelectable < 0;
+      const industrySelect = document.getElementById("industry");
+      ((data && data.industries) || []).forEach((ind) => {
+        const opt = document.createElement("option");
+        opt.value = ind.id;
+        opt.textContent = ind.name;
+        industrySelect.appendChild(opt);
+      });
+      const syncIndustryRequirement = () => {
+        const checked = document.querySelector('input[name="plan"]:checked');
+        const isLight = checked && checked.value === "light";
+        industrySelect.required = !!isLight;
+        document.getElementById("industryNote").textContent = isLight
+          ? "ライトプランは業種別です。契約の時に業種を選び、その業種のサイトを作ります（業種の変更は契約変更が必要です）。"
+          : "スタンダードから上は、サイトごとに業種を選べます。ここでの選択は任意です。";
+      };
+      planList.querySelectorAll('input[name="plan"]').forEach((input) => input.addEventListener("change", syncIndustryRequirement));
+      syncIndustryRequirement();
     })
     .catch(() => {
       planList.innerHTML = '<p class="err">プランの読み込みに失敗しました。ページを再読み込みしてください。</p>';
@@ -131,6 +154,11 @@
       return;
     }
     const plan = planInput.value;
+    const industry = document.getElementById("industry").value;
+    if (plan === "light" && !industry) {
+      errBox.textContent = "ライトプランは業種別です。業種を選んでください。";
+      return;
+    }
     btn.disabled = true;
     btn.textContent = "送信中…";
     try {
@@ -143,6 +171,7 @@
           email: document.getElementById("email").value,
           password: document.getElementById("password").value,
           plan,
+          industry: industry || null,
           agreedToTerms: document.getElementById("agreedToTerms").checked,
         }),
       });

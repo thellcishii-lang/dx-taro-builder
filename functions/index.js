@@ -9,6 +9,7 @@ const mail = require("./lib/mail");
 const shopLib = require("./lib/shop");
 const shopStore = require("./lib/shop-store");
 const { limitsForUser } = require("./lib/plans");
+const industries = require("./lib/industries");
 const { validateDomainRequest, domainRequestShape } = require("./lib/domain-requests");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
@@ -20,6 +21,14 @@ const db = admin.firestore();
 async function planLimits(uid) {
   const userSnap = await db.doc(`users/${uid}`).get();
   return limitsForUser(userSnap.exists ? userSnap.data() : {});
+}
+
+// 業種まわりの判定に使うアカウント情報（実効プランと契約時の業種）。
+// ライトは契約業種で固定、スタンダード以上はサイトごとに選べる。
+async function industryContext(uid) {
+  const userSnap = await db.doc(`users/${uid}`).get();
+  const d = userSnap.exists ? userSnap.data() : {};
+  return { planId: industries.effectivePlanId(d), userIndustry: d.industry || null };
 }
 
 function sha256(s) {
@@ -142,6 +151,18 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
     // GET /api/v1/ping
     if (req.method === "GET" && r.length === 1 && r[0] === "ping") {
       return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 AI窓口" });
+    }
+
+    // GET /api/v1/industries — 業種一覧。サイト作成・業種変更で使う id と表示名。
+    if (req.method === "GET" && r.length === 1 && r[0] === "industries") {
+      const ctx = await industryContext(uid);
+      return send(200, {
+        industries: industries.INDUSTRIES,
+        plan: ctx.planId,
+        contractIndustry: ctx.userIndustry,
+        contractIndustryName: industries.industryName(ctx.userIndustry),
+        canChooseSiteIndustry: industries.canChooseSiteIndustry(ctx.planId),
+      });
     }
 
     // /api/v1/domain-requests — 独自ドメイン申し込み（アカウントで1つ無料）。
@@ -493,7 +514,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         const list = [];
         for (const d of snap.docs) {
           const c = await db.collection(`sites/${d.id}/pages`).count().get();
-          list.push({ id: d.id, name: d.data().name, status: d.data().status, pages: c.data().count, publicUrl: `https://dx-taro.web.app/s/${d.id}/` });
+          list.push({ id: d.id, name: d.data().name, status: d.data().status, industry: d.data().industry || null, industryName: industries.industryName(d.data().industry), pages: c.data().count, publicUrl: `https://dx-taro.web.app/s/${d.id}/` });
         }
         return send(200, { sites: list });
       }
@@ -504,8 +525,12 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         const { sites } = await totalPages(uid);
         if (sites.size >= maxSites) return send(409, { error: "site_limit", message: `サイトは最大${maxSites}件です（ご契約プランの上限）。` });
         if (!body.name) return send(400, { error: "name_required" });
-        const ref = await db.collection("sites").add({ ownerId: uid, name: body.name, status: "draft", createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-        return send(201, { id: ref.id, name: body.name, status: "draft" });
+        // 業種: ライトは契約時の業種が自動で付き固定。スタンダード以上はサイトごとに指定可。
+        const ctx = await industryContext(uid);
+        const resolved = industries.resolveSiteIndustry({ planId: ctx.planId, userIndustry: ctx.userIndustry, requested: body.industry });
+        if (!resolved.ok) return send(422, { error: resolved.code, message: resolved.message });
+        const ref = await db.collection("sites").add({ ownerId: uid, name: body.name, status: "draft", industry: resolved.industry, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        return send(201, { id: ref.id, name: body.name, status: "draft", industry: resolved.industry, industryName: industries.industryName(resolved.industry) });
       }
     }
 
@@ -518,6 +543,20 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       if (r.length === 2 && req.method === "DELETE") {
         await db.recursiveDelete(siteRef);
         return send(200, { ok: true });
+      }
+
+      // PATCH /api/v1/sites/:id { "industry": "restaurant" | null }
+      // 業種の変更。スタンダード以上はサイトごとに変更可。
+      // ライトは契約時の業種で固定のため受け付けない（契約変更扱い）。
+      if (r.length === 2 && req.method === "PATCH") {
+        if (!("industry" in body)) return send(400, { error: "industry_required", message: "industry を送ってください（未設定に戻す場合は null）。" });
+        const blocked = await billingBlockedStatus(uid);
+        if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、業種を変更できません。" });
+        const ctx = await industryContext(uid);
+        const v = industries.validateSiteIndustryChange({ planId: ctx.planId, userIndustry: ctx.userIndustry, requested: body.industry });
+        if (!v.ok) return send(422, { error: v.code, message: v.message });
+        await siteRef.update({ industry: v.industry, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        return send(200, { id: r[1], industry: v.industry, industryName: industries.industryName(v.industry) });
       }
 
       // お店機能（予約・POSレジ・モバイルオーダー）。サイトごと、全プラン共通。

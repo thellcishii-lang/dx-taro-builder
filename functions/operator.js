@@ -158,6 +158,7 @@ function userView(doc, siteCount) {
     companyName: d.companyName || null,
     contactName: d.contactName || null,
     plan: d.plan || null,
+    industry: d.industry || null,
     // billingStatus が無いアカウントはレガシー（申し込み経由でない）扱い
     billingStatus: "billingStatus" in d ? d.billingStatus : "legacy",
     applicationId: d.applicationId || null,
@@ -184,6 +185,7 @@ function applicationView(doc, internalUids) {
     contactName: d.contactName || null,
     email: d.email || null,
     plan: d.plan || null,
+    industry: d.industry || null,
     status: d.status || null,
     stripeCheckoutSessionId: d.stripeCheckoutSessionId || null,
     stripeCustomerId: d.stripeCustomerId || null,
