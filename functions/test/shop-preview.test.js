@@ -70,3 +70,19 @@ test("切替はiframe再読込なしで即座に反映（postMessageでテーマ
   // 読み込み完了前の切替が後の描画で上書きされない
   assert.ok(shopHtml.includes("previewThemeOverride || params.get(\"theme\")"));
 });
+
+test("席QRカードはカードごとに画像コピーできる（番号QRも、不可ならPNG保存）", () => {
+  assert.ok(index.includes("カードをコピー"));
+  assert.ok(index.includes("data-copy-card"));
+  assert.ok(index.includes("data-copy-card-name"));
+  assert.ok(index.includes("seatCardPngBlob"));
+  assert.ok(index.includes('new ClipboardItem({ "image/png": blob })'));
+  assert.ok(index.includes("スマホで読み取って注文"));
+  // クリップボード画像コピー不可の環境ではPNGダウンロードに切り替える
+  assert.ok(index.includes("PNGを保存しました"));
+  assert.ok(index.includes("席QR-"));
+  // 席QRと番号QRの両方にボタンがあり、印刷時はボタンが出ない
+  assert.ok(index.includes('bindSeatCardCopyButtons($("shopSeatUrls"))'));
+  assert.ok(index.includes('bindSeatCardCopyButtons($("shopNumberQr"))'));
+  assert.ok(index.includes("body.print-number-qr .shop-card-copy"));
+});

@@ -562,6 +562,7 @@
     body.print-number-qr *{ visibility:hidden; }
     body.print-number-qr #shopNumberQr, body.print-number-qr #shopNumberQr *{ visibility:visible; }
     body.print-number-qr #shopNumberQr{ position:absolute; left:0; top:0; width:100%; }
+    body.print-number-qr .shop-card-copy{ visibility:hidden; }
   }
 </style>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -2499,6 +2500,65 @@ function shopUrlRowHtml(label, url, previewTitle){
       <a href="${escapeHtml(url)}" target="_blank" rel="noopener"><button class="small" type="button">開く</button></a>
     </div>`;
 }
+// 席QRカードを画像（PNG）にしてカードごとにコピーする。
+// Word・メール・LINE等にそのまま貼り付けて、印刷して席に貼るためのもの。
+// クリップボード画像コピーが使えない環境ではPNGダウンロードに切り替える。
+async function seatCardPngBlob(seatName, url){
+  const qrSvg = await (await fetch(`/shop-api/qr?text=${encodeURIComponent(url)}`)).text();
+  const qrImg = new Image();
+  await new Promise((resolve, reject) => {
+    qrImg.onload = resolve; qrImg.onerror = reject;
+    qrImg.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qrSvg);
+  });
+  const W = 800, H = 1020;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "#111827"; ctx.lineWidth = 6;
+  ctx.strokeRect(18, 18, W - 36, H - 36);
+  ctx.fillStyle = "#111827"; ctx.textAlign = "center";
+  if(currentSite && currentSite.name){
+    ctx.font = "700 40px sans-serif";
+    ctx.fillText(currentSite.name, W / 2, 110, W - 120);
+  }
+  ctx.font = "900 92px sans-serif";
+  ctx.fillText(seatName, W / 2, 230, W - 120);
+  const qrSize = 560;
+  ctx.drawImage(qrImg, (W - qrSize) / 2, 280, qrSize, qrSize);
+  ctx.font = "700 44px sans-serif";
+  ctx.fillText("スマホで読み取って注文", W / 2, 930, W - 120);
+  return await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+}
+async function copySeatCard(seatName, url, btn){
+  const original = btn.textContent;
+  btn.disabled = true; btn.textContent = "作成中…";
+  try{
+    const blob = await seatCardPngBlob(seatName, url);
+    if(!blob) throw new Error("画像を作れませんでした");
+    if(navigator.clipboard && window.ClipboardItem){
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      btn.textContent = "カードをコピーしました";
+    }else{
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `席QR-${seatName}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      btn.textContent = "PNGを保存しました";
+    }
+  }catch(e){
+    btn.textContent = "コピーできませんでした";
+    $("shopErr").textContent = "カード画像をコピーできませんでした。ブラウザの許可を確認するか、もう一度押してください。";
+  }finally{
+    btn.disabled = false;
+    setTimeout(() => { btn.textContent = original; }, 2500);
+  }
+}
+function bindSeatCardCopyButtons(root){
+  (root || document).querySelectorAll("[data-copy-card]").forEach(b => b.onclick = () =>
+    copySeatCard(b.dataset.copyCardName, b.dataset.copyCard, b));
+}
 function renderShopUrls(settings){
   // QRはセクションごとに分けて置く（混同しないように）。
   // 予約のところ: 予約管理と予約フォームだけ。
@@ -2518,6 +2578,7 @@ function renderShopUrls(settings){
   }
   $("shopSeatUrls").innerHTML = seatQrGroups.length
     ? `<h4 style="font-size:14px;margin:16px 0 6px">モバイルオーダーQR（席に貼る。種類ごとに番号が振られます）</h4>
+    <p class="muted">「カードをコピー」を押すと、席名とQRのカード画像をコピーできます。Wordやメールに貼り付けて印刷し、席に貼ってください。</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">` +
       seatQrGroups.map(g => `<div style="border:1px solid var(--line);border-radius:10px;padding:10px">
         <strong>${escapeHtml(g.type)}</strong> <span class="muted">${g.seats.length}席</span>
@@ -2527,6 +2588,7 @@ function renderShopUrls(settings){
             <img src="/shop-api/qr?text=${encodeURIComponent(url)}" alt="QR ${escapeHtml(seat.name)}" width="72" height="72" style="flex:none">
             <div class="grow"><strong>${escapeHtml(seat.name)}</strong><div class="muted" style="word-break:break-all;font-size:11px">${escapeHtml(url)}</div></div>
             <button class="small" data-shop-preview="${escapeHtml(url)}" data-shop-preview-title="モバイルオーダー プレビュー（${escapeHtml(seat.name)}）">プレビュー</button>
+            <button class="small shop-card-copy" data-copy-card="${escapeHtml(url)}" data-copy-card-name="${escapeHtml(seat.name)}">カードをコピー</button>
             <button class="small ghost" data-copy-url="${escapeHtml(url)}">URLをコピー</button>
           </div>`;
         }).join("")}
@@ -2538,6 +2600,7 @@ function renderShopUrls(settings){
     try{ await navigator.clipboard.writeText(b.dataset.copyUrl); b.textContent = "コピーしました"; }
     catch(_){ prompt("URLをコピーしてください", b.dataset.copyUrl); }
   });
+  bindSeatCardCopyButtons($("shopSeatUrls"));
 }
 async function loadShopSettings(){
   $("shopErr").textContent = "";
@@ -2621,9 +2684,11 @@ $("shopQrIssueBtn").onclick = () => {
       <img src="/shop-api/qr?text=${encodeURIComponent(url)}" alt="QR ${num}番" width="120" height="120">
       <div class="muted">スマホで読み取って注文</div>
       <div class="muted" style="word-break:break-all;font-size:11px">${escapeHtml(url)}</div>
+      <button type="button" class="small shop-card-copy" data-copy-card="${escapeHtml(url)}" data-copy-card-name="${num}番" style="margin-top:8px">カードをコピー</button>
     </div>`);
   }
   $("shopNumberQr").innerHTML = cards.join("");
+  bindSeatCardCopyButtons($("shopNumberQr"));
 };
 $("shopQrPrintBtn").onclick = () => {
   if(!$("shopNumberQr").innerHTML){ $("shopQrIssueBtn").click(); if(!$("shopNumberQr").innerHTML) return; }
