@@ -363,3 +363,47 @@ test("画面ベースの存在確認: shop.htmlのテーマとガード、コン
   assert.match(manual, /orderLayout/);
   assert.match(manual, /色と配置は自由に組み合わせ/);
 });
+
+test("注文履歴: seat-statusが未会計＋直近会計済みと合計を返し、他席は混ざらない", async () => {
+  const store = require("../lib/shop-store");
+  const ts = d => ({ toDate: () => d });
+  const now = new Date();
+  const docs = [
+    { id: "o1", data: () => ({ seatId: "s1", status: "served", total: 800, items: [{ name: "ラーメン", price: 800, qty: 1 }], createdAt: ts(now) }) },
+    { id: "o2", data: () => ({ seatId: "s1", status: "preparing", total: 800, items: [{ name: "餃子", price: 400, qty: 2 }], createdAt: ts(now) }) },
+    { id: "o3", data: () => ({ seatId: "s1", status: "paid", total: 500, paymentMethod: "cash", checkoutId: "c1", items: [{ name: "ドリンク", price: 500, qty: 1 }], createdAt: ts(now), paidAt: ts(now) }) },
+    // 3時間より前の会計済みは履歴に出さない
+    { id: "o4", data: () => ({ seatId: "s1", status: "paid", total: 999, items: [], createdAt: ts(new Date(now - 4 * 3600 * 1000)), paidAt: ts(new Date(now - 4 * 3600 * 1000)) }) },
+  ];
+  const db = { collection: () => ({ where: (f, op, v) => ({ get: async () => ({ docs: docs.filter(d => d.data()[f] === v) }) }) }) };
+  const settings = { seats: [{ id: "s1", name: "カウンター1" }, { id: "s2", name: "ボックス1" }] };
+  const r = await store.seatStatus(db, "site1", settings, "s1", "居酒屋まるみ");
+  assert.equal(r.status, 200);
+  assert.equal(r.body.openOrders.length, 2);
+  assert.equal(r.body.openTotal, 1600);
+  assert.equal(r.body.paidOrders.length, 1);
+  assert.equal(r.body.paidTotal, 500);
+  assert.equal(r.body.paidOrders[0].items[0].name, "ドリンク");
+  // 未登録の席はエラー（他席の履歴を覗けない）
+  const bad = await store.seatStatus(db, "site1", settings, "nope", "居酒屋まるみ");
+  assert.equal(bad.status, 422);
+});
+
+test("注文履歴画面: メニューに小さな合計＋履歴ボタン、別画面に切り替えて戻れる", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const shopHtml = fs.readFileSync(path.join(__dirname, "../../public/shop.html"), "utf8");
+  // メニュー画面: 小さな合計表示と注文履歴ボタン
+  assert.match(shopHtml, /class="card order-summary"/);
+  assert.match(shopHtml, /現在の合計/);
+  assert.match(shopHtml, /id="historyBtn">注文履歴</);
+  assert.match(shopHtml, /id="seatTotal"/);
+  // 履歴は別画面で、戻るボタンがある
+  assert.match(shopHtml, /id="historyView" class="hidden"/);
+  assert.match(shopHtml, /id="historyBackBtn">← メニューに戻る</);
+  assert.match(shopHtml, /historyHtml\(st\.openOrders, st\.openTotal, myPaid, myPaidTotal\)/);
+  // 会計済み履歴はこの端末で注文した分だけ
+  assert.match(shopHtml, /myPaid = orderedAt \?/);
+  // customCssで履歴ボタンが消えないガード
+  assert.match(shopHtml, /#historyBtn, #historyBackBtn\{[^}]*pointer-events:auto !important/);
+});

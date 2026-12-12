@@ -94,6 +94,19 @@
   .badge{ font-size:11px; font-weight:800; padding:2px 8px; border-radius:99px; background:var(--badge-bg); color:var(--text); }
   .badge.hot{ background:var(--orange); color:#fff; }
   .total{ font-size:20px; font-weight:900; }
+  /* 注文履歴（モバイルオーダー）: 注文ごとの品目・状態・金額と、現在の合計 */
+  .history-order{ border-top:1px solid var(--line); padding:10px 0 4px; }
+  .history-order:first-child{ border-top:none; padding-top:2px; }
+  .history-line{ display:flex; gap:8px; padding:2px 0 2px 4px; font-size:14px; }
+  .history-line .nm{ flex:1; min-width:0; overflow-wrap:anywhere; }
+  .history-line .amt{ white-space:nowrap; }
+  .history-grand{ border-top:2px solid var(--line); margin-top:10px; padding-top:10px; }
+  /* メニュー画面の小さな合計表示＋注文履歴ボタン。履歴は別画面に切り替えて見る */
+  .order-summary{ display:flex; align-items:center; gap:10px; padding:12px 16px; }
+  .order-summary .label{ font-size:13px; color:var(--muted); white-space:nowrap; }
+  .order-summary .amount{ font-size:20px; font-weight:900; white-space:nowrap; }
+  .order-summary .cart-note{ font-size:12px; color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .order-summary button{ white-space:nowrap; flex:none; }
   .slots{ display:flex; gap:8px; flex-wrap:wrap; }
   .slot{ border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; background:var(--card); }
   .slot.full{ opacity:.5; }
@@ -113,6 +126,7 @@
   #posOrderBtn, #tapPayBtn, #loginBtn, [data-print-receipt]{
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
+  #historyBtn, #historyBackBtn{ display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important; }
   @media print{
     body *{ visibility:hidden; }
     #printArea, #printArea *{ visibility:visible; }
@@ -387,17 +401,38 @@ async function renderPreview() {
   const pvMsg = id => { const el = $(id); if (el) el.textContent = "プレビューなので確定しません。公開してお店機能をONにすると受け付けます。"; };
 
   if (mode === "order") {
+    // 本番と同じ形: メニュー画面に小さな合計＋注文履歴ボタン、履歴は別画面（サンプル注文で表示）
+    const nowIso = new Date().toISOString();
+    const sampleOpen = [
+      { status: "served", createdAt: nowIso, total: items[0].price, items: [{ name: items[0].name, price: items[0].price, qty: 1 }] },
+      { status: "preparing", createdAt: nowIso, total: items[1].price * 2, items: [{ name: items[1].name, price: items[1].price, qty: 2 }] },
+    ];
+    const sampleTotal = sampleOpen.reduce((sum, o) => sum + o.total, 0);
     $("app").innerHTML = previewBanner(sampleNote) + `
-      <div class="card"><h2>メニュー</h2>${previewMenuGrid(items, "pvq")}</div>
-      <div class="card">
-        <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="pvTotal">¥0</span></div>
-        <label>備考（任意）</label><input maxlength="200" placeholder="例: 辛さ控えめで">
-        <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する（プレビュー）</button></div>
-        <p class="muted" id="pvDone"></p>
+      <div id="menuView">
+        <div class="card order-summary">
+          <span class="label">現在の合計</span><span class="amount">${yen(sampleTotal)}</span>
+          <span class="grow"></span><button class="ghost" id="historyBtn">注文履歴</button>
+        </div>
+        <div class="card"><h2>メニュー</h2>${previewMenuGrid(items, "pvq")}</div>
+        <div class="card">
+          <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="pvTotal">¥0</span></div>
+          <label>備考（任意）</label><input maxlength="200" placeholder="例: 辛さ控えめで">
+          <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する（プレビュー）</button></div>
+          <p class="muted" id="pvDone"></p>
+        </div>
       </div>
-      <div class="card"><h2>この席の注文</h2><p class="muted">注文するとここに表示されます。お会計が済むとレシートが出ます（プレビューではサンプル表示）。</p></div>`;
+      <div id="historyView" class="hidden">
+        <div class="card">
+          <div class="row"><h2 class="grow" style="margin:0">注文履歴</h2><button class="ghost" id="historyBackBtn">← メニューに戻る</button></div>
+          <div style="margin-top:10px">${historyHtml(sampleOpen, sampleTotal, [], 0)}
+          <p class="muted">プレビューではサンプル注文を表示しています。お会計が済むとここにレシートが出ます。</p></div>
+        </div>
+      </div>`;
     bindPreviewCart(items, "pvq", "pvTotal");
     $("submitOrder").onclick = () => pvMsg("pvDone");
+    $("historyBtn").onclick = () => { $("menuView").classList.add("hidden"); $("historyView").classList.remove("hidden"); window.scrollTo(0, 0); };
+    $("historyBackBtn").onclick = () => { $("historyView").classList.add("hidden"); $("menuView").classList.remove("hidden"); window.scrollTo(0, 0); };
     return;
   }
   if (mode === "reserve") {
@@ -462,6 +497,36 @@ async function renderPreview() {
   document.querySelectorAll("[data-pv-act]").forEach(b => b.onclick = () => pvMsg("pvDone"));
 }
 
+/* ---------- 注文履歴（モバイルオーダー。ボタンで別画面に切り替えて見る） ---------- */
+const fmtTime = iso => iso ? new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
+const HISTORY_LABEL = { new: "受付済み", preparing: "調理中", served: "提供済み", paid: "会計済み", cancelled: "取消" };
+function historyOrderHtml(o) {
+  return `<div class="history-order">
+    <div class="row"><span class="badge ${o.status === "new" ? "hot" : ""}">${HISTORY_LABEL[o.status] || esc(o.status)}</span>
+      <span class="muted">${fmtTime(o.createdAt)} の注文</span><span class="grow"></span><strong>${yen(o.total)}</strong></div>
+    ${(o.items || []).map(i => `<div class="history-line"><span class="nm">${esc(i.name)} ×${i.qty}</span><span class="amt">${i.price != null ? yen(i.price * i.qty) : ""}</span></div>`).join("")}
+  </div>`;
+}
+// 未会計分＋現在の合計、会計済み分（この端末で注文した分だけ渡される想定）
+function historyHtml(openOrders, openTotal, paidOrders, paidTotal) {
+  if (!openOrders.length && !paidOrders.length) {
+    return `<p class="muted">まだ注文はありません。メニューから注文すると、ここに履歴と現在の合計が出ます。</p>`;
+  }
+  let html = "";
+  if (openOrders.length) {
+    html += openOrders.map(historyOrderHtml).join("");
+    html += `<div class="row history-grand"><span class="muted">現在の合計（未会計）</span><span class="grow"></span><strong class="total">${yen(openTotal)}</strong></div>
+      <p class="muted">お会計はレジでお願いします。</p>`;
+  } else {
+    html += `<p class="muted">未会計の注文はありません。</p>`;
+  }
+  if (paidOrders.length) {
+    html += `<h2 style="margin-top:18px">会計済み</h2>` + paidOrders.map(historyOrderHtml).join("");
+    html += `<div class="row history-grand"><span class="muted">お支払い合計</span><span class="grow"></span><strong class="total">${yen(paidTotal)}</strong></div>`;
+  }
+  return html;
+}
+
 /* ---------- お客さん: モバイルオーダー ---------- */
 async function renderOrder() {
   try {
@@ -473,16 +538,36 @@ async function renderOrder() {
     const seat = (data.seats || []).find(x => x.id === seatParam) || numSeat || (tableParam ? (data.seats || [])[tableParam - 1] : null);
     $("headSub").textContent = data.siteName + (seat ? ` ・ ${seat.name}` : "");
     const cart = new Map();
+    // メニュー画面には小さな合計表示＋注文履歴ボタン。履歴は別画面に切り替えて見る。
     $("app").innerHTML = `
-      <div class="card"><h2>メニュー</h2><div class="menu-grid" id="menuGrid"></div></div>
-      <div class="card">
-        <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="cartTotal">¥0</span></div>
-        <label>備考（任意）</label><input id="orderNote" maxlength="200" placeholder="例: 辛さ控えめで">
-        <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する</button></div>
-        <p class="muted" id="orderDone"></p>
+      <div id="menuView">
+        <div class="card order-summary">
+          <span class="label">現在の合計</span><span class="amount" id="seatTotal">¥0</span>
+          <span class="cart-note" id="cartNote"></span><span class="grow"></span>
+          <button class="ghost" id="historyBtn">注文履歴</button>
+        </div>
+        <div class="card"><h2>メニュー</h2><div class="menu-grid" id="menuGrid"></div></div>
+        <div class="card">
+          <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="cartTotal">¥0</span></div>
+          <label>備考（任意）</label><input id="orderNote" maxlength="200" placeholder="例: 辛さ控えめで">
+          <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する</button></div>
+          <p class="muted" id="orderDone"></p>
+        </div>
       </div>
-      <div class="card" id="seatStatusCard"><h2>この席の注文</h2><div id="seatStatus"><p class="muted">注文するとここに表示されます。お会計が済むとレシートが出ます。</p></div></div>
-      <div id="customerReceipt"></div>`;
+      <div id="historyView" class="hidden">
+        <div class="card">
+          <div class="row"><h2 class="grow" style="margin:0">注文履歴</h2><button class="ghost" id="historyBackBtn">← メニューに戻る</button></div>
+          <div id="seatStatus" style="margin-top:10px"><p class="muted">注文するとここに表示されます。お会計が済むとレシートが出ます。</p></div>
+        </div>
+        <div id="customerReceipt"></div>
+      </div>`;
+    const showView = history => {
+      $("menuView").classList.toggle("hidden", history);
+      $("historyView").classList.toggle("hidden", !history);
+      window.scrollTo(0, 0);
+    };
+    $("historyBtn").onclick = () => { showView(true); loadSeatStatus(); };
+    $("historyBackBtn").onclick = () => showView(false);
     const grid = $("menuGrid");
     grid.innerHTML = data.items.length ? data.items.map(i => `
       <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
@@ -493,6 +578,7 @@ async function renderOrder() {
       let total = 0;
       for (const [id, qty] of cart) { total += priceOf(id) * qty; const el = $("qty-" + id); if (el) el.textContent = qty; }
       $("cartTotal").textContent = yen(total);
+      $("cartNote").textContent = total > 0 ? `選択中 ${yen(total)}` : "";
     };
     grid.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refresh(); });
     grid.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refresh(); });
@@ -504,17 +590,13 @@ async function renderOrder() {
       if (!seat) return;
       try {
         const st = await publicApi(`seat-status?seat=${encodeURIComponent(seat.id)}`);
-        const box = $("seatStatus");
-        if (st.openOrders.length) {
-          box.innerHTML = st.openOrders.map(o => `
-            <div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)">
-              <span class="badge ${o.status === "new" ? "hot" : ""}">${{ new: "受付済み", preparing: "調理中", served: "提供済み" }[o.status] || o.status}</span>
-              <span class="grow">${o.items.map(i => `${esc(i.name)}×${i.qty}`).join("、")}</span><strong>${yen(o.total)}</strong>
-            </div>`).join("") + `<div class="row" style="margin-top:8px"><span class="muted">未会計の合計</span><span class="grow"></span><strong class="total">${yen(st.openTotal)}</strong></div>`;
-        } else {
-          box.innerHTML = `<p class="muted">未会計の注文はありません。</p>`;
-        }
+        // メニュー画面の小さな合計表示
+        $("seatTotal").textContent = yen(st.openTotal);
+        // 会計済み履歴とレシートは、この端末で注文した分だけ出す（前の人の分を見せない）
         const orderedAt = parseInt(sessionStorage.getItem(orderedKey) || "0", 10);
+        const myPaid = orderedAt ? (st.paidOrders || []).filter(o => o.paidAt && Date.parse(o.paidAt) >= orderedAt - 60000) : [];
+        const myPaidTotal = myPaid.reduce((sum, o) => sum + (o.total || 0), 0);
+        $("seatStatus").innerHTML = historyHtml(st.openOrders, st.openTotal, myPaid, myPaidTotal);
         const r = st.lastReceipt;
         if (r && !st.openOrders.length && orderedAt && r.paidAt && Date.parse(r.paidAt) >= orderedAt - 60000 && receiptShownNo !== r.receiptNo) {
           receiptShownNo = r.receiptNo;
@@ -533,7 +615,7 @@ async function renderOrder() {
         await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
         cart.clear(); data.items.forEach(i => { const el = $("qty-" + i.id); if (el) el.textContent = "0"; }); refresh();
         if (!sessionStorage.getItem(orderedKey)) sessionStorage.setItem(orderedKey, String(Date.now()));
-        $("orderDone").textContent = "ご注文を受け付けました。お会計はレジでお願いします。会計が済むとこの画面にレシートが出ます。";
+        $("orderDone").textContent = "ご注文を受け付けました。現在の合計は上に出ています。詳しくは「注文履歴」で見られます。お会計はレジでお願いします。";
         loadSeatStatus();
       } catch (e) { showErr(e); }
       $("submitOrder").disabled = false;

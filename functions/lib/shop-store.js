@@ -251,10 +251,15 @@ async function seatStatus(db, siteId, settings, seatId, siteName) {
       checkoutId: checkoutId || group[0].id, receipt: group[0].receipt || null,
     });
   }
+  // 注文履歴用: 未会計分＋直近3時間以内の会計済み分（レシートと同じ範囲）。
+  // 他の席の注文は seatId で絞っているので混ざらない。
+  const paid = [...recentPaid].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   return { status: 200, body: {
     seatId: seat.id, seatName: seat.name,
     openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, createdAt: o.createdAt })),
     openTotal: open.reduce((sum, o) => sum + (o.total || 0), 0),
+    paidOrders: paid.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, createdAt: o.createdAt, paidAt: o.paidAt, paymentMethod: o.paymentMethod })),
+    paidTotal: paid.reduce((sum, o) => sum + (o.total || 0), 0),
     lastReceipt,
   } };
 }
