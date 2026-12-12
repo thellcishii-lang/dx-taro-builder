@@ -27,6 +27,51 @@ function canTransitionReservation(from, to) {
   return (RESERVATION_TRANSITIONS[from] || []).includes(to);
 }
 
+// 画面ベース（テンプレート）。モバイルオーダー用3種・POSレジ用3種。
+// ベースは出発点で、customCss で色・大きさ・配置・角丸・フォントサイズ等を自由に変形できる。
+const ORDER_THEMES = [
+  { id: "simple", name: "シンプル白", note: "白地に紺とオレンジ。迷ったらこれ" },
+  { id: "dark", name: "夜の店ダーク", note: "黒地で落ち着いた雰囲気。居酒屋・バー向け" },
+  { id: "colorful", name: "元気カラフル", note: "明るい色と大きな丸み。カフェ・ファミリー向け" },
+];
+const POS_THEMES = [
+  { id: "simple", name: "シンプル白", note: "白地で見やすい標準" },
+  { id: "dark", name: "集中ダーク", note: "黒地で目が疲れにくい。夜の営業向け" },
+  { id: "colorful", name: "見やすいカラフル", note: "色分けと大きなボタンで押し間違いを減らす" },
+];
+const CUSTOM_CSS_MAX = 20000;
+// 自由変形は広く許すが、操作に必須の要素が消える・押せなくなる記述だけ止める。
+function validateCustomCss(css) {
+  if (typeof css !== "string") return { ok: false, errors: ["customCss は文字列で送ってください。"] };
+  if (css.length > CUSTOM_CSS_MAX) return { ok: false, errors: [`customCss は${CUSTOM_CSS_MAX}字までです。`] };
+  const lower = css.toLowerCase();
+  const banned = [
+    [/<\/?(style|script)/, "style / script タグは書けません（CSSだけ送ってください）。"],
+    [/javascript\s*:/, "javascript: は書けません。"],
+    [/expression\s*\(/, "expression() は書けません。"],
+    [/@import/, "@import は書けません（外部CSSの読み込み不可）。"],
+    [/url\s*\(/, "url() は書けません（外部画像・フォントの読み込み不可）。色・大きさ・配置で変形してください。"],
+    [/behavior\s*:/, "behavior は書けません。"],
+    [/-moz-binding/, "-moz-binding は書けません。"],
+    // 必須要素を消す・押せなくする記述
+    [/display\s*:\s*none/, "display:none は書けません（注文・会計ボタンが消えるため）。"],
+    [/visibility\s*:\s*(hidden|collapse)/, "visibility:hidden は書けません（ボタンが見えなくなるため）。"],
+    [/opacity\s*:\s*0(\.0+)?\b/, "opacity:0 は書けません（ボタンが見えなくなるため）。"],
+    [/pointer-events\s*:\s*none/, "pointer-events:none は書けません（ボタンが押せなくなるため）。"],
+    [/font-size\s*:\s*0(px|em|rem|%)?\b/, "font-size:0 は書けません（文字が消えるため）。"],
+    [/(width|height)\s*:\s*0(px|em|rem|%)?\b/, "width/height:0 は書けません（要素が消えるため）。"],
+    [/transform\s*:[^;}]*scale\s*\(\s*0/, "transform: scale(0) は書けません（要素が消えるため）。"],
+    [/clip-path\s*:\s*inset\s*\(\s*(100%|[5-9]\d%)/, "要素を切り取って消す clip-path は書けません。"],
+    [/-\d{4,}(px|em|rem)/, "画面外へ飛ばす大きな負の値は書けません。"],
+    [/content-visibility\s*:\s*hidden/, "content-visibility:hidden は書けません。"],
+  ];
+  const errors = banned.filter(([re]) => re.test(lower)).map(([, msg]) => msg);
+  return { ok: !errors.length, value: css, errors };
+}
+function resolveTheme(themes, id) {
+  return themes.some(t => t.id === id) ? id : "simple";
+}
+
 const DEFAULT_SETTINGS = {
   enabled: false,
   tables: 10, // 旧設定。seats が無い場合は 1卓,2卓… として扱う（移行互換）
@@ -37,6 +82,9 @@ const DEFAULT_SETTINGS = {
   connectStatus: "not_started", // not_started / pending / active / restricted / error
   connectError: null,
   tapToPayEnabled: false,
+  orderTheme: "simple", // モバイルオーダー・予約フォームのベース
+  posTheme: "simple", // POSレジ・予約管理のベース
+  customCss: "", // AIが自由変形するための追加CSS（全お店画面に適用）
 };
 
 function isInt(v) { return Number.isInteger(v); }
@@ -160,7 +208,20 @@ function validateSettings(body) {
       errors.push("予約の時間帯（reservationSlots）は \"18:00\" 形式の配列（48件まで）で送ってください。");
     } else out.reservationSlots = [...new Set(b.reservationSlots)].sort();
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationSlots / seatsPerSlot のどれかを送ってください。");
+  if (b.orderTheme !== undefined) {
+    if (!ORDER_THEMES.some(t => t.id === b.orderTheme)) errors.push(`orderTheme は ${ORDER_THEMES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out.orderTheme = b.orderTheme;
+  }
+  if (b.posTheme !== undefined) {
+    if (!POS_THEMES.some(t => t.id === b.posTheme)) errors.push(`posTheme は ${POS_THEMES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out.posTheme = b.posTheme;
+  }
+  if (b.customCss !== undefined) {
+    const v = validateCustomCss(b.customCss);
+    if (!v.ok) errors.push(...v.errors);
+    else out.customCss = v.value;
+  }
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationSlots / seatsPerSlot / orderTheme / posTheme / customCss のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -363,4 +424,5 @@ module.exports = {
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
   validateReceiptRequest, receiptNumber, buildReceipt,
+  ORDER_THEMES, POS_THEMES, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme,
 };

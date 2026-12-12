@@ -11,6 +11,9 @@ function settingsShape(d) {
   // 席リストは常に返す（旧設定は卓数から 1卓,2卓… を作る）
   merged.seats = shop.resolveSeats(merged);
   merged.tables = merged.seats.length;
+  merged.orderTheme = shop.resolveTheme(shop.ORDER_THEMES, merged.orderTheme);
+  merged.posTheme = shop.resolveTheme(shop.POS_THEMES, merged.posTheme);
+  merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
   return merged;
 }
 function itemShape(id, d) {

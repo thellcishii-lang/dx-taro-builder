@@ -794,6 +794,24 @@
           <span class="muted">名前を変えても、貼ってあるQRはそのまま使えます。行を消すとその席のQRは使えなくなります。</span>
         </div>
       </div>
+      <div id="shopThemeSection" style="margin-top:14px">
+        <h3 style="font-size:14px;margin:0 0 6px">画面のベース（見た目の出発点）</h3>
+        <p class="muted">モバイルオーダーとPOSレジに、それぞれ3つのベースがあります。ベースを選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。</p>
+        <div class="row" style="align-items:flex-end">
+          <div><label>モバイルオーダー・予約フォーム</label>
+            <select id="shopOrderTheme" style="width:220px">
+              <option value="simple">シンプル白（迷ったらこれ）</option>
+              <option value="dark">夜の店ダーク（居酒屋・バー）</option>
+              <option value="colorful">元気カラフル（カフェ・ファミリー）</option>
+            </select></div>
+          <div><label>POSレジ・予約管理</label>
+            <select id="shopPosTheme" style="width:220px">
+              <option value="simple">シンプル白（標準）</option>
+              <option value="dark">集中ダーク（夜の営業）</option>
+              <option value="colorful">見やすいカラフル（大きなボタン）</option>
+            </select></div>
+        </div>
+      </div>
       <div class="row" style="align-items:flex-end" id="shopReserveSettings">
         <div><label>時間帯あたりの席数</label><input type="number" id="shopSeats" min="1" max="1000" style="width:120px"></div>
         <div class="grow"><label>予約の時間帯（カンマ区切り）</label><input type="text" id="shopSlots" placeholder="11:30, 12:00, 18:00, 19:00"></div>
@@ -2163,6 +2181,8 @@ async function loadShopSettings(){
     shopCurrentSeats = settings.seats || [];
     $("shopSeatList").value = shopCurrentSeats.map(x => x.name).join("\n");
     $("shopSeats").value = settings.seatsPerSlot;
+    $("shopOrderTheme").value = settings.orderTheme || "simple";
+    $("shopPosTheme").value = settings.posTheme || "simple";
     $("shopSlots").value = (settings.reservationSlots || []).join(", ");
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
     renderShopUrls(settings);
@@ -2205,6 +2225,8 @@ $("shopSaveBtn").onclick = async () => {
       seats,
       seatsPerSlot: parseInt($("shopSeats").value, 10),
       reservationSlots: slots,
+      orderTheme: $("shopOrderTheme").value,
+      posTheme: $("shopPosTheme").value,
     }});
     shopLastSettings = settings;
     shopCurrentSeats = settings.seats || [];

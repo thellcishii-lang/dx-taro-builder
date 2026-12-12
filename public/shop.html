@@ -26,17 +26,24 @@
 })();
 </script>
 <style>
-  :root{ --navy:#0b1e3a; --orange:#ff5a00; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; }
+  :root{ --navy:#0b1e3a; --orange:#ff5a00; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686;
+    --header:#0b1e3a; --header-sub:#c8d3e6; --hot-bg:#fff7f0; --badge-bg:#e8edf5; --radius:12px; --btn-radius:8px; }
+  /* ベース（テンプレート）: simple=シンプル白 / dark=ダーク / colorful=カラフル。
+     ベースは出発点で、customCss（AIの自由変形）がこの後に重なる。 */
+  body[data-theme="dark"]{ --navy:#2b3a4f; --orange:#ff7a29; --bg:#101418; --card:#1b2129; --line:#333d49; --text:#eef2f7; --muted:#9aa7b8;
+    --header:#05080c; --header-sub:#8fa0b5; --hot-bg:#2a1e12; --badge-bg:#2b3a4f; }
+  body[data-theme="colorful"]{ --navy:#7c2d8e; --orange:#ff5a00; --bg:linear-gradient(160deg,#fff3e0,#ffe3ec 55%,#e0f2f1); --card:#fffdf8; --line:#ffd9b8; --text:#33241a; --muted:#8a6d5c;
+    --header:linear-gradient(90deg,#ff5a00,#e91e63); --header-sub:#ffe3d3; --hot-bg:#fff0e6; --badge-bg:#ffe3ec; --radius:20px; --btn-radius:99px; }
   *{ box-sizing:border-box; }
   body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
-  header{ background:var(--navy); color:#fff; padding:14px 18px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:10; }
-  header h1{ font-size:18px; margin:0; } header .sub{ font-size:13px; color:#c8d3e6; }
+  header{ background:var(--header); color:#fff; padding:14px 18px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:10; }
+  header h1{ font-size:18px; margin:0; } header .sub{ font-size:13px; color:var(--header-sub); }
   main{ max-width:900px; margin:0 auto; padding:18px 14px 80px; }
-  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:14px; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:18px; margin-bottom:14px; }
   .card h2{ margin:0 0 12px; font-size:16px; }
-  button{ font:inherit; cursor:pointer; border:none; border-radius:8px; padding:9px 15px; background:var(--navy); color:#fff; font-weight:700; }
+  button{ font:inherit; cursor:pointer; border:none; border-radius:var(--btn-radius); padding:9px 15px; background:var(--navy); color:#fff; font-weight:700; }
   button.orange{ background:var(--orange); }
-  button.ghost{ background:#fff; color:var(--navy); border:1px solid var(--line); }
+  button.ghost{ background:var(--card); color:var(--text); border:1px solid var(--line); }
   button.small{ padding:5px 10px; font-size:13px; }
   button:disabled{ opacity:.45; cursor:not-allowed; }
   .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
@@ -44,31 +51,37 @@
   .muted{ color:var(--muted); font-size:13px; }
   .err{ color:#c0392b; font-size:14px; margin-top:10px; white-space:pre-wrap; }
   label{ display:block; font-size:13px; font-weight:700; margin:14px 0 6px; }
-  input, select, textarea{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  input, select, textarea{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); }
   .hidden{ display:none !important; }
   .menu-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
-  .menu-item{ border:1px solid var(--line); border-radius:10px; padding:12px; background:#fff; }
+  .menu-item{ border:1px solid var(--line); border-radius:calc(var(--radius) - 2px); padding:12px; background:var(--card); }
   .menu-item .nm{ font-weight:800; } .menu-item .pr{ color:var(--orange); font-weight:800; margin:4px 0 8px; }
   .qty{ display:flex; align-items:center; gap:8px; } .qty button{ width:34px; height:34px; padding:0; border-radius:99px; }
   .qty .n{ font-weight:800; min-width:22px; text-align:center; }
-  .order{ border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#fff; }
-  .order.new{ border-color:var(--orange); background:#fff7f0; }
-  .badge{ font-size:11px; font-weight:800; padding:2px 8px; border-radius:99px; background:#e8edf5; color:var(--navy); }
+  .order{ border:1px solid var(--line); border-radius:calc(var(--radius) - 2px); padding:12px 14px; margin-bottom:10px; background:var(--card); }
+  .order.new{ border-color:var(--orange); background:var(--hot-bg); }
+  .badge{ font-size:11px; font-weight:800; padding:2px 8px; border-radius:99px; background:var(--badge-bg); color:var(--text); }
   .badge.hot{ background:var(--orange); color:#fff; }
   .total{ font-size:20px; font-weight:900; }
   .slots{ display:flex; gap:8px; flex-wrap:wrap; }
-  .slot{ border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; background:#fff; }
+  .slot{ border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; background:var(--card); }
   .slot.full{ opacity:.5; }
-  .receipt{ max-width:80mm; margin:0 auto; background:#fff; border:1px solid var(--line); padding:18px 16px; font-size:14px; }
+  .receipt{ max-width:80mm; margin:0 auto; background:#fff; color:#1c2733; border:1px solid var(--line); padding:18px 16px; font-size:14px; }
   .receipt h3{ text-align:center; margin:0 0 4px; font-size:17px; }
   .receipt .center{ text-align:center; }
   .receipt table{ width:100%; border-collapse:collapse; margin:10px 0; }
   .receipt td{ padding:3px 0; vertical-align:top; }
   .receipt td.r{ text-align:right; white-space:nowrap; }
   .receipt .grand{ border-top:2px solid #333; font-size:19px; font-weight:900; }
-  .ryoshusho{ max-width:170mm; margin:0 auto; background:#fff; border:1px solid var(--line); padding:28px; }
+  .ryoshusho{ max-width:170mm; margin:0 auto; background:#fff; color:#1c2733; border:1px solid var(--line); padding:28px; }
   .ryoshusho h3{ text-align:center; letter-spacing:.5em; margin:0 0 22px; font-size:22px; }
   .ryoshusho .amount{ text-align:center; font-size:30px; font-weight:900; border-bottom:2px solid #333; padding:10px 0; margin:18px 0; }
+  /* 自由変形（customCss）の後にも効く最低限のガード:
+     注文・会計・予約など操作に必須のボタンは消えず、必ず押せる。 */
+  #submitOrder, #submitReserve, [data-inc], [data-dec], [data-pay], [data-pay-seat], [data-act],
+  #posOrderBtn, #tapPayBtn, #loginBtn, [data-print-receipt]{
+    display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
+  }
   @media print{
     body *{ visibility:hidden; }
     #printArea, #printArea *{ visibility:visible; }
@@ -115,6 +128,16 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
 const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", reserve: "ご予約" };
 $("headTitle").textContent = TITLES[mode] || "お店機能";
+document.body.dataset.mode = mode;
+document.body.dataset.theme = "simple";
+// ベース適用＋AIの自由変形（customCss）。customCssはベースの後に重なるので、
+// 色・大きさ・配置・角丸・フォントサイズ等を自由に上書きできる。
+function applyTheme(themeId, customCss) {
+  document.body.dataset.theme = ["simple", "dark", "colorful"].includes(themeId) ? themeId : "simple";
+  let el = document.getElementById("shopCustomCss");
+  if (!el) { el = document.createElement("style"); el.id = "shopCustomCss"; document.head.appendChild(el); }
+  el.textContent = typeof customCss === "string" ? customCss.replace(/<\/?style[^>]*>/gi, "") : "";
+}
 
 const auth = getAuth(initializeApp(firebaseConfig));
 let user = null;
@@ -220,6 +243,7 @@ else {
 async function renderOrder() {
   try {
     const data = await publicApi("menu");
+    if (data.theme) applyTheme(data.theme.orderTheme, data.theme.customCss);
     // 登録席、または番号席（n1〜n9999。お店が番号でQRを幾つでも出せる）
     const numSeat = /^n(\d{1,4})$/.test(seatParam) && parseInt(seatParam.slice(1), 10) >= 1
       ? { id: "n" + parseInt(seatParam.slice(1), 10), name: parseInt(seatParam.slice(1), 10) + "番" } : null;
@@ -298,6 +322,7 @@ async function renderOrder() {
 async function renderReserve() {
   try {
     const info = await publicApi("reserve-info");
+    if (info.theme) applyTheme(info.theme.orderTheme, info.theme.customCss);
     $("headSub").textContent = info.siteName;
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
     $("app").innerHTML = `
@@ -328,6 +353,7 @@ async function renderReserve() {
 const ORDER_LABEL = { new: "新規", preparing: "調理中", served: "提供済み", paid: "会計済み", cancelled: "取消" };
 async function renderPos() {
   const { settings, siteName } = await ownerApi("settings");
+  applyTheme(settings.posTheme, settings.customCss);
   $("headSub").textContent = siteName;
   const items = (await ownerApi("items")).items.filter(i => i.available);
   const cart = new Map();
@@ -520,7 +546,8 @@ async function renderPos() {
 
 /* ---------- お店: 予約管理 ---------- */
 async function renderReserveManage() {
-  const { siteName } = await ownerApi("settings");
+  const { settings, siteName } = await ownerApi("settings");
+  applyTheme(settings.posTheme, settings.customCss);
   $("headSub").textContent = siteName;
   let date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
   $("app").innerHTML = `

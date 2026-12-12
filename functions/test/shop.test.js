@@ -183,3 +183,60 @@ test("レシート: 明細合算と合計、領収書は明細なし", () => {
   const noReceipt = shop.buildReceipt({ siteName: "店", orders: [], checkoutId: "x1" });
   assert.equal(noReceipt.ryoshusho, null);
 });
+
+test("画面ベース: 注文用3種・レジ用3種、設定で選べる", () => {
+  assert.deepEqual(shop.ORDER_THEMES.map(t => t.id), ["simple", "dark", "colorful"]);
+  assert.deepEqual(shop.POS_THEMES.map(t => t.id), ["simple", "dark", "colorful"]);
+  assert.equal(shop.DEFAULT_SETTINGS.orderTheme, "simple");
+  assert.equal(shop.DEFAULT_SETTINGS.posTheme, "simple");
+  const v = shop.validateSettings({ orderTheme: "dark", posTheme: "colorful" });
+  assert.equal(v.ok, true);
+  assert.equal(v.value.orderTheme, "dark");
+  assert.equal(v.value.posTheme, "colorful");
+  assert.equal(shop.validateSettings({ orderTheme: "neon" }).ok, false);
+  assert.equal(shop.validateSettings({ posTheme: 123 }).ok, false);
+  assert.equal(shop.resolveTheme(shop.ORDER_THEMES, "unknown"), "simple");
+});
+
+test("自由変形CSS: 色・大きさ・配置は自由、必須要素を消す記述は拒否", () => {
+  const okCss = "body{--orange:#c0392b;font-size:18px} .menu-item{border-radius:24px;padding:20px} .qty button{width:48px;height:48px} .menu-grid{grid-template-columns:1fr 1fr}";
+  assert.equal(shop.validateCustomCss(okCss).ok, true);
+  assert.equal(shop.validateCustomCss("").ok, true);
+  assert.equal(shop.validateSettings({ customCss: okCss }).ok, true);
+  for (const bad of [
+    "#submitOrder{display:none}",
+    "button{visibility:hidden}",
+    "button{opacity:0}",
+    "button{pointer-events:none}",
+    "button{font-size:0}",
+    "button{width:0;height:0}",
+    "button{transform:scale(0)}",
+    "button{margin-left:-9999px}",
+    "@import url(https://example.com/x.css);",
+    "body{background:url(https://example.com/x.png)}",
+    "</style><script>alert(1)</script>",
+  ]) {
+    assert.equal(shop.validateCustomCss(bad).ok, false, bad);
+    assert.equal(shop.validateSettings({ customCss: bad }).ok, false, bad);
+  }
+  assert.equal(shop.validateCustomCss("a{color:red}".repeat(3000)).ok, false); // 長さ上限
+});
+
+test("画面ベースの存在確認: shop.htmlのテーマとガード、コンソールの選択欄", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const shopHtml = fs.readFileSync(path.join(__dirname, "../../public/shop.html"), "utf8");
+  assert.match(shopHtml, /body\[data-theme="dark"\]/);
+  assert.match(shopHtml, /body\[data-theme="colorful"\]/);
+  assert.match(shopHtml, /applyTheme\(data\.theme\.orderTheme/);
+  assert.match(shopHtml, /applyTheme\(settings\.posTheme/);
+  assert.match(shopHtml, /#submitOrder.*pointer-events:auto !important/s);
+  const indexHtml = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+  assert.match(indexHtml, /id="shopOrderTheme"/);
+  assert.match(indexHtml, /id="shopPosTheme"/);
+  assert.match(indexHtml, /夜の店ダーク/);
+  assert.match(indexHtml, /見やすいカラフル/);
+  const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
+  assert.match(manual, /customCss/);
+  assert.match(manual, /まずイメージに近いベースを選んでから手直し/);
+});
