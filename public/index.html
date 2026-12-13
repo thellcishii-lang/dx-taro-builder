@@ -571,6 +571,11 @@
   .site-image-card img{ width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#f1f5f9; }
   .site-image-card .body{ padding:8px 10px; }
   .site-image-card .nm{ font-size:12px; font-weight:700; word-break:break-all; }
+  /* 画像一覧のフォルダ: サイト用・店舗用それぞれでフォルダ分けできる */
+  .image-folder-row{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+  .image-folder-chip{ border:1.5px solid #cbd5e1; background:#fff; color:#14213d; border-radius:999px; padding:7px 14px; font-size:13px; font-weight:800; cursor:pointer; }
+  .image-folder-chip.active{ border-color:#ff5a00; background:#ff5a00; color:#fff; }
+  .image-folder-chip .cnt{ font-weight:700; opacity:.75; margin-left:4px; }
   .shop-preview-overlay{ position:fixed; inset:0; z-index:90; background:rgba(11,30,58,.45); }
   .shop-preview-panel{ position:absolute; top:0; right:0; height:100%; width:min(50vw,760px); min-width:min(420px,100vw); background:#fff; box-shadow:-16px 0 48px rgba(11,30,58,.35); display:flex; flex-direction:column; animation:shopPreviewIn .18s ease-out; }
   @keyframes shopPreviewIn{ from{ transform:translateX(40px); opacity:.4; } to{ transform:none; opacity:1; } }
@@ -849,8 +854,8 @@
     </div>
 
     <div class="card" id="siteImagesCard">
-      <h2>画像（サイトの素材）</h2>
-      <p class="muted">お店や商品の写真をここにアップロードしてください。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「アップロードした写真でトップページ作って」「この写真をメニューに使って」と話しかけてください。商品の写真は、サイト設定「お店機能」の商品一覧から商品ごとに付けられます。</p>
+      <h2>サイト用画像一覧（サイトの素材）</h2>
+      <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダ分けもできます。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「アップロードした写真でトップページ作って」「写真をフォルダ分けして」と話しかけてください。お店用の写真は、サイト設定「お店機能」の店舗用画像一覧にあります。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteImageFile">＋ 画像をアップロード</label>
         <input type="file" id="siteImageFile" accept="image/*" multiple class="hidden">
@@ -976,9 +981,21 @@
         <div class="row" style="margin-bottom:10px">
           <button type="button" class="small" id="shopItemsPreviewBtn">モバイルオーダーをプレビュー</button>
           <button type="button" class="small ghost" id="shopItemsReloadBtn">商品一覧を更新</button>
-          <button type="button" class="small ghost" id="shopItemsPrintBtn">商品一覧を印刷（メニュー表）</button>
         </div>
         <div id="shopItemsList"><p class="muted">商品を読み込んでいます…</p></div>
+        <h4 style="margin:22px 0 4px">店舗用画像一覧</h4>
+        <p class="muted">お店で使う写真の一覧です。商品の写真もここに入ります。フォルダ分けもできます。AIに「店舗の写真をフォルダ分けして」「この写真をラーメンに付けて」と頼めます。</p>
+        <div class="row">
+          <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopImageFile">＋ 店舗の画像をアップロード</label>
+          <input type="file" id="shopImageFile" accept="image/*" multiple class="hidden">
+          <span class="muted" id="shopImageMsg"></span>
+        </div>
+        <div id="shopImagesList"><p class="muted">画像を読み込んでいます…</p></div>
+        <h4 style="margin:22px 0 4px">メニュー表作成</h4>
+        <p class="muted">商品一覧（画像付き）から、印刷用のメニュー表を作れます。カテゴリごとに並びます。中身はAIに頼んで整えられます（例:「メニュー表作って。カテゴリ分けて、写真も付けて」）。整ったら下のボタンで印刷画面を開いてください。</p>
+        <div class="row">
+          <button type="button" class="orange" id="shopItemsPrintBtn">メニュー表を作る（印刷）</button>
+        </div>
       </div>
 
       <div class="shop-section" id="shopPosSection">
@@ -3194,72 +3211,151 @@ async function shrinkImageFile(file){
   });
   return { name: file.name || "画像", contentType: blob.type, dataBase64: String(dataUrl).split(",")[1] || "" };
 }
-async function uploadImageFile(file, { purpose = "site", itemId = null } = {}){
+async function uploadImageFile(file, { purpose = "site", itemId = null, folderId = null } = {}){
   const shrunk = await shrinkImageFile(file);
   const token = await user.getIdToken();
   const res = await fetch(`/api/v1/console/sites/${currentSite.id}/images`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-    body: JSON.stringify({ ...shrunk, purpose, itemId }),
+    body: JSON.stringify({ ...shrunk, purpose, itemId, folderId }),
   });
   const data = await res.json().catch(() => ({}));
   if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "アップロードに失敗しました。");
   return data;
 }
+// 画像一覧はサイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
+// どちらもフォルダ分けできる（フォルダ削除で中身は未分類に戻る）。
+let imageData = { images: [], folders: [] };
+const imageFolderSel = { site: "all", shop: "all" }; // all / none（未分類）/ フォルダID
+async function imageApi(path, { method = "GET", body = null } = {}){
+  const token = await user.getIdToken();
+  const res = await fetch(`/api/v1/console/sites/${currentSite.id}/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "画像の操作に失敗しました。");
+  return data;
+}
+function imageScopeOf(img){ return img.scope || (img.purpose === "shop" || img.purpose === "shop-item" ? "shop" : "site"); }
+function renderImageList(scope, hostId){
+  const host = $(hostId);
+  if(!host) return;
+  const folders = imageData.folders.filter(f => f.scope === scope);
+  const all = imageData.images.filter(img => imageScopeOf(img) === scope);
+  const sel = imageFolderSel[scope];
+  const list = sel === "all" ? all : all.filter(img => sel === "none" ? !img.folderId : img.folderId === sel);
+  const chip = (value, label, count) =>
+    `<button type="button" class="image-folder-chip${sel === value ? " active" : ""}" data-folder-sel="${escapeHtml(value)}">${escapeHtml(label)}<span class="cnt">${count}</span></button>`;
+  const folderBtns = folders.map(f => chip(f.id, "📁 " + f.name, all.filter(i => i.folderId === f.id).length)).join("");
+  const selFolder = folders.find(f => f.id === sel);
+  host.innerHTML = `
+    <div class="image-folder-row">
+      ${chip("all", "全部", all.length)}${chip("none", "未分類", all.filter(i => !i.folderId).length)}${folderBtns}
+      <button type="button" class="small ghost" data-folder-add>＋ フォルダを作る</button>
+      ${selFolder ? `<button type="button" class="small ghost" data-folder-rename="${escapeHtml(selFolder.id)}">フォルダ名を変える</button>
+      <button type="button" class="small ghost" data-folder-delete="${escapeHtml(selFolder.id)}" style="color:#c0392b">フォルダを削除</button>` : ""}
+    </div>
+    ${list.length ? `<div class="site-images-grid">${list.map(img => `
+      <div class="site-image-card">
+        <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.name)}" loading="lazy">
+        <div class="body"><div class="nm">${escapeHtml(img.name)}</div>
+        <div class="muted" style="font-size:11px">${img.purpose === "shop-item" ? "商品写真" : scope === "shop" ? "店舗用" : "サイト用"}</div>
+        <label style="display:block;font-size:11px;margin-top:6px">フォルダ
+          <select data-image-folder="${escapeHtml(img.id)}" style="width:100%">
+            <option value=""${!img.folderId ? " selected" : ""}>未分類</option>
+            ${folders.map(f => `<option value="${escapeHtml(f.id)}"${img.folderId === f.id ? " selected" : ""}>${escapeHtml(f.name)}</option>`).join("")}
+          </select></label>
+        <div class="row" style="margin-top:6px">
+          <button type="button" class="small ghost" data-image-copy="${escapeHtml(img.url)}">URLをコピー</button>
+          <button type="button" class="small ghost" data-image-delete="${escapeHtml(img.id)}" style="color:#c0392b">削除</button>
+        </div></div>
+      </div>`).join("")}</div>`
+    : `<p class="muted">${sel === "all" ? "まだ画像がありません。アップロードしてください。" : "このフォルダにはまだ画像がありません。"}</p>`}`;
+  host.querySelectorAll("[data-folder-sel]").forEach(b => b.onclick = () => {
+    imageFolderSel[scope] = b.dataset.folderSel;
+    renderImageList(scope, hostId);
+  });
+  const addBtn = host.querySelector("[data-folder-add]");
+  if(addBtn) addBtn.onclick = async () => {
+    const name = prompt("フォルダ名を入れてください（例: 店内、料理、スタッフ）");
+    if(!name || !name.trim()) return;
+    try{
+      const folder = await imageApi("image-folders", { method: "POST", body: { name: name.trim(), scope } });
+      imageFolderSel[scope] = folder.id;
+      loadSiteImages();
+    }catch(e){ alert(e.message); }
+  };
+  host.querySelectorAll("[data-folder-rename]").forEach(b => b.onclick = async () => {
+    const folder = imageData.folders.find(f => f.id === b.dataset.folderRename);
+    const name = prompt("新しいフォルダ名を入れてください", folder ? folder.name : "");
+    if(!name || !name.trim()) return;
+    try{ await imageApi(`image-folders/${b.dataset.folderRename}`, { method: "PATCH", body: { name: name.trim() } }); loadSiteImages(); }
+    catch(e){ alert(e.message); }
+  });
+  host.querySelectorAll("[data-folder-delete]").forEach(b => b.onclick = async () => {
+    if(!confirm("このフォルダを削除しますか？中の画像は消えず、未分類に戻ります。")) return;
+    try{
+      await imageApi(`image-folders/${b.dataset.folderDelete}`, { method: "DELETE" });
+      imageFolderSel[scope] = "all";
+      loadSiteImages();
+    }catch(e){ alert(e.message); }
+  });
+  host.querySelectorAll("[data-image-folder]").forEach(selEl => selEl.onchange = async () => {
+    try{
+      await imageApi(`images/${selEl.dataset.imageFolder}`, { method: "PATCH", body: { folderId: selEl.value || null } });
+      loadSiteImages();
+    }catch(e){ alert(e.message); loadSiteImages(); }
+  });
+  host.querySelectorAll("[data-image-copy]").forEach(b => b.onclick = async () => {
+    try{ await navigator.clipboard.writeText(b.dataset.imageCopy); b.textContent = "コピーしました"; }
+    catch(_){ prompt("URLをコピーしてください", b.dataset.imageCopy); }
+  });
+  host.querySelectorAll("[data-image-delete]").forEach(b => b.onclick = async () => {
+    if(!confirm("この画像を削除しますか？ページや商品で使っていると表示されなくなります。")) return;
+    b.disabled = true;
+    try{ await imageApi(`images/${b.dataset.imageDelete}`, { method: "DELETE" }); loadSiteImages(); }
+    catch(e){ alert(e.message); b.disabled = false; }
+  });
+}
 async function loadSiteImages(){
-  const host = $("siteImagesList");
-  if(!host || !currentSite) return;
+  if(!currentSite) return;
   try{
-    const token = await user.getIdToken();
-    const res = await fetch(`/api/v1/console/sites/${currentSite.id}/images`, {
-      headers: { "Authorization": "Bearer " + token },
-    });
-    const data = await res.json().catch(() => ({}));
-    if(!res.ok) throw new Error(data.message || "画像一覧を読み込めませんでした。");
-    const list = data.images || [];
-    host.innerHTML = list.length
-      ? `<div class="site-images-grid">${list.map(img => `
-        <div class="site-image-card">
-          <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.name)}" loading="lazy">
-          <div class="body"><div class="nm">${escapeHtml(img.name)}</div>
-          <div class="muted" style="font-size:11px">${img.purpose === "shop-item" ? "商品写真" : "サイトの素材"}</div>
-          <div class="row" style="margin-top:6px">
-            <button type="button" class="small ghost" data-image-copy="${escapeHtml(img.url)}">URLをコピー</button>
-            <button type="button" class="small ghost" data-image-delete="${escapeHtml(img.id)}" style="color:#c0392b">削除</button>
-          </div></div>
-        </div>`).join("")}</div>`
-      : `<p class="muted">まだ画像がありません。「＋ 画像をアップロード」からお店や商品の写真を入れてください。</p>`;
-    host.querySelectorAll("[data-image-copy]").forEach(b => b.onclick = async () => {
-      try{ await navigator.clipboard.writeText(b.dataset.imageCopy); b.textContent = "コピーしました"; }
-      catch(_){ prompt("URLをコピーしてください", b.dataset.imageCopy); }
-    });
-    host.querySelectorAll("[data-image-delete]").forEach(b => b.onclick = async () => {
-      if(!confirm("この画像を削除しますか？ページや商品で使っていると表示されなくなります。")) return;
-      b.disabled = true;
-      try{
-        const token2 = await user.getIdToken();
-        const res2 = await fetch(`/api/v1/console/sites/${currentSite.id}/images/${b.dataset.imageDelete}`, {
-          method: "DELETE", headers: { "Authorization": "Bearer " + token2 },
-        });
-        if(!res2.ok) throw new Error("削除できませんでした。");
-        loadSiteImages();
-      }catch(e){ alert(e.message); b.disabled = false; }
-    });
-  }catch(e){ host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`; }
+    imageData = await imageApi("images");
+    imageData.images = imageData.images || [];
+    imageData.folders = imageData.folders || [];
+    renderImageList("site", "siteImagesList");
+    renderImageList("shop", "shopImagesList");
+  }catch(e){
+    const host = $("siteImagesList");
+    if(host) host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`;
+    const shopHost = $("shopImagesList");
+    if(shopHost) shopHost.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`;
+  }
+}
+async function handleImageFiles(files, { purpose, scope, msgId }){
+  const msg = $(msgId);
+  const sel = imageFolderSel[scope];
+  const folderId = sel !== "all" && sel !== "none" ? sel : null; // フォルダを開いていればそこへ入れる
+  let done = 0;
+  for(const file of files){
+    if(msg) msg.textContent = `アップロードしています…（${done + 1}/${files.length}）`;
+    try{ await uploadImageFile(file, { purpose, folderId }); done++; }
+    catch(err){ if(msg) msg.textContent = err.message; loadSiteImages(); return; }
+  }
+  if(msg) msg.textContent = `${done}枚アップロードしました。AIに「アップロードした写真を使って」と話しかけてください。`;
+  loadSiteImages();
 }
 $("siteImageFile").onchange = async (e) => {
   const files = [...(e.target.files || [])];
   e.target.value = "";
-  if(!files.length || !currentSite) return;
-  const msg = $("siteImageMsg");
-  let done = 0;
-  for(const file of files){
-    msg.textContent = `アップロードしています…（${done + 1}/${files.length}）`;
-    try{ await uploadImageFile(file, { purpose: "site" }); done++; }
-    catch(err){ msg.textContent = err.message; loadSiteImages(); return; }
-  }
-  msg.textContent = `${done}枚アップロードしました。AIに「アップロードした写真を使って」と話しかけてください。`;
-  loadSiteImages();
+  if(files.length && currentSite) handleImageFiles(files, { purpose: "site", scope: "site", msgId: "siteImageMsg" });
+};
+$("shopImageFile").onchange = async (e) => {
+  const files = [...(e.target.files || [])];
+  e.target.value = "";
+  if(files.length && currentSite) handleImageFiles(files, { purpose: "shop", scope: "shop", msgId: "shopImageMsg" });
 };
 
 async function loadShopItems(){
@@ -3398,22 +3494,32 @@ async function loadShopItems(){
 }
 $("shopItemsReloadBtn").onclick = loadShopItems;
 $("shopItemsPreviewBtn").onclick = () => $("shopOrderPreviewBtn").click();
+// メニュー表作成: 商品一覧（画像付き）をカテゴリごとに並べて印刷する。
+// 中身（商品・カテゴリ・写真）はAIに頼んで整え、ここで印刷画面を開く。
 $("shopItemsPrintBtn").onclick = () => {
-  if(!shopItemsCache.length){ alert("印刷する商品がまだありません。AIに頼んで商品を登録してください。"); return; }
+  const visible = shopItemsCache.filter(i => i.available !== false);
+  if(!visible.length){ alert("メニュー表に載せる商品がまだありません。AIに頼んで商品を登録してください。"); return; }
   const win = window.open("", "_blank");
   if(!win){ alert("印刷画面を開けませんでした。ブラウザのポップアップ許可を確認してください。"); return; }
-  const cards = shopItemsCache.filter(i => i.available !== false).map(i => `
-    <div class="item"><img src="${escapeHtml(shopItemImage(i))}" alt="">
-      <div class="nm">${escapeHtml(i.name)}</div><div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
-      ${i.category ? `<div class="cat">${escapeHtml(i.category)}</div>` : ""}</div>`).join("");
+  const byCategory = new Map();
+  for(const i of visible){
+    const cat = (i.category || "").trim() || "メニュー";
+    if(!byCategory.has(cat)) byCategory.set(cat, []);
+    byCategory.get(cat).push(i);
+  }
+  const sections = [...byCategory.entries()].map(([cat, items]) => `
+    <h2>${escapeHtml(cat)}</h2>
+    <div class="grid">${items.map(i => `
+      <div class="item"><img src="${escapeHtml(shopItemImage(i))}" alt="">
+        <div class="nm">${escapeHtml(i.name)}</div><div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div></div>`).join("")}</div>`).join("");
   win.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>メニュー表</title>
-<style>@page{size:A4;margin:12mm}body{font-family:sans-serif;color:#14213d;margin:0}h1{text-align:center}
+<style>@page{size:A4;margin:12mm}body{font-family:sans-serif;color:#14213d;margin:0}h1{text-align:center}h2{border-bottom:3px solid #ff5a00;padding-bottom:4px;margin:26px 0 12px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.item{border:1px solid #dde3ec;border-radius:12px;overflow:hidden;break-inside:avoid}
-.item img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}.nm{font-weight:800;padding:8px 12px 0}.pr{color:#c2410c;font-weight:900;padding:2px 12px 10px}.cat{color:#64748b;font-size:12px;padding:0 12px 10px}
+.item img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}.nm{font-weight:800;padding:8px 12px 0}.pr{color:#c2410c;font-weight:900;padding:2px 12px 10px}
 .bar{background:#14213d;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center}.bar button{background:#ff5a00;color:#fff;border:none;border-radius:8px;padding:10px 22px;font-weight:800;cursor:pointer}
 @media print{.bar{display:none}}</style></head><body>
-<div class="bar"><strong>商品一覧（メニュー表）</strong><button onclick="window.print()">印刷する</button></div>
-<h1>${escapeHtml(currentSite ? currentSite.name : "")} メニュー</h1><div class="grid">${cards}</div></body></html>`);
+<div class="bar"><strong>メニュー表</strong><button onclick="window.print()">印刷する</button></div>
+<h1>${escapeHtml(currentSite ? currentSite.name : "")} メニュー</h1>${sections}</body></html>`);
   win.document.close();
 };
 

@@ -143,6 +143,10 @@ service cloud.firestore {
       match /images/{docId} {
         allow read, write: if false;
       }
+      // 画像一覧のフォルダ（サイト用／店舗用）。Functions 経由のみ。
+      match /imageFolders/{docId} {
+        allow read, write: if false;
+      }
     }
     // マイ書庫に保管中のサイト。sites とは別コレクションなので、
     // 5サイト・全200ページの上限には数えない。公開URLも持たない。

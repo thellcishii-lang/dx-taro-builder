@@ -14,6 +14,7 @@ const industries = require("./lib/industries");
 const { validateDomainRequest, domainRequestShape } = require("./lib/domain-requests");
 const imagesLib = require("./lib/images");
 const imageStore = require("./lib/image-store");
+const menuSheetLib = require("./lib/menu-sheet");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
@@ -157,9 +158,11 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
     }
   }
-  // コンソール（Firebaseログイン）からの画像アップロード・一覧・削除。
-  // サイトの素材（purpose: site）と商品写真（purpose: shop-item + itemId）。
-  if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites" && seg0[5] === "images"
+  // コンソール（Firebaseログイン）からの画像アップロード・一覧・フォルダ・削除。
+  // 一覧はサイト用（purpose: site）と店舗用（purpose: shop / shop-item）の2つで、
+  // フォルダ（image-folders）は scope でどちらの一覧のものかを持つ。
+  if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
+      && (seg0[5] === "images" || seg0[5] === "image-folders")
       && (seg0.length === 6 || seg0.length === 7)) {
     try {
       const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
@@ -170,16 +173,47 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       if (!siteSnap.exists || siteSnap.data().ownerId !== decoded.uid) {
         return send(404, { error: "site_not_found", message: "サイトが見つかりません。" });
       }
-      if (seg0.length === 6 && req.method === "GET") {
-        return send(200, { images: await imageStore.listImages(db, siteId, isoTime) });
+      const body0 = req.body || {};
+      if (seg0[5] === "images") {
+        if (seg0.length === 6 && req.method === "GET") {
+          return send(200, await imageStore.listImagesAndFolders(db, siteId, isoTime));
+        }
+        if (seg0.length === 6 && req.method === "POST") {
+          const result = await handleImageUpload(decoded.uid, siteId, body0, "console");
+          return send(result.status, result.body);
+        }
+        if (seg0.length === 7 && req.method === "PATCH") {
+          const v = imagesLib.validateImagePatch(body0);
+          if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+          const result = await imageStore.patchImage(admin, db, siteId, seg0[6], v.value, isoTime);
+          return send(result.status, result.body);
+        }
+        if (seg0.length === 7 && req.method === "DELETE") {
+          const ok = await imageStore.deleteImage(admin, db, siteId, seg0[6]);
+          return ok ? send(200, { ok: true }) : send(404, { error: "image_not_found", message: "画像が見つかりません。" });
+        }
       }
-      if (seg0.length === 6 && req.method === "POST") {
-        const result = await handleImageUpload(decoded.uid, siteId, req.body || {}, "console");
-        return send(result.status, result.body);
-      }
-      if (seg0.length === 7 && req.method === "DELETE") {
-        const ok = await imageStore.deleteImage(admin, db, siteId, seg0[6]);
-        return ok ? send(200, { ok: true }) : send(404, { error: "image_not_found", message: "画像が見つかりません。" });
+      if (seg0[5] === "image-folders") {
+        if (seg0.length === 6 && req.method === "GET") {
+          const list = await imageStore.listImages(db, siteId, isoTime);
+          return send(200, { folders: await imageStore.listFolders(db, siteId, isoTime, list) });
+        }
+        if (seg0.length === 6 && req.method === "POST") {
+          const v = imagesLib.validateFolder(body0);
+          if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+          const result = await imageStore.createFolder(admin, db, siteId, v.value, isoTime);
+          return send(result.status, result.body);
+        }
+        if (seg0.length === 7 && req.method === "PATCH") {
+          const v = imagesLib.validateFolder(body0, { partial: true });
+          if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+          const folder = await imageStore.renameFolder(admin, db, siteId, seg0[6], v.value.name, isoTime);
+          return folder ? send(200, folder) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
+        }
+        if (seg0.length === 7 && req.method === "DELETE") {
+          const ok = await imageStore.deleteFolder(db, siteId, seg0[6]);
+          return ok ? send(200, { ok: true }) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
+        }
       }
       return send(404, { error: "not_found" });
     } catch (e) {
@@ -645,21 +679,58 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         return send(200, result);
       }
 
-      // 画像（サイトの素材・商品写真）。コンソールでアップロードされた画像を
-      // AIが読んで、ページの img や商品 imageUrl に url を使う。
-      // GET 一覧 / POST アップロード { name?, contentType, dataBase64, purpose?, itemId? } /
+      // 画像（サイト用一覧・店舗用一覧・商品写真）とフォルダ。
+      // コンソールでアップロードされた画像をAIが読んで、ページの img や
+      // 商品 imageUrl に url を使う。フォルダ分けもAIに頼める。
+      // GET 一覧（images + folders）/ POST アップロード
+      // { name?, contentType, dataBase64, purpose?, itemId?, folderId? } /
+      // PATCH .../images/{imageId} { folderId?, name?, purpose? }（移動・名前変更）/
       // DELETE .../images/{imageId}
-      if (r[2] === "images" && (r.length === 3 || r.length === 4)) {
-        if (r.length === 3 && req.method === "GET") {
-          return send(200, { images: await imageStore.listImages(db, r[1], isoTime) });
+      // GET/POST .../image-folders { name, scope } / PATCH・DELETE .../image-folders/{folderId}
+      // （フォルダ削除で中身は未分類に戻る。画像は消えない）
+      if ((r[2] === "images" || r[2] === "image-folders") && (r.length === 3 || r.length === 4)) {
+        if (r[2] === "images") {
+          if (r.length === 3 && req.method === "GET") {
+            return send(200, await imageStore.listImagesAndFolders(db, r[1], isoTime));
+          }
+          if (r.length === 3 && req.method === "POST") {
+            const result = await handleImageUpload(uid, r[1], body, "ai");
+            return send(result.status, result.body);
+          }
+          if (r.length === 4 && req.method === "PATCH") {
+            const v = imagesLib.validateImagePatch(body);
+            if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+            const result = await imageStore.patchImage(admin, db, r[1], r[3], v.value, isoTime);
+            return send(result.status, result.body);
+          }
+          if (r.length === 4 && req.method === "DELETE") {
+            const ok = await imageStore.deleteImage(admin, db, r[1], r[3]);
+            return ok ? send(200, { ok: true }) : send(404, { error: "image_not_found", message: "画像が見つかりません。" });
+          }
         }
-        if (r.length === 3 && req.method === "POST") {
-          const result = await handleImageUpload(uid, r[1], body, "ai");
-          return send(result.status, result.body);
-        }
-        if (r.length === 4 && req.method === "DELETE") {
-          const ok = await imageStore.deleteImage(admin, db, r[1], r[3]);
-          return ok ? send(200, { ok: true }) : send(404, { error: "image_not_found", message: "画像が見つかりません。" });
+        if (r[2] === "image-folders") {
+          if (r.length === 3 && req.method === "GET") {
+            const list = await imageStore.listImages(db, r[1], isoTime);
+            return send(200, { folders: await imageStore.listFolders(db, r[1], isoTime, list) });
+          }
+          if (r.length === 3 && req.method === "POST") {
+            const blocked = await billingBlockedStatus(uid);
+            if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、フォルダを作れません。" });
+            const v = imagesLib.validateFolder(body);
+            if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+            const result = await imageStore.createFolder(admin, db, r[1], v.value, isoTime);
+            return send(result.status, result.body);
+          }
+          if (r.length === 4 && req.method === "PATCH") {
+            const v = imagesLib.validateFolder(body, { partial: true });
+            if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+            const folder = await imageStore.renameFolder(admin, db, r[1], r[3], v.value.name, isoTime);
+            return folder ? send(200, folder) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
+          }
+          if (r.length === 4 && req.method === "DELETE") {
+            const ok = await imageStore.deleteFolder(db, r[1], r[3]);
+            return ok ? send(200, { ok: true }) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
+          }
         }
         return send(404, { error: "not_found" });
       }
@@ -691,6 +762,13 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
           const item = await shopStore.updateItem(db, siteId, r[4], v.value);
           return item ? send(200, item) : send(404, { error: "item_not_found", message: "商品が見つかりません。" });
+        }
+        // GET .../shop/menu-sheet — メニュー表（印刷用）の組み立て。
+        // 商品一覧をカテゴリごとにまとめた形。印刷はコンソールの
+        // 「メニュー表を作る」ボタンで、AIは中身（商品・カテゴリ・写真）を整える。
+        if (r[3] === "menu-sheet" && r.length === 4 && req.method === "GET") {
+          const items = await shopStore.listItems(db, siteId);
+          return send(200, menuSheetLib.buildMenuSheet(siteSnap.data().name || "", items));
         }
         if (r[3] === "settings" && r.length === 4) {
           if (req.method === "GET") return send(200, { settings: await shopStore.getSettings(db, siteId) });

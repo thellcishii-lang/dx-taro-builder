@@ -28,9 +28,77 @@ function cleanName(name) {
   return (s || "画像").slice(0, 200);
 }
 
-// POST body { name?, contentType, dataBase64, purpose?, itemId? } の検証。
-// purpose: "site"（サイトの素材・既定）/ "shop-item"（商品写真。itemId 必須で、
+// 画像一覧はサイトごとに2つ: サイト用（scope "site"）と店舗用（scope "shop"）。
+// purpose: "site"（サイト用・既定）/ "shop"（店舗用の素材）/
+// "shop-item"（商品写真。店舗用一覧に入る。itemId 必須で、
 // アップロード後にその商品の imageUrl に設定する）。
+const PURPOSES = ["site", "shop", "shop-item"];
+const SCOPES = ["site", "shop"];
+const MAX_FOLDERS_PER_SITE = 100;
+
+function scopeForPurpose(purpose) {
+  return purpose === "shop" || purpose === "shop-item" ? "shop" : "site";
+}
+
+function cleanFolderId(v) {
+  return typeof v === "string" && v ? v : null;
+}
+
+// フォルダ作成・名前変更の検証 { name, scope }。scope は作成時のみ必須。
+function validateFolder(body, { partial = false } = {}) {
+  const b = body && typeof body === "object" ? body : {};
+  const errors = [];
+  const name = typeof b.name === "string" ? b.name.trim().slice(0, 60) : "";
+  if (!name) errors.push("フォルダ名（name）を入れてください。");
+  let scope = null;
+  if (!partial) {
+    scope = b.scope;
+    if (!SCOPES.includes(scope)) {
+      errors.push("scope は site（サイト用画像一覧）か shop（店舗用画像一覧）で送ってください。");
+    }
+  }
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, value: partial ? { name } : { name, scope } };
+}
+
+function folderShape(id, d, isoTime, count) {
+  const iso = typeof isoTime === "function" ? isoTime : (v) => (v && v.toDate ? v.toDate().toISOString() : null);
+  return {
+    id,
+    name: d.name || "",
+    scope: SCOPES.includes(d.scope) ? d.scope : "site",
+    count: typeof count === "number" ? count : null,
+    createdAt: iso(d.createdAt),
+    updatedAt: iso(d.updatedAt),
+  };
+}
+
+// 画像の移動・名前変更の検証 { folderId?, name?, purpose? }。
+// folderId: null は未分類。purpose は site ⇄ shop の一覧移動のみ
+// （shop-item は商品写真なので一覧移動させない）。
+function validateImagePatch(body) {
+  const b = body && typeof body === "object" ? body : {};
+  const errors = [];
+  const value = {};
+  if ("folderId" in b) {
+    if (b.folderId !== null && b.folderId !== "" && typeof b.folderId !== "string") {
+      errors.push("folderId はフォルダIDか null（未分類）で送ってください。");
+    } else value.folderId = cleanFolderId(b.folderId);
+  }
+  if ("name" in b) value.name = cleanName(b.name);
+  if ("purpose" in b) {
+    if (b.purpose !== "site" && b.purpose !== "shop") {
+      errors.push("purpose の変更は site（サイト用）か shop（店舗用）だけです。商品写真は移動できません。");
+    } else value.purpose = b.purpose;
+  }
+  if (!Object.keys(value).length && !errors.length) {
+    errors.push("folderId（移動）か name（名前変更）か purpose（一覧移動）を送ってください。");
+  }
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, value };
+}
+
+// POST body { name?, contentType, dataBase64, purpose?, itemId?, folderId? } の検証。
 function validateUpload(body) {
   const b = body && typeof body === "object" ? body : {};
   const errors = [];
@@ -39,8 +107,11 @@ function validateUpload(body) {
     errors.push("contentType は image/jpeg / image/png / image/webp / image/gif のどれかで送ってください。");
   }
   const purpose = b.purpose === undefined || b.purpose === null || b.purpose === "" ? "site" : b.purpose;
-  if (purpose !== "site" && purpose !== "shop-item") {
-    errors.push("purpose は site（サイトの素材）か shop-item（商品写真）で送ってください。");
+  if (!PURPOSES.includes(purpose)) {
+    errors.push("purpose は site（サイト用）か shop（店舗用）か shop-item（商品写真）で送ってください。");
+  }
+  if ("folderId" in b && b.folderId !== null && b.folderId !== "" && typeof b.folderId !== "string") {
+    errors.push("folderId はフォルダIDか null（未分類）で送ってください。");
   }
   const itemId = typeof b.itemId === "string" && b.itemId ? b.itemId : null;
   if (purpose === "shop-item" && !itemId) {
@@ -73,6 +144,7 @@ function validateUpload(body) {
       ext: CONTENT_TYPES[contentType],
       purpose,
       itemId,
+      folderId: cleanFolderId(b.folderId),
       buffer,
       size: buffer.length,
     },
@@ -97,6 +169,8 @@ function imageShape(id, d, isoTime) {
     contentType: d.contentType || "",
     size: typeof d.size === "number" ? d.size : null,
     purpose: d.purpose || "site",
+    scope: scopeForPurpose(d.purpose || "site"),
+    folderId: d.folderId ?? null,
     itemId: d.itemId ?? null,
     createdAt: iso(d.createdAt),
     uploadedBy: d.uploadedBy ?? null,
@@ -106,7 +180,14 @@ function imageShape(id, d, isoTime) {
 module.exports = {
   MAX_IMAGE_BYTES,
   MAX_IMAGES_PER_SITE,
+  MAX_FOLDERS_PER_SITE,
   CONTENT_TYPES,
+  PURPOSES,
+  SCOPES,
+  scopeForPurpose,
+  validateFolder,
+  folderShape,
+  validateImagePatch,
   sniffContentType,
   cleanName,
   validateUpload,
