@@ -61,6 +61,22 @@
   .meter{ height:8px; background:#e8edf5; border-radius:99px; overflow:hidden; }
   .meter > div{ height:100%; background:var(--orange); }
   iframe.preview{ width:100%; height:520px; border:1px solid var(--line); border-radius:12px; background:#fff; display:block; }
+  /* 端末プレビュー切り替え（PC／タブレット／スマホ）。
+     紹介にある端末プレビューを実際に切り替えられるようにする。
+     スマホ・タブレットは実寸の枠で中央に置き、背景は固定、スクロールは枠の中だけ。 */
+  .device-switch{ display:inline-flex; gap:2px; background:#e8edf5; border:1px solid var(--line); border-radius:99px; padding:2px; flex:none; }
+  .device-switch button{ background:transparent; color:var(--navy); border:none; border-radius:99px; padding:4px 12px; font-size:13px; white-space:nowrap; }
+  .device-switch button.selected{ background:var(--orange); color:#fff; box-shadow:0 2px 8px rgba(255,122,26,.4); }
+  .preview-wrap.device-phone, .preview-wrap.device-tablet{ background:#e9edf3; border-radius:16px; padding:18px 10px 10px; }
+  .preview-wrap.device-phone iframe.preview{ width:min(390px,100%); height:640px; margin:0 auto; border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  .preview-wrap.device-tablet iframe.preview{ width:min(820px,100%); height:600px; margin:0 auto; border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  .large-stage.device-phone, .large-stage.device-tablet{ background:#e9edf3; }
+  .large-stage.device-phone iframe.large-frame, .large-stage.device-phone .range-layer{
+    left:50%; right:auto; transform:translateX(-50%); width:min(390px,100%); top:12px; bottom:12px; height:auto; }
+  .large-stage.device-tablet iframe.large-frame, .large-stage.device-tablet .range-layer{
+    left:50%; right:auto; transform:translateX(-50%); width:min(820px,100%); top:12px; bottom:12px; height:auto; }
+  .large-stage.device-phone iframe.large-frame{ border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  .large-stage.device-tablet iframe.large-frame{ border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
   /* 大きいプレビュー（ヘッダー下の全画面） */
   .large-preview{ position:fixed; left:0; right:0; top:var(--header-offset); bottom:0; z-index:40; background:var(--bg); display:flex; flex-direction:column; transition:top .28s ease; }
   /* ヘッダーは細い1行: 大きいプレビュー＋「ページ」ボタン＋現在ページ名、
@@ -97,6 +113,7 @@
     #largePreviewTitle{ display:none; }
     .large-tools{ gap:4px; }
     .large-tools button, #largePageToggle{ padding:4px 6px; font-size:12px; }
+    .device-switch button{ padding:4px 7px; font-size:12px; }
   }
   .preview-updated{ display:none; flex:none; white-space:nowrap; font-size:12px; font-weight:800; color:#0f766e; background:#e6f4f1; border-radius:99px; padding:3px 10px; opacity:0; transition:opacity .3s; pointer-events:none; }
   .preview-updated.show{ display:inline-block; opacity:1; }
@@ -876,13 +893,18 @@
       <div class="row">
         <h2 class="grow" style="margin:0">プレビュー</h2>
         <span class="preview-updated" id="previewUpdated" aria-live="polite">更新しました</span>
+        <span class="device-switch" role="group" aria-label="端末プレビュー切り替え">
+          <button type="button" class="selected" data-preview-device="pc" aria-pressed="true">PC</button>
+          <button type="button" data-preview-device="tablet" aria-pressed="false">タブレット</button>
+          <button type="button" data-preview-device="phone" aria-pressed="false">スマホ</button>
+        </span>
         <button class="orange" id="openLargePreviewBtn">大きいプレビューを見る</button>
       </div>
       <div class="preview-tabs-row">
         <span class="muted">表示するページ:</span>
         <span id="previewTabs" class="preview-tabs"></span>
       </div>
-      <div class="preview-wrap">
+      <div class="preview-wrap" id="previewWrap">
         <iframe class="preview" id="previewFrame" title="プレビュー" sandbox="allow-scripts allow-modals"></iframe>
         <div class="library-bar" aria-label="書庫を開く">
           <button type="button" data-open-library="base">Base書庫</button>
@@ -1614,6 +1636,11 @@
       <span class="large-spacer"></span>
       <span class="muted hidden" id="pickHint"></span>
       <div class="large-tools">
+        <span class="device-switch" role="group" aria-label="端末プレビュー切り替え">
+          <button type="button" class="selected" data-preview-device="pc" aria-pressed="true">PC</button>
+          <button type="button" data-preview-device="tablet" aria-pressed="false">タブレット</button>
+          <button type="button" data-preview-device="phone" aria-pressed="false">スマホ</button>
+        </span>
         <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
         <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
         <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
@@ -1777,6 +1804,7 @@ let previewLoadExpected = { previewFrame: false, largePreviewFrame: false };
 let previewRestoreTimes = [];
 let largePreviewOpen = false;
 let pickMode = false, rangeMode = false;
+let previewDevice = "pc"; // 端末プレビュー切り替え（pc / tablet / phone）
 let elementSelection = [], rangeSelection = null;
 let colorMode = "whole", currentColor = "#ff7a1a", colorHue = 24, colorSat = 100, colorLight = 55, exactColor = null;
 // 試しの色（プレビューだけの表示。ページには一切保存しない）と、AIが読む共有状態
@@ -5775,6 +5803,7 @@ async function writePreviewState(){
     rangeTrialColor,
     themeColor,
     colorMode,
+    device: previewDevice,
     selectedPart,
     imageEdit: imageEditSelectionShare,
     reference: reference ? {
@@ -5839,6 +5868,40 @@ function updateRangeLayers(){
 }
 $("pickModeBtn").onclick = () => setPickMode(!pickMode);
 $("rangeModeBtn").onclick = () => setRangeMode(!rangeMode);
+
+// 端末プレビュー切り替え（PC／タブレット／スマホ）。
+// 小さいプレビューと大きいプレビューで同じ切り替えを共有し、
+// スマホ・タブレットは実寸枠を中央に置く（背景固定・スクロールは枠の中だけ）。
+// 自由範囲指定のレイヤーも枠に合わせるので、％座標は端末の表示範囲に対するものになる。
+function setPreviewDevice(kind){
+  if(!["pc", "tablet", "phone"].includes(kind)) return;
+  previewDevice = kind;
+  for(const id of ["previewWrap", "largeStage"]){
+    const el = $(id);
+    el.classList.toggle("device-phone", kind === "phone");
+    el.classList.toggle("device-tablet", kind === "tablet");
+  }
+  document.querySelectorAll("[data-preview-device]").forEach(b => {
+    const on = b.dataset.previewDevice === kind;
+    b.classList.toggle("selected", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  // 切り替えで枠の大きさが変わるので、範囲指定の四角は％から描き直す
+  requestAnimationFrame(() => {
+    const layer = $("rangeLayer"), box = $("rangeRect");
+    if(rangeSelection && box.style.display !== "none"){
+      const r = layer.getBoundingClientRect();
+      box.style.left = (rangeSelection.x / 100 * r.width) + "px";
+      box.style.top = (rangeSelection.y / 100 * r.height) + "px";
+      box.style.width = (rangeSelection.w / 100 * r.width) + "px";
+      box.style.height = (rangeSelection.h / 100 * r.height) + "px";
+    }
+  });
+  schedulePreviewStateWrite();
+}
+document.querySelectorAll("[data-preview-device]").forEach(b => {
+  b.onclick = () => setPreviewDevice(b.dataset.previewDevice);
+});
 
 function openLargePreview(){
   const p = currentPages.find(x => x.id === currentPreviewPageId);

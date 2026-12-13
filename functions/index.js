@@ -1187,7 +1187,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, selectedPart: null, reference: null, imageEdit: null, updatedAt: null });
+          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, selectedPart: null, reference: null, imageEdit: null, updatedAt: null });
         }
         const d = snap.data();
         return send(200, {
@@ -1201,6 +1201,8 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           rangeTrialColor: d.rangeTrialColor ?? null,
           themeColor: d.themeColor ?? null,
           colorMode: d.colorMode ?? null,
+          // 端末プレビューの切り替え（pc / tablet / phone）。どの端末の見え方を指しているか
+          device: d.device ?? null,
           selectedPart: d.selectedPart ?? null,
           reference: d.reference ?? null,
           // 画像編集プレビューで指している画像と範囲（AIに「ここを」と指定した場所）
