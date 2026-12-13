@@ -63,3 +63,32 @@ test("店員用オーダー: 入口はPOSレジとコンソールのお店機能
   assert.ok(manual.includes("電話・口頭の注文"));
   assert.ok(manual.includes("店員用オーダーを開く"));
 });
+
+test("店員用オーダー: お客さん用と同じ形で、左上の席番号ボタンから席一覧を開く", () => {
+  const fn = shopHtml.slice(shopHtml.indexOf("async function renderStaffOrder()"),
+    shopHtml.indexOf("/* ---------- お店: POSレジ ---------- */"));
+  // 左上の席番号ボタン → 席一覧 → 席を押すとメニューに戻り左上に番号
+  assert.ok(fn.includes('id="staffSeatBtn">席番号を選ぶ ▾</button>'));
+  assert.ok(fn.includes('$("staffSeatBtn").onclick'));
+  assert.ok(fn.includes('id="seatListView"'));
+  assert.ok(fn.includes('data-staff-seat='));
+  assert.ok(fn.includes('$("staffSeatBtn").textContent = seatNameOf(id)'));
+  assert.ok(fn.includes('showView("menu")'));
+  // 設定の席（席数・ボックス等）がそのまま席一覧に出る。各席の現在の金額も出る
+  assert.ok(fn.includes("const seats = settings.seats || []"));
+  assert.ok(fn.includes("未会計 ${yen(total)}"));
+  // 後はお客さん用と同じ: 現在の合計＋注文履歴（頼んだもの）
+  assert.ok(fn.includes('<span class="label">現在の合計</span>'));
+  assert.ok(fn.includes('id="historyBtn">注文履歴</button>'));
+  assert.ok(fn.includes("historyHtml(open, total, [], 0, null, false)"));
+  // プレビューも同じ形
+  const pv = shopHtml.slice(shopHtml.indexOf('if (mode === "staff") {'),
+    shopHtml.indexOf('if (mode === "reserve") {'));
+  assert.ok(pv.includes('id="staffSeatBtn"'));
+  assert.ok(pv.includes('id="seatListView"'));
+  assert.ok(pv.includes("現在の合計"));
+  assert.ok(pv.includes("注文履歴"));
+  // 説明文も指定の形に合わせる
+  assert.ok(manual.includes("左上の席番号ボタンを押すと席の一覧が出て"));
+  assert.ok(index.includes("店員用オーダーの席一覧にもそのまま反映されます"));
+});
