@@ -53,8 +53,8 @@ const PLANS = {
   promax: {
     id: "promax",
     name: "プロマックス",
-    description: "最大25サイト・合計1,000ページまで＋試作5つ",
-    maxSites: 25,
+    description: "最大20サイト・合計1,000ページまで＋試作5つ（2026年内契約なら、ずっと25サイト）",
+    maxSites: 20,
     trialSites: 5,
     maxPages: 1000,
     priceEnv: "STRIPE_PRICE_ID_PROMAX",
@@ -75,6 +75,37 @@ const PLANS = {
   },
 };
 
+// プロマックス年内契約特典: 2026年内（日本時間）にプロマックスを契約した
+// アカウントは、通常20サイトのところ、ずっと25サイトまで使える。
+// 判定は users/{uid}.promaxEarlyContractBonus（契約完了時に billing.js が記録）。
+// フラグが無い既存アカウントは契約日（contractedAt、無ければ createdAt）で判定する。
+const PROMAX_EARLY_CONTRACT_CUTOFF_MS = Date.parse("2026-12-31T23:59:59.999+09:00");
+const PROMAX_EARLY_CONTRACT_MAX_SITES = 25;
+
+function toMillis(v) {
+  if (v == null) return null;
+  if (typeof v === "number") return v;
+  if (v instanceof Date) return v.getTime();
+  if (typeof v.toDate === "function") return v.toDate().getTime();
+  if (typeof v._seconds === "number") return v._seconds * 1000;
+  if (typeof v.seconds === "number") return v.seconds * 1000;
+  const ms = Date.parse(String(v));
+  return Number.isNaN(ms) ? null : ms;
+}
+
+// その日時にプロマックスを契約したら年内契約特典の対象か
+function isPromaxEarlyContractDate(ms) {
+  return typeof ms === "number" && ms <= PROMAX_EARLY_CONTRACT_CUTOFF_MS;
+}
+
+function hasPromaxEarlyContractBonus(userData) {
+  const d = userData || {};
+  if (d.promaxEarlyContractBonus === true) return true;
+  if (d.promaxEarlyContractBonus === false) return false;
+  const ms = toMillis(d.contractedAt);
+  return isPromaxEarlyContractDate(ms != null ? ms : toMillis(d.createdAt));
+}
+
 // アカウントのサイト/ページ上限。billingStatus が無いレガシーアカウント
 // （申し込み経由でない既存アカウント）は従来どおりプロ相当（5サイト・200ページ・試作3つ）。
 // プラン不明の場合もプロ相当に倒す（既存利用者を締め出さないため）。
@@ -85,7 +116,10 @@ function limitsForUser(userData) {
   if (!("billingStatus" in d)) return pro;
   const plan = PLANS[d.plan];
   if (!plan) return pro;
-  return { maxSites: plan.maxSites, maxPages: plan.maxPages, trialSites: plan.trialSites || 0 };
+  const maxSites = plan.id === "promax" && hasPromaxEarlyContractBonus(d)
+    ? PROMAX_EARLY_CONTRACT_MAX_SITES
+    : plan.maxSites;
+  return { maxSites, maxPages: plan.maxPages, trialSites: plan.trialSites || 0 };
 }
 
 function getPlan(planId) {
@@ -147,4 +181,4 @@ function publicBaseUrl() {
   return (process.env.PUBLIC_BASE_URL || "https://dx-taro.web.app").replace(/\/+$/, "");
 }
 
-module.exports = { PLANS, limitsForUser, getPlan, isComingSoon, priceId, priceLabel, planIdForPrice, stripeSecretKey, checkoutConfigured, availablePlans, publicBaseUrl };
+module.exports = { PLANS, limitsForUser, hasPromaxEarlyContractBonus, isPromaxEarlyContractDate, PROMAX_EARLY_CONTRACT_MAX_SITES, getPlan, isComingSoon, priceId, priceLabel, planIdForPrice, stripeSecretKey, checkoutConfigured, availablePlans, publicBaseUrl };

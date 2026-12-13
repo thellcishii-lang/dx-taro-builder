@@ -1745,7 +1745,7 @@ import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateD
 import { firebaseConfig } from "./firebase-config.js";
 
 // サイト/ページ上限はプラン別。billingStatus が無いレガシーアカウントはプロ相当（5/200）。
-const PLAN_LIMITS = { light: [1, 30, 1], standard: [3, 120, 1], pro: [5, 200, 3], promax: [25, 1000, 5], ec: [5, 200, 3] }; // [本番サイト, 全ページ, 試作]
+const PLAN_LIMITS = { light: [1, 30, 1], standard: [3, 120, 1], pro: [5, 200, 3], promax: [20, 1000, 5], ec: [5, 200, 3] }; // [本番サイト, 全ページ, 試作]
 const PLAN_NAMES = { light: "ライト", standard: "スタンダード", pro: "プロ", promax: "プロマックス", ec: "会員予約付きプラン" };
 // 業種7つと機能プリセット（functions/lib/industries.js と同じ一覧）。
 // ライトは契約時の業種で固定、スタンダード以上はサイトごとに選べる。
@@ -1929,6 +1929,13 @@ async function loadBilling(){
   }
   const lim = PLAN_LIMITS[d.plan] || PLAN_LIMITS.pro;
   MAX_SITES = lim[0]; MAX_PAGES = lim[1]; MAX_TRIAL = lim[2];
+  // プロマックス年内契約特典: 2026年内契約はずっと25サイト（サーバー側 lib/plans.js と同じ判定）
+  const contractMs = (d.contractedAt && d.contractedAt.toMillis ? d.contractedAt.toMillis() : null) ??
+    (d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : null);
+  const promaxBonus = d.plan === "promax" && (d.promaxEarlyContractBonus === true ||
+    (d.promaxEarlyContractBonus !== false && contractMs != null &&
+      contractMs <= Date.parse("2026-12-31T23:59:59.999+09:00")));
+  if(promaxBonus) MAX_SITES = 25;
   $("siteLimit").textContent = MAX_SITES;
   $("pageLimit").textContent = MAX_PAGES;
   $("trialLimit").textContent = MAX_TRIAL;
@@ -1937,7 +1944,7 @@ async function loadBilling(){
   $("billingCard").classList.remove("hidden");
   $("billingStatusLabel").textContent = (PLAN_NAMES[d.plan] ? PLAN_NAMES[d.plan] + "・" : "") + (BILLING_LABELS[status] || status);
   $("billingText").textContent =
-    status === "active" ? "ご契約は有効です。" :
+    status === "active" ? "ご契約は有効です。" + (promaxBonus ? "年内契約特典で、25サイトまで使えます。" : "") :
     status === "pending" ? "お申し込みを受け付けています。お支払いが完了すると、サイトの作成・公開ができるようになります。" :
     status === "suspended" ? "お支払いが確認できていないため、サイトの作成・公開を停止しています。" :
     "ご契約は終了しています。サイトの作成・公開はできません。";

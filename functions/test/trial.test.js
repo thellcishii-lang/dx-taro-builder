@@ -71,7 +71,7 @@ test("コンソール: 本番/試作の使用状況・作成時の選択・切�
   assert.match(consoleHtml, /data-promote-site=/);
   assert.match(consoleHtml, /data-demote-site=/);
   assert.match(consoleHtml, /async function changeSiteKind\(siteId, toKind\)/);
-  assert.match(consoleHtml, /const PLAN_LIMITS = \{ light: \[1, 30, 1\], standard: \[3, 120, 1\], pro: \[5, 200, 3\], promax: \[25, 1000, 5\]/);
+  assert.match(consoleHtml, /const PLAN_LIMITS = \{ light: \[1, 30, 1\], standard: \[3, 120, 1\], pro: \[5, 200, 3\], promax: \[20, 1000, 5\]/);
 });
 
 test("コンソール: 試作は公開できず、書庫は種類を覚えて取り出す", () => {

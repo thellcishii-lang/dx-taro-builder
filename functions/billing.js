@@ -237,11 +237,17 @@ async function handleCheckoutCompleted(session) {
     completedAt: now,
     updatedAt: now,
   });
-  await db().doc(`users/${app.uid}`).update({
+  const userPatch = {
     billingStatus: "active",
     stripeCustomerId: session.customer || null,
     stripeSubscriptionId: session.subscription || null,
-  });
+    contractedAt: now,
+  };
+  // プロマックス年内契約特典（2026年内契約はずっと25サイト）を契約時点で記録する
+  if (app.plan === "promax") {
+    userPatch.promaxEarlyContractBonus = plans.isPromaxEarlyContractDate(Date.now());
+  }
+  await db().doc(`users/${app.uid}`).update(userPatch);
 
   const plan = plans.getPlan(app.plan);
   // ③ 決済完了・利用開始メール
@@ -286,6 +292,11 @@ async function handleSubscriptionUpdated(subscription) {
   const price = subscription.items && subscription.items.data[0] && subscription.items.data[0].price && subscription.items.data[0].price.id;
   const planId = price ? plans.planIdForPrice(price) : null;
   if (planId) patch.plan = planId;
+  // プロマックスへ変更した時点で年内契約特典を判定する（一度得た特典は消さない）
+  if (planId === "promax" && userDoc.data().plan !== "promax"
+      && userDoc.data().promaxEarlyContractBonus !== true) {
+    patch.promaxEarlyContractBonus = plans.isPromaxEarlyContractDate(Date.now());
+  }
   await userDoc.ref.update(patch);
 }
 
