@@ -11,7 +11,7 @@ test("4段プラン＋会員予約（定義は眠らせて表示しない）", (
   assert.strictEqual(plans.getPlan("pro").maxSites, 5);
   assert.strictEqual(plans.getPlan("pro").maxPages, 200);
   assert.strictEqual(plans.getPlan("promax").maxSites, 25);
-  assert.strictEqual(plans.getPlan("promax").maxPages, 600);
+  assert.strictEqual(plans.getPlan("promax").maxPages, 1000);
   assert.strictEqual(plans.isComingSoon("ec"), true);
   assert.strictEqual(plans.priceLabel("light"), "月額 3,800円（税別）");
   assert.strictEqual(plans.priceLabel("promax"), "月額 29,800円（税別）");
@@ -36,7 +36,7 @@ test("申し込み画面: 会員予約プランは price ID があっても出�
 
 test("上限判定: プラン別／レガシーはプロ相当", () => {
   assert.deepStrictEqual(plans.limitsForUser({ plan: "light", billingStatus: "active" }), { maxSites: 1, maxPages: 30, trialSites: 1 });
-  assert.deepStrictEqual(plans.limitsForUser({ plan: "promax", billingStatus: "active" }), { maxSites: 25, maxPages: 600, trialSites: 5 });
+  assert.deepStrictEqual(plans.limitsForUser({ plan: "promax", billingStatus: "active" }), { maxSites: 25, maxPages: 1000, trialSites: 5 });
   assert.deepStrictEqual(plans.limitsForUser({ plan: "standard" }), { maxSites: 5, maxPages: 200, trialSites: 3 });
   assert.deepStrictEqual(plans.limitsForUser({}), { maxSites: 5, maxPages: 200, trialSites: 3 });
   assert.deepStrictEqual(plans.limitsForUser({ plan: "unknown", billingStatus: "active" }), { maxSites: 5, maxPages: 200, trialSites: 3 });

@@ -1704,7 +1704,7 @@ import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateD
 import { firebaseConfig } from "./firebase-config.js";
 
 // サイト/ページ上限はプラン別。billingStatus が無いレガシーアカウントはプロ相当（5/200）。
-const PLAN_LIMITS = { light: [1, 30, 1], standard: [3, 120, 1], pro: [5, 200, 3], promax: [25, 600, 5], ec: [5, 200, 3] }; // [本番サイト, 全ページ, 試作]
+const PLAN_LIMITS = { light: [1, 30, 1], standard: [3, 120, 1], pro: [5, 200, 3], promax: [25, 1000, 5], ec: [5, 200, 3] }; // [本番サイト, 全ページ, 試作]
 const PLAN_NAMES = { light: "ライト", standard: "スタンダード", pro: "プロ", promax: "プロマックス", ec: "会員予約付きプラン" };
 // 業種7つと機能プリセット（functions/lib/industries.js と同じ一覧）。
 // ライトは契約時の業種で固定、スタンダード以上はサイトごとに選べる。

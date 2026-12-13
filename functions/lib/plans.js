@@ -53,10 +53,10 @@ const PLANS = {
   promax: {
     id: "promax",
     name: "プロマックス",
-    description: "最大25サイト・合計600ページまで＋試作5つ",
+    description: "最大25サイト・合計1,000ページまで＋試作5つ",
     maxSites: 25,
     trialSites: 5,
-    maxPages: 600,
+    maxPages: 1000,
     priceEnv: "STRIPE_PRICE_ID_PROMAX",
     priceLabelEnv: "PLAN_PRICE_LABEL_PROMAX",
     defaultPriceLabel: "月額 29,800円（税別）",
