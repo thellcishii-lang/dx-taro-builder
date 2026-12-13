@@ -16,6 +16,12 @@
   h1{ font-size:22px; margin:0 0 8px; }
   label{ display:block; font-size:13px; font-weight:700; margin:16px 0 6px; }
   input[type="text"], input[type="email"], input[type="password"], select{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  /* パスワード欄の目のマーク（押すと見える／もう一度押すと隠れる） */
+  .pw-wrap{ position:relative; }
+  .pw-wrap input{ padding-right:46px; }
+  .pw-eye{ position:absolute; right:6px; top:50%; transform:translateY(-50%); width:34px; height:34px; padding:0; margin:0; border:none; background:transparent; color:var(--muted); cursor:pointer; display:flex; align-items:center; justify-content:center; border-radius:8px; }
+  .pw-eye:hover{ background:rgba(127,127,127,.15); }
+  .pw-eye svg{ width:20px; height:20px; display:block; }
   button{ font:inherit; cursor:pointer; border:none; border-radius:8px; padding:11px 20px; background:var(--orange); color:#fff; font-weight:700; width:100%; margin-top:22px; }
   button:disabled{ opacity:.45; cursor:not-allowed; }
   .muted{ color:var(--muted); font-size:13px; }
@@ -58,7 +64,10 @@
       <p class="muted" style="margin:6px 0 0">このメールアドレスがログイン用IDになります。</p>
 
       <label>パスワード</label>
-      <input type="password" id="password" required minlength="6" autocomplete="new-password">
+      <div class="pw-wrap">
+        <input type="password" id="password" required minlength="6" autocomplete="new-password">
+        <button type="button" class="pw-eye" data-pw-eye="password" aria-label="パスワードを表示" aria-pressed="false"></button>
+      </div>
       <p class="muted" style="margin:6px 0 0">6文字以上で設定してください。</p>
 
       <label>プラン</label>
@@ -205,6 +214,26 @@
       btn.textContent = "申し込む";
     }
   });
+</script>
+<script>
+// パスワード欄の目のマーク: 押すと見える／もう一度押すと隠れる
+(function(){
+  var EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg>';
+  document.querySelectorAll("[data-pw-eye]").forEach(function(btn){
+    var input = document.getElementById(btn.getAttribute("data-pw-eye"));
+    if(!input) return;
+    btn.innerHTML = EYE;
+    btn.addEventListener("click", function(){
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.innerHTML = show ? EYE_OFF : EYE;
+      btn.setAttribute("aria-label", show ? "パスワードを隠す" : "パスワードを表示");
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+      input.focus();
+    });
+  });
+})();
 </script>
 </body>
 </html>
