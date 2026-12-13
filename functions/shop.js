@@ -326,8 +326,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           return send(200, { orders: await store.listOrders(db(), siteId, { date: req.query.date, status: req.query.status }) });
         }
         if (req.method === "POST") {
-          // POSレジからの注文（会計済みなら paid: true で即売上に）
-          const result = await store.createOrder(db(), siteId, settings, body, "pos", site.name || "");
+          // POSレジ／店員用オーダーからの注文（会計済み即売上はPOSの paid: true のみ。
+          // 店員用は席を選んで注文を入れるだけで、会計はPOSで席ごとにまとめて行う）
+          const source = body.source === "staff" ? "staff" : "pos";
+          const result = await store.createOrder(db(), siteId, settings, body, source, site.name || "");
           return send(result.status, result.body);
         }
       }

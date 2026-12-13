@@ -751,10 +751,10 @@ function validateOrderRequest(body, settings, { source } = {}) {
   } else if (isInt(b.table) && b.table >= 1) {
     seat = seats[b.table - 1] || null;
     if (!seat) errors.push(`卓番（table）は1〜${seats.length}の整数で送ってください。`);
-  } else if (source !== "pos") {
+  } else if (source !== "pos" && source !== "staff") {
     errors.push("席（seatId）を送ってください。席のQRコードから開いてください。");
   }
-  // POSで席なし = テイクアウト等。table は旧データ互換の席番号（0=席なし）。
+  // POS・店員用で席なし = テイクアウト等。table は旧データ互換の席番号（0=席なし）。
   const table = seat ? seats.indexOf(seat) + 1 : 0;
   let note = "";
   if (b.note !== undefined) {

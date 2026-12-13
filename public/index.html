@@ -977,7 +977,7 @@
     <div class="card" id="shopCard">
       <h2>お店機能</h2>
       <p class="muted" id="shopPreset"></p>
-      <p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
+      <p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、電話・口頭の注文を店員が席を選んで代わりに入れる画面で、入れた注文はPOSレジに出ます（入口はPOSレジ画面と下のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
       <label class="row" style="gap:8px" id="shopEnabledRow"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
 
       <div class="shop-section" id="shopAnalyticsSection">
@@ -3418,9 +3418,10 @@ function renderShopUrls(settings){
   $("shopReserveUrls").innerHTML =
     shopUrlRowHtml("予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage"), "予約管理 プレビュー") +
     shopUrlRowHtml("予約フォーム（お客さん用）", shopUrl("reserve"), "予約フォーム プレビュー");
-  // POSレジのところ: POSレジだけ。
+  // POSレジのところ: POSレジと店員用オーダー（どちらもお店用・ログイン必須）。
   $("shopPosUrls").innerHTML =
-    shopUrlRowHtml("POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos"));
+    shopUrlRowHtml("POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos")) +
+    shopUrlRowHtml("店員用オーダー（お店用・ホーム画面に貼る）", shopUrl("staff"), "店員用オーダー プレビュー");
   // 席とモバイルオーダーのところ: 席ごとのQRだけ（種類ごとに分かれて番号が振られる）。
   const seatQrGroups = [];
   for(const seat of (settings.seats || [])){

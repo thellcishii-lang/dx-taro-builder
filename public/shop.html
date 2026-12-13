@@ -17,6 +17,7 @@
     "pos": ["POSレジ", "/shop-pos-icon.png"],
     "reserve-manage": ["予約管理", "/shop-reserve-icon.png"],
     "order": ["モバイルオーダー", "/apple-touch-icon.png"],
+    "staff": ["店員用オーダー", "/shop-pos-icon.png"],
     "reserve": ["ご予約", "/shop-reserve-icon.png"]
   }[mode] || ["お店機能", "/apple-touch-icon.png"];
   document.title = conf[0] + " — DX-taro";
@@ -167,6 +168,10 @@
   .order-summary .cart-note{ font-size:12px; color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .order-summary button{ white-space:nowrap; flex:none; }
   .slots{ display:flex; gap:8px; flex-wrap:wrap; }
+  /* 店員用オーダー: 席ボタン（選んだ席が分かる形） */
+  .seat-picker{ display:flex; gap:8px; flex-wrap:wrap; }
+  .seat-picker button{ background:var(--card); color:var(--text); border:2px solid var(--line); padding:12px 16px; font-size:16px; }
+  .seat-picker button.selected{ background:var(--orange); border-color:var(--orange); color:#fff; }
   .slot{ border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; background:var(--card); }
   .slot.full{ opacity:.5; }
   .receipt{ max-width:80mm; margin:0 auto; background:#fff; color:#1c2733; border:1px solid var(--line); padding:18px 16px; font-size:14px; }
@@ -181,7 +186,7 @@
   .ryoshusho .amount{ text-align:center; font-size:30px; font-weight:900; border-bottom:2px solid #333; padding:10px 0; margin:18px 0; }
   /* 自由変形（customCss）の後にも効く最低限のガード:
      注文・会計・予約など操作に必須のボタンは消えず、必ず押せる。 */
-  #submitOrder, #submitReserve, [data-inc], [data-dec], [data-pay], [data-pay-seat], [data-act],
+  #submitOrder, #submitReserve, #submitStaffOrder, [data-inc], [data-dec], [data-pay], [data-pay-seat], [data-act], [data-staff-seat],
   #posOrderBtn, #tapPayBtn, #loginBtn, [data-print-receipt], [data-inquiry-toggle], [data-inquiry-status],
   #inquiryNotifyBtn, #inquiryToast{
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
@@ -264,7 +269,7 @@ const isPreview = params.get("preview") === "1";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
-const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", reserve: "ご予約" };
+const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", staff: "店員用オーダー", reserve: "ご予約" };
 $("headTitle").textContent = TITLES[mode] || "お店機能";
 document.body.dataset.mode = mode;
 document.body.dataset.theme = isPreview && ["simple", "dark", "colorful"].includes(params.get("theme")) ? params.get("theme") : "simple";
@@ -494,7 +499,7 @@ else {
     user = u;
     $("headUser").textContent = u ? u.email : "";
     $("loginView").classList.toggle("hidden", !!u);
-    if (u) { clearErr(); mode === "pos" ? renderPos() : renderReserveManage(); }
+    if (u) { clearErr(); mode === "pos" ? renderPos() : mode === "staff" ? renderStaffOrder() : renderReserveManage(); }
   });
   $("loginBtn").onclick = async () => {
     $("loginErr").textContent = "";
@@ -604,7 +609,7 @@ async function renderPreview() {
   applyTheme(previewThemeOverride || params.get("theme") || (posSide ? settings.posTheme : settings.orderTheme),
     settings.customCss, previewLayoutOverride || params.get("layout") || (posSide ? settings.posLayout : settings.orderLayout));
   const seat = (settings.seats || []).find(x => x.id === seatParam) || (settings.seats || [])[0] || null;
-  $("headSub").textContent = siteName + (mode === "order" && seat ? ` ・ ${seat.name}` : "");
+  $("headSub").textContent = siteName + ((mode === "order" || mode === "staff") && seat ? ` ・ ${seat.name}` : "");
   const sampleNote = sampleMenu ? "メニューが未登録のためサンプルメニューを表示しています。" : "";
   const pvMsg = id => { const el = $(id); if (el) el.textContent = "プレビューなので確定しません。公開してお店機能をONにすると受け付けます。"; };
 
@@ -655,6 +660,29 @@ async function renderPreview() {
     $("submitOrder").onclick = () => pvMsg("pvDone");
     $("historyBtn").onclick = () => { $("menuView").classList.add("hidden"); $("historyView").classList.remove("hidden"); window.scrollTo(0, 0); };
     $("historyBackBtn").onclick = () => { $("historyView").classList.add("hidden"); $("menuView").classList.remove("hidden"); window.scrollTo(0, 0); };
+    return;
+  }
+
+  if (mode === "staff") {
+    // 店員用オーダーのプレビュー: 席を選んで注文を入れる形（確定しない）
+    $("app").innerHTML = previewBanner(sampleNote) + `
+      <div class="card"><h2>席を選んでください</h2>
+        <div class="seat-picker">${(settings.seats || []).map((x, i) =>
+          `<button type="button" data-pv-act class="${i === 0 ? "selected" : ""}">${esc(x.name)}</button>`).join("")}
+          <button type="button" data-pv-act>テイクアウト等</button></div>
+        <div class="row" style="margin-top:12px"><label style="margin:0">番号席 <input type="number" min="1" max="9999" placeholder="例: 12" style="width:90px"></label>
+        <span class="muted">電話・口頭の注文を店員が代わりに入れる画面です。入れた注文はPOSレジに出ます。</span></div>
+      </div>
+      <div class="card"><h2>メニュー</h2>${previewMenuGrid(items, "pvs")}</div>
+      <div class="card">
+        <div class="row"><span class="grow muted">会計はPOSレジで席ごとにまとめて行います</span><span class="total" id="pvStaffTotal">¥0</span></div>
+        <label>備考（任意）</label><input maxlength="200" placeholder="例: 電話注文・辛さ控えめで">
+        <div class="row" style="margin-top:14px"><button class="orange grow" id="submitStaffOrder">注文を入れる（プレビュー）</button></div>
+        <p class="muted" id="pvDone"></p>
+      </div>`;
+    bindPreviewCart(items, "pvs", "pvStaffTotal");
+    $("submitStaffOrder").onclick = () => pvMsg("pvDone");
+    document.querySelectorAll("[data-pv-act]").forEach(b => b.onclick = () => pvMsg("pvDone"));
     return;
   }
   if (mode === "reserve") {
@@ -1049,6 +1077,110 @@ async function renderReserve() {
   } catch (e) { showErr(e); }
 }
 
+
+/* ---------- お店: 店員用オーダー ---------- */
+// お客さん用モバイルオーダー（席QR）とは別に、店員が席を選んで注文を入れる画面。
+// 電話注文・口頭注文・スマホを持っていないお客さんの代わり入力用。
+// ログイン必須（お店の管理画面と同じアカウント）。注文はPOSレジに「店員」として出て、
+// 会計はPOSで席ごとにまとめて行う。色・配置はモバイルオーダー画面編集と同じ設定。
+// 当たり・ガチャ・クーポンはお客さん向けの楽しみなので、店員入力は対象外。
+async function renderStaffOrder() {
+  try {
+    const { settings, siteName } = await ownerApi("settings");
+    applyTheme(settings.orderTheme, settings.customCss, settings.orderLayout);
+    setFunFeatures(settings);
+    $("headSub").textContent = siteName;
+    const items = (await ownerApi("items")).items.filter(i => i.available);
+    const seats = settings.seats || [];
+    let selectedSeatId = null; // null=未選択、""=テイクアウト等、それ以外=席ID
+    const cart = new Map();
+    $("app").innerHTML = `
+      <div class="card"><div class="row"><h2 class="grow" style="margin:0">席を選んでください</h2>
+        <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=pos" target="_blank" rel="noopener"><button class="small ghost" type="button">POSレジを開く</button></a></div>
+        <div class="seat-picker" id="staffSeatPicker" style="margin-top:12px">
+          ${seats.map(x => `<button type="button" data-staff-seat="${esc(x.id)}">${esc(x.name)}</button>`).join("")}
+          <button type="button" data-staff-seat="">テイクアウト等</button>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <label style="margin:0">番号席 <input type="number" id="staffSeatNumber" min="1" max="9999" placeholder="例: 12" style="width:90px"></label>
+          <span class="muted" id="staffSeatNote">電話・口頭の注文を代わりに入れる画面です。入れた注文はPOSレジに出ます。</span>
+        </div>
+        <p class="muted" id="staffSeatTotal"></p>
+      </div>
+      <div class="card"><h2>メニュー</h2><div class="menu-grid" id="staffMenu"></div></div>
+      <div class="card">
+        <div class="row"><span class="grow muted">会計はPOSレジで席ごとにまとめて行います</span><span class="total" id="staffCartTotal">¥0</span></div>
+        <label>備考（任意）</label><input id="staffOrderNote" maxlength="200" placeholder="例: 電話注文・辛さ控えめで">
+        <div class="row" style="margin-top:14px"><button class="orange grow" id="submitStaffOrder" style="padding:14px;font-size:17px">注文を入れる</button></div>
+        <p class="muted" id="staffOrderDone"></p>
+      </div>`;
+    const grid = $("staffMenu");
+    grid.innerHTML = items.length ? items.map(i => `
+      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+      <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="sq-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
+      : `<p class="muted">メニューがまだありません。AIに「ラーメン800円で登録して」と頼んでください。</p>`;
+    const priceOf = id => (items.find(i => i.id === id) || {}).price || 0;
+    const refresh = () => {
+      let total = 0;
+      for (const [id, qty] of cart) { total += priceOf(id) * qty; const el = $("sq-" + id); if (el) el.textContent = qty; }
+      $("staffCartTotal").textContent = yen(total);
+    };
+    grid.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refresh(); });
+    grid.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refresh(); });
+    const seatNameOf = id => id === "" ? "テイクアウト等"
+      : /^n\d{1,4}$/.test(id || "") ? id.slice(1) + "番"
+      : ((seats.find(x => x.id === id) || {}).name || "");
+    // 選んだ席の未会計合計（追加注文の目安）。取れなくても注文入力は止めない。
+    async function loadSeatTotal() {
+      const el = $("staffSeatTotal");
+      if (selectedSeatId === null) { el.textContent = ""; return; }
+      try {
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+        const { orders } = await ownerApi(`orders?date=${today}`);
+        const open = orders.filter(o => ["new", "preparing", "served"].includes(o.status)
+          && (o.seatId || "") === (selectedSeatId || ""));
+        const total = open.reduce((sum, o) => sum + (o.total || 0), 0);
+        el.textContent = open.length
+          ? `${seatNameOf(selectedSeatId)}の未会計は ${open.length}件・合計 ${yen(total)} です。追加注文はこの席にまとまります。`
+          : `${seatNameOf(selectedSeatId)}に未会計の注文はありません。`;
+      } catch (_) { el.textContent = ""; }
+    }
+    const pickSeat = id => {
+      selectedSeatId = id;
+      document.querySelectorAll("[data-staff-seat]").forEach(b =>
+        b.classList.toggle("selected", b.dataset.staffSeat === id));
+      if (!/^n\d{1,4}$/.test(id || "")) $("staffSeatNumber").value = "";
+      $("headSub").textContent = siteName + (id !== null ? ` ・ ${seatNameOf(id)}` : "");
+      loadSeatTotal();
+    };
+    document.querySelectorAll("[data-staff-seat]").forEach(b => b.onclick = () => pickSeat(b.dataset.staffSeat));
+    $("staffSeatNumber").addEventListener("change", () => {
+      const num = parseInt($("staffSeatNumber").value, 10);
+      if (num >= 1 && num <= 9999) pickSeat("n" + num);
+    });
+    // 席QR付きで開かれたら、その席を選んだ状態にする
+    if (seatParam && (seats.some(x => x.id === seatParam) || /^n\d{1,4}$/.test(seatParam))) pickSeat(seatParam);
+    $("submitStaffOrder").onclick = async () => {
+      clearErr();
+      if (selectedSeatId === null) return showErr(new Error("席を選んでください（テイクアウト等でも大丈夫です）。"));
+      if (!cart.size) return showErr(new Error("商品を選んでください。"));
+      $("submitStaffOrder").disabled = true;
+      try {
+        const placed = await ownerApi("orders", { method: "POST", body: {
+          source: "staff", seatId: selectedSeatId || undefined, note: $("staffOrderNote").value,
+          items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+        const lines = (placed.items || []).map(i => `${i.name}×${i.qty}`).join("、");
+        $("staffOrderDone").textContent =
+          `${seatNameOf(selectedSeatId)}に注文を入れました（${lines}／${yen(placed.total)}）。POSレジに出ています。会計はPOSでどうぞ。`;
+        cart.clear(); items.forEach(i => { const el = $("sq-" + i.id); if (el) el.textContent = "0"; }); refresh();
+        $("staffOrderNote").value = "";
+        loadSeatTotal();
+      } catch (e) { showErr(e); }
+      $("submitStaffOrder").disabled = false;
+    };
+  } catch (e) { showErr(e); }
+}
+
 /* ---------- お店: POSレジ ---------- */
 const ORDER_LABEL = { new: "新規", preparing: "調理中", served: "提供済み", paid: "会計済み", cancelled: "取消" };
 async function renderPos() {
@@ -1068,6 +1200,7 @@ async function renderPos() {
   let knownOrderIds = null, soundOn = false, audioCtx = null;
   $("app").innerHTML = `
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文</h2>
+      <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=staff" target="_blank" rel="noopener"><button class="small" type="button" id="staffOrderBtn">店員用オーダーを開く</button></a>
       <button class="small ghost" id="soundBtn">注文の音をONにする</button>
       <span class="muted" id="summaryLine"></span></div>
       <div id="orderList" style="margin-top:12px"></div></div>
@@ -1303,7 +1436,7 @@ async function renderPos() {
           ${g.orders.map(o => `
           <div style="border-top:1px solid var(--line);padding:8px 0 2px;margin-top:8px">
             <div class="row"><span class="badge ${o.status === "new" ? "hot" : ""}">${ORDER_LABEL[o.status]}</span>
-              <span class="muted">${o.source === "mobile" ? "モバイルオーダー" : "レジ"}</span>
+              <span class="muted">${o.source === "mobile" ? "モバイルオーダー" : o.source === "staff" ? "店員" : "レジ"}</span>
               <span class="grow"></span><strong>${yen(o.total)}</strong></div>
             <div class="muted" style="margin:6px 0">${o.items.map(i => i.lotteryPrize
               ? `<span class="pos-prize">🎯 ${esc(i.name)}×${i.qty}（0円）</span>`
