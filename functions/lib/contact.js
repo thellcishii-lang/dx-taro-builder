@@ -16,6 +16,18 @@ const RATE_MAX_PER_SITE = 30;
 
 const DEFAULT_SETTINGS = { enabled: true, notifyEmail: "" };
 
+// 自社サイト（DX-taroトップ／じぶんでサイト作成）のお問い合わせ受付。
+// 宛先は info@dx-taro.com 固定。source はこの2つだけ受ける。
+const SITE_CONTACT_TO = "info@dx-taro.com";
+const SITE_CONTACT_SOURCES = {
+  "dx-taro": "DX-taro",
+  builder: "じぶんでサイト作成",
+};
+
+function siteContactSourceLabel(source) {
+  return SITE_CONTACT_SOURCES[String(source || "")] || null;
+}
+
 function clean(v, max) {
   return typeof v === "string" ? v.trim().slice(0, max) : "";
 }
@@ -115,6 +127,9 @@ module.exports = {
   SITE_WINDOW_MS,
   RATE_MAX_PER_SITE,
   DEFAULT_SETTINGS,
+  SITE_CONTACT_TO,
+  SITE_CONTACT_SOURCES,
+  siteContactSourceLabel,
   settingsShape,
   validateSettings,
   validateSubmission,

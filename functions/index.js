@@ -300,6 +300,31 @@ async function handleContactSubmit(req, siteId) {
   return { status: 201, body: { ok: true, message: "お問い合わせを受け付けました。" } };
 }
 
+// 自社サイト（DX-taroトップ／じぶんでサイト作成）のお問い合わせ受付（公開）。
+// info@dx-taro.com へメールで届ける。保存は連続送信制限のためだけ。
+async function handleSiteContactSubmit(req) {
+  const body = req.body || {};
+  const sourceLabel = contactLib.siteContactSourceLabel(body.source);
+  if (!sourceLabel) {
+    return { status: 422, body: { error: "validation", messages: ["送信元が正しくありません。"] } };
+  }
+  const v = contactLib.validateSubmission(body);
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  if (v.honeypot) return { status: 200, body: { ok: true } };
+  const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
+  const hash = contactStore.senderHash("site-contact", ip);
+  const recent = await contactStore.recentSiteContactTimestamps(db, hash);
+  if (contactLib.rateLimited({ ...recent, nowMs: Date.now() })) {
+    return { status: 429, body: { error: "rate_limited", message: "送信が続いています。少し時間をおいてからもう一度お試しください。" } };
+  }
+  const inquiryId = await contactStore.createSiteInquiry(db, body.source, v.value, hash);
+  const r = await mail.sendMail(mail.siteContactMail({
+    sourceLabel, to: contactLib.SITE_CONTACT_TO, inquiry: v.value,
+  }));
+  if (r.sent) await contactStore.markSiteInquiryMailSent(db, inquiryId);
+  return { status: 201, body: { ok: true, message: "お問い合わせを受け付けました。" } };
+}
+
 exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
@@ -329,6 +354,22 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
     if (req.method !== "POST") return send(404, { error: "not_found" });
     try {
       const result = await handleContactSubmit(req, seg0[4]);
+      return send(result.status, result.body);
+    } catch (e) {
+      console.error(e);
+      return send(500, { error: "internal", message: "送信に失敗しました。時間をおいてもう一度お試しください。" });
+    }
+  }
+  // 自社サイトのお問い合わせ受付（公開・認証なし）。
+  // POST /api/v1/public/site-contact { source: "dx-taro"|"builder", name, email, message, website?（honeypot） }
+  if (seg0.join("/") === "api/v1/public/site-contact") {
+    res.set("Access-Control-Allow-Origin", "*");
+    res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.set("Access-Control-Allow-Headers", "Content-Type");
+    if (req.method === "OPTIONS") return res.status(204).send("");
+    if (req.method !== "POST") return send(404, { error: "not_found" });
+    try {
+      const result = await handleSiteContactSubmit(req);
       return send(result.status, result.body);
     } catch (e) {
       console.error(e);

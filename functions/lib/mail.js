@@ -393,9 +393,43 @@ function contactInquiryMail({ siteName, to, inquiry }) {
   };
 }
 
+// 自社サイトのお問い合わせフォームから info@dx-taro.com へ届ける。
+// 返信先（Reply-To）は送信者本人。
+function siteContactMail({ sourceLabel, to, inquiry }) {
+  const rows = [
+    ["送信元", sourceLabel || ""],
+    ["お名前", inquiry.name || ""],
+    ["メールアドレス", inquiry.email || ""],
+  ];
+  return {
+    to,
+    replyTo: inquiry.email || undefined,
+    subject: `[お問い合わせ] ${sourceLabel || "DX-taro"}`,
+    text: [
+      `${sourceLabel || "DX-taro"} のお問い合わせフォームから送信がありました。`,
+      "",
+      ...rows.map(([label, value]) => `${label}: ${value}`),
+      "",
+      "---- お問い合わせ内容 ----",
+      inquiry.message || "",
+      "------------------------",
+      "",
+      "このメールに返信すると、送信者へ直接届きます。",
+      "",
+    ].join("\n"),
+    html: layout(
+      p(`${esc(sourceLabel || "DX-taro")} のお問い合わせフォームから送信がありました。`) +
+        detailTable(rows) +
+        p(esc(inquiry.message || "").replace(/\n/g, "<br>")) +
+        p("このメールに返信すると、送信者へ直接届きます。")
+    ),
+  };
+}
+
 module.exports = {
   sendMail,
   contactInquiryMail,
+  siteContactMail,
   receivedMail,
   checkoutMail,
   activatedMail,

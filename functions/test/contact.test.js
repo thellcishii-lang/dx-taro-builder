@@ -147,3 +147,24 @@ test("問い合わせ通知はPOSレジ右上: 未読件数バッジ・新着ト
   const manual = read("public/ai-manual.html");
   assert.match(manual, /POSレジ画面の右上に「✉ お問い合わせ」の通知/);
 });
+
+test("自社サイトのお問い合わせ: 送信元は2つだけ、宛先はinfo@dx-taro.com、返信先は送信者", () => {
+  assert.equal(contact.SITE_CONTACT_TO, "info@dx-taro.com");
+  assert.equal(contact.siteContactSourceLabel("dx-taro"), "DX-taro");
+  assert.equal(contact.siteContactSourceLabel("builder"), "じぶんでサイト作成");
+  assert.equal(contact.siteContactSourceLabel("other"), null);
+  assert.equal(contact.siteContactSourceLabel(""), null);
+  const msg = mail.siteContactMail({
+    sourceLabel: "じぶんでサイト作成", to: contact.SITE_CONTACT_TO,
+    inquiry: { name: "山田", email: "yamada@example.com", subject: "", message: "相談です" },
+  });
+  assert.equal(msg.to, "info@dx-taro.com");
+  assert.equal(msg.replyTo, "yamada@example.com");
+  assert.match(msg.subject, /じぶんでサイト作成/);
+  assert.match(msg.text, /相談です/);
+  const index = read("functions/index.js");
+  assert.match(index, /api\/v1\/public\/site-contact/);
+  assert.match(index, /handleSiteContactSubmit/);
+  const store = read("functions/lib/contact-store.js");
+  assert.match(store, /siteInquiries/);
+});

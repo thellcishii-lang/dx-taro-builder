@@ -88,6 +88,38 @@ async function setInquiryStatus(db, siteId, inquiryId, status, isoTime) {
 }
 
 
+// 自社サイトのお問い合わせ（siteInquiries）。連続送信の判定と保存だけ。
+// 届く先はメール（info@dx-taro.com）で、一覧画面は置かない。
+async function recentSiteContactTimestamps(db, hash) {
+  const col = db.collection("siteInquiries");
+  const [bySender, bySite] = await Promise.all([
+    col.where("senderHash", "==", hash).limit(50).get(),
+    col.orderBy("createdAt", "desc").limit(50).get(),
+  ]);
+  return {
+    recentSenderMs: bySender.docs.map((d) => millis(d.data().createdAt)).filter((t) => t != null),
+    recentSiteMs: bySite.docs.map((d) => millis(d.data().createdAt)).filter((t) => t != null),
+  };
+}
+
+async function createSiteInquiry(db, source, value, hash) {
+  const ref = await db.collection("siteInquiries").add({
+    source,
+    name: value.name,
+    email: value.email,
+    subject: value.subject,
+    message: value.message,
+    mailSent: false,
+    senderHash: hash,
+    createdAt: now(),
+  });
+  return ref.id;
+}
+
+async function markSiteInquiryMailSent(db, inquiryId) {
+  await db.doc(`siteInquiries/${inquiryId}`).set({ mailSent: true }, { merge: true }).catch(() => {});
+}
+
 module.exports = {
   getSettings,
   updateSettings,
@@ -98,4 +130,7 @@ module.exports = {
   listInquiries,
   unreadCount,
   setInquiryStatus,
+  recentSiteContactTimestamps,
+  createSiteInquiry,
+  markSiteInquiryMailSent,
 };
