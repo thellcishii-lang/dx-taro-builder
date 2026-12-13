@@ -693,7 +693,12 @@
       <button class="orange" id="loginBtn">ログイン</button>
       <button class="ghost" id="signupBtn">新規登録</button>
     </div>
+    <div style="margin-top:14px">
+      <button class="ghost small" id="resetPasswordBtn">パスワードがわからない場合</button>
+    </div>
+    <p class="muted">上のメールアドレスに、パスワードを作り直すためのメールを送ります。</p>
     <div class="err" id="authErr"></div>
+    <div class="muted" id="authMsg" style="margin-top:10px"></div>
   </section>
 
   <!-- サイト一覧 -->
@@ -1699,7 +1704,7 @@
 </script>
 <script type="module">
 import { initializeApp } from "firebase/app";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from "firebase/auth";
 import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 
@@ -1903,11 +1908,35 @@ async function loadBilling(){
 
 $("loginBtn").onclick = async () => {
   $("authErr").textContent = "";
+  $("authMsg").textContent = "";
   try{ await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value); }
-  catch(e){ $("authErr").textContent = "ログインできませんでした: " + e.message; }
+  catch(e){ $("authErr").textContent = "ログインできませんでした。メールアドレスとパスワードを確認してください。パスワードがわからない場合は、下の「パスワードがわからない場合」から作り直せます。"; }
+};
+// パスワードがわからない場合: 入力されたメールアドレスに再設定メールを送る。
+// 登録の有無が分からないよう、存在しないアドレスでも同じ案内を出す。
+$("resetPasswordBtn").onclick = async () => {
+  $("authErr").textContent = "";
+  $("authMsg").textContent = "";
+  const email = $("email").value.trim();
+  if(!email){
+    $("authErr").textContent = "メールアドレスを入れてから押してください。";
+    $("email").focus();
+    return;
+  }
+  const sentMsg = "パスワードを作り直すためのメールを送りました。メールの中のリンクから、新しいパスワードを設定してください。届かない場合は、迷惑メールも見てください。";
+  try{
+    await sendPasswordResetEmail(auth, email);
+    $("authMsg").textContent = sentMsg;
+  }catch(e){
+    if(e.code === "auth/user-not-found"){ $("authMsg").textContent = sentMsg; }
+    else if(e.code === "auth/invalid-email"){ $("authErr").textContent = "メールアドレスの形が違うようです。確認してください。"; }
+    else if(e.code === "auth/too-many-requests"){ $("authErr").textContent = "少し時間を置いて、もう一度試してください。"; }
+    else{ $("authErr").textContent = "メールを送れませんでした。少し時間を置いて、もう一度試してください。"; }
+  }
 };
 $("signupBtn").onclick = async () => {
   $("authErr").textContent = "";
+  $("authMsg").textContent = "";
   try{
     const cred = await createUserWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
     await setDoc(doc(db, "users", cred.user.uid), { email: cred.user.email, plan: "pro", createdAt: serverTimestamp() });
