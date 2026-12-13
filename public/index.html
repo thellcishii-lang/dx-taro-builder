@@ -864,6 +864,17 @@
       <div id="siteImagesList"><p class="muted">画像を読み込んでいます…</p></div>
     </div>
 
+    <div class="card" id="sitePdfsCard">
+      <h2>サイト用PDF一覧（資料）</h2>
+      <p class="muted">サイト作りの資料になるPDF（会社案内、料金表、チラシなど）をここに読み込んでください。画像とは別の一覧で、フォルダ分けもできます。読み込んだPDFは、あなたのAIが資料として読めます。AIに「アップロードしたPDFを読んでトップページ作って」「PDFをフォルダ分けして」と話しかけてください。お店用のPDFは、サイト設定「お店機能」の店舗用PDF一覧にあります。1件10MBまでです。</p>
+      <div class="row">
+        <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="sitePdfFile">＋ PDFを読み込む</label>
+        <input type="file" id="sitePdfFile" accept="application/pdf,.pdf" multiple class="hidden">
+        <span class="muted" id="sitePdfMsg"></span>
+      </div>
+      <div id="sitePdfsList"><p class="muted">PDFを読み込んでいます…</p></div>
+    </div>
+
     <div class="card">
       <h2>バージョン履歴</h2>
       <div id="versionList"></div>
@@ -991,6 +1002,14 @@
           <span class="muted" id="shopImageMsg"></span>
         </div>
         <div id="shopImagesList"><p class="muted">画像を読み込んでいます…</p></div>
+        <h4 style="margin:22px 0 4px">店舗用PDF一覧</h4>
+        <p class="muted">お店の資料になるPDF（メニュー表、仕入れ表、案内など）の一覧です。画像とは別で、フォルダ分けもできます。AIに「店舗のPDFを読んでメニュー登録して」「PDFをフォルダ分けして」と頼めます。1件10MBまでです。</p>
+        <div class="row">
+          <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopPdfFile">＋ 店舗のPDFを読み込む</label>
+          <input type="file" id="shopPdfFile" accept="application/pdf,.pdf" multiple class="hidden">
+          <span class="muted" id="shopPdfMsg"></span>
+        </div>
+        <div id="shopPdfsList"><p class="muted">PDFを読み込んでいます…</p></div>
         <h4 style="margin:22px 0 4px">メニュー表作成</h4>
         <p class="muted">商品一覧（画像付き）から、印刷用のメニュー表を作れます。カテゴリごとに並びます。中身はAIに頼んで整えられます（例:「メニュー表作って。カテゴリ分けて、写真も付けて」）。整ったら下のボタンで印刷画面を開いてください。</p>
         <div class="row">
@@ -3358,6 +3377,162 @@ $("shopImageFile").onchange = async (e) => {
   if(files.length && currentSite) handleImageFiles(files, { purpose: "shop", scope: "shop", msgId: "shopImageMsg" });
 };
 
+// PDF一覧は画像とは別に、サイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
+// どちらもフォルダ分けできる（フォルダ削除で中身は未分類に戻る）。
+// 読み込んだPDFはAIが資料として読める。1件10MBまで。
+let pdfData = { pdfs: [], folders: [] };
+const pdfFolderSel = { site: "all", shop: "all" }; // all / none（未分類）/ フォルダID
+async function pdfApi(path, { method = "GET", body = null } = {}){
+  const token = await user.getIdToken();
+  const res = await fetch(`/api/v1/console/sites/${currentSite.id}/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "PDFの操作に失敗しました。");
+  return data;
+}
+function pdfSizeText(size){
+  if(typeof size !== "number") return "";
+  if(size < 1024) return size + "B";
+  if(size < 1024 * 1024) return Math.round(size / 1024) + "KB";
+  return (size / 1024 / 1024).toFixed(1) + "MB";
+}
+function renderPdfList(scope, hostId){
+  const host = $(hostId);
+  if(!host) return;
+  const folders = pdfData.folders.filter(f => f.scope === scope);
+  const all = pdfData.pdfs.filter(pdf => (pdf.scope || "site") === scope);
+  const sel = pdfFolderSel[scope];
+  const list = sel === "all" ? all : all.filter(pdf => sel === "none" ? !pdf.folderId : pdf.folderId === sel);
+  const chip = (value, label, count) =>
+    `<button type="button" class="image-folder-chip${sel === value ? " active" : ""}" data-pdf-folder-sel="${escapeHtml(value)}">${escapeHtml(label)}<span class="cnt">${count}</span></button>`;
+  const folderBtns = folders.map(f => chip(f.id, "📁 " + f.name, all.filter(p => p.folderId === f.id).length)).join("");
+  const selFolder = folders.find(f => f.id === sel);
+  host.innerHTML = `
+    <div class="image-folder-row">
+      ${chip("all", "全部", all.length)}${chip("none", "未分類", all.filter(p => !p.folderId).length)}${folderBtns}
+      <button type="button" class="small ghost" data-pdf-folder-add>＋ フォルダを作る</button>
+      ${selFolder ? `<button type="button" class="small ghost" data-pdf-folder-rename="${escapeHtml(selFolder.id)}">フォルダ名を変える</button>
+      <button type="button" class="small ghost" data-pdf-folder-delete="${escapeHtml(selFolder.id)}" style="color:#c0392b">フォルダを削除</button>` : ""}
+    </div>
+    ${list.length ? `<div class="site-images-grid">${list.map(pdf => `
+      <div class="site-image-card">
+        <div class="body"><div class="nm">📄 ${escapeHtml(pdf.name)}</div>
+        <div class="muted" style="font-size:11px">${scope === "shop" ? "店舗用" : "サイト用"}${pdf.size ? "・" + pdfSizeText(pdf.size) : ""}</div>
+        <label style="display:block;font-size:11px;margin-top:6px">フォルダ
+          <select data-pdf-folder="${escapeHtml(pdf.id)}" style="width:100%">
+            <option value=""${!pdf.folderId ? " selected" : ""}>未分類</option>
+            ${folders.map(f => `<option value="${escapeHtml(f.id)}"${pdf.folderId === f.id ? " selected" : ""}>${escapeHtml(f.name)}</option>`).join("")}
+          </select></label>
+        <div class="row" style="margin-top:6px">
+          <a class="small ghost" href="${escapeHtml(pdf.url)}" target="_blank" rel="noopener" style="text-decoration:none">開く</a>
+          <a class="small ghost" href="${escapeHtml(pdf.url)}" download="${escapeHtml(pdf.name)}" style="text-decoration:none">ダウンロード</a>
+          <button type="button" class="small ghost" data-pdf-copy="${escapeHtml(pdf.url)}">URLをコピー</button>
+          <button type="button" class="small ghost" data-pdf-delete="${escapeHtml(pdf.id)}" style="color:#c0392b">削除</button>
+        </div></div>
+      </div>`).join("")}</div>`
+    : `<p class="muted">${sel === "all" ? "まだPDFがありません。読み込んでください。" : "このフォルダにはまだPDFがありません。"}</p>`}`;
+  host.querySelectorAll("[data-pdf-folder-sel]").forEach(b => b.onclick = () => {
+    pdfFolderSel[scope] = b.dataset.pdfFolderSel;
+    renderPdfList(scope, hostId);
+  });
+  const addBtn = host.querySelector("[data-pdf-folder-add]");
+  if(addBtn) addBtn.onclick = async () => {
+    const name = prompt("フォルダ名を入れてください（例: 会社案内、料金表、チラシ）");
+    if(!name || !name.trim()) return;
+    try{
+      const folder = await pdfApi("pdf-folders", { method: "POST", body: { name: name.trim(), scope } });
+      pdfFolderSel[scope] = folder.id;
+      loadSitePdfs();
+    }catch(e){ alert(e.message); }
+  };
+  host.querySelectorAll("[data-pdf-folder-rename]").forEach(b => b.onclick = async () => {
+    const folder = pdfData.folders.find(f => f.id === b.dataset.pdfFolderRename);
+    const name = prompt("新しいフォルダ名を入れてください", folder ? folder.name : "");
+    if(!name || !name.trim()) return;
+    try{ await pdfApi(`pdf-folders/${b.dataset.pdfFolderRename}`, { method: "PATCH", body: { name: name.trim() } }); loadSitePdfs(); }
+    catch(e){ alert(e.message); }
+  });
+  host.querySelectorAll("[data-pdf-folder-delete]").forEach(b => b.onclick = async () => {
+    if(!confirm("このフォルダを削除しますか？中のPDFは消えず、未分類に戻ります。")) return;
+    try{
+      await pdfApi(`pdf-folders/${b.dataset.pdfFolderDelete}`, { method: "DELETE" });
+      pdfFolderSel[scope] = "all";
+      loadSitePdfs();
+    }catch(e){ alert(e.message); }
+  });
+  host.querySelectorAll("[data-pdf-folder]").forEach(selEl => selEl.onchange = async () => {
+    try{
+      await pdfApi(`pdfs/${selEl.dataset.pdfFolder}`, { method: "PATCH", body: { folderId: selEl.value || null } });
+      loadSitePdfs();
+    }catch(e){ alert(e.message); loadSitePdfs(); }
+  });
+  host.querySelectorAll("[data-pdf-copy]").forEach(b => b.onclick = async () => {
+    try{ await navigator.clipboard.writeText(b.dataset.pdfCopy); b.textContent = "コピーしました"; }
+    catch(_){ prompt("URLをコピーしてください", b.dataset.pdfCopy); }
+  });
+  host.querySelectorAll("[data-pdf-delete]").forEach(b => b.onclick = async () => {
+    if(!confirm("このPDFを削除しますか？AIの資料からも無くなります。")) return;
+    b.disabled = true;
+    try{ await pdfApi(`pdfs/${b.dataset.pdfDelete}`, { method: "DELETE" }); loadSitePdfs(); }
+    catch(e){ alert(e.message); b.disabled = false; }
+  });
+}
+async function loadSitePdfs(){
+  if(!currentSite) return;
+  try{
+    pdfData = await pdfApi("pdfs");
+    pdfData.pdfs = pdfData.pdfs || [];
+    pdfData.folders = pdfData.folders || [];
+    renderPdfList("site", "sitePdfsList");
+    renderPdfList("shop", "shopPdfsList");
+  }catch(e){
+    const host = $("sitePdfsList");
+    if(host) host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`;
+    const shopHost = $("shopPdfsList");
+    if(shopHost) shopHost.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`;
+  }
+}
+async function handlePdfFiles(files, { scope, msgId }){
+  const msg = $(msgId);
+  const sel = pdfFolderSel[scope];
+  const folderId = sel !== "all" && sel !== "none" ? sel : null; // フォルダを開いていればそこへ入れる
+  let done = 0;
+  for(const file of files){
+    if(msg) msg.textContent = `読み込んでいます…（${done + 1}/${files.length}）`;
+    try{
+      if(file.size > 10 * 1024 * 1024) throw new Error(`「${file.name}」が大きすぎます（10MBまで）。分割するか圧縮してください。`);
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("PDFを読み込めませんでした。"));
+        reader.readAsDataURL(file);
+      });
+      await pdfApi("pdfs", { method: "POST", body: {
+        name: file.name || "資料.pdf",
+        contentType: "application/pdf",
+        dataBase64: String(dataUrl).split(",")[1] || "",
+        scope, folderId,
+      } });
+      done++;
+    }catch(err){ if(msg) msg.textContent = err.message; loadSitePdfs(); return; }
+  }
+  if(msg) msg.textContent = `${done}件読み込みました。AIに「アップロードしたPDFを読んで」と話しかけてください。`;
+  loadSitePdfs();
+}
+$("sitePdfFile").onchange = async (e) => {
+  const files = [...(e.target.files || [])];
+  e.target.value = "";
+  if(files.length && currentSite) handlePdfFiles(files, { scope: "site", msgId: "sitePdfMsg" });
+};
+$("shopPdfFile").onchange = async (e) => {
+  const files = [...(e.target.files || [])];
+  e.target.value = "";
+  if(files.length && currentSite) handlePdfFiles(files, { scope: "shop", msgId: "shopPdfMsg" });
+};
+
 async function loadShopItems(){
   const host = $("shopItemsList");
   if(!host || !currentSite) return;
@@ -3778,6 +3953,7 @@ async function openSite(siteId){
   void loadDomainRequest();
   void loadShopSettings();
   void loadSiteImages();
+  void loadSitePdfs();
   setSiteTab("edit");
   show("siteView");
 }

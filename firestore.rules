@@ -147,6 +147,14 @@ service cloud.firestore {
       match /imageFolders/{docId} {
         allow read, write: if false;
       }
+      // 読み込んだPDFの控え（実体は Firebase Storage）。Functions 経由のみ。
+      match /pdfs/{docId} {
+        allow read, write: if false;
+      }
+      // PDF一覧のフォルダ（サイト用／店舗用）。Functions 経由のみ。
+      match /pdfFolders/{docId} {
+        allow read, write: if false;
+      }
     }
     // マイ書庫に保管中のサイト。sites とは別コレクションなので、
     // 5サイト・全200ページの上限には数えない。公開URLも持たない。
