@@ -565,6 +565,12 @@
   .shop-item-card .body{ padding:10px 12px; }
   .shop-item-card .nm{ font-weight:800; }
   .shop-item-card .pr{ color:#c2410c; font-weight:900; margin-top:2px; }
+  /* 画像（サイトの素材）: アップロードした写真の一覧。AIが url を読んでページに使う */
+  .site-images-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-top:10px; }
+  .site-image-card{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
+  .site-image-card img{ width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#f1f5f9; }
+  .site-image-card .body{ padding:8px 10px; }
+  .site-image-card .nm{ font-size:12px; font-weight:700; word-break:break-all; }
   .shop-preview-overlay{ position:fixed; inset:0; z-index:90; background:rgba(11,30,58,.45); }
   .shop-preview-panel{ position:absolute; top:0; right:0; height:100%; width:min(50vw,760px); min-width:min(420px,100vw); background:#fff; box-shadow:-16px 0 48px rgba(11,30,58,.35); display:flex; flex-direction:column; animation:shopPreviewIn .18s ease-out; }
   @keyframes shopPreviewIn{ from{ transform:translateX(40px); opacity:.4; } to{ transform:none; opacity:1; } }
@@ -842,6 +848,17 @@
       </div>
     </div>
 
+    <div class="card" id="siteImagesCard">
+      <h2>画像（サイトの素材）</h2>
+      <p class="muted">お店や商品の写真をここにアップロードしてください。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「アップロードした写真でトップページ作って」「この写真をメニューに使って」と話しかけてください。商品の写真は、サイト設定「お店機能」の商品一覧から商品ごとに付けられます。</p>
+      <div class="row">
+        <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteImageFile">＋ 画像をアップロード</label>
+        <input type="file" id="siteImageFile" accept="image/*" multiple class="hidden">
+        <span class="muted" id="siteImageMsg"></span>
+      </div>
+      <div id="siteImagesList"><p class="muted">画像を読み込んでいます…</p></div>
+    </div>
+
     <div class="card">
       <h2>バージョン履歴</h2>
       <div id="versionList"></div>
@@ -927,7 +944,7 @@
 
       <div class="shop-section" id="shopItemsSection">
         <h3>商品一覧</h3>
-        <p class="muted">商品の登録はAIに頼んでください。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品はここに画像と一緒に並びます。</p>
+        <p class="muted">商品の登録はAIに頼んでください。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品はここに画像と一緒に並びます。商品の写真は、各商品の「写真をアップロード」から付けられます。</p>
         <p class="muted"><strong>当たり・ガチャ・クーポン:</strong> 使いたい機能のボタンを押してオンにしてください。オンにすると、その下に付け方が出てきます。付け方はAIに頼むのが主です（下の商品一覧でも設定できます）。オフの間は、お客さん画面にバッジは出ず、抽選やクーポンの発行もされません（付けた設定は残ります）。</p>
         <div class="shop-fun-btns" id="shopFunBtns">
           <div>
@@ -3153,6 +3170,98 @@ function shopItemPlaceholder(name){
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
 function shopItemImage(item){ return item && item.imageUrl ? item.imageUrl : shopItemPlaceholder(item && item.name); }
+// 画像アップロード（サイトの素材・商品写真）。
+// 送る前にブラウザで縮小・圧縮する（長辺1600px・JPEG）。保存先は Firebase Storage で、
+// アップロード済み画像はAI窓口（GET /sites/{id}/images）からも読める。
+async function shrinkImageFile(file){
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if(!bitmap) throw new Error("この画像は読み込めませんでした。JPEG・PNG・WebPで試してください。");
+  const maxSide = 1600;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
+  const keepPng = file.type === "image/png" && file.size <= 2 * 1024 * 1024 && scale === 1;
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, keepPng ? "image/png" : "image/jpeg", 0.85));
+  if(!blob) throw new Error("画像の変換に失敗しました。");
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("画像を読み込めませんでした。"));
+    reader.readAsDataURL(blob);
+  });
+  return { name: file.name || "画像", contentType: blob.type, dataBase64: String(dataUrl).split(",")[1] || "" };
+}
+async function uploadImageFile(file, { purpose = "site", itemId = null } = {}){
+  const shrunk = await shrinkImageFile(file);
+  const token = await user.getIdToken();
+  const res = await fetch(`/api/v1/console/sites/${currentSite.id}/images`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: JSON.stringify({ ...shrunk, purpose, itemId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "アップロードに失敗しました。");
+  return data;
+}
+async function loadSiteImages(){
+  const host = $("siteImagesList");
+  if(!host || !currentSite) return;
+  try{
+    const token = await user.getIdToken();
+    const res = await fetch(`/api/v1/console/sites/${currentSite.id}/images`, {
+      headers: { "Authorization": "Bearer " + token },
+    });
+    const data = await res.json().catch(() => ({}));
+    if(!res.ok) throw new Error(data.message || "画像一覧を読み込めませんでした。");
+    const list = data.images || [];
+    host.innerHTML = list.length
+      ? `<div class="site-images-grid">${list.map(img => `
+        <div class="site-image-card">
+          <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.name)}" loading="lazy">
+          <div class="body"><div class="nm">${escapeHtml(img.name)}</div>
+          <div class="muted" style="font-size:11px">${img.purpose === "shop-item" ? "商品写真" : "サイトの素材"}</div>
+          <div class="row" style="margin-top:6px">
+            <button type="button" class="small ghost" data-image-copy="${escapeHtml(img.url)}">URLをコピー</button>
+            <button type="button" class="small ghost" data-image-delete="${escapeHtml(img.id)}" style="color:#c0392b">削除</button>
+          </div></div>
+        </div>`).join("")}</div>`
+      : `<p class="muted">まだ画像がありません。「＋ 画像をアップロード」からお店や商品の写真を入れてください。</p>`;
+    host.querySelectorAll("[data-image-copy]").forEach(b => b.onclick = async () => {
+      try{ await navigator.clipboard.writeText(b.dataset.imageCopy); b.textContent = "コピーしました"; }
+      catch(_){ prompt("URLをコピーしてください", b.dataset.imageCopy); }
+    });
+    host.querySelectorAll("[data-image-delete]").forEach(b => b.onclick = async () => {
+      if(!confirm("この画像を削除しますか？ページや商品で使っていると表示されなくなります。")) return;
+      b.disabled = true;
+      try{
+        const token2 = await user.getIdToken();
+        const res2 = await fetch(`/api/v1/console/sites/${currentSite.id}/images/${b.dataset.imageDelete}`, {
+          method: "DELETE", headers: { "Authorization": "Bearer " + token2 },
+        });
+        if(!res2.ok) throw new Error("削除できませんでした。");
+        loadSiteImages();
+      }catch(e){ alert(e.message); b.disabled = false; }
+    });
+  }catch(e){ host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`; }
+}
+$("siteImageFile").onchange = async (e) => {
+  const files = [...(e.target.files || [])];
+  e.target.value = "";
+  if(!files.length || !currentSite) return;
+  const msg = $("siteImageMsg");
+  let done = 0;
+  for(const file of files){
+    msg.textContent = `アップロードしています…（${done + 1}/${files.length}）`;
+    try{ await uploadImageFile(file, { purpose: "site" }); done++; }
+    catch(err){ msg.textContent = err.message; loadSiteImages(); return; }
+  }
+  msg.textContent = `${done}枚アップロードしました。AIに「アップロードした写真を使って」と話しかけてください。`;
+  loadSiteImages();
+};
+
 async function loadShopItems(){
   const host = $("shopItemsList");
   if(!host || !currentSite) return;
@@ -3222,9 +3331,28 @@ async function loadShopItems(){
           <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
           <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
           <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div>
+          <div style="margin-top:8px">
+            <label class="small ghost" style="display:inline-block;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:700" for="shopItemImageFile-${escapeHtml(i.id)}">📷 写真をアップロード</label>
+            <input type="file" id="shopItemImageFile-${escapeHtml(i.id)}" accept="image/*" class="hidden" data-item-image-file="${escapeHtml(i.id)}">
+            <span class="muted" data-item-image-msg="${escapeHtml(i.id)}"></span>
+          </div>
           ${funHtml}</div>
         </div>`; }).join("")}</div>`
       : `<p class="muted">まだ商品がありません。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
+    host.querySelectorAll("[data-item-image-file]").forEach(inp => inp.onchange = async () => {
+      const file = inp.files && inp.files[0];
+      inp.value = "";
+      if(!file) return;
+      const id = inp.dataset.itemImageFile;
+      const msg = host.querySelector(`[data-item-image-msg="${CSS.escape(id)}"]`);
+      if(msg) msg.textContent = "アップロードしています…";
+      try{
+        await uploadImageFile(file, { purpose: "shop-item", itemId: id });
+        if(msg) msg.textContent = "写真を付けました。";
+        loadShopItems();
+        loadSiteImages();
+      }catch(e){ if(msg) msg.textContent = e.message; }
+    });
     host.querySelectorAll("[data-lottery-save]").forEach(btn => btn.onclick = async () => {
       const id = btn.dataset.lotterySave;
       const msg = host.querySelector(`[data-lottery-msg="${CSS.escape(id)}"]`);
@@ -3543,6 +3671,7 @@ async function openSite(siteId){
   updatePublicUrl();
   void loadDomainRequest();
   void loadShopSettings();
+  void loadSiteImages();
   setSiteTab("edit");
   show("siteView");
 }

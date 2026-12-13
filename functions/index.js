@@ -12,6 +12,8 @@ const { limitsForUser } = require("./lib/plans");
 const trialLib = require("./lib/trial");
 const industries = require("./lib/industries");
 const { validateDomainRequest, domainRequestShape } = require("./lib/domain-requests");
+const imagesLib = require("./lib/images");
+const imageStore = require("./lib/image-store");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
@@ -124,6 +126,20 @@ async function createDomainRequest(uid, body, source, email) {
   return { status: 201, body: domainRequestShape(ref.id, snap.exists ? snap.data() : { ...v, status: "pending", source }, isoTime) };
 }
 
+// 画像アップロード（サイトの素材・商品写真）。実体は Firebase Storage、
+// 控えは sites/{siteId}/images。コンソール（IDトークン）とAI窓口（dxk_）で共通。
+async function handleImageUpload(uid, siteId, body, uploadedBy) {
+  const siteSnap = await db.doc(`sites/${siteId}`).get();
+  if (!siteSnap.exists || siteSnap.data().ownerId !== uid) {
+    return { status: 404, body: { error: "site_not_found", message: "サイトが見つかりません。" } };
+  }
+  const blocked = await billingBlockedStatus(uid);
+  if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、画像をアップロードできません。" } };
+  const v = imagesLib.validateUpload(body);
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  return imageStore.uploadImage(admin, db, siteId, v.value, uploadedBy, isoTime);
+}
+
 exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
@@ -139,6 +155,36 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
     } catch (e) {
       console.error(e);
       return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+    }
+  }
+  // コンソール（Firebaseログイン）からの画像アップロード・一覧・削除。
+  // サイトの素材（purpose: site）と商品写真（purpose: shop-item + itemId）。
+  if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites" && seg0[5] === "images"
+      && (seg0.length === 6 || seg0.length === 7)) {
+    try {
+      const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+      if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+      const decoded = await admin.auth().verifyIdToken(m[1]);
+      const siteId = seg0[4];
+      const siteSnap = await db.doc(`sites/${siteId}`).get();
+      if (!siteSnap.exists || siteSnap.data().ownerId !== decoded.uid) {
+        return send(404, { error: "site_not_found", message: "サイトが見つかりません。" });
+      }
+      if (seg0.length === 6 && req.method === "GET") {
+        return send(200, { images: await imageStore.listImages(db, siteId, isoTime) });
+      }
+      if (seg0.length === 6 && req.method === "POST") {
+        const result = await handleImageUpload(decoded.uid, siteId, req.body || {}, "console");
+        return send(result.status, result.body);
+      }
+      if (seg0.length === 7 && req.method === "DELETE") {
+        const ok = await imageStore.deleteImage(admin, db, siteId, seg0[6]);
+        return ok ? send(200, { ok: true }) : send(404, { error: "image_not_found", message: "画像が見つかりません。" });
+      }
+      return send(404, { error: "not_found" });
+    } catch (e) {
+      console.error(e);
+      return send(500, { error: "internal", message: "画像の操作に失敗しました。" });
     }
   }
   const uid = await authenticate(req);
@@ -597,6 +643,25 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         }
         await siteRef.update(patch);
         return send(200, result);
+      }
+
+      // 画像（サイトの素材・商品写真）。コンソールでアップロードされた画像を
+      // AIが読んで、ページの img や商品 imageUrl に url を使う。
+      // GET 一覧 / POST アップロード { name?, contentType, dataBase64, purpose?, itemId? } /
+      // DELETE .../images/{imageId}
+      if (r[2] === "images" && (r.length === 3 || r.length === 4)) {
+        if (r.length === 3 && req.method === "GET") {
+          return send(200, { images: await imageStore.listImages(db, r[1], isoTime) });
+        }
+        if (r.length === 3 && req.method === "POST") {
+          const result = await handleImageUpload(uid, r[1], body, "ai");
+          return send(result.status, result.body);
+        }
+        if (r.length === 4 && req.method === "DELETE") {
+          const ok = await imageStore.deleteImage(admin, db, r[1], r[3]);
+          return ok ? send(200, { ok: true }) : send(404, { error: "image_not_found", message: "画像が見つかりません。" });
+        }
+        return send(404, { error: "not_found" });
       }
 
       // お店機能（予約・POSレジ・モバイルオーダー）。サイトごと、全プラン共通。
