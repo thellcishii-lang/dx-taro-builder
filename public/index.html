@@ -949,8 +949,8 @@
     </div>
 
     <div class="card" id="contactCard">
-      <h2>お問い合わせ <span class="badge pub hidden" id="contactUnreadBadge"></span></h2>
-      <p class="muted">サイトにお問い合わせフォームを付けると、送信された内容がここに残り、送信先メールアドレスにもメールで届きます（返信はそのメールからそのままできます）。フォームはAIに「お問い合わせフォームを付けて」と頼んでください。送信先が未設定の間は、ログイン中のメールアドレスに届きます。</p>
+      <h2>お問い合わせ</h2>
+      <p class="muted">サイトにお問い合わせフォームを付けると、送信された内容が送信先メールアドレスにメールで届きます（返信はそのメールからそのままできます）。フォームはAIに「お問い合わせフォームを付けて」と頼んでください。送信先が未設定の間は、ログイン中のメールアドレスに届きます。</p>
       <label class="row" style="gap:8px"><input type="checkbox" id="contactEnabled" style="width:auto"> お問い合わせを受け付ける</label>
       <label>送信先メールアドレス（空欄ならログイン中のメールアドレス）</label>
       <input type="email" id="contactNotifyEmail" placeholder="例: info@example.com">
@@ -958,11 +958,6 @@
         <button class="orange" id="contactSaveBtn">設定を保存</button>
         <span class="muted" id="contactMsg"></span>
       </div>
-      <div class="row" style="margin-top:22px">
-        <h3 class="grow" style="margin:0">受信一覧</h3>
-        <button type="button" class="small ghost" id="contactReloadBtn">更新</button>
-      </div>
-      <div id="contactList"><p class="muted">読み込んでいます…</p></div>
     </div>
 
     <div class="card" id="shopCard">
@@ -2625,8 +2620,8 @@ $("domainSubmitBtn").onclick = async () => {
   }
 };
 
-// お問い合わせ: 設定（受け付けON/OFF・送信先メール）と受信一覧（未読・既読）。
-// フォーム自体はAIがページに置く。返信はメールで（受信メールに返信、または一覧の「メールで返信」）。
+// お問い合わせ: 設定（受け付けON/OFF・送信先メール）だけ。一覧は置かず、
+// 届いたメールにそのまま返信する形。フォーム自体はAIがページに置く。
 async function contactApi(path, { method = "GET", body } = {}){
   const token = await user.getIdToken();
   const res = await fetch(`/api/v1/console/sites/${currentSite.id}/${path}`, {
@@ -2637,55 +2632,6 @@ async function contactApi(path, { method = "GET", body } = {}){
   if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "お問い合わせの操作に失敗しました。");
   return data;
 }
-function renderContactUnread(count){
-  const badge = $("contactUnreadBadge");
-  badge.textContent = count > 0 ? `未読 ${count}件` : "";
-  badge.classList.toggle("hidden", !(count > 0));
-}
-function renderContactList(inquiries){
-  const host = $("contactList");
-  if(!inquiries.length){
-    host.innerHTML = `<p class="muted">まだお問い合わせはありません。フォームから送信されると、ここに残ってメールでも届きます。</p>`;
-    return;
-  }
-  host.innerHTML = inquiries.map(q => {
-    const when = q.createdAt ? new Date(q.createdAt).toLocaleString("ja-JP") : "";
-    const unread = q.status !== "read";
-    const mailto = `mailto:${encodeURIComponent(q.email)}?subject=${encodeURIComponent("Re: " + (q.subject || "お問い合わせ"))}`;
-    return `<div style="border-top:1px solid var(--line);padding:12px 0">
-      <div class="row" style="gap:8px">
-        ${unread ? `<span class="badge pub">未読</span>` : ""}
-        <strong>${escapeHtml(q.subject || "お問い合わせ")}</strong>
-        <span class="muted">${escapeHtml(q.name)}（${escapeHtml(q.email)}）・${escapeHtml(when)}</span>
-      </div>
-      <p style="white-space:pre-wrap;margin:8px 0">${escapeHtml(q.message)}</p>
-      <div class="row" style="gap:8px">
-        <a class="small ghost" style="text-decoration:none" href="${mailto}">メールで返信</a>
-        <button type="button" class="small ghost" data-contact-toggle="${q.id}" data-next="${unread ? "read" : "unread"}">${unread ? "既読にする" : "未読に戻す"}</button>
-        <button type="button" class="small ghost" data-contact-delete="${q.id}" style="color:#c0392b">削除</button>
-      </div>
-    </div>`;
-  }).join("");
-  host.querySelectorAll("[data-contact-toggle]").forEach(btn => btn.onclick = async () => {
-    try{
-      await contactApi(`contact-inquiries/${btn.dataset.contactToggle}`, { method: "PATCH", body: { status: btn.dataset.next } });
-      await loadContactInquiries();
-    }catch(e){ alert(e.message); }
-  });
-  host.querySelectorAll("[data-contact-delete]").forEach(btn => btn.onclick = async () => {
-    if(!confirm("このお問い合わせを削除しますか？")) return;
-    try{
-      await contactApi(`contact-inquiries/${btn.dataset.contactDelete}`, { method: "DELETE" });
-      await loadContactInquiries();
-    }catch(e){ alert(e.message); }
-  });
-}
-async function loadContactInquiries(){
-  if(!currentSite) return;
-  const data = await contactApi("contact-inquiries");
-  renderContactUnread(data.unreadCount || 0);
-  renderContactList(data.inquiries || []);
-}
 async function loadContactSettings(){
   if(!currentSite) return;
   try{
@@ -2693,10 +2639,8 @@ async function loadContactSettings(){
     $("contactEnabled").checked = data.settings.enabled !== false;
     $("contactNotifyEmail").value = data.settings.notifyEmail || "";
     $("contactNotifyEmail").placeholder = data.ownerEmail ? `空欄なら ${data.ownerEmail} に届きます` : "例: info@example.com";
-    renderContactUnread(data.unreadCount || 0);
-    await loadContactInquiries();
   }catch(e){
-    $("contactList").innerHTML = `<p class="muted">お問い合わせを読み込めませんでした。</p>`;
+    $("contactMsg").textContent = "お問い合わせ設定を読み込めませんでした。";
   }
 }
 $("contactSaveBtn").onclick = async () => {
@@ -2714,7 +2658,6 @@ $("contactSaveBtn").onclick = async () => {
     $("contactMsg").textContent = e.message;
   }finally{ btn.disabled = false; }
 };
-$("contactReloadBtn").onclick = () => loadContactInquiries().catch(e => alert(e.message));
 
 // お店機能: コンソールは設定とQR/URL発行だけ。運用画面（POSレジ・予約管理）は別画面。
 const CONNECT_LABELS = { not_started: "未連携", pending: "連携手続き中（本人確認・銀行口座の登録待ち）", active: "連携済み（カード決済が使えます）", restricted: "追加の確認が必要です", error: "連携を開始できませんでした（審査の状況をご確認ください）" };

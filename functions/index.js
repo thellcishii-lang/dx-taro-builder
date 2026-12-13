@@ -263,8 +263,8 @@ async function routeVideos(uid, siteId, rest, method, body, uploadedBy) {
 }
 
 // お問い合わせフォームの受付（公開）。公開中サイト＋お問い合わせONのみ。
-// 受信一覧に残し、送信先メールアドレス（未設定なら所有者のメール）へ
-// メールでも届ける。メール送信に失敗しても受付は成立させる（一覧に残る）。
+// 送信先メールアドレス（未設定なら所有者のメール）へメールで届けるのが主。
+// 内部保存はスパム対策（連続送信制限）と着信確認のために残す。画面には出さない。
 async function handleContactSubmit(req, siteId) {
   const siteSnap = await db.doc(`sites/${siteId}`).get();
   if (!siteSnap.exists || siteSnap.data().status !== "published"
@@ -335,12 +335,10 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       return send(500, { error: "internal", message: "送信に失敗しました。時間をおいてもう一度お試しください。" });
     }
   }
-  // コンソール（Firebaseログイン）のお問い合わせ設定・受信一覧。
+  // コンソール（Firebaseログイン）のお問い合わせ設定。受信一覧は置かない。
   // GET/PUT .../console/sites/{siteId}/contact-settings
-  // GET .../contact-inquiries / PATCH・DELETE .../contact-inquiries/{id}
   if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
-      && (seg0[5] === "contact-settings" || seg0[5] === "contact-inquiries")
-      && (seg0.length === 6 || seg0.length === 7)) {
+      && seg0[5] === "contact-settings" && seg0.length === 6) {
     try {
       const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
       if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
@@ -356,30 +354,12 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           return send(200, {
             settings: await contactStore.getSettings(db, siteId),
             ownerEmail: decoded.email || null,
-            unreadCount: await contactStore.unreadCount(db, siteId),
           });
         }
         if (req.method === "PUT") {
           const v = contactLib.validateSettings(body0);
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
           return send(200, { settings: await contactStore.updateSettings(db, siteId, v.value) });
-        }
-      }
-      if (seg0[5] === "contact-inquiries" && seg0.length === 6 && req.method === "GET") {
-        const inquiries = await contactStore.listInquiries(db, siteId, { limit: req.query.limit, isoTime });
-        return send(200, { inquiries, unreadCount: await contactStore.unreadCount(db, siteId) });
-      }
-      if (seg0[5] === "contact-inquiries" && seg0.length === 7) {
-        if (req.method === "PATCH") {
-          if (body0.status !== "read" && body0.status !== "unread") {
-            return send(422, { error: "validation", messages: ["status は read / unread で送ってください。"] });
-          }
-          const inquiry = await contactStore.setInquiryStatus(db, siteId, seg0[6], body0.status, isoTime);
-          return inquiry ? send(200, inquiry) : send(404, { error: "inquiry_not_found", message: "お問い合わせが見つかりません。" });
-        }
-        if (req.method === "DELETE") {
-          const ok = await contactStore.deleteInquiry(db, siteId, seg0[6]);
-          return ok ? send(200, { ok: true }) : send(404, { error: "inquiry_not_found", message: "お問い合わせが見つかりません。" });
         }
       }
       return send(404, { error: "not_found" });
@@ -1177,7 +1157,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         return send(404, { error: "not_found" });
       }
 
-      // お問い合わせ（フォーム受付・メール転送・受信一覧）。サイトごと、全プラン共通。
+      // お問い合わせ（フォーム受付・メール転送）。サイトごと、全プラン共通。
       // GET/PUT .../contact/settings { enabled?, notifyEmail? }
       // GET .../contact/inquiries — AIには名前・件名・日時・未読/既読だけ。
       // メールアドレスと本文は渡さない（中身は所有者がコンソール／メールで読む）。

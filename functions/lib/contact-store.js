@@ -57,7 +57,7 @@ async function markMailSent(db, siteId, inquiryId) {
   await db.doc(`sites/${siteId}/inquiries/${inquiryId}`).set({ mailSent: true }, { merge: true }).catch(() => {});
 }
 
-// 受信一覧（新しい順）。limit は既定50・最大200。
+// 着信確認用の一覧（新しい順）。画面には出さない。limit は既定50・最大200。
 async function listInquiries(db, siteId, { limit, isoTime } = {}) {
   const n = Math.min(Math.max(Number(limit) || 50, 1), 200);
   const snap = await db.collection(`sites/${siteId}/inquiries`)
@@ -71,26 +71,6 @@ async function unreadCount(db, siteId) {
   return snap.data().count;
 }
 
-async function setInquiryStatus(db, siteId, inquiryId, status, isoTime) {
-  const ref = db.doc(`sites/${siteId}/inquiries/${inquiryId}`);
-  const snap = await ref.get();
-  if (!snap.exists) return null;
-  await ref.set({
-    status,
-    readAt: status === "read" ? now() : null,
-    updatedAt: now(),
-  }, { merge: true });
-  const after = await ref.get();
-  return contact.inquiryShape(after.id, after.data(), isoTime);
-}
-
-async function deleteInquiry(db, siteId, inquiryId) {
-  const ref = db.doc(`sites/${siteId}/inquiries/${inquiryId}`);
-  const snap = await ref.get();
-  if (!snap.exists) return false;
-  await ref.delete();
-  return true;
-}
 
 module.exports = {
   getSettings,
@@ -101,6 +81,4 @@ module.exports = {
   markMailSent,
   listInquiries,
   unreadCount,
-  setInquiryStatus,
-  deleteInquiry,
 };

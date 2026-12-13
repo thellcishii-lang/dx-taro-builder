@@ -70,13 +70,14 @@ test("経路・画面・説明書・ルールの存在", () => {
   const index = read("functions/index.js");
   assert.match(index, /public.*sites.*contact/); // 公開フォーム受付
   assert.match(index, /contact-settings/);
-  assert.match(index, /contact-inquiries/);
+  assert.doesNotMatch(index, /contact-inquiries/); // コンソールに受信一覧は置かない
   assert.match(index, /"contact" && r\.length === 4/); // AI窓口
   const consoleHtml = read("public/index.html");
-  for (const id of ["contactCard", "contactEnabled", "contactNotifyEmail", "contactSaveBtn", "contactList", "contactUnreadBadge"]) {
+  for (const id of ["contactCard", "contactEnabled", "contactNotifyEmail", "contactSaveBtn"]) {
     assert.ok(consoleHtml.includes(`id="${id}"`), id);
   }
   assert.match(consoleHtml, /loadContactSettings/);
+  assert.doesNotMatch(consoleHtml, /contactList|contactUnreadBadge|受信一覧/);
   const manual = read("public/ai-manual.html");
   assert.match(manual, /お問い合わせフォーム/);
   assert.match(manual, /\/api\/v1\/public\/sites\/\{siteId\}\/contact/);
