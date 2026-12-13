@@ -532,9 +532,41 @@ async function summary(db, siteId, query) {
   };
 }
 
+// ---- 連結アカウント webhook 用 ----
+// account.updated は metadata を持たないので、連携アカウントIDからサイトを引く。
+// shopSettings は sites/{siteId}/shopSettings/current の形なので collectionGroup で探す
+// （firestore.indexes.json の connectAccountId コレクショングループ索引が必要）。
+async function findSiteIdsByConnectAccount(db, accountId) {
+  if (!accountId) return [];
+  const snap = await db.collectionGroup("shopSettings")
+    .where("connectAccountId", "==", accountId).limit(5).get();
+  return snap.docs.map(d => d.ref.parent.parent && d.ref.parent.parent.id).filter(Boolean);
+}
+
+// webhook の冪等処理: 同じイベントを二度処理しないための受付記録。
+// 戻り値 "claimed"（今回処理する）/ "done"（処理済み）/ "processing"（他が処理中）。
+async function claimStripeEvent(db, siteId, eventId, type) {
+  const ref = db.doc(`sites/${siteId}/stripeConnectEvents/${eventId}`);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists) return snap.data().status === "done" ? "done" : "processing";
+    tx.set(ref, { type: type || null, status: "processing", receivedAt: now() });
+    return "claimed";
+  });
+}
+async function finishStripeEvent(db, siteId, eventId, result) {
+  await db.doc(`sites/${siteId}/stripeConnectEvents/${eventId}`)
+    .set({ status: "done", result: result || null, finishedAt: now() }, { merge: true });
+}
+// 処理に失敗したら受付記録を消し、Stripe の再送で改めて処理できるようにする。
+async function releaseStripeEvent(db, siteId, eventId) {
+  await db.doc(`sites/${siteId}/stripeConnectEvents/${eventId}`).delete();
+}
+
 module.exports = {
   settingsShape, itemShape, orderShape, reservationShape, visitFunShape,
   getSite, getSettings, updateSettings,
+  findSiteIdsByConnectAccount, claimStripeEvent, finishStripeEvent, releaseStripeEvent,
   listItems, createItem, updateItem, deleteItem,
   createOrder, listOrders, updateOrder, paySeatOrders, openSeatOrders, seatStatus, recordCheckout, revealGacha,
   activeVisitFun, visitFunStatus, claimVisitFun, revealVisitGacha, closeVisitFunForSeat, listVisitFun,

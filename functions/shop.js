@@ -5,14 +5,21 @@
 // Stripe Connect は V2 API（v2.core.accounts / accountLinks）を使う。
 // お金はお店自身のアカウントへ直接入り、運営は預からない・手数料も取らない。
 // 席会計のカード決済は direct charge の Checkout。サブスクは土台のみ。
+// 連結アカウント用 webhook: POST /shop-api/connect-webhook
+//   Stripe ダッシュボードで「Connected accounts」スコープの送信先を1つ作り、
+//   checkout.session.completed と account.updated を送る。署名シークレットは
+//   課金側（STRIPE_WEBHOOK_SECRET）とは別で、STRIPE_CONNECT_WEBHOOK_SECRET。
 const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const shop = require("./lib/shop");
 const store = require("./lib/shop-store");
 const plans = require("./lib/plans");
+const connectWebhook = require("./lib/connect-webhook");
+const errorlog = require("./lib/errorlog");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
+const STRIPE_CONNECT_WEBHOOK_SECRET = defineSecret("STRIPE_CONNECT_WEBHOOK_SECRET");
 
 function db() { return admin.firestore(); }
 function stripeClient() {
@@ -38,12 +45,131 @@ async function publicSite(siteId) {
   return { site, settings };
 }
 
-exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KEY] }, async (req, res) => {
+// ---- 連結アカウント用 Stripe webhook ----
+// 決済後にお客さんが画面を閉じても席会計が確定し、連携・審査状態の変化も
+// コンソールを開かなくても connectStatus に反映される。
+async function handleConnectWebhook(req, res) {
+  const stripe = stripeClient();
+  const secret = process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
+  if (!stripe || !secret) {
+    console.error("[shop] connect webhook called but stripe is not configured");
+    await errorlog.logError({
+      type: "webhook",
+      source: "shop.connect-webhook",
+      summary: "連結アカウント用Webhookが呼ばれましたが Stripe が未設定です",
+    });
+    return res.status(500).send("stripe not configured");
+  }
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(req.rawBody, req.headers["stripe-signature"], secret);
+  } catch (e) {
+    console.error("[shop] connect webhook signature verification failed", e);
+    await errorlog.logError({
+      type: "webhook",
+      source: "shop.connect-webhook",
+      summary: "連結アカウント用Webhookの署名検証に失敗しました",
+      detail: String((e && e.message) || e),
+    });
+    return res.status(400).send("invalid signature");
+  }
+
+  // 対象外イベントは受け取って終わり（Stripe の再送を止める）。
+  if (!connectWebhook.CONNECT_WEBHOOK_EVENTS.includes(event.type)) {
+    return res.status(200).send(JSON.stringify({ received: true, ignored: event.type }));
+  }
+
+  try {
+    if (event.type === "checkout.session.completed") {
+      const info = connectWebhook.seatCheckoutFromEvent(event);
+      // 席会計でないセッション、未払い（非同期決済の途中など）は確定しない。
+      if (!info || info.paymentStatus !== "paid") {
+        return res.status(200).send(JSON.stringify({ received: true, ignored: "not_seat_checkout" }));
+      }
+      const site = await store.getSite(db(), info.siteId);
+      const settings = site ? await store.getSettings(db(), info.siteId) : null;
+      // お店の特定は event.account。metadata の siteId と連携アカウントが
+      // 一致しないものは、他店の決済として確定しない。
+      if (!site || !settings || !info.accountId || settings.connectAccountId !== info.accountId) {
+        await errorlog.logError({
+          type: "webhook",
+          source: "shop.connect-webhook checkout.session.completed",
+          summary: "席会計の決済完了を受けましたが、サイトと連携アカウントが一致しません",
+          detail: `siteId: ${info.siteId} / session: ${info.sessionId || "-"}`,
+          stripeEventType: event.type,
+        });
+        return res.status(200).send(JSON.stringify({ received: true, ignored: "account_mismatch" }));
+      }
+      const claim = await store.claimStripeEvent(db(), info.siteId, event.id, event.type);
+      if (claim === "done") return res.status(200).send(JSON.stringify({ received: true, duplicate: true }));
+      if (claim === "processing") return res.status(500).send("already processing"); // 再送で確定させる
+      try {
+        const result = await store.paySeatOrders(db(), info.siteId, {
+          seatId: info.seatId,
+          orderIds: info.orderIds,
+          paymentMethod: "card",
+        }, site.name || "");
+        // 成功画面からの確定が先に済んでいた場合も成功として扱う（冪等）。
+        const alreadyPaid = result.status === 409 && result.body.error === "no_open_orders";
+        if (result.status !== 200 && !alreadyPaid) {
+          throw new Error(`paySeatOrders failed: ${result.status} ${JSON.stringify(result.body)}`);
+        }
+        await store.finishStripeEvent(db(), info.siteId, event.id, alreadyPaid ? "already_paid" : "paid");
+      } catch (e) {
+        await store.releaseStripeEvent(db(), info.siteId, event.id);
+        throw e;
+      }
+      return res.status(200).send(JSON.stringify({ received: true }));
+    }
+
+    // account.updated: 連携・審査状態を connectStatus に同期する。
+    const state = connectWebhook.accountStateFromEvent(event);
+    if (!state) return res.status(200).send(JSON.stringify({ received: true, ignored: "no_account" }));
+    const siteIds = await store.findSiteIdsByConnectAccount(db(), state.accountId);
+    if (!siteIds.length) {
+      // このシステムのサイトに紐付いていないアカウント（他所の連携等）は無視する。
+      return res.status(200).send(JSON.stringify({ received: true, ignored: "unknown_account" }));
+    }
+    for (const siteId of siteIds) {
+      const claim = await store.claimStripeEvent(db(), siteId, event.id, event.type);
+      if (claim === "done") continue;
+      if (claim === "processing") return res.status(500).send("already processing");
+      try {
+        await store.updateSettings(db(), siteId, {
+          connectStatus: state.connectStatus,
+          tapToPayEnabled: state.tapToPayEnabled,
+          connectError: null,
+        });
+        await store.finishStripeEvent(db(), siteId, event.id, state.connectStatus);
+      } catch (e) {
+        await store.releaseStripeEvent(db(), siteId, event.id);
+        throw e;
+      }
+    }
+    return res.status(200).send(JSON.stringify({ received: true }));
+  } catch (e) {
+    console.error(`[shop] connect webhook handler failed: type=${event.type}`, e);
+    await errorlog.logError({
+      type: "webhook",
+      source: "shop.connect-webhook",
+      summary: `連結アカウント用Webhook処理に失敗しました（${event.type}）`,
+      detail: String((e && e.message) || e),
+      stripeEventType: event.type,
+    });
+    return res.status(500).send("handler failed");
+  }
+}
+
+exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KEY, STRIPE_CONNECT_WEBHOOK_SECRET] }, async (req, res) => {
   const send = (code, obj) => { res.set("Content-Type", "application/json"); return res.status(code).send(JSON.stringify(obj)); };
   const seg = req.path.split("/").filter(Boolean); // shop-api ...
   const r = seg.slice(1);
   const body = req.body || {};
   try {
+    // 連結アカウント用 Stripe webhook（認証は署名検証のみ）
+    if (req.method === "POST" && r[0] === "connect-webhook" && r.length === 1) {
+      return await handleConnectWebhook(req, res);
+    }
     // QRコード画像（SVG）。自サイトの shop.html URL だけ生成する（任意URL生成の悪用防止）。
     if (req.method === "GET" && r[0] === "qr" && r.length === 1) {
       const text = typeof req.query.text === "string" ? req.query.text : "";

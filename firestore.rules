@@ -139,6 +139,10 @@ service cloud.firestore {
       match /funVisits/{docId} {
         allow read, write: if false;
       }
+      // 連結アカウント用 Stripe webhook の受付記録（冪等処理用）。Functions 経由のみ。
+      match /stripeConnectEvents/{docId} {
+        allow read, write: if false;
+      }
       // アップロード画像の控え（実体は Firebase Storage）。Functions 経由のみ。
       match /images/{docId} {
         allow read, write: if false;

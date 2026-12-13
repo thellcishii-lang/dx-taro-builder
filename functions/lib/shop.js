@@ -1050,6 +1050,11 @@ function connectStateFromAccount(account) {
   }
   const req = account.requirements || {};
   if (req.disabled_reason) return { connectStatus: "restricted", tapToPayEnabled: false };
+  // V1 形式（account.updated 等）: 期限付きの不足書類があれば追加確認が必要な状態
+  if ((Array.isArray(req.currently_due) && req.currently_due.length)
+    || (Array.isArray(req.past_due) && req.past_due.length)) {
+    return { connectStatus: "restricted", tapToPayEnabled: false };
+  }
   return { connectStatus: "pending", tapToPayEnabled: false };
 }
 
