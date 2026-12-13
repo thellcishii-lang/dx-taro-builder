@@ -6,13 +6,12 @@
 // 未分類に戻る。AI窓口はこの控えを読んで、url のPDFを資料として読む。
 const crypto = require("crypto");
 const pdfs = require("./pdfs");
+const numbering = require("./numbering");
 const { bucketName } = require("./image-store");
 
 async function listPdfs(db, siteId, isoTime) {
   const snap = await db.collection(`sites/${siteId}/pdfs`).get();
-  const list = snap.docs.map((d) => pdfs.pdfShape(d.id, d.data(), isoTime));
-  list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-  return list;
+  return snap.docs.map((d) => pdfs.pdfShape(d.id, d.data(), isoTime));
 }
 
 async function listFolders(db, siteId, isoTime, pdfList) {
@@ -22,13 +21,21 @@ async function listFolders(db, siteId, isoTime, pdfList) {
     if (pdf.folderId) counts[pdf.folderId] = (counts[pdf.folderId] || 0) + 1;
   }
   const list = snap.docs.map((d) => pdfs.folderShape(d.id, d.data(), isoTime, counts[d.id] || 0));
-  list.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name, "ja"));
-  return list;
+  return numbering.assignFolderCodes(list).sort((a, b) =>
+    a.scope.localeCompare(b.scope) || numbering.compareCodes(a.code, b.code));
 }
 
+// PDFには番号（label: フォルダ内は A-1、未分類はただの数字）が付く。
 async function listPdfsAndFolders(db, siteId, isoTime) {
   const list = await listPdfs(db, siteId, isoTime);
-  return { pdfs: list, folders: await listFolders(db, siteId, isoTime, list) };
+  const folders = await listFolders(db, siteId, isoTime, list);
+  const labeled = numbering.assignLabels(list, folders);
+  return { pdfs: labeled.items, folders: labeled.folders };
+}
+
+async function labeledPdf(db, siteId, pdfId, isoTime) {
+  const { pdfs: list } = await listPdfsAndFolders(db, siteId, isoTime);
+  return list.find((i) => i.id === pdfId) || null;
 }
 
 // folderId がその一覧（scope）のフォルダか確かめる。null は未分類で常に可。
@@ -49,9 +56,14 @@ async function createFolder(admin, db, siteId, value, isoTime) {
   if (countSnap.data().count >= pdfs.MAX_PDF_FOLDERS_PER_SITE) {
     return { status: 409, body: { error: "folder_limit", message: `フォルダは1サイト${pdfs.MAX_PDF_FOLDERS_PER_SITE}個までです。` } };
   }
+  // 記号は A、B、C… の次を自動で付ける（名前が無ければ記号が名前になる）
+  const existing = await listFolders(db, siteId, isoTime, []);
+  const code = numbering.nextFolderCode(
+    existing.filter((f) => f.scope === value.scope).map((f) => f.code));
   const ref = db.collection(`sites/${siteId}/pdfFolders`).doc();
   const data = {
-    name: value.name,
+    name: value.name || code,
+    code,
     scope: value.scope,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -65,9 +77,8 @@ async function renameFolder(admin, db, siteId, folderId, name, isoTime) {
   const ref = db.doc(`sites/${siteId}/pdfFolders/${folderId}`);
   if (!(await ref.get()).exists) return null;
   await ref.update({ name, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-  const snap = await ref.get();
-  const list = await listPdfs(db, siteId, isoTime);
-  return pdfs.folderShape(folderId, snap.data(), isoTime, list.filter((p) => p.folderId === folderId).length);
+  const { folders } = await listPdfsAndFolders(db, siteId, isoTime);
+  return folders.find((f) => f.id === folderId) || null;
 }
 
 // フォルダ削除。中身のPDFは消さず未分類（folderId: null）に戻す。
@@ -104,8 +115,7 @@ async function patchPdf(admin, db, siteId, pdfId, value, isoTime) {
   }
   if ("name" in value) patch.name = value.name;
   await ref.update(patch);
-  const after = await ref.get();
-  return { status: 200, body: pdfs.pdfShape(pdfId, after.data(), isoTime) };
+  return { status: 200, body: await labeledPdf(db, siteId, pdfId, isoTime) };
 }
 
 // value は pdfs.validateUpload の結果。uploadedBy: "console" | "ai"。
@@ -141,8 +151,7 @@ async function uploadPdf(admin, db, siteId, value, uploadedBy, isoTime) {
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   };
   await ref.set(data);
-  const snap = await ref.get();
-  return { status: 201, body: pdfs.pdfShape(ref.id, snap.exists ? snap.data() : data, isoTime) };
+  return { status: 201, body: await labeledPdf(db, siteId, ref.id, isoTime) };
 }
 
 async function deletePdf(admin, db, siteId, pdfId) {

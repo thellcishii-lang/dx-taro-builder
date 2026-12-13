@@ -21,12 +21,12 @@ test("一覧はサイト用と店舗用の2つ: purpose と scope", () => {
 test("フォルダ検証: 作成・名前変更・不正", () => {
   assert.deepEqual(images.validateFolder({ name: " 料理 ", scope: "shop" }).value, { name: "料理", scope: "shop" });
   assert.equal(images.validateFolder({ name: "料理" }).ok, false); // scope 必須
-  assert.equal(images.validateFolder({ name: "", scope: "site" }).ok, false);
+  assert.deepEqual(images.validateFolder({ scope: "site" }).value, { name: "", scope: "site" }); // 名前なし可（A、B、C…が自動で付く）
   assert.equal(images.validateFolder({ name: "料理", scope: "other" }).ok, false);
   assert.deepEqual(images.validateFolder({ name: "店内" }, { partial: true }).value, { name: "店内" });
   assert.equal(images.validateFolder({}, { partial: true }).ok, false);
   const shaped = images.folderShape("f1", { name: "料理", scope: "shop" }, null, 3);
-  assert.deepEqual(shaped, { id: "f1", name: "料理", scope: "shop", count: 3, createdAt: null, updatedAt: null });
+  assert.deepEqual(shaped, { id: "f1", name: "料理", code: null, scope: "shop", count: 3, createdAt: null, updatedAt: null });
 });
 
 test("画像の移動・名前変更の検証", () => {

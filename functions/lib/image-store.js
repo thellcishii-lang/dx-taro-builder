@@ -7,6 +7,7 @@
 // url をページや商品 imageUrl に使う。
 const crypto = require("crypto");
 const images = require("./images");
+const numbering = require("./numbering");
 
 function bucketName() {
   return process.env.STORAGE_BUCKET || "dx-taro.firebasestorage.app";
@@ -14,9 +15,7 @@ function bucketName() {
 
 async function listImages(db, siteId, isoTime) {
   const snap = await db.collection(`sites/${siteId}/images`).get();
-  const list = snap.docs.map((d) => images.imageShape(d.id, d.data(), isoTime));
-  list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-  return list;
+  return snap.docs.map((d) => images.imageShape(d.id, d.data(), isoTime));
 }
 
 async function listFolders(db, siteId, isoTime, imageList) {
@@ -26,14 +25,23 @@ async function listFolders(db, siteId, isoTime, imageList) {
     if (img.folderId) counts[img.folderId] = (counts[img.folderId] || 0) + 1;
   }
   const list = snap.docs.map((d) => images.folderShape(d.id, d.data(), isoTime, counts[d.id] || 0));
-  list.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name, "ja"));
-  return list;
+  return numbering.assignFolderCodes(list).sort((a, b) =>
+    a.scope.localeCompare(b.scope) || numbering.compareCodes(a.code, b.code));
 }
 
 // 一覧とフォルダをまとめて返す（コンソール・AI窓口共通）。
+// 画像には番号（label: フォルダ内は A-1、未分類はただの数字）が付く。
 async function listImagesAndFolders(db, siteId, isoTime) {
   const list = await listImages(db, siteId, isoTime);
-  return { images: list, folders: await listFolders(db, siteId, isoTime, list) };
+  const folders = await listFolders(db, siteId, isoTime, list);
+  const labeled = numbering.assignLabels(list, folders);
+  return { images: labeled.items, folders: labeled.folders };
+}
+
+// 1件だけ返すときも番号付きで返す（一覧を読み直して該当分を取る）。
+async function labeledImage(db, siteId, imageId, isoTime) {
+  const { images: list } = await listImagesAndFolders(db, siteId, isoTime);
+  return list.find((i) => i.id === imageId) || null;
 }
 
 // folderId がその一覧（scope）のフォルダか確かめる。null は未分類で常に可。
@@ -54,9 +62,14 @@ async function createFolder(admin, db, siteId, value, isoTime) {
   if (countSnap.data().count >= images.MAX_FOLDERS_PER_SITE) {
     return { status: 409, body: { error: "folder_limit", message: `フォルダは1サイト${images.MAX_FOLDERS_PER_SITE}個までです。` } };
   }
+  // 記号は A、B、C… の次を自動で付ける（名前が無ければ記号が名前になる）
+  const existing = await listFolders(db, siteId, isoTime, []);
+  const code = numbering.nextFolderCode(
+    existing.filter((f) => f.scope === value.scope).map((f) => f.code));
   const ref = db.collection(`sites/${siteId}/imageFolders`).doc();
   const data = {
-    name: value.name,
+    name: value.name || code,
+    code,
     scope: value.scope,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -70,9 +83,8 @@ async function renameFolder(admin, db, siteId, folderId, name, isoTime) {
   const ref = db.doc(`sites/${siteId}/imageFolders/${folderId}`);
   if (!(await ref.get()).exists) return null;
   await ref.update({ name, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-  const snap = await ref.get();
-  const list = await listImages(db, siteId, isoTime);
-  return images.folderShape(folderId, snap.data(), isoTime, list.filter((i) => i.folderId === folderId).length);
+  const { folders } = await listImagesAndFolders(db, siteId, isoTime);
+  return folders.find((f) => f.id === folderId) || null;
 }
 
 // フォルダ削除。中身の画像は消さず未分類（folderId: null）に戻す。
@@ -113,8 +125,7 @@ async function patchImage(admin, db, siteId, imageId, value, isoTime) {
   }
   if ("name" in value) patch.name = value.name;
   await ref.update(patch);
-  const after = await ref.get();
-  return { status: 200, body: images.imageShape(imageId, after.data(), isoTime) };
+  return { status: 200, body: await labeledImage(db, siteId, imageId, isoTime) };
 }
 
 // value は images.validateUpload の結果。uploadedBy: "console" | "ai"。
@@ -162,8 +173,7 @@ async function uploadImage(admin, db, siteId, value, uploadedBy, isoTime) {
   if (itemRef) {
     await itemRef.update({ imageUrl: url, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
   }
-  const snap = await ref.get();
-  return { status: 201, body: images.imageShape(ref.id, snap.exists ? snap.data() : data, isoTime) };
+  return { status: 201, body: await labeledImage(db, siteId, ref.id, isoTime) };
 }
 
 async function deleteImage(admin, db, siteId, imageId) {

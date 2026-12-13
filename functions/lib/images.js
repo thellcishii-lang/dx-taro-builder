@@ -44,12 +44,14 @@ function cleanFolderId(v) {
   return typeof v === "string" && v ? v : null;
 }
 
-// フォルダ作成・名前変更の検証 { name, scope }。scope は作成時のみ必須。
+// フォルダ作成・名前変更の検証 { name?, scope }。scope は作成時のみ必須。
+// 作成時の name は省略可（省略すると記号 A、B、C… がそのまま名前になる）。
+// 名前変更（partial）では name 必須。
 function validateFolder(body, { partial = false } = {}) {
   const b = body && typeof body === "object" ? body : {};
   const errors = [];
   const name = typeof b.name === "string" ? b.name.trim().slice(0, 60) : "";
-  if (!name) errors.push("フォルダ名（name）を入れてください。");
+  if (partial && !name) errors.push("フォルダ名（name）を入れてください。");
   let scope = null;
   if (!partial) {
     scope = b.scope;
@@ -66,6 +68,7 @@ function folderShape(id, d, isoTime, count) {
   return {
     id,
     name: d.name || "",
+    code: typeof d.code === "string" && d.code ? d.code : null,
     scope: SCOPES.includes(d.scope) ? d.scope : "site",
     count: typeof count === "number" ? count : null,
     createdAt: iso(d.createdAt),
@@ -171,6 +174,9 @@ function imageShape(id, d, isoTime) {
     purpose: d.purpose || "site",
     scope: scopeForPurpose(d.purpose || "site"),
     folderId: d.folderId ?? null,
+    folderCode: null,
+    number: null,
+    label: null,
     itemId: d.itemId ?? null,
     createdAt: iso(d.createdAt),
     uploadedBy: d.uploadedBy ?? null,

@@ -39,11 +39,11 @@ test("PDF検証: PDF以外・大きすぎ・不正は弾く", () => {
 test("フォルダ検証: 作成・名前変更・不正", () => {
   assert.deepEqual(pdfs.validateFolder({ name: " 料金表 ", scope: "shop" }).value, { name: "料金表", scope: "shop" });
   assert.equal(pdfs.validateFolder({ name: "料金表" }).ok, false); // scope 必須
-  assert.equal(pdfs.validateFolder({ name: "", scope: "site" }).ok, false);
+  assert.deepEqual(pdfs.validateFolder({ scope: "site" }).value, { name: "", scope: "site" }); // 名前なし可（A、B、C…が自動で付く）
   assert.equal(pdfs.validateFolder({ name: "料金表", scope: "other" }).ok, false);
   assert.deepEqual(pdfs.validateFolder({ name: "会社案内" }, { partial: true }).value, { name: "会社案内" });
   const shaped = pdfs.folderShape("f1", { name: "料金表", scope: "shop" }, null, 2);
-  assert.deepEqual(shaped, { id: "f1", name: "料金表", scope: "shop", count: 2, createdAt: null, updatedAt: null });
+  assert.deepEqual(shaped, { id: "f1", name: "料金表", code: null, scope: "shop", count: 2, createdAt: null, updatedAt: null });
 });
 
 test("PDFの移動・名前変更の検証", () => {
@@ -65,7 +65,7 @@ test("保存パス・URL・形", () => {
   const shaped = pdfs.pdfShape("p1", { name: "料金表.pdf", url: "https://x/p.pdf", size: 1234, scope: "shop", folderId: "f1", uploadedBy: "console" }, null);
   assert.deepEqual(shaped, {
     id: "p1", name: "料金表.pdf", url: "https://x/p.pdf", contentType: "application/pdf",
-    size: 1234, scope: "shop", folderId: "f1", createdAt: null, uploadedBy: "console",
+    size: 1234, scope: "shop", folderId: "f1", folderCode: null, number: null, label: null, createdAt: null, uploadedBy: "console",
   });
   assert.equal(pdfs.pdfShape("p2", {}, null).scope, "site"); // 既定はサイト用
 });
