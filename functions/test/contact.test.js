@@ -64,6 +64,7 @@ test("転送メール: 送信先・返信先は送信者・件名と本文が入
   assert.match(msg.subject, /予約の相談/);
   assert.match(msg.text, /来週の金曜に10人で/);
   assert.match(msg.html, /来週の金曜に10人で/);
+  assert.match(msg.text, /受信一覧はPOSレジ画面/);
 });
 
 test("経路・画面・説明書・ルールの存在", () => {
@@ -77,12 +78,44 @@ test("経路・画面・説明書・ルールの存在", () => {
     assert.ok(consoleHtml.includes(`id="${id}"`), id);
   }
   assert.match(consoleHtml, /loadContactSettings/);
-  assert.doesNotMatch(consoleHtml, /contactList|contactUnreadBadge|受信一覧/);
+  // コンソールに受信一覧は置かない（案内文でPOSレジにあることだけ伝える）
+  assert.doesNotMatch(consoleHtml, /id="contactList"|id="contactUnreadBadge"|contactReloadBtn/);
+  assert.match(consoleHtml, /受信一覧はPOSレジ画面にあります/);
   const manual = read("public/ai-manual.html");
   assert.match(manual, /お問い合わせフォーム/);
+  assert.match(manual, /POSレジ画面のお問い合わせ受信一覧/);
   assert.match(manual, /\/api\/v1\/public\/sites\/\{siteId\}\/contact/);
   assert.match(manual, /contact\/inquiries/);
   const rules = read("firestore.rules");
   assert.match(rules, /match \/contactSettings\/\{docId\}/);
   assert.match(rules, /match \/inquiries\/\{docId\}/);
+});
+
+test("受信一覧はPOSレジ画面: 所有者経路・未読バッジ・本文・既読、コンソールには無い", () => {
+  const shopJs = read("functions/shop.js");
+  // POSレジ画面用の所有者経路（ownerAuth の内側）で一覧と既読切り替え
+  assert.match(shopJs, /rest\[0\] === "inquiries" && rest\.length === 1 && req\.method === "GET"/);
+  assert.match(shopJs, /rest\[0\] === "inquiries" && rest\.length === 2 && req\.method === "PATCH"/);
+  assert.match(shopJs, /contactStore\.listInquiries/);
+  assert.match(shopJs, /contactStore\.setInquiryStatus/);
+  assert.match(shopJs, /unreadCount/);
+  const store = read("functions/lib/contact-store.js");
+  assert.match(store, /async function setInquiryStatus/);
+  assert.match(store, /orderBy\("createdAt", "desc"\)/); // 新しい順
+  const shopHtml = read("public/shop.html");
+  for (const id of ["inquiryList", "inquiryUnreadBadge", "inquiryReloadBtn"]) {
+    assert.ok(shopHtml.includes(`id="${id}"`), id);
+  }
+  assert.match(shopHtml, /お問い合わせ受信一覧/);
+  assert.match(shopHtml, /ownerApi\("inquiries"\)/);
+  assert.match(shopHtml, /data-inquiry-toggle/); // 押すと本文が開く
+  assert.match(shopHtml, /inquiry-msg/); // 本文表示
+  assert.match(shopHtml, /既読にする/);
+  assert.match(shopHtml, /未読 \$\{unreadCount\}件/); // 未読が分かる
+  // 一覧はPOSレジ（renderPos）の中だけ。予約管理・お客さん画面には出さない
+  const posStart = shopHtml.indexOf("async function renderPos()");
+  const posEnd = shopHtml.indexOf("async function renderReserveManage()");
+  assert.ok(posStart > 0 && posEnd > posStart);
+  assert.ok(shopHtml.slice(posStart, posEnd).includes('id="inquiryList"'));
+  assert.ok(!shopHtml.slice(posEnd).includes('id="inquiryList"'));
 });

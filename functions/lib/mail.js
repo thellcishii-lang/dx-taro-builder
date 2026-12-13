@@ -381,13 +381,14 @@ function contactInquiryMail({ siteName, to, inquiry }) {
       "------------------------",
       "",
       "このメールに返信すると、送信者へ直接届きます。",
+      "受信一覧はPOSレジ画面でも確認できます。",
       "",
     ].join("\n"),
     html: layout(
       p(`${esc(siteName || "あなたのサイト")} のお問い合わせフォームから送信がありました。`) +
         detailTable(rows) +
         p(esc(inquiry.message || "").replace(/\n/g, "<br>")) +
-        p("このメールに返信すると、送信者へ直接届きます。")
+        p("このメールに返信すると、送信者へ直接届きます。<br>受信一覧はPOSレジ画面でも確認できます。")
     ),
   };
 }

@@ -82,7 +82,7 @@ function rateLimited({ recentSenderMs = [], recentSiteMs = [], nowMs }) {
   return site >= RATE_MAX_PER_SITE;
 }
 
-// 所有者（コンソール）向けの形。本文もメールアドレスも含む。
+// 所有者（POSレジ画面）向けの形。本文もメールアドレスも含む。
 function inquiryShape(id, d, isoTime) {
   const iso = typeof isoTime === "function" ? isoTime : (v) => (v && v.toDate ? v.toDate().toISOString() : null);
   return {
@@ -99,7 +99,7 @@ function inquiryShape(id, d, isoTime) {
 }
 
 // AI窓口向けの形。名前・件名・日時・未読/既読だけ。
-// メールアドレスと本文は渡さない（中身は所有者がコンソール／メールで読む）。
+// メールアドレスと本文は渡さない（中身は所有者がPOSレジ画面／メールで読む）。
 function aiInquiryShape(id, d, isoTime) {
   const s = inquiryShape(id, d, isoTime);
   return { id: s.id, name: s.name, subject: s.subject, status: s.status, createdAt: s.createdAt };

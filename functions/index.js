@@ -264,7 +264,7 @@ async function routeVideos(uid, siteId, rest, method, body, uploadedBy) {
 
 // お問い合わせフォームの受付（公開）。公開中サイト＋お問い合わせONのみ。
 // 送信先メールアドレス（未設定なら所有者のメール）へメールで届けるのが主。
-// 内部保存はスパム対策（連続送信制限）と着信確認のために残す。画面には出さない。
+// 内部保存はスパム対策（連続送信制限）と、POSレジ画面の受信一覧・着信確認のために残す。
 async function handleContactSubmit(req, siteId) {
   const siteSnap = await db.doc(`sites/${siteId}`).get();
   if (!siteSnap.exists || siteSnap.data().status !== "published"
@@ -335,7 +335,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       return send(500, { error: "internal", message: "送信に失敗しました。時間をおいてもう一度お試しください。" });
     }
   }
-  // コンソール（Firebaseログイン）のお問い合わせ設定。受信一覧は置かない。
+  // コンソール（Firebaseログイン）のお問い合わせ設定。受信一覧はPOSレジ画面に置く。
   // GET/PUT .../console/sites/{siteId}/contact-settings
   if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
       && seg0[5] === "contact-settings" && seg0.length === 6) {
@@ -1160,7 +1160,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       // お問い合わせ（フォーム受付・メール転送）。サイトごと、全プラン共通。
       // GET/PUT .../contact/settings { enabled?, notifyEmail? }
       // GET .../contact/inquiries — AIには名前・件名・日時・未読/既読だけ。
-      // メールアドレスと本文は渡さない（中身は所有者がコンソール／メールで読む）。
+      // メールアドレスと本文は渡さない（中身は所有者がPOSレジ画面／メールで読む）。
       if (r[2] === "contact" && r.length === 4) {
         const siteId = r[1];
         if (r[3] === "settings") {

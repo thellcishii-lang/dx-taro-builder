@@ -950,7 +950,7 @@
 
     <div class="card" id="contactCard">
       <h2>お問い合わせ</h2>
-      <p class="muted">サイトにお問い合わせフォームを付けると、送信された内容が送信先メールアドレスにメールで届きます（返信はそのメールからそのままできます）。フォームはAIに「お問い合わせフォームを付けて」と頼んでください。送信先が未設定の間は、ログイン中のメールアドレスに届きます。</p>
+      <p class="muted">サイトにお問い合わせフォームを付けると、送信された内容が送信先メールアドレスにメールで届きます（返信はそのメールからそのままできます）。受信一覧はPOSレジ画面にあります。フォームはAIに「お問い合わせフォームを付けて」と頼んでください。送信先が未設定の間は、ログイン中のメールアドレスに届きます。</p>
       <label class="row" style="gap:8px"><input type="checkbox" id="contactEnabled" style="width:auto"> お問い合わせを受け付ける</label>
       <label>送信先メールアドレス（空欄ならログイン中のメールアドレス）</label>
       <input type="email" id="contactNotifyEmail" placeholder="例: info@example.com">
@@ -2620,8 +2620,8 @@ $("domainSubmitBtn").onclick = async () => {
   }
 };
 
-// お問い合わせ: 設定（受け付けON/OFF・送信先メール）だけ。一覧は置かず、
-// 届いたメールにそのまま返信する形。フォーム自体はAIがページに置く。
+// お問い合わせ: 設定（受け付けON/OFF・送信先メール）だけ。受信一覧はPOSレジ画面に置き、
+// ここには置かない。返信は届いたメールから。フォーム自体はAIがページに置く。
 async function contactApi(path, { method = "GET", body } = {}){
   const token = await user.getIdToken();
   const res = await fetch(`/api/v1/console/sites/${currentSite.id}/${path}`, {

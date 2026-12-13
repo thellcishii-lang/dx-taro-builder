@@ -1,6 +1,7 @@
 // お店機能のHTTP窓口（/shop-api/**）。
 // 公開: /shop-api/public/{siteId}/menu|orders|reservations|reserve-info（公開中サイト＋お店機能ONのみ）
-// 所有者: /shop-api/sites/{siteId}/...（Firebase IDトークン認証）
+// 所有者: /shop-api/sites/{siteId}/...（Firebase IDトークン認証。
+//   お問い合わせ受信一覧 inquiries もここ。POSレジ画面用で、コンソールには置かない）
 // AI窓口（dxk_）側は index.js の /api/v1/sites/{id}/shop/** を参照。
 // Stripe Connect は V2 API（v2.core.accounts / accountLinks）を使う。
 // お金はお店自身のアカウントへ直接入り、運営は預からない・手数料も取らない。
@@ -17,6 +18,7 @@ const store = require("./lib/shop-store");
 const plans = require("./lib/plans");
 const connectWebhook = require("./lib/connect-webhook");
 const smsAuth = require("./lib/sms-auth");
+const contactStore = require("./lib/contact-store");
 const errorlog = require("./lib/errorlog");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
@@ -394,6 +396,20 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       if (rest[0] === "visit-fun" && rest.length === 1 && req.method === "GET") {
         // POSレジ用: その日の来店お楽しみ（当たり・ガチャ待ち・クーポン発行が分かる）
         return send(200, { visitFun: await store.listVisitFun(db(), siteId, { date: req.query.date }) });
+      }
+      // ---- お問い合わせ受信一覧（POSレジ画面。コンソールには置かない）----
+      // 運用はPOSに寄せる。本文・メールアドレスまで返すのは所有者認証済みのここだけ
+      // （AI窓口は名前・件名のみ）。
+      if (rest[0] === "inquiries" && rest.length === 1 && req.method === "GET") {
+        const inquiries = await contactStore.listInquiries(db(), siteId, { limit: req.query.limit });
+        return send(200, { inquiries, unreadCount: await contactStore.unreadCount(db(), siteId) });
+      }
+      if (rest[0] === "inquiries" && rest.length === 2 && req.method === "PATCH") {
+        if (body.status !== "read" && body.status !== "unread") {
+          return send(422, { error: "validation", messages: ["status は read / unread で送ってください。"] });
+        }
+        const inquiry = await contactStore.setInquiryStatus(db(), siteId, rest[1], body.status);
+        return inquiry ? send(200, inquiry) : send(404, { error: "inquiry_not_found", message: "お問い合わせが見つかりません。" });
       }
       if (rest[0] === "summary" && rest.length === 1 && req.method === "GET") {
         // 分析のベース集計: ?range=today|week|month / ?from=&to= / ?date=（その日だけ）

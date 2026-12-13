@@ -1,6 +1,7 @@
 // お問い合わせの Firestore 読み書き。
 // データ: sites/{siteId}/contactSettings/current, sites/{siteId}/inquiries
-// 受付は公開フォームから（index.js の公開経路）、一覧・既読はコンソール、
+// 受付は公開フォームから（index.js の公開経路）、受信一覧・既読はPOSレジ画面
+// （shop.js の所有者経路。コンソールには一覧を置かない）、
 // 名前・件名だけの一覧はAI窓口。クライアント直接アクセスはルールで不可。
 const admin = require("firebase-admin");
 const crypto = require("crypto");
@@ -57,7 +58,8 @@ async function markMailSent(db, siteId, inquiryId) {
   await db.doc(`sites/${siteId}/inquiries/${inquiryId}`).set({ mailSent: true }, { merge: true }).catch(() => {});
 }
 
-// 着信確認用の一覧（新しい順）。画面には出さない。limit は既定50・最大200。
+// 受信一覧（新しい順）。POSレジ画面と、名前・件名だけに絞るAI窓口で使う。
+// limit は既定50・最大200。
 async function listInquiries(db, siteId, { limit, isoTime } = {}) {
   const n = Math.min(Math.max(Number(limit) || 50, 1), 200);
   const snap = await db.collection(`sites/${siteId}/inquiries`)
@@ -71,6 +73,20 @@ async function unreadCount(db, siteId) {
   return snap.data().count;
 }
 
+// POSレジ画面での既読／未読の切り替え。無ければ null。
+async function setInquiryStatus(db, siteId, inquiryId, status, isoTime) {
+  const ref = db.doc(`sites/${siteId}/inquiries/${inquiryId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+  await ref.set({
+    status,
+    readAt: status === "read" ? now() : null,
+    updatedAt: now(),
+  }, { merge: true });
+  const after = await ref.get();
+  return contact.inquiryShape(after.id, after.data(), isoTime);
+}
+
 
 module.exports = {
   getSettings,
@@ -81,4 +97,5 @@ module.exports = {
   markMailSent,
   listInquiries,
   unreadCount,
+  setInquiryStatus,
 };
