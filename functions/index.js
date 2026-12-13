@@ -17,6 +17,9 @@ const imageEditLib = require("./lib/image-edit");
 const imageStore = require("./lib/image-store");
 const pdfsLib = require("./lib/pdfs");
 const pdfStore = require("./lib/pdf-store");
+const videosLib = require("./lib/videos");
+const videoEditLib = require("./lib/video-edit");
+const videoStore = require("./lib/video-store");
 const menuSheetLib = require("./lib/menu-sheet");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
@@ -172,6 +175,91 @@ async function handlePdfUpload(uid, siteId, body, uploadedBy) {
   return pdfStore.uploadPdf(admin, db, siteId, v.value, uploadedBy, isoTime);
 }
 
+// 動画アップロード（サイト用・店舗用、画像・PDFとは別）。実体は Firebase Storage、
+// 控えは sites/{siteId}/videos。コンソール（IDトークン）とAI窓口（dxk_）で共通。
+async function handleVideoUpload(uid, siteId, body, uploadedBy) {
+  const siteSnap = await db.doc(`sites/${siteId}`).get();
+  if (!siteSnap.exists || siteSnap.data().ownerId !== uid) {
+    return { status: 404, body: { error: "site_not_found", message: "サイトが見つかりません。" } };
+  }
+  const blocked = await billingBlockedStatus(uid);
+  if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、動画をアップロードできません。" } };
+  const v = videosLib.validateUpload(body);
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  return videoStore.uploadVideo(admin, db, siteId, v.value, uploadedBy, isoTime);
+}
+
+// 動画編集の保存。編集そのものはAI自身の道具で行い、
+// こちらは編集済みデータを受け取って新しい動画／上書きで保存する道具を持つ。
+async function handleVideoEdit(uid, siteId, videoId, body, editedBy) {
+  const siteSnap = await db.doc(`sites/${siteId}`).get();
+  if (!siteSnap.exists || siteSnap.data().ownerId !== uid) {
+    return { status: 404, body: { error: "site_not_found", message: "サイトが見つかりません。" } };
+  }
+  const blocked = await billingBlockedStatus(uid);
+  if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、編集した動画を保存できません。" } };
+  const v = videoEditLib.validateEdit(body);
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  return videoStore.saveEditedVideo(admin, db, siteId, videoId, v.value, editedBy, isoTime);
+}
+
+// 動画一覧・フォルダの経路。コンソール（IDトークン）とAI窓口（dxk_）で共通で、
+// rest は ["videos", ...] か ["video-folders", ...]。合わなければ null。
+// フォルダ作成の課金ゲートはAI窓口だけ（画像・PDFと同じ）。
+async function routeVideos(uid, siteId, rest, method, body, uploadedBy) {
+  if (rest[0] === "videos") {
+    if (rest.length === 1 && method === "GET") {
+      return { status: 200, body: await videoStore.listVideosAndFolders(db, siteId, isoTime) };
+    }
+    if (rest.length === 1 && method === "POST") {
+      return handleVideoUpload(uid, siteId, body, uploadedBy);
+    }
+    if (rest.length === 2 && method === "PATCH") {
+      const v = videosLib.validateVideoPatch(body);
+      if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+      return videoStore.patchVideo(admin, db, siteId, rest[1], v.value, isoTime);
+    }
+    if (rest.length === 2 && method === "DELETE") {
+      const ok = await videoStore.deleteVideo(admin, db, siteId, rest[1]);
+      return ok ? { status: 200, body: { ok: true } } : { status: 404, body: { error: "video_not_found", message: "動画が見つかりません。" } };
+    }
+    // AIが編集のために元動画を取り出す（url から直接ダウンロードしても同じ実体が取れる）
+    if (rest.length === 3 && rest[2] === "data" && method === "GET") {
+      return videoStore.getVideoData(admin, db, siteId, rest[1]);
+    }
+    // 編集済み動画の保存 { mode: "new"|"overwrite", name?, contentType, dataBase64, edit? }
+    if (rest.length === 3 && rest[2] === "edit" && method === "POST") {
+      return handleVideoEdit(uid, siteId, rest[1], body, uploadedBy);
+    }
+  }
+  if (rest[0] === "video-folders") {
+    if (rest.length === 1 && method === "GET") {
+      const list = await videoStore.listVideos(db, siteId, isoTime);
+      return { status: 200, body: { folders: await videoStore.listFolders(db, siteId, isoTime, list) } };
+    }
+    if (rest.length === 1 && method === "POST") {
+      if (uploadedBy === "ai") {
+        const blocked = await billingBlockedStatus(uid);
+        if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、フォルダを作れません。" } };
+      }
+      const v = videosLib.validateFolder(body);
+      if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+      return videoStore.createFolder(admin, db, siteId, v.value, isoTime);
+    }
+    if (rest.length === 2 && method === "PATCH") {
+      const v = videosLib.validateFolder(body, { partial: true });
+      if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+      const folder = await videoStore.renameFolder(admin, db, siteId, rest[1], v.value.name, isoTime);
+      return folder ? { status: 200, body: folder } : { status: 404, body: { error: "folder_not_found", message: "フォルダが見つかりません。" } };
+    }
+    if (rest.length === 2 && method === "DELETE") {
+      const ok = await videoStore.deleteFolder(db, siteId, rest[1]);
+      return ok ? { status: 200, body: { ok: true } } : { status: 404, body: { error: "folder_not_found", message: "フォルダが見つかりません。" } };
+    }
+  }
+  return null;
+}
+
 exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
@@ -189,14 +277,16 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
     }
   }
-  // コンソール（Firebaseログイン）からの画像・PDFのアップロード・一覧・フォルダ・削除。
+  // コンソール（Firebaseログイン）からの画像・PDF・動画のアップロード・一覧・フォルダ・削除。
   // 画像一覧はサイト用（purpose: site）と店舗用（purpose: shop / shop-item）の2つ、
-  // PDF一覧も画像とは別にサイト用・店舗用の2つ（pdfs / pdf-folders）。
+  // PDF一覧・動画一覧も画像とは別にサイト用・店舗用の2つずつ
+  // （pdfs / pdf-folders、videos / video-folders）。
   // フォルダは scope でどちらの一覧のものかを持つ。
   if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
-      && (seg0[5] === "images" || seg0[5] === "image-folders" || seg0[5] === "pdfs" || seg0[5] === "pdf-folders")
+      && (seg0[5] === "images" || seg0[5] === "image-folders" || seg0[5] === "pdfs" || seg0[5] === "pdf-folders"
+        || seg0[5] === "videos" || seg0[5] === "video-folders")
       && (seg0.length === 6 || seg0.length === 7
-        || (seg0.length === 8 && seg0[5] === "images" && (seg0[7] === "edit" || seg0[7] === "data")))) {
+        || (seg0.length === 8 && (seg0[5] === "images" || seg0[5] === "videos") && (seg0[7] === "edit" || seg0[7] === "data")))) {
     try {
       const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
       if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
@@ -299,10 +389,14 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           return ok ? send(200, { ok: true }) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
         }
       }
+      if (seg0[5] === "videos" || seg0[5] === "video-folders") {
+        const result = await routeVideos(decoded.uid, siteId, seg0.slice(5), req.method, body0, "console");
+        if (result) return send(result.status, result.body);
+      }
       return send(404, { error: "not_found" });
     } catch (e) {
       console.error(e);
-      return send(500, { error: "internal", message: "画像・PDFの操作に失敗しました。" });
+      return send(500, { error: "internal", message: "画像・PDF・動画の操作に失敗しました。" });
     }
   }
   const uid = await authenticate(req);
@@ -884,6 +978,26 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
             return ok ? send(200, { ok: true }) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
           }
         }
+        return send(404, { error: "not_found" });
+      }
+
+      // 動画（サイト用一覧・店舗用一覧、画像・PDFとは別）とフォルダ。
+      // コンソールでアップロードされた動画をAIが取り出して編集し、編集済みを保存できる。
+      // GET 一覧（videos + folders）/ POST アップロード
+      // { name?, contentType, dataBase64, scope?, folderId?, durationSec?, width?, height? } /
+      // PATCH .../videos/{videoId} { folderId?, name?, scope? }（移動・名前変更）/
+      // DELETE .../videos/{videoId}
+      // GET .../videos/{videoId}/data（元動画データ。AIが自分の道具で編集するために取り出す。
+      //   一覧の url から直接ダウンロードしても同じ実体が取れる）/
+      // POST .../videos/{videoId}/edit { mode: "new"|"overwrite", name?, contentType, dataBase64, edit? }
+      // （編集済みデータの保存。編集・生成そのものはAI側の仕事で、こちらは道具を持つ）
+      // GET/POST .../video-folders { name, scope } / PATCH・DELETE .../video-folders/{folderId}
+      // （フォルダ削除で中身は未分類に戻る。動画は消えない）
+      if ((r[2] === "videos" || r[2] === "video-folders")
+          && (r.length === 3 || r.length === 4
+            || (r.length === 5 && r[2] === "videos" && (r[4] === "edit" || r[4] === "data")))) {
+        const result = await routeVideos(uid, r[1], r.slice(2), req.method, body, "ai");
+        if (result) return send(result.status, result.body);
         return send(404, { error: "not_found" });
       }
 

@@ -569,6 +569,7 @@
   .site-images-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-top:10px; }
   .site-image-card{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
   .site-image-card img{ width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#f1f5f9; }
+  .site-image-card video{ width:100%; aspect-ratio:16/9; object-fit:contain; display:block; background:#0f172a; }
   .site-image-card .body{ padding:8px 10px; }
   .site-image-card .nm{ font-size:12px; font-weight:700; word-break:break-all; }
   /* 番号: フォルダ内は A-1、フォルダ無しはただの数字。AIへの指示にそのまま使える */
@@ -899,6 +900,17 @@
       <div id="sitePdfsList"><p class="muted">PDFを読み込んでいます…</p></div>
     </div>
 
+    <div class="card file-drop-zone" id="siteVideosCard" data-drop-label="ここに動画をドロップして読み込む">
+      <h2>サイト用動画一覧</h2>
+      <p class="muted">サイトに使う動画をここにアップロードしてください。画像・PDFとは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。アップロードした動画は、あなたのAIが取り出して編集できます。AIに「A-1の動画を短く切って」「A-1をトップページで再生して」「動画をフォルダ分けして」と番号で話しかけてください。お店用の動画は、サイト設定「お店機能」の店舗用動画一覧にあります。mp4・webm・movで、1件20MBまでです（長い動画は短く切るか圧縮してください。サイトで確実に再生できるのはmp4です）。</p>
+      <div class="row">
+        <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteVideoFile">＋ 動画をアップロード</label>
+        <input type="file" id="siteVideoFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" multiple class="hidden">
+        <span class="muted drop-hint">ここに動画をドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="siteVideoMsg"></span>
+      </div>
+      <div id="siteVideosList"><p class="muted">動画を読み込んでいます…</p></div>
+    </div>
+
     <div class="card">
       <h2>バージョン履歴</h2>
       <div id="versionList"></div>
@@ -1065,6 +1077,16 @@
           <span class="muted drop-hint">ここにPDFをドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="shopPdfMsg"></span>
         </div>
         <div id="shopPdfsList"><p class="muted">PDFを読み込んでいます…</p></div>
+        </div>
+        <div class="file-drop-zone" id="shopVideosDrop" data-drop-label="ここに動画をドロップして読み込む" style="padding:4px 8px 10px;margin:14px -8px 0">
+        <h4 style="margin:22px 0 4px">店舗用動画一覧</h4>
+        <p class="muted">お店で使う動画の一覧です。画像・PDFとは別で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。AIに「A-1の動画を短く切って」「店舗の動画をフォルダ分けして」と番号で頼めます。mp4・webm・movで、1件20MBまでです。</p>
+        <div class="row">
+          <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopVideoFile">＋ 店舗の動画をアップロード</label>
+          <input type="file" id="shopVideoFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" multiple class="hidden">
+          <span class="muted drop-hint">ここに動画をドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="shopVideoMsg"></span>
+        </div>
+        <div id="shopVideosList"><p class="muted">動画を読み込んでいます…</p></div>
         </div>
         <h4 style="margin:22px 0 4px">メニュー表作成</h4>
         <p class="muted">商品一覧（画像付き）から、印刷用のメニュー表を作れます。カテゴリごとに並びます。中身はAIに頼んで整えられます（例:「メニュー表作って。カテゴリ分けて、写真も付けて」）。整ったら下のボタンで印刷画面を開いてください。</p>
@@ -3463,6 +3485,8 @@ function setupFileDropZone(el, { accept, msgId, onFiles }){
 }
 const isImageDropFile = (file) => (file.type || "").startsWith("image/");
 const isPdfDropFile = (file) => file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+const isVideoDropFile = (file) => ["video/mp4", "video/webm", "video/quicktime", "video/x-m4v"].includes(file.type)
+  || /\.(mp4|webm|mov|m4v)$/i.test(file.name || "");
 // 一覧の外に落としてもブラウザがファイルを開かないようにする
 window.addEventListener("dragover", (e) => { if([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
 window.addEventListener("drop", (e) => { if([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
@@ -4084,6 +4108,195 @@ setupFileDropZone($("sitePdfsCard"), { accept: isPdfDropFile, msgId: "sitePdfMsg
 setupFileDropZone($("shopPdfsDrop"), { accept: isPdfDropFile, msgId: "shopPdfMsg",
   onFiles: (files) => handlePdfFiles(files, { scope: "shop", msgId: "shopPdfMsg" }) });
 
+// 動画一覧は画像・PDFとは別に、サイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
+// フォルダはA、B、C…と自動で付き、中の動画はA-1、A-2…、未分類はただの数字。
+// フォルダ削除で中身は未分類に戻る。読み込んだ動画はAIが取り出して編集できる。
+// mp4 / webm / mov、1件20MBまで。
+let videoData = { videos: [], folders: [] };
+const videoFolderSel = { site: "all", shop: "all" }; // all / none（未分類）/ フォルダID
+async function videoApi(path, { method = "GET", body = null } = {}){
+  const token = await user.getIdToken();
+  const res = await fetch(`/api/v1/console/sites/${currentSite.id}/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "動画の操作に失敗しました。");
+  return data;
+}
+function videoDurationText(sec){
+  if(typeof sec !== "number" || !(sec > 0)) return "";
+  const total = Math.round(sec);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+function renderVideoList(scope, hostId){
+  const host = $(hostId);
+  if(!host) return;
+  const folders = videoData.folders.filter(f => f.scope === scope);
+  const all = videoData.videos.filter(video => (video.scope || "site") === scope);
+  const sel = videoFolderSel[scope];
+  const list = sel === "all" ? all : all.filter(video => sel === "none" ? !video.folderId : video.folderId === sel);
+  const chip = (value, label, count) =>
+    `<button type="button" class="image-folder-chip${sel === value ? " active" : ""}" data-video-folder-sel="${escapeHtml(value)}">${escapeHtml(label)}<span class="cnt">${count}</span></button>`;
+  const folderBtns = folders.map(f => chip(f.id, "📁 " + folderDisplayName(f), all.filter(v => v.folderId === f.id).length)).join("");
+  const selFolder = folders.find(f => f.id === sel);
+  host.innerHTML = `
+    <div class="image-folder-row">
+      ${chip("all", "全部", all.length)}${chip("none", "未分類", all.filter(v => !v.folderId).length)}${folderBtns}
+      <button type="button" class="small ghost" data-video-folder-add>＋ フォルダを作る</button>
+      ${selFolder ? `<button type="button" class="small ghost" data-video-folder-rename="${escapeHtml(selFolder.id)}">フォルダ名を変える</button>
+      <button type="button" class="small ghost" data-video-folder-delete="${escapeHtml(selFolder.id)}" style="color:#c0392b">フォルダを削除</button>` : ""}
+    </div>
+    ${list.length ? `<div class="site-images-grid">${list.map(video => `
+      <div class="site-image-card">
+        <video src="${escapeHtml(video.url)}" controls preload="metadata" playsinline></video>
+        <div class="body">${video.label ? `<span class="item-label">${escapeHtml(video.label)}</span>` : ""}<div class="nm">🎬 ${escapeHtml(video.name)}</div>
+        <div class="muted" style="font-size:11px">${scope === "shop" ? "店舗用" : "サイト用"}${videoDurationText(video.durationSec) ? "・" + videoDurationText(video.durationSec) : ""}${video.size ? "・" + pdfSizeText(video.size) : ""}</div>
+        <label style="display:block;font-size:11px;margin-top:6px">フォルダ
+          <select data-video-folder="${escapeHtml(video.id)}" style="width:100%">
+            <option value=""${!video.folderId ? " selected" : ""}>未分類</option>
+            ${folders.map(f => `<option value="${escapeHtml(f.id)}"${video.folderId === f.id ? " selected" : ""}>${escapeHtml(folderDisplayName(f))}</option>`).join("")}
+          </select></label>
+        <div class="row" style="margin-top:6px">
+          <a class="small ghost" href="${escapeHtml(video.url)}" target="_blank" rel="noopener" style="text-decoration:none">開く</a>
+          <a class="small ghost" href="${escapeHtml(video.url)}" download="${escapeHtml(video.name)}" style="text-decoration:none">ダウンロード</a>
+          <button type="button" class="small ghost" data-video-copy="${escapeHtml(video.url)}">URLをコピー</button>
+          <button type="button" class="small ghost" data-video-delete="${escapeHtml(video.id)}" style="color:#c0392b">削除</button>
+        </div></div>
+      </div>`).join("")}</div>`
+    : `<p class="muted">${sel === "all" ? "まだ動画がありません。アップロードしてください。" : "このフォルダにはまだ動画がありません。"}</p>`}`;
+  host.querySelectorAll("[data-video-folder-sel]").forEach(b => b.onclick = () => {
+    videoFolderSel[scope] = b.dataset.videoFolderSel;
+    renderVideoList(scope, hostId);
+  });
+  const addBtn = host.querySelector("[data-video-folder-add]");
+  if(addBtn) addBtn.onclick = async () => {
+    // 名前は聞かない。A、B、C…と自動で付く（後から名前変更できる）
+    try{
+      const folder = await videoApi("video-folders", { method: "POST", body: { scope } });
+      videoFolderSel[scope] = folder.id;
+      loadSiteVideos();
+    }catch(e){ alert(e.message); }
+  };
+  host.querySelectorAll("[data-video-folder-rename]").forEach(b => b.onclick = async () => {
+    const folder = videoData.folders.find(f => f.id === b.dataset.videoFolderRename);
+    const name = prompt("新しいフォルダ名を入れてください", folder ? folder.name : "");
+    if(!name || !name.trim()) return;
+    try{ await videoApi(`video-folders/${b.dataset.videoFolderRename}`, { method: "PATCH", body: { name: name.trim() } }); loadSiteVideos(); }
+    catch(e){ alert(e.message); }
+  });
+  host.querySelectorAll("[data-video-folder-delete]").forEach(b => b.onclick = async () => {
+    if(!confirm("このフォルダを削除しますか？中の動画は消えず、未分類に戻ります。")) return;
+    try{
+      await videoApi(`video-folders/${b.dataset.videoFolderDelete}`, { method: "DELETE" });
+      videoFolderSel[scope] = "all";
+      loadSiteVideos();
+    }catch(e){ alert(e.message); }
+  });
+  host.querySelectorAll("[data-video-folder]").forEach(selEl => selEl.onchange = async () => {
+    try{
+      await videoApi(`videos/${selEl.dataset.videoFolder}`, { method: "PATCH", body: { folderId: selEl.value || null } });
+      loadSiteVideos();
+    }catch(e){ alert(e.message); loadSiteVideos(); }
+  });
+  host.querySelectorAll("[data-video-copy]").forEach(b => b.onclick = async () => {
+    try{ await navigator.clipboard.writeText(b.dataset.videoCopy); b.textContent = "コピーしました"; }
+    catch(_){ prompt("URLをコピーしてください", b.dataset.videoCopy); }
+  });
+  host.querySelectorAll("[data-video-delete]").forEach(b => b.onclick = async () => {
+    if(!confirm("この動画を削除しますか？AIの編集素材からも無くなります。")) return;
+    b.disabled = true;
+    try{ await videoApi(`videos/${b.dataset.videoDelete}`, { method: "DELETE" }); loadSiteVideos(); }
+    catch(e){ alert(e.message); b.disabled = false; }
+  });
+}
+async function loadSiteVideos(){
+  if(!currentSite) return;
+  try{
+    videoData = await videoApi("videos");
+    videoData.videos = videoData.videos || [];
+    videoData.folders = videoData.folders || [];
+    renderVideoList("site", "siteVideosList");
+    renderVideoList("shop", "shopVideosList");
+  }catch(e){
+    const host = $("siteVideosList");
+    if(host) host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`;
+    const shopHost = $("shopVideosList");
+    if(shopHost) shopHost.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`;
+  }
+}
+// 形式は拡張子でも判定する（ブラウザによって file.type が空・別名になるため）
+function videoContentTypeOf(file){
+  if(["video/mp4", "video/webm", "video/quicktime", "video/x-m4v"].includes(file.type)) return file.type;
+  const ext = (file.name || "").toLowerCase().match(/\.(mp4|webm|mov|m4v)$/)?.[1];
+  return { mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", m4v: "video/x-m4v" }[ext] || "";
+}
+// 長さ・寸法を測って控えに付ける（測れなくてもアップロードはする）
+function probeVideoFile(file){
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = document.createElement("video");
+    const done = (v) => { URL.revokeObjectURL(url); resolve(v); };
+    const timer = setTimeout(() => done({}), 5000);
+    el.onloadedmetadata = () => {
+      clearTimeout(timer);
+      done({
+        durationSec: Number.isFinite(el.duration) ? el.duration : null,
+        width: el.videoWidth || null,
+        height: el.videoHeight || null,
+      });
+    };
+    el.onerror = () => { clearTimeout(timer); done({}); };
+    el.preload = "metadata";
+    el.src = url;
+  });
+}
+async function handleVideoFiles(files, { scope, msgId }){
+  const msg = $(msgId);
+  const sel = videoFolderSel[scope];
+  const folderId = sel !== "all" && sel !== "none" ? sel : null; // フォルダを開いていればそこへ入れる
+  let done = 0;
+  for(const file of files){
+    if(msg) msg.textContent = `読み込んでいます…（${done + 1}/${files.length}）`;
+    try{
+      const contentType = videoContentTypeOf(file);
+      if(!contentType) throw new Error(`「${file.name}」は読み込めません。mp4・webm・movの動画を選んでください。`);
+      if(file.size > 20 * 1024 * 1024) throw new Error(`「${file.name}」が大きすぎます（20MBまで）。短く切るか圧縮してください。`);
+      const meta = await probeVideoFile(file);
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("動画を読み込めませんでした。"));
+        reader.readAsDataURL(file);
+      });
+      await videoApi("videos", { method: "POST", body: {
+        name: file.name || "動画",
+        contentType,
+        dataBase64: String(dataUrl).split(",")[1] || "",
+        scope, folderId, ...meta,
+      } });
+      done++;
+    }catch(err){ if(msg) msg.textContent = err.message; loadSiteVideos(); return; }
+  }
+  if(msg) msg.textContent = `${done}件読み込みました。AIに「アップロードした動画を編集して」と話しかけてください。`;
+  loadSiteVideos();
+}
+$("siteVideoFile").onchange = async (e) => {
+  const files = [...(e.target.files || [])];
+  e.target.value = "";
+  if(files.length && currentSite) handleVideoFiles(files, { scope: "site", msgId: "siteVideoMsg" });
+};
+$("shopVideoFile").onchange = async (e) => {
+  const files = [...(e.target.files || [])];
+  e.target.value = "";
+  if(files.length && currentSite) handleVideoFiles(files, { scope: "shop", msgId: "shopVideoMsg" });
+};
+setupFileDropZone($("siteVideosCard"), { accept: isVideoDropFile, msgId: "siteVideoMsg",
+  onFiles: (files) => handleVideoFiles(files, { scope: "site", msgId: "siteVideoMsg" }) });
+setupFileDropZone($("shopVideosDrop"), { accept: isVideoDropFile, msgId: "shopVideoMsg",
+  onFiles: (files) => handleVideoFiles(files, { scope: "shop", msgId: "shopVideoMsg" }) });
+
 async function loadShopItems(){
   const host = $("shopItemsList");
   if(!host || !currentSite) return;
@@ -4505,6 +4718,7 @@ async function openSite(siteId){
   void loadShopSettings();
   void loadSiteImages();
   void loadSitePdfs();
+  void loadSiteVideos();
   setSiteTab("edit");
   show("siteView");
 }

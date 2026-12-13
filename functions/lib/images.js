@@ -4,7 +4,7 @@
 // 公開URLはダウンロードトークン付きの firebasestorage.googleapis.com URL を使う。
 // コンソール側で縮小・圧縮してから送る前提で、サーバー上限は 5MB。
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_IMAGES_PER_SITE = 200;
+const MAX_IMAGES_PER_SITE = 50;
 
 const CONTENT_TYPES = {
   "image/jpeg": "jpg",
