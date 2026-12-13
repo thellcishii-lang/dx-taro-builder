@@ -5,6 +5,8 @@
 // ユーザーが画面で見た番号をそのままAIに言える（「A-1の写真を使って」）ための仕組みで、
 // 一覧APIが label（A-1 / 3）・number・folderCode を返す。
 // フォルダ記号は作成時に保存する（code）。名前を変えても記号は変わらない。
+// 画像を上書き編集すると枝番が付く: A-5 → A-5-1 → A-5-2（editBranch に回数を保存）。
+// 新しい画像として保存したものは新しい番号になる。
 // 記号が無い既存フォルダは、作られた順に空いている記号を割り当てて返す。
 
 // 0→A, 25→Z, 26→AA, 27→AB …（表計算の列名と同じ）
@@ -92,7 +94,10 @@ function assignLabels(items, folders) {
     group.sort(byCreated);
     group.forEach((item, i) => {
       item.number = i + 1;
-      item.label = item.folderCode ? `${item.folderCode}-${item.number}` : String(item.number);
+      const branch = Number.isInteger(item.editBranch) && item.editBranch > 0 ? item.editBranch : 0;
+      item.editBranch = branch;
+      const base = item.folderCode ? `${item.folderCode}-${item.number}` : String(item.number);
+      item.label = branch ? `${base}-${branch}` : base;
     });
   }
   list.sort((a, b) =>

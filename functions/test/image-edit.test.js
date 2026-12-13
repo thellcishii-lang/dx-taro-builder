@@ -114,3 +114,65 @@ test("画面・説明書・窓口に画像編集がある", () => {
   assert.ok(store.includes("saveEditedImage"));
   assert.ok(store.includes("getImageData"));
 });
+
+test("色調（hue）とAI指定範囲（selection）の控え", () => {
+  const meta = imageEdit.cleanEditMeta({
+    hue: 40,
+    selection: { x: 0.2, y: 0.3, width: 0.4, height: 0.25 },
+  });
+  assert.deepEqual(meta, { hue: 40, selection: { x: 0.2, y: 0.3, width: 0.4, height: 0.25 } });
+  // 色調は -180〜180 に収める
+  assert.equal(imageEdit.cleanEditMeta({ hue: 999 }).hue, 180);
+  assert.equal(imageEdit.cleanEditMeta({ hue: -999 }).hue, -180);
+  assert.equal(imageEdit.cleanEditMeta({ hue: 0 }).hue, 0);
+});
+
+test("上書きの枝番: A-5 → A-5-1 → A-5-2、新しい画像は新しい番号", () => {
+  const numbering = require("../lib/numbering");
+  const folders = [{ id: "f1", name: "A", code: "A", scope: "site", createdAt: "2026-01-01" }];
+  const items = [];
+  for (let i = 1; i <= 5; i++) {
+    items.push({ id: `i${i}`, scope: "site", folderId: "f1", createdAt: `2026-01-0${i}` });
+  }
+  items[4].editBranch = 1; // A-5 を1回上書きした
+  let labeled = numbering.assignLabels(items, folders).items;
+  assert.equal(labeled.find((i) => i.id === "i5").label, "A-5-1");
+  assert.equal(labeled.find((i) => i.id === "i4").label, "A-4");
+
+  items[4].editBranch = 2; // もう一度上書き
+  labeled = numbering.assignLabels(items, folders).items;
+  assert.equal(labeled.find((i) => i.id === "i5").label, "A-5-2");
+
+  // 新しい画像として保存したものは末尾の新しい番号（枝番なし）
+  items.push({ id: "i6", scope: "site", folderId: "f1", createdAt: "2026-01-06" });
+  labeled = numbering.assignLabels(items, folders).items;
+  assert.equal(labeled.find((i) => i.id === "i6").label, "A-6");
+
+  // 未分類も枝番になる（5 → 5-1）
+  const plain = numbering.assignLabels(
+    [{ id: "p1", scope: "site", folderId: null, createdAt: "2026-01-01", editBranch: 1 }], []).items;
+  assert.equal(plain[0].label, "1-1");
+});
+
+test("画面・説明書・窓口に色調・AI指定・枝番がある", () => {
+  const root = path.join(__dirname, "..", "..");
+  const index = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
+  assert.ok(index.includes("imageEditHue")); // 色調スライダー
+  assert.ok(index.includes("色調（回す）"));
+  assert.ok(index.includes("hue-rotate(${s.hue}deg)")); // 見ながら変わる
+  assert.ok(index.includes('data-image-edit-mode="ai"')); // AIに「ここ」を指定
+  assert.ok(index.includes("shareImageEditSelection")); // preview-state へ共有
+  assert.ok(index.includes("imageEdit: imageEditSelectionShare"));
+  assert.ok(index.includes("nextBranchLabel")); // 上書きの枝番表示
+
+  const manual = fs.readFileSync(path.join(root, "public", "ai-manual.html"), "utf8");
+  assert.ok(manual.includes("ここを明るくして"));
+  assert.ok(manual.includes("A-5 → A-5-1"));
+  assert.ok(manual.includes("imageEdit"));
+
+  const api = fs.readFileSync(path.join(root, "functions", "index.js"), "utf8");
+  assert.ok(api.includes("imageEdit: d.imageEdit ?? null")); // preview-state で読める
+
+  const store = fs.readFileSync(path.join(root, "functions", "lib", "image-store.js"), "utf8");
+  assert.ok(store.includes("editBranch")); // 上書きで枝番を進める
+});

@@ -181,6 +181,8 @@ function imageShape(id, d, isoTime) {
     createdAt: iso(d.createdAt),
     uploadedBy: d.uploadedBy ?? null,
     lastEdit: d.lastEdit ?? null,
+    // 上書き編集の枝番（A-5 → A-5-1 → A-5-2）。0 は枝番なし
+    editBranch: Number.isInteger(d.editBranch) && d.editBranch > 0 ? d.editBranch : 0,
   };
 }
 

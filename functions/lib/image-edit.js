@@ -22,6 +22,9 @@ function cleanEditMeta(edit) {
     const v = num(edit[key], 0, 300);
     if (v !== null) meta[key] = Math.round(v);
   }
+  // 色調（色相を回す角度。-180〜180度、0が元の色）
+  const hue = num(edit.hue, -180, 180);
+  if (hue !== null) meta.hue = Math.round(hue);
   if (edit.crop && typeof edit.crop === "object") {
     const x = num(edit.crop.x, 0, 1);
     const y = num(edit.crop.y, 0, 1);
@@ -29,6 +32,15 @@ function cleanEditMeta(edit) {
     const height = num(edit.crop.height, 0, 1);
     if ([x, y, width, height].every((v) => v !== null) && width > 0 && height > 0) {
       meta.crop = { x, y, width: Math.min(width, 1 - x), height: Math.min(height, 1 - y) };
+    }
+  }
+  if (edit.selection && typeof edit.selection === "object") {
+    const x = num(edit.selection.x, 0, 1);
+    const y = num(edit.selection.y, 0, 1);
+    const width = num(edit.selection.width, 0, 1);
+    const height = num(edit.selection.height, 0, 1);
+    if ([x, y, width, height].every((v) => v !== null) && width > 0 && height > 0) {
+      meta.selection = { x, y, width: Math.min(width, 1 - x), height: Math.min(height, 1 - y) };
     }
   }
   const outWidth = num(edit.width, 1, 8000);

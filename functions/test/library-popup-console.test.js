@@ -51,7 +51,7 @@ test("参照はpreview-stateのreferenceに残り、APIとマニュアルで読�
   assert.ok(index.includes('source: "myarchive"'));
   assert.ok(/reference: reference \? \{/.test(index));
   assert.ok(api.includes("reference: d.reference ?? null"));
-  assert.ok(api.includes("reference: null, updatedAt: null"));
+  assert.ok(api.includes("reference: null, imageEdit: null, updatedAt: null"));
   assert.ok(manual.includes("<code>reference</code>"));
   assert.ok(manual.includes("ここのこの感じ"));
 });

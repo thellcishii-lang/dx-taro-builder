@@ -217,7 +217,8 @@ async function saveToStorage(admin, siteId, imageId, value) {
 
 // 編集済み画像の保存。value は imageEdit.validateEdit の結果。
 // mode "new": 元画像と同じ一覧・フォルダに新しい画像として保存（名前は既定で「○○（編集）」）。
-// mode "overwrite": 同じ画像を差し替える（URLは新しくなるので、使っているページ・商品は
+// mode "overwrite": 同じ画像を差し替える。番号は枝番になる（A-5 → A-5-1 → A-5-2）。
+//   （URLは新しくなるので、使っているページ・商品は
 //   商品写真なら imageUrl も追随させる。ページに貼った旧URLはそのまま旧画像を指すため、
 //   実体は消さずに残す）。
 // 商品写真（shop-item）はどちらの形でも商品の imageUrl を編集後のURLに付け替える。
@@ -241,6 +242,7 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
       contentType: value.contentType,
       size: value.size,
       lastEdit: editRecord,
+      editBranch: (Number.isInteger(current.editBranch) && current.editBranch > 0 ? current.editBranch : 0) + 1,
       updatedAt: now,
     });
     if (current.purpose === "shop-item" && current.itemId) {
