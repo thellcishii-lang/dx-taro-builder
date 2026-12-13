@@ -528,7 +528,7 @@
 
   .modal-overlay{ position:fixed; inset:0; z-index:80; background:rgba(11,30,58,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
   /* お店画面プレビュー: 右からページ半分くらいの幅でドンと出す */
-  /* お店機能カードのセクション分け: 予約／席とモバイルオーダー／POSレジ／画面のベース／連携 */
+  /* お店機能カードのセクション分け: 予約／席とモバイルオーダー／POSレジ／連携。色・配置は画面編集で選ぶ */
   .shop-section{ border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
   .shop-section > h3{ font-size:16px; margin:0 0 4px; }
   .shop-section > p.muted{ margin:0 0 10px; }
@@ -1111,41 +1111,6 @@
         <h3>POSレジ</h3>
         <p class="muted">お店用のレジ画面です。下のQRを読み込んでホーム画面に貼ると、レジとして立ち上がります。モバイルオーダーの注文はここに席ごとにまとまって出て、会計もここでします。</p>
         <div id="shopPosUrls"></div>
-      </div>
-
-      <div class="shop-section" id="shopThemeSection">
-        <h3>画面のベース（見た目の出発点）</h3>
-        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。予約の下の「モバイルオーダー画面編集」「POSレジ画面編集」を開くと、色と配置の切替ボタンでその場で見比べられます（押すと即座に変わり、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます。注文・予約・会計は確定しません）。</p>
-        <div class="row" style="align-items:flex-end">
-          <div><label>モバイルオーダー・予約フォームの色</label>
-            <select id="shopOrderTheme" style="width:220px">
-              <option value="simple">シンプル白（迷ったらこれ）</option>
-              <option value="dark">夜の店ダーク（居酒屋・バー）</option>
-              <option value="colorful">元気カラフル（カフェ・ファミリー）</option>
-            </select></div>
-          <div><label>モバイルオーダー・予約フォームの配置</label>
-            <select id="shopOrderLayout" style="width:220px">
-              <option value="list">リスト型（縦一列・品数多め）</option>
-              <option value="grid">カード格子型（標準）</option>
-              <option value="big">大きなボタン型（押しやすい）</option>
-            </select></div>
-        </div>
-        <div class="row" style="align-items:flex-end">
-          <div><label>POSレジ・予約管理の色</label>
-            <select id="shopPosTheme" style="width:220px">
-              <option value="simple">シンプル白（標準）</option>
-              <option value="dark">集中ダーク（夜の営業）</option>
-              <option value="colorful">見やすいカラフル</option>
-            </select></div>
-          <div><label>POSレジ・予約管理の配置</label>
-            <select id="shopPosLayout" style="width:220px">
-              <option value="list">一覧型（標準）</option>
-              <option value="grid">席グリッド型（全体を見渡す）</option>
-              <option value="big">大きなボタン型（押し間違い防止）</option>
-            </select></div>
-          <span class="grow"></span>
-          <button class="orange shop-save-btn">設定を保存</button>
-        </div>
       </div>
 
       <div class="shop-section" id="shopConnectSection">
@@ -2818,10 +2783,9 @@ function shopPreviewSrc(url, theme, layout){
     u.searchParams.set("preview", "1");
     const m = u.searchParams.get("mode") || "order";
     const posSide = m === "pos" || m === "reserve-manage";
-    const themeEl = $(posSide ? "shopPosTheme" : "shopOrderTheme");
-    const layoutEl = $(posSide ? "shopPosLayout" : "shopOrderLayout");
-    u.searchParams.set("theme", theme || (themeEl ? themeEl.value : "simple"));
-    u.searchParams.set("layout", layout || (layoutEl ? layoutEl.value : "grid"));
+    const saved = shopLastSettings || {};
+    u.searchParams.set("theme", theme || (posSide ? saved.posTheme : saved.orderTheme) || "simple");
+    u.searchParams.set("layout", layout || (posSide ? saved.posLayout : saved.orderLayout) || (posSide ? "list" : "grid"));
     return u.toString();
   }catch(_){ return url; }
 }
@@ -2906,14 +2870,13 @@ function openShopPreview(title, url, note){
   try{ mode = new URL(url, location.origin).searchParams.get("mode") || "order"; }catch(_){}
   const posSide = mode === "pos" || mode === "reserve-manage";
   const side = posSide ? "pos" : "order";
-  const themeEl = $(posSide ? "shopPosTheme" : "shopOrderTheme");
-  const layoutEl = $(posSide ? "shopPosLayout" : "shopOrderLayout");
+  const saved = shopLastSettings || {};
   shopPreviewState = {
     title, note: note || "", baseUrl: url, mode, side,
     // 注文・POSは色×配置、予約管理・予約フォームは色だけ切り替える
     showLayout: mode === "order" || mode === "pos",
-    theme: themeEl ? themeEl.value : "simple",
-    layout: layoutEl ? layoutEl.value : (posSide ? "list" : "grid"),
+    theme: (posSide ? saved.posTheme : saved.orderTheme) || "simple",
+    layout: (posSide ? saved.posLayout : saved.orderLayout) || (posSide ? "list" : "grid"),
   };
   $("shopPreviewTitle").textContent = title;
   $("shopPreviewNote").textContent = note || "";
@@ -2951,8 +2914,6 @@ $("shopPreviewSaveBtn").onclick = async () => {
   try{
     const { settings } = await shopApi("settings", { method: "PUT", body });
     shopLastSettings = settings;
-    $(st.side === "pos" ? "shopPosTheme" : "shopOrderTheme").value = st.theme;
-    if(st.showLayout) $(st.side === "pos" ? "shopPosLayout" : "shopOrderLayout").value = st.layout;
     $("shopPreviewSaveNote").textContent = "保存しました";
   }catch(e){
     $("shopPreviewSaveNote").textContent = e.message;
@@ -4578,10 +4539,6 @@ async function loadShopSettings(){
     shopCurrentSeats = settings.seats || [];
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderWindowRows(settings.reservationWindows || []);
-    $("shopOrderTheme").value = settings.orderTheme || "simple";
-    $("shopPosTheme").value = settings.posTheme || "simple";
-    $("shopOrderLayout").value = settings.orderLayout || "grid";
-    $("shopPosLayout").value = settings.posLayout || "list";
     shopCardDesign = resolveShopCardDesign(settings);
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
     renderShopUrls(settings);
@@ -4621,10 +4578,7 @@ async function saveShopSettings(){
       enabled: $("shopEnabled").checked,
       seats,
       reservationWindows: windows,
-      orderTheme: $("shopOrderTheme").value,
-      posTheme: $("shopPosTheme").value,
-      orderLayout: $("shopOrderLayout").value,
-      posLayout: $("shopPosLayout").value,
+      // 色・配置は画面編集で選んで保存する。ここでは送らず、今の値を残す。
       ...shopCardDesign,
     }});
     shopLastSettings = settings;

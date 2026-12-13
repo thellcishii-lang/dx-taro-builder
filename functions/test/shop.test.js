@@ -336,7 +336,7 @@ test("自由変形CSS: 色・大きさ・配置は自由、必須要素を消す
   assert.equal(shop.validateCustomCss("a{color:red}".repeat(3000)).ok, false); // 長さ上限
 });
 
-test("画面ベースの存在確認: shop.htmlのテーマとガード、コンソールの選択欄", () => {
+test("画面の色・配置: shop.htmlのテーマとガード、選択は画面編集だけ（画面のベース欄は無い）", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const shopHtml = fs.readFileSync(path.join(__dirname, "../../public/shop.html"), "utf8");
@@ -346,20 +346,26 @@ test("画面ベースの存在確認: shop.htmlのテーマとガード、コン
   assert.match(shopHtml, /applyTheme\(settings\.posTheme/);
   assert.match(shopHtml, /#submitOrder.*pointer-events:auto !important/s);
   const indexHtml = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
-  assert.match(indexHtml, /id="shopOrderTheme"/);
-  assert.match(indexHtml, /id="shopPosTheme"/);
+  // 「画面のベース」欄は削除済み。色・配置の選択欄はコンソールに無く、画面編集で選ぶ。
+  assert.doesNotMatch(indexHtml, /画面のベース（見た目の出発点）/);
+  assert.doesNotMatch(indexHtml, /id="shopThemeSection"/);
+  assert.doesNotMatch(indexHtml, /id="shopOrderTheme"/);
+  assert.doesNotMatch(indexHtml, /id="shopPosTheme"/);
   assert.match(shopHtml, /body\[data-layout="list"\]/);
   assert.match(shopHtml, /body\[data-layout="big"\]/);
   assert.match(shopHtml, /data\.theme\.orderLayout/);
   assert.match(shopHtml, /settings\.posLayout/);
-  assert.match(indexHtml, /id="shopOrderLayout"/);
-  assert.match(indexHtml, /id="shopPosLayout"/);
-  assert.match(indexHtml, /白い色で、配置は大きなボタン型/);
-  assert.match(indexHtml, /夜の店ダーク/);
-  assert.match(indexHtml, /見やすいカラフル/);
+  assert.doesNotMatch(indexHtml, /id="shopOrderLayout"/);
+  assert.doesNotMatch(indexHtml, /id="shopPosLayout"/);
+  // 画面編集は保存済み設定の色・配置から開き、保存も画面編集側で行う。
+  assert.match(indexHtml, /saved\.orderTheme/);
+  assert.match(indexHtml, /saved\.posLayout/);
+  assert.match(indexHtml, /id="shopPreviewSaveBtn"/);
   const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
   assert.match(manual, /customCss/);
-  assert.match(manual, /まずイメージに近いベースを選んでから手直し/);
+  assert.match(manual, /まずイメージに近い色と配置を選んでから手直し/);
+  assert.match(manual, /管理画面に色・配置だけの選択欄はありません/);
+  assert.doesNotMatch(manual, /画面のベース／Stripe連携/);
   assert.match(manual, /orderLayout/);
   assert.match(manual, /色と配置は自由に組み合わせ/);
 });
