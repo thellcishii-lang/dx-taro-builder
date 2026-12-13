@@ -115,6 +115,23 @@
   .inquiry-head .subj{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .inquiry-body{ border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
   .inquiry-msg{ white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; margin:8px 0; }
+  /* お問い合わせ通知（POSレジ右上）。未読がある間だけ出て、押すと受信一覧へ飛ぶ */
+  #inquiryNotifyBtn{ position:relative; flex:none; background:var(--orange); color:#fff;
+    border-radius:99px; padding:7px 14px; font-size:13px; font-weight:900;
+    box-shadow:0 4px 14px rgba(0,0,0,.25); }
+  #inquiryNotifyBtn .notify-count{ display:inline-block; min-width:20px; text-align:center;
+    background:#fff; color:var(--orange); border-radius:99px; padding:0 6px; margin-left:6px; }
+  #inquiryNotifyBtn.pulse{ animation:inquiry-pulse .5s ease 3; }
+  @keyframes inquiry-pulse{ 0%,100%{transform:scale(1)} 50%{transform:scale(1.14)} }
+  /* 新しいお問い合わせが来たその場の表示（右上、数秒で消える。押すと受信一覧へ） */
+  #inquiryToast{ position:fixed; top:64px; right:14px; z-index:60; max-width:min(340px,calc(100vw - 28px));
+    background:var(--card); color:var(--text); border:2px solid var(--orange); border-radius:14px;
+    padding:12px 16px; text-align:left; font-weight:700; box-shadow:0 12px 32px rgba(0,0,0,.3);
+    animation:inquiry-toast-in .3s ease; }
+  #inquiryToast .toast-title{ font-weight:900; color:var(--orange); }
+  #inquiryToast .toast-sub{ font-size:13px; color:var(--muted); overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; margin-top:2px; }
+  @keyframes inquiry-toast-in{ from{opacity:0; transform:translateY(-10px)} to{opacity:1; transform:none} }
   .gacha-overlay{ position:fixed; inset:0; background:rgba(5,10,20,.72); z-index:50;
     display:flex; align-items:center; justify-content:center; padding:20px; }
   .gacha-box{ background:var(--card); color:var(--text); border-radius:24px; padding:28px 24px;
@@ -158,7 +175,8 @@
   /* 自由変形（customCss）の後にも効く最低限のガード:
      注文・会計・予約など操作に必須のボタンは消えず、必ず押せる。 */
   #submitOrder, #submitReserve, [data-inc], [data-dec], [data-pay], [data-pay-seat], [data-act],
-  #posOrderBtn, #tapPayBtn, #loginBtn, [data-print-receipt], [data-inquiry-toggle], [data-inquiry-status]{
+  #posOrderBtn, #tapPayBtn, #loginBtn, [data-print-receipt], [data-inquiry-toggle], [data-inquiry-status],
+  #inquiryNotifyBtn, #inquiryToast{
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
   #historyBtn, #historyBackBtn{ display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important; }
@@ -699,6 +717,7 @@ async function renderPreview() {
           <button class="small" data-pv-act>カード</button><button class="small" data-pv-act>QR決済</button></div>
       </div></div></div>
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">お問い合わせ受信一覧 <span class="badge hot">未読 1件</span></h2>
+      <span class="muted">未読がある間、画面右上に通知が出ます（サンプル）</span>
       <button class="small ghost" data-pv-act>更新</button></div>
       <p class="muted">サイトのお問い合わせフォームから届いた分です。押すと本文が開きます。返信はメールからどうぞ。</p>
       <div style="margin-top:12px"><div class="inquiry unread">
@@ -1041,7 +1060,7 @@ async function renderPos() {
       <button class="small ghost" id="soundBtn">注文の音をONにする</button>
       <span class="muted" id="summaryLine"></span></div>
       <div id="orderList" style="margin-top:12px"></div></div>
-    <div class="card"><div class="row"><h2 class="grow" style="margin:0">お問い合わせ受信一覧 <span class="badge hot hidden" id="inquiryUnreadBadge"></span></h2>
+    <div class="card" id="inquiryCard"><div class="row"><h2 class="grow" style="margin:0">お問い合わせ受信一覧 <span class="badge hot hidden" id="inquiryUnreadBadge"></span></h2>
       <button class="small ghost" id="inquiryReloadBtn">更新</button></div>
       <p class="muted">サイトのお問い合わせフォームから届いた分です。押すと本文が開きます。返信はメールからどうぞ。</p>
       <div id="inquiryList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>
@@ -1135,11 +1154,48 @@ async function renderPos() {
     timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(new Date(iso)) : "";
   let inquiryCache = null;
+  // 右上通知: 未読がある間だけヘッダー右上に出る。押すと受信一覧へ飛ぶ。
+  // 新しいお問い合わせが来たら、その場でトースト＋小さな音（音ONの時）でも分かる形。
+  let knownInquiryIds = null, inquiryToastTimer = null;
+  const notifyBtn = document.createElement("button");
+  notifyBtn.type = "button"; notifyBtn.id = "inquiryNotifyBtn"; notifyBtn.className = "hidden";
+  document.querySelector("header").appendChild(notifyBtn);
+  const jumpToInquiries = () => {
+    const card = $("inquiryCard");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  notifyBtn.onclick = jumpToInquiries;
+  function showInquiryToast(fresh) {
+    const old = $("inquiryToast"); if (old) old.remove();
+    const toast = document.createElement("button");
+    toast.type = "button"; toast.id = "inquiryToast";
+    const first = fresh[0];
+    toast.innerHTML = `<div class="toast-title">✉ お問い合わせが入りました${fresh.length > 1 ? `（${fresh.length}件）` : ""}</div>
+      <div class="toast-sub">${esc(first.name || "")} 様${first.subject ? "・" + esc(first.subject) : ""}</div>`;
+    toast.onclick = () => { toast.remove(); jumpToInquiries(); };
+    document.body.appendChild(toast);
+    clearTimeout(inquiryToastTimer);
+    inquiryToastTimer = setTimeout(() => toast.remove(), 8000);
+  }
+  function updateInquiryNotify(unreadCount) {
+    notifyBtn.innerHTML = `✉ お問い合わせ<span class="notify-count">${unreadCount}</span>`;
+    notifyBtn.classList.toggle("hidden", !(unreadCount > 0));
+  }
   async function loadInquiries() {
     try {
       const { inquiries, unreadCount } = await ownerApi("inquiries");
+      const fresh = knownInquiryIds
+        ? inquiries.filter(q => q.status !== "read" && !knownInquiryIds.has(q.id)) : [];
+      knownInquiryIds = new Set(inquiries.map(q => q.id));
       inquiryCache = { inquiries, unreadCount };
       renderInquiries();
+      updateInquiryNotify(unreadCount);
+      if (fresh.length) {
+        showInquiryToast(fresh);
+        notifyBtn.classList.remove("pulse"); void notifyBtn.offsetWidth;
+        notifyBtn.classList.add("pulse");
+        if (soundOn) beep();
+      }
     } catch (e) {
       $("inquiryList").innerHTML = `<p class="muted">お問い合わせを読み込めませんでした。</p>`;
     }
@@ -1302,7 +1358,7 @@ async function renderPos() {
   await loadOrders();
   loadInquiries();
   setInterval(loadOrders, 10000);
-  setInterval(loadInquiries, 30000);
+  setInterval(loadInquiries, 10000);
 }
 
 /* ---------- お店: 予約管理（左カレンダー、右一覧） ---------- */

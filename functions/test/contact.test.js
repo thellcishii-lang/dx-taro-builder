@@ -119,3 +119,31 @@ test("受信一覧はPOSレジ画面: 所有者経路・未読バッジ・本文
   assert.ok(shopHtml.slice(posStart, posEnd).includes('id="inquiryList"'));
   assert.ok(!shopHtml.slice(posEnd).includes('id="inquiryList"'));
 });
+
+test("問い合わせ通知はPOSレジ右上: 未読件数バッジ・新着トースト・音・受信一覧へ飛ぶ", () => {
+  const shopHtml = read("public/shop.html");
+  // 右上通知ボタン（ヘッダーに追加）と未読件数
+  assert.match(shopHtml, /notifyBtn\.id = "inquiryNotifyBtn"/);
+  assert.match(shopHtml, /document\.querySelector\("header"\)\.appendChild\(notifyBtn\)/);
+  assert.match(shopHtml, /notify-count/);
+  assert.match(shopHtml, /updateInquiryNotify\(unreadCount\)/);
+  // 未読がある間だけ出す
+  assert.match(shopHtml, /classList\.toggle\("hidden", !\(unreadCount > 0\)\)/);
+  // 新しいお問い合わせが来たらその場で分かる表示＋音ONなら小さな音
+  assert.match(shopHtml, /knownInquiryIds/);
+  assert.match(shopHtml, /showInquiryToast\(fresh\)/);
+  assert.match(shopHtml, /お問い合わせが入りました/);
+  assert.match(shopHtml, /if \(soundOn\) beep\(\)/);
+  // 通知を押すと受信一覧へ飛ぶ
+  assert.match(shopHtml, /id="inquiryCard"/);
+  assert.match(shopHtml, /scrollIntoView/);
+  assert.match(shopHtml, /notifyBtn\.onclick = jumpToInquiries/);
+  // 通知はPOSレジ（renderPos）の中だけ
+  const posStart = shopHtml.indexOf("async function renderPos()");
+  const posEnd = shopHtml.indexOf("async function renderReserveManage()");
+  assert.ok(shopHtml.slice(posStart, posEnd).includes("inquiryNotifyBtn"));
+  assert.ok(!shopHtml.slice(posEnd).includes("inquiryNotifyBtn"));
+  // 説明書にも右上通知の案内
+  const manual = read("public/ai-manual.html");
+  assert.match(manual, /POSレジ画面の右上に「✉ お問い合わせ」の通知/);
+});
