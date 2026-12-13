@@ -55,9 +55,9 @@ test("動画検証: 動画以外・形式違い・大きすぎ・不正は弾く
   const tooBig = videos.validateUpload({ contentType: "video/mp4", dataBase64: b64(big) });
   assert.equal(tooBig.ok, false);
   assert.match(tooBig.errors.join(" "), /20MBまで/);
-  // 上限はコストを考えて控えめに: 1件20MB・1サイト20件
+  // 上限はコストを考えて控えめに: 1件20MB・1サイト10件
   assert.equal(videos.MAX_VIDEO_BYTES, 20 * 1024 * 1024);
-  assert.equal(videos.MAX_VIDEOS_PER_SITE, 20);
+  assert.equal(videos.MAX_VIDEOS_PER_SITE, 10);
 });
 
 test("フォルダ検証: 作成・名前変更・不正", () => {
@@ -146,7 +146,7 @@ test("画面・説明書・ルール・窓口に動画一覧と編集保存が�
   assert.match(manual, /videos\/\{videoId\}\/data/);
   assert.match(manual, /videos\/\{videoId\}\/edit/);
   assert.match(manual, /動画編集/);
-  assert.match(manual, /1サイト20件まで/);
+  assert.match(manual, /1サイト10件まで/);
   const rules = fs.readFileSync(path.join(root, "firestore.rules"), "utf8");
   assert.match(rules, /match \/videos\/\{docId\} \{\s+allow read, write: if false;/);
   assert.match(rules, /match \/videoFolders\/\{docId\} \{\s+allow read, write: if false;/);

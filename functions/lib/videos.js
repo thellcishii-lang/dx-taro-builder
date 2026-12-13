@@ -3,14 +3,14 @@
 // （Admin SDK）なので Storage ルールは不要で、公開URLはダウンロードトークン付き
 // firebasestorage.googleapis.com URL を使う（再生・ダウンロード・ページの video src・
 // AIが編集のために取り出す）。
-// 上限は1件20MB・1サイト20件（コストを考えて控えめに）。動画は画像・PDFより重く、保存も再生の転送も
+// 上限は1件20MB・1サイト10件（コストを考えて控えめに）。動画は画像・PDFより重く、保存も再生の転送も
 // そのまま運用コストになるため。base64 で送る形（画像・PDFと同じ）でも
 // Functions のリクエスト上限（32MB）に収まる大きさにしている。
 // 長い動画は、短く切る・圧縮してから読み込んでもらう前提。
 const { downloadUrl, SCOPES } = require("./images");
 
 const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
-const MAX_VIDEOS_PER_SITE = 20;
+const MAX_VIDEOS_PER_SITE = 10;
 const MAX_VIDEO_FOLDERS_PER_SITE = 100;
 
 const CONTENT_TYPES = {
