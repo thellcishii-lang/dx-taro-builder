@@ -578,6 +578,11 @@
   .image-folder-chip{ border:1.5px solid #cbd5e1; background:#fff; color:#14213d; border-radius:999px; padding:7px 14px; font-size:13px; font-weight:800; cursor:pointer; }
   .image-folder-chip.active{ border-color:#ff5a00; background:#ff5a00; color:#fff; }
   .image-folder-chip .cnt{ font-weight:700; opacity:.75; margin-left:4px; }
+  /* 読み込みはドラッグ＆ドロップでも。ドロップ中は枠と案内がはっきり出る */
+  .file-drop-zone{ position:relative; border-radius:14px; transition:background .12s ease, box-shadow .12s ease; }
+  .file-drop-zone.drag-over{ background:#fff7ed; box-shadow:inset 0 0 0 3px #ff5a00; }
+  .file-drop-zone.drag-over::after{ content:attr(data-drop-label); position:absolute; inset:0; z-index:5; display:flex; align-items:center; justify-content:center; padding:20px; border:3px dashed #ff5a00; border-radius:14px; background:rgba(255,247,237,.88); color:#9a3412; font-size:18px; font-weight:900; text-align:center; pointer-events:none; }
+  .drop-hint{ font-size:12.5px; }
   .shop-preview-overlay{ position:fixed; inset:0; z-index:90; background:rgba(11,30,58,.45); }
   .shop-preview-panel{ position:absolute; top:0; right:0; height:100%; width:min(50vw,760px); min-width:min(420px,100vw); background:#fff; box-shadow:-16px 0 48px rgba(11,30,58,.35); display:flex; flex-direction:column; animation:shopPreviewIn .18s ease-out; }
   @keyframes shopPreviewIn{ from{ transform:translateX(40px); opacity:.4; } to{ transform:none; opacity:1; } }
@@ -855,24 +860,24 @@
       </div>
     </div>
 
-    <div class="card" id="siteImagesCard">
+    <div class="card file-drop-zone" id="siteImagesCard" data-drop-label="ここに画像をドロップして読み込む">
       <h2>サイト用画像一覧（サイトの素材）</h2>
       <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。お店用の写真は、サイト設定「お店機能」の店舗用画像一覧にあります。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteImageFile">＋ 画像をアップロード</label>
         <input type="file" id="siteImageFile" accept="image/*" multiple class="hidden">
-        <span class="muted" id="siteImageMsg"></span>
+        <span class="muted drop-hint">ここに画像をドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="siteImageMsg"></span>
       </div>
       <div id="siteImagesList"><p class="muted">画像を読み込んでいます…</p></div>
     </div>
 
-    <div class="card" id="sitePdfsCard">
+    <div class="card file-drop-zone" id="sitePdfsCard" data-drop-label="ここにPDFをドロップして読み込む">
       <h2>サイト用PDF一覧（資料）</h2>
       <p class="muted">サイト作りの資料になるPDF（会社案内、料金表、チラシなど）をここに読み込んでください。画像とは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。読み込んだPDFは、あなたのAIが資料として読めます。AIに「A-1のPDFを読んでトップページ作って」「PDFをフォルダ分けして」と番号で話しかけてください。お店用のPDFは、サイト設定「お店機能」の店舗用PDF一覧にあります。1件10MBまでです。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="sitePdfFile">＋ PDFを読み込む</label>
         <input type="file" id="sitePdfFile" accept="application/pdf,.pdf" multiple class="hidden">
-        <span class="muted" id="sitePdfMsg"></span>
+        <span class="muted drop-hint">ここにPDFをドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="sitePdfMsg"></span>
       </div>
       <div id="sitePdfsList"><p class="muted">PDFを読み込んでいます…</p></div>
     </div>
@@ -996,22 +1001,26 @@
           <button type="button" class="small ghost" id="shopItemsReloadBtn">商品一覧を更新</button>
         </div>
         <div id="shopItemsList"><p class="muted">商品を読み込んでいます…</p></div>
+        <div class="file-drop-zone" id="shopImagesDrop" data-drop-label="ここに画像をドロップして読み込む" style="padding:4px 8px 10px;margin:14px -8px 0">
         <h4 style="margin:22px 0 4px">店舗用画像一覧</h4>
         <p class="muted">お店で使う写真の一覧です。商品の写真もここに入ります。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。AIに「店舗の写真をフォルダ分けして」「A-1の写真をラーメンに付けて」と番号で頼めます。</p>
         <div class="row">
           <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopImageFile">＋ 店舗の画像をアップロード</label>
           <input type="file" id="shopImageFile" accept="image/*" multiple class="hidden">
-          <span class="muted" id="shopImageMsg"></span>
+          <span class="muted drop-hint">ここに画像をドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="shopImageMsg"></span>
         </div>
         <div id="shopImagesList"><p class="muted">画像を読み込んでいます…</p></div>
+        </div>
+        <div class="file-drop-zone" id="shopPdfsDrop" data-drop-label="ここにPDFをドロップして読み込む" style="padding:4px 8px 10px;margin:14px -8px 0">
         <h4 style="margin:22px 0 4px">店舗用PDF一覧</h4>
         <p class="muted">お店の資料になるPDF（メニュー表、仕入れ表、案内など）の一覧です。画像とは別で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。AIに「A-1のPDFを読んでメニュー登録して」「PDFをフォルダ分けして」と番号で頼めます。1件10MBまでです。</p>
         <div class="row">
           <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopPdfFile">＋ 店舗のPDFを読み込む</label>
           <input type="file" id="shopPdfFile" accept="application/pdf,.pdf" multiple class="hidden">
-          <span class="muted" id="shopPdfMsg"></span>
+          <span class="muted drop-hint">ここにPDFをドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="shopPdfMsg"></span>
         </div>
         <div id="shopPdfsList"><p class="muted">PDFを読み込んでいます…</p></div>
+        </div>
         <h4 style="margin:22px 0 4px">メニュー表作成</h4>
         <p class="muted">商品一覧（画像付き）から、印刷用のメニュー表を作れます。カテゴリごとに並びます。中身はAIに頼んで整えられます（例:「メニュー表作って。カテゴリ分けて、写真も付けて」）。整ったら下のボタンで印刷画面を開いてください。</p>
         <div class="row">
@@ -3244,6 +3253,51 @@ async function uploadImageFile(file, { purpose = "site", itemId = null, folderId
   if(!res.ok) throw new Error(data.message || (data.messages || []).join("\n") || "アップロードに失敗しました。");
   return data;
 }
+// 読み込みはドラッグ＆ドロップでも。ドロップ中は枠がはっきり出る。
+// フォルダを開いた状態でドロップすれば、そのフォルダに入る（各 handle*Files が判定）。
+function setupFileDropZone(el, { accept, msgId, onFiles }){
+  if(!el) return;
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  el.addEventListener("dragenter", (e) => {
+    if(!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    el.classList.add("drag-over");
+  });
+  el.addEventListener("dragover", (e) => {
+    if(!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    el.classList.add("drag-over");
+  });
+  el.addEventListener("dragleave", (e) => {
+    if(!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if(depth === 0) el.classList.remove("drag-over");
+  });
+  el.addEventListener("drop", (e) => {
+    if(!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    el.classList.remove("drag-over");
+    if(!currentSite) return;
+    const all = [...(e.dataTransfer.files || [])];
+    const files = all.filter(accept);
+    if(!files.length){
+      const msg = $(msgId);
+      if(msg) msg.textContent = "そのファイルはここでは読み込めません。";
+      return;
+    }
+    onFiles(files);
+  });
+}
+const isImageDropFile = (file) => (file.type || "").startsWith("image/");
+const isPdfDropFile = (file) => file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+// 一覧の外に落としてもブラウザがファイルを開かないようにする
+window.addEventListener("dragover", (e) => { if([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
+window.addEventListener("drop", (e) => { if([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
+
 // 画像一覧はサイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
 // フォルダはA、B、C…と自動で付き、中の画像はA-1、A-2…、未分類はただの数字。
 // フォルダ削除で中身は未分類に戻る。
@@ -3383,6 +3437,10 @@ $("shopImageFile").onchange = async (e) => {
   e.target.value = "";
   if(files.length && currentSite) handleImageFiles(files, { purpose: "shop", scope: "shop", msgId: "shopImageMsg" });
 };
+setupFileDropZone($("siteImagesCard"), { accept: isImageDropFile, msgId: "siteImageMsg",
+  onFiles: (files) => handleImageFiles(files, { purpose: "site", scope: "site", msgId: "siteImageMsg" }) });
+setupFileDropZone($("shopImagesDrop"), { accept: isImageDropFile, msgId: "shopImageMsg",
+  onFiles: (files) => handleImageFiles(files, { purpose: "shop", scope: "shop", msgId: "shopImageMsg" }) });
 
 // PDF一覧は画像とは別に、サイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
 // フォルダはA、B、C…と自動で付き、中のPDFはA-1、A-2…、未分類はただの数字。
@@ -3539,6 +3597,10 @@ $("shopPdfFile").onchange = async (e) => {
   e.target.value = "";
   if(files.length && currentSite) handlePdfFiles(files, { scope: "shop", msgId: "shopPdfMsg" });
 };
+setupFileDropZone($("sitePdfsCard"), { accept: isPdfDropFile, msgId: "sitePdfMsg",
+  onFiles: (files) => handlePdfFiles(files, { scope: "site", msgId: "sitePdfMsg" }) });
+setupFileDropZone($("shopPdfsDrop"), { accept: isPdfDropFile, msgId: "shopPdfMsg",
+  onFiles: (files) => handlePdfFiles(files, { scope: "shop", msgId: "shopPdfMsg" }) });
 
 async function loadShopItems(){
   const host = $("shopItemsList");
