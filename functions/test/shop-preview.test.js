@@ -144,8 +144,8 @@ test("席QRカードにプレビューボタンは無い（カードをコピー
   assert.ok(seatPart.includes("URLをコピー"));
 });
 
-test("商品一覧: 画像と一緒に並び、AI登録の案内・プレビュー・印刷がある", () => {
-  for (const id of ["shopItemsSection", "shopItemsList", "shopItemsPreviewBtn", "shopItemsPrintBtn"]) {
+test("商品一覧: 画像と一緒に並び、AI登録の案内・印刷がある（画面編集の入口は予約の下）", () => {
+  for (const id of ["shopItemsSection", "shopItemsList", "shopOrderEditBtn", "shopPosEditBtn", "shopItemsPrintBtn"]) {
     assert.ok(index.includes(id), id);
   }
   assert.ok(index.includes("商品の登録はAIに頼んでください"));

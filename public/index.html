@@ -949,6 +949,15 @@
         <div id="shopReserveUrls" style="margin-top:8px"></div>
       </div>
 
+      <div class="shop-section" id="shopScreenEditSection">
+        <h3>画面編集</h3>
+        <p class="muted">お客さんや店員が使う画面の見た目を、実際の画面を見ながら変えられます。色と配置はその場で見比べられて、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます（注文・予約・会計は確定しません）。もっと変えたい時は、画面を見ながらAIに「ここを変えたい」と話しかけてください。</p>
+        <div class="row">
+          <button type="button" id="shopOrderEditBtn">モバイルオーダー画面編集</button>
+          <button type="button" id="shopPosEditBtn">POSレジ画面編集</button>
+        </div>
+      </div>
+
       <div class="shop-section" id="shopSeatSection">
         <h3>席とモバイルオーダー</h3>
         <p class="muted">席は種類と数量で入れます（例: カウンター × 5、ボックス × 3）。数量を入れるとその席が出てきて、席ごとにQRを発行できます。QRを席に貼ると、お客さんはスマホで読み取って注文でき、注文は席ごとにまとまります。数量を減らしたり種類を消したりすると、消えた席のQRは使えなくなります（残る席のQRはそのまま使えます）。</p>
@@ -958,7 +967,6 @@
           <span class="grow"></span>
           <button type="button" class="small" id="shopCardDesignBtn">カードのデザインをする</button>
           <button type="button" class="small" id="shopCardPrintBtn">印刷画面を開く</button>
-          <button type="button" class="small" id="shopOrderPreviewBtn">モバイルオーダーをプレビュー</button>
           <button class="orange shop-save-btn">設定を保存</button>
         </div>
         <div id="shopSeatPreview" style="margin-top:10px"></div>
@@ -967,7 +975,7 @@
 
       <div class="shop-section" id="shopItemsSection">
         <h3>商品一覧</h3>
-        <p class="muted">商品の登録はAIに頼んでください。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品はここに画像と一緒に並びます。商品の写真は、各商品の「写真をアップロード」から付けられます。</p>
+        <p class="muted">商品の登録はAIに頼んでください。モバイルオーダー画面編集を見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品はここに画像と一緒に並びます。商品の写真は、各商品の「写真をアップロード」から付けられます。</p>
         <p class="muted"><strong>当たり・ガチャ・クーポン:</strong> 使いたい機能のボタンを押してオンにしてください。オンにすると、その下に付け方が出てきます。付け方はAIに頼むのが主です（下の商品一覧でも設定できます）。オフの間は、お客さん画面にバッジは出ず、抽選やクーポンの発行もされません（付けた設定は残ります）。</p>
         <div class="shop-fun-btns" id="shopFunBtns">
           <div>
@@ -997,7 +1005,6 @@
           <p class="muted" id="shopFunMsg"></p>
         </div>
         <div class="row" style="margin-bottom:10px">
-          <button type="button" class="small" id="shopItemsPreviewBtn">モバイルオーダーをプレビュー</button>
           <button type="button" class="small ghost" id="shopItemsReloadBtn">商品一覧を更新</button>
         </div>
         <div id="shopItemsList"><p class="muted">商品を読み込んでいます…</p></div>
@@ -1036,7 +1043,7 @@
 
       <div class="shop-section" id="shopThemeSection">
         <h3>画面のベース（見た目の出発点）</h3>
-        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。プレビューを開くと、色と配置の切替ボタンでその場で見比べられます（押すと即座に変わり、保存はプレビュー内のボタンで。下書きやお店機能OFFでも見られます。注文・予約・会計は確定しません）。</p>
+        <p class="muted">色テーマ3種と配置スタイル3種を別々に選んで組み合わせられます。例えば「白い色で、配置は大きなボタン型」という選び方ができます。選んだ後は、AIに「ここを変えたい」「もっと使いやすく」と話しかければ、色・大きさ・配置などを自由に変形できます。予約の下の「モバイルオーダー画面編集」「POSレジ画面編集」を開くと、色と配置の切替ボタンでその場で見比べられます（押すと即座に変わり、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます。注文・予約・会計は確定しません）。</p>
         <div class="row" style="align-items:flex-end">
           <div><label>モバイルオーダー・予約フォームの色</label>
             <select id="shopOrderTheme" style="width:220px">
@@ -2720,12 +2727,16 @@ $("shopPreviewSaveBtn").onclick = async () => {
     $("shopPreviewSaveNote").textContent = e.message;
   }finally{ btn.disabled = false; }
 };
-$("shopOrderPreviewBtn").onclick = () => {
+$("shopOrderEditBtn").onclick = () => {
   if(!currentSite) return;
   const seat = (shopLastSettings && shopLastSettings.seats && shopLastSettings.seats[0]) || null;
   const extra = seat ? `&seat=${encodeURIComponent(seat.id)}` : "&seat=n1";
-  openShopPreview("モバイルオーダー プレビュー", shopUrl("order", extra),
+  openShopPreview("モバイルオーダー画面編集", shopUrl("order", extra),
     seat ? `${seat.name}の画面です` : "1番の画面です");
+};
+$("shopPosEditBtn").onclick = () => {
+  if(!currentSite) return;
+  openShopPreview("POSレジ画面編集", shopUrl("pos"), "POSレジの画面です");
 };
 
 
@@ -3174,7 +3185,7 @@ function renderShopUrls(settings){
     shopUrlRowHtml("予約フォーム（お客さん用）", shopUrl("reserve"), "予約フォーム プレビュー");
   // POSレジのところ: POSレジだけ。
   $("shopPosUrls").innerHTML =
-    shopUrlRowHtml("POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos"), "POSレジ プレビュー");
+    shopUrlRowHtml("POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos"));
   // 席とモバイルオーダーのところ: 席ごとのQRだけ（種類ごとに分かれて番号が振られる）。
   const seatQrGroups = [];
   for(const seat of (settings.seats || [])){
@@ -3678,7 +3689,7 @@ async function loadShopItems(){
           </div>
           ${funHtml}</div>
         </div>`; }).join("")}</div>`
-      : `<p class="muted">まだ商品がありません。モバイルオーダーのプレビューを見ながら、AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
+      : `<p class="muted">まだ商品がありません。モバイルオーダー画面編集を見ながら、AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
     host.querySelectorAll("[data-item-image-file]").forEach(inp => inp.onchange = async () => {
       const file = inp.files && inp.files[0];
       inp.value = "";
@@ -3737,7 +3748,6 @@ async function loadShopItems(){
   }catch(e){ host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`; }
 }
 $("shopItemsReloadBtn").onclick = loadShopItems;
-$("shopItemsPreviewBtn").onclick = () => $("shopOrderPreviewBtn").click();
 // メニュー表作成: 商品一覧（画像付き）をカテゴリごとに並べて印刷する。
 // 中身（商品・カテゴリ・写真）はAIに頼んで整え、ここで印刷画面を開く。
 $("shopItemsPrintBtn").onclick = () => {
