@@ -166,6 +166,14 @@ service cloud.firestore {
       match /pdfFolders/{docId} {
         allow read, write: if false;
       }
+      // お問い合わせ（設定と受信一覧）。公開フォームの受付・所有者操作・AI窓口は
+      // すべて Functions 経由。クライアント直接アクセスは不可。
+      match /contactSettings/{docId} {
+        allow read, write: if false;
+      }
+      match /inquiries/{docId} {
+        allow read, write: if false;
+      }
       // アップロード動画の控え（実体は Firebase Storage）。Functions 経由のみ。
       match /videos/{docId} {
         allow read, write: if false;

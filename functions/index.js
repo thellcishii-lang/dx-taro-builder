@@ -21,6 +21,8 @@ const videosLib = require("./lib/videos");
 const videoEditLib = require("./lib/video-edit");
 const videoStore = require("./lib/video-store");
 const menuSheetLib = require("./lib/menu-sheet");
+const contactLib = require("./lib/contact");
+const contactStore = require("./lib/contact-store");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
@@ -260,6 +262,44 @@ async function routeVideos(uid, siteId, rest, method, body, uploadedBy) {
   return null;
 }
 
+// お問い合わせフォームの受付（公開）。公開中サイト＋お問い合わせONのみ。
+// 受信一覧に残し、送信先メールアドレス（未設定なら所有者のメール）へ
+// メールでも届ける。メール送信に失敗しても受付は成立させる（一覧に残る）。
+async function handleContactSubmit(req, siteId) {
+  const siteSnap = await db.doc(`sites/${siteId}`).get();
+  if (!siteSnap.exists || siteSnap.data().status !== "published"
+      || (siteSnap.data().kind || "production") === "trial") {
+    return { status: 404, body: { error: "contact_not_available", message: "このサイトではお問い合わせを受け付けていません。" } };
+  }
+  const settings = await contactStore.getSettings(db, siteId);
+  if (!settings.enabled) {
+    return { status: 409, body: { error: "contact_not_available", message: "このサイトではお問い合わせを受け付けていません。" } };
+  }
+  const v = contactLib.validateSubmission(req.body || {});
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  // honeypot に値が入っていたら bot。成功したふりをして保存も送信もしない。
+  if (v.honeypot) return { status: 200, body: { ok: true } };
+  const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
+  const hash = contactStore.senderHash(siteId, ip);
+  const recent = await contactStore.recentTimestamps(db, siteId, hash);
+  if (contactLib.rateLimited({ ...recent, nowMs: Date.now() })) {
+    return { status: 429, body: { error: "rate_limited", message: "送信が続いています。少し時間をおいてからもう一度お試しください。" } };
+  }
+  const inquiryId = await contactStore.createInquiry(db, siteId, v.value, hash);
+  let to = settings.notifyEmail;
+  if (!to && siteSnap.data().ownerId) {
+    const userSnap = await db.doc(`users/${siteSnap.data().ownerId}`).get();
+    to = (userSnap.exists && userSnap.data().email) || "";
+  }
+  if (to) {
+    const r = await mail.sendMail(mail.contactInquiryMail({
+      siteName: siteSnap.data().name || "", to, inquiry: v.value,
+    }));
+    if (r.sent) await contactStore.markMailSent(db, siteId, inquiryId);
+  }
+  return { status: 201, body: { ok: true, message: "お問い合わせを受け付けました。" } };
+}
+
 exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
@@ -275,6 +315,77 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
     } catch (e) {
       console.error(e);
       return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+    }
+  }
+  // お問い合わせフォームの受付（公開・認証なし）。
+  // POST /api/v1/public/sites/{siteId}/contact { name, email, subject?, message, website?（honeypot） }
+  // 独自ドメインのサイトからも送れるよう CORS を開ける。
+  if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "public" && seg0[3] === "sites"
+      && seg0.length === 6 && seg0[5] === "contact") {
+    res.set("Access-Control-Allow-Origin", "*");
+    res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.set("Access-Control-Allow-Headers", "Content-Type");
+    if (req.method === "OPTIONS") return res.status(204).send("");
+    if (req.method !== "POST") return send(404, { error: "not_found" });
+    try {
+      const result = await handleContactSubmit(req, seg0[4]);
+      return send(result.status, result.body);
+    } catch (e) {
+      console.error(e);
+      return send(500, { error: "internal", message: "送信に失敗しました。時間をおいてもう一度お試しください。" });
+    }
+  }
+  // コンソール（Firebaseログイン）のお問い合わせ設定・受信一覧。
+  // GET/PUT .../console/sites/{siteId}/contact-settings
+  // GET .../contact-inquiries / PATCH・DELETE .../contact-inquiries/{id}
+  if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
+      && (seg0[5] === "contact-settings" || seg0[5] === "contact-inquiries")
+      && (seg0.length === 6 || seg0.length === 7)) {
+    try {
+      const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+      if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+      const decoded = await admin.auth().verifyIdToken(m[1]);
+      const siteId = seg0[4];
+      const siteSnap = await db.doc(`sites/${siteId}`).get();
+      if (!siteSnap.exists || siteSnap.data().ownerId !== decoded.uid) {
+        return send(404, { error: "site_not_found", message: "サイトが見つかりません。" });
+      }
+      const body0 = req.body || {};
+      if (seg0[5] === "contact-settings" && seg0.length === 6) {
+        if (req.method === "GET") {
+          return send(200, {
+            settings: await contactStore.getSettings(db, siteId),
+            ownerEmail: decoded.email || null,
+            unreadCount: await contactStore.unreadCount(db, siteId),
+          });
+        }
+        if (req.method === "PUT") {
+          const v = contactLib.validateSettings(body0);
+          if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+          return send(200, { settings: await contactStore.updateSettings(db, siteId, v.value) });
+        }
+      }
+      if (seg0[5] === "contact-inquiries" && seg0.length === 6 && req.method === "GET") {
+        const inquiries = await contactStore.listInquiries(db, siteId, { limit: req.query.limit, isoTime });
+        return send(200, { inquiries, unreadCount: await contactStore.unreadCount(db, siteId) });
+      }
+      if (seg0[5] === "contact-inquiries" && seg0.length === 7) {
+        if (req.method === "PATCH") {
+          if (body0.status !== "read" && body0.status !== "unread") {
+            return send(422, { error: "validation", messages: ["status は read / unread で送ってください。"] });
+          }
+          const inquiry = await contactStore.setInquiryStatus(db, siteId, seg0[6], body0.status, isoTime);
+          return inquiry ? send(200, inquiry) : send(404, { error: "inquiry_not_found", message: "お問い合わせが見つかりません。" });
+        }
+        if (req.method === "DELETE") {
+          const ok = await contactStore.deleteInquiry(db, siteId, seg0[6]);
+          return ok ? send(200, { ok: true }) : send(404, { error: "inquiry_not_found", message: "お問い合わせが見つかりません。" });
+        }
+      }
+      return send(404, { error: "not_found" });
+    } catch (e) {
+      console.error(e);
+      return send(500, { error: "internal", message: "お問い合わせの操作に失敗しました。" });
     }
   }
   // コンソール（Firebaseログイン）からの画像・PDF・動画のアップロード・一覧・フォルダ・削除。
@@ -1062,6 +1173,30 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         if (r[3] === "summary" && r.length === 4 && req.method === "GET") {
           // AI分析のベース集計: ?range=today|week|month / ?from=&to= / ?date=
           return send(200, await shopStore.summary(db, siteId, req.query));
+        }
+        return send(404, { error: "not_found" });
+      }
+
+      // お問い合わせ（フォーム受付・メール転送・受信一覧）。サイトごと、全プラン共通。
+      // GET/PUT .../contact/settings { enabled?, notifyEmail? }
+      // GET .../contact/inquiries — AIには名前・件名・日時・未読/既読だけ。
+      // メールアドレスと本文は渡さない（中身は所有者がコンソール／メールで読む）。
+      if (r[2] === "contact" && r.length === 4) {
+        const siteId = r[1];
+        if (r[3] === "settings") {
+          if (req.method === "GET") return send(200, { settings: await contactStore.getSettings(db, siteId) });
+          if (req.method === "PUT") {
+            const blocked = await billingBlockedStatus(uid);
+            if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、お問い合わせの設定を変更できません。" });
+            const v = contactLib.validateSettings(body);
+            if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+            return send(200, { settings: await contactStore.updateSettings(db, siteId, v.value) });
+          }
+        }
+        if (r[3] === "inquiries" && req.method === "GET") {
+          const inquiries = (await contactStore.listInquiries(db, siteId, { limit: req.query.limit, isoTime }))
+            .map((i) => ({ id: i.id, name: i.name, subject: i.subject, status: i.status, createdAt: i.createdAt }));
+          return send(200, { inquiries, unreadCount: await contactStore.unreadCount(db, siteId) });
         }
         return send(404, { error: "not_found" });
       }

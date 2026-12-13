@@ -14,7 +14,7 @@ function mailConfigured() {
 }
 
 // opts.skipErrorLog: アラートメール自身の送信など、失敗をエラー記録しない場合に使う
-async function sendMail({ to, subject, text, html }, opts = {}) {
+async function sendMail({ to, subject, text, html, replyTo }, opts = {}) {
   if (!mailConfigured()) {
     console.log(`[mail] skipped (INFOMAIL_USER/PASS not set): to=${to} subject=${subject}`);
     return { sent: false, reason: "not_configured" };
@@ -28,6 +28,7 @@ async function sendMail({ to, subject, text, html }, opts = {}) {
   });
   try {
     const message = { from: `"${PRODUCT_NAME}" <${from}>`, to, subject, text };
+    if (replyTo) message.replyTo = replyTo;
     if (html) message.html = html;
     await transporter.sendMail(message);
     console.log(`[mail] sent: to=${to} subject=${subject}`);
@@ -356,8 +357,45 @@ async function notifyDomainRequest(req) {
   }
 }
 
+// サイトのお問い合わせフォームから届いた内容を、サイト所有者へ転送する。
+// 返信先（Reply-To）は送信者本人なので、メールアプリでそのまま返信できる。
+function contactInquiryMail({ siteName, to, inquiry }) {
+  const subjectLabel = inquiry.subject || "お問い合わせ";
+  const rows = [
+    ["サイト", siteName || ""],
+    ["お名前", inquiry.name || ""],
+    ["メールアドレス", inquiry.email || ""],
+    ["件名", subjectLabel],
+  ];
+  return {
+    to,
+    replyTo: inquiry.email || undefined,
+    subject: `[お問い合わせ] ${subjectLabel}${siteName ? `（${siteName}）` : ""}`,
+    text: [
+      `${siteName || "あなたのサイト"} のお問い合わせフォームから送信がありました。`,
+      "",
+      ...rows.map(([label, value]) => `${label}: ${value}`),
+      "",
+      "---- お問い合わせ内容 ----",
+      inquiry.message || "",
+      "------------------------",
+      "",
+      "このメールに返信すると、送信者へ直接届きます。",
+      "受信一覧は管理画面のサイト設定「お問い合わせ」でも確認できます。",
+      "",
+    ].join("\n"),
+    html: layout(
+      p(`${esc(siteName || "あなたのサイト")} のお問い合わせフォームから送信がありました。`) +
+        detailTable(rows) +
+        p(esc(inquiry.message || "").replace(/\n/g, "<br>")) +
+        p("このメールに返信すると、送信者へ直接届きます。<br>受信一覧は管理画面のサイト設定「お問い合わせ」でも確認できます。")
+    ),
+  };
+}
+
 module.exports = {
   sendMail,
+  contactInquiryMail,
   receivedMail,
   checkoutMail,
   activatedMail,
