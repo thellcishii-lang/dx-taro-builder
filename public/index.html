@@ -1767,6 +1767,7 @@ const productionSites = () => sites.filter(s => siteKind(s) === "production");
 const trialSites = () => sites.filter(s => siteKind(s) === "trial");
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+auth.languageCode = "ja"; // パスワード再設定などの認証メールを日本語で送る
 const db = getFirestore(app);
 
 const $ = id => document.getElementById(id);
@@ -1934,6 +1935,7 @@ $("resetPasswordBtn").onclick = async () => {
   }
   const sentMsg = "パスワードを作り直すためのメールを送りました。メールの中のリンクから、新しいパスワードを設定してください。届かない場合は、迷惑メールも見てください。";
   try{
+    auth.languageCode = "ja"; // 再設定メールは日本語で送る
     await sendPasswordResetEmail(auth, email);
     $("authMsg").textContent = sentMsg;
   }catch(e){
