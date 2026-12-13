@@ -193,12 +193,13 @@ test("375px幅: ヘッダー見出しは折り返さず、メニューは2列に
   assert.ok(shopHtml.includes("grid-template-columns:repeat(auto-fill,minmax(320px,1fr))"));
 });
 
-test("予約管理: 日毎と期間で見られ、予約一覧を印刷できる", () => {
-  for (const id of ["reserveDayMode", "reserveRangeMode", "reserveFrom", "reserveTo", "reservePrintBtn"]) {
+test("予約管理: 左カレンダー右一覧、ドラッグ期間・Shift追加、予約一覧を印刷できる", () => {
+  for (const id of ["calGrid", "calPrev", "calNext", "calToday", "reservePrintBtn", "reserveList"]) {
     assert.ok(shopHtml.includes(id), id);
   }
-  assert.ok(shopHtml.includes("日毎で見る"));
-  assert.ok(shopHtml.includes("期間で見る"));
+  assert.ok(shopHtml.includes('class="reserve-manage"'));
+  assert.ok(shopHtml.includes("クリックしながら動かすと、この日からこの日まで選べます"));
+  assert.ok(shopHtml.includes("Shiftを押しながら押すと、日にちを足していけます"));
   assert.ok(shopHtml.includes("予約一覧を印刷"));
-  assert.ok(shopHtml.includes("reservations?from=${fromDate}&to=${toDate}"));
+  assert.ok(shopHtml.includes("reservations?dates="));
 });

@@ -16,6 +16,7 @@ const shop = require("./lib/shop");
 const store = require("./lib/shop-store");
 const plans = require("./lib/plans");
 const connectWebhook = require("./lib/connect-webhook");
+const smsAuth = require("./lib/sms-auth");
 const errorlog = require("./lib/errorlog");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
@@ -43,6 +44,21 @@ async function publicSite(siteId) {
   const settings = await store.getSettings(db(), siteId);
   if (!settings.enabled) return null;
   return { site, settings };
+}
+
+// ---- 予約のSMS認証（一通8円・デポジット式）----
+// 送信事業者は未定のため、SMS_PROVIDER_URL / SMS_PROVIDER_API_KEY（functions/.env）が
+// 設定されるまでは有効にならない（予約は今まで通り受け付ける）。
+function smsProviderConfigured() {
+  return !!(process.env.SMS_PROVIDER_URL && process.env.SMS_PROVIDER_API_KEY);
+}
+async function sendSms(phone, text) {
+  const res = await fetch(process.env.SMS_PROVIDER_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.SMS_PROVIDER_API_KEY}` },
+    body: JSON.stringify({ to: phone, text }),
+  });
+  if (!res.ok) throw new Error(`sms provider ${res.status}`);
 }
 
 // ---- 連結アカウント用 Stripe webhook ----
@@ -199,6 +215,26 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const result = await store.revealVisitGacha(db(), r[1], r[3], r[5], typeof body.seatId === "string" ? body.seatId : "");
       return send(result.status, result.body);
     }
+    // ---- 公開エンドポイント: 予約のSMS認証コード送信 ----
+    // POST /shop-api/public/{siteId}/reservations/sms-code { phone }
+    if (r[0] === "public" && r.length === 4 && r[2] === "reservations" && r[3] === "sms-code" && req.method === "POST") {
+      const found = await publicSite(r[1]);
+      if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
+      const state = smsAuth.smsAuthState(found.settings, smsProviderConfigured());
+      if (!state.active) return send(409, { error: "sms_auth_not_active", message: "このお店ではSMS認証を使っていません。" });
+      const phone = smsAuth.normalizePhone(body.phone);
+      if (!phone) return send(422, { error: "validation", messages: ["電話番号を正しく送ってください。"] });
+      const reserved = await store.reserveSmsCode(db(), r[1], phone);
+      if (!reserved.ok) return send(reserved.status, { error: reserved.error, message: reserved.message });
+      try {
+        await sendSms(phone, `【${found.site.name || "お店"}】予約の認証コードは ${reserved.code} です（10分間有効）。`);
+      } catch (e) {
+        console.error("[shop] sms send failed", e && e.message);
+        await store.refundSmsCode(db(), r[1], reserved.verificationId);
+        return send(502, { error: "sms_send_failed", message: "認証コードを送れませんでした。時間をおいてもう一度お試しください。" });
+      }
+      return send(200, { ok: true, verificationId: reserved.verificationId, expiresInMinutes: 10 });
+    }
     // ---- 公開エンドポイント ----
     if (r[0] === "public" && r.length === 3) {
       const siteId = r[1];
@@ -214,7 +250,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon }, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
-        return send(200, { siteName: site.name || "", reservationWindows: settings.reservationWindows, reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
+        return send(200, { siteName: site.name || "", reservationWindows: settings.reservationWindows, reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, smsAuth: smsAuth.smsAuthState(settings, smsProviderConfigured()), theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "seat-status") {
         // お客さん画面: 席の注文状況と直近のレシート（会計後3時間以内のみ）
@@ -235,7 +271,8 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         return send(result.status, result.body);
       }
       if (req.method === "POST" && r[2] === "reservations") {
-        const result = await store.createReservation(db(), siteId, settings, body);
+        const state = smsAuth.smsAuthState(settings, smsProviderConfigured());
+        const result = await store.createReservation(db(), siteId, settings, body, { smsAuthRequired: state.active });
         // 電話番号は公開レスポンスに返さない
         if (result.status === 201) { const { phone, ...rest } = result.body; return send(201, rest); }
         return send(result.status, result.body);
@@ -304,19 +341,55 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       if (rest[0] === "reservations" && rest.length === 1 && req.method === "GET") {
         const from = typeof req.query.from === "string" && shop.isValidDateStr(req.query.from) ? req.query.from : null;
         const to = typeof req.query.to === "string" && shop.isValidDateStr(req.query.to) ? req.query.to : null;
-        const date = from || to ? null : (typeof req.query.date === "string" ? req.query.date : shop.todayJst());
-        const reservations = await store.listReservations(db(), siteId, { date, from, to });
+        const dates = typeof req.query.dates === "string"
+          ? shop.normalizeSelectedDates(req.query.dates.split(",")) : [];
+        const date = dates.length || from || to ? null : (typeof req.query.date === "string" ? req.query.date : shop.todayJst());
+        const reservations = await store.listReservations(db(), siteId, { date, from, to, dates });
         // 予約枠（何時〜何時）ごとの残席（予約管理画面の席数確認用）
         const slots = settings.reservationWindows.map(w => ({
           from: w.from, to: w.to, time: w.from, label: shop.reservationWindowLabel(w),
           seats: w.seats, seatsPerSlot: w.seats,
           remaining: shop.seatsRemaining(reservations.filter(x => shop.reservationInWindow(x, w)), w.seats),
         }));
-        return send(200, { date, from, to, reservations, slots });
+        return send(200, { date, from, to, dates, reservations, slots });
       }
       if (rest[0] === "reservations" && rest.length === 2 && req.method === "PATCH") {
         const result = await store.updateReservation(db(), siteId, rest[1], body);
         return send(result.status, result.body);
+      }
+      // ---- 予約のSMS認証: 状態・残高・デポジット入金 ----
+      if (rest[0] === "sms-auth" && rest.length === 1 && req.method === "GET") {
+        return send(200, {
+          smsAuth: smsAuth.smsAuthState(settings, smsProviderConfigured()),
+          depositAmounts: smsAuth.SMS_DEPOSIT_AMOUNTS,
+          ledger: await store.listSmsLedger(db(), siteId),
+        });
+      }
+      if (rest[0] === "sms-auth" && rest.length === 2 && rest[1] === "deposit-checkout" && req.method === "POST") {
+        const v = smsAuth.validateSmsDepositAmount(body.amount);
+        if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        try {
+          const base = plans.publicBaseUrl();
+          const session = await stripe.checkout.sessions.create({
+            mode: "payment",
+            line_items: [{
+              price_data: {
+                currency: "jpy", unit_amount: v.value,
+                product_data: { name: `SMS認証デポジット（${site.name || "お店"}）`, description: `一通${smsAuth.SMS_AUTH_PRICE_YEN}円・${v.value / smsAuth.SMS_AUTH_PRICE_YEN}通分` },
+              },
+              quantity: 1,
+            }],
+            success_url: `${base}/?smsDeposit=done&site=${siteId}`,
+            cancel_url: `${base}/?smsDeposit=cancel&site=${siteId}`,
+            metadata: { kind: "sms_deposit", siteId, amount: String(v.value) },
+          });
+          return send(200, { url: session.url, sessionId: session.id, amount: v.value });
+        } catch (e) {
+          console.error("sms deposit checkout failed", e && e.message);
+          return send(502, { error: "deposit_checkout_failed", message: "デポジットの決済画面を作れませんでした。", detail: String(e && e.message || e).slice(0, 300) });
+        }
       }
       if (rest[0] === "visit-fun" && rest.length === 1 && req.method === "GET") {
         // POSレジ用: その日の来店お楽しみ（当たり・ガチャ待ち・クーポン発行が分かる）

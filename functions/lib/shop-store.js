@@ -2,6 +2,7 @@
 // データ: sites/{siteId}/shopSettings/current, shopItems, orders, reservations
 const admin = require("firebase-admin");
 const shop = require("./shop");
+const smsAuth = require("./sms-auth");
 
 function iso(v) { return v && v.toDate ? v.toDate().toISOString() : null; }
 function now() { return admin.firestore.FieldValue.serverTimestamp(); }
@@ -25,7 +26,8 @@ function settingsShape(d) {
   merged.orderLayout = shop.resolveLayout(shop.ORDER_LAYOUTS, merged.orderLayout, shop.defaultLayoutFor("order", merged.orderTheme));
   merged.posLayout = shop.resolveLayout(shop.POS_LAYOUTS, merged.posLayout, shop.defaultLayoutFor("pos", merged.posTheme));
   // お楽しみ機能のオン/オフ（未設定・不正値はオフ）
-  for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled"]) merged[f] = merged[f] === true;
+  for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) merged[f] = merged[f] === true;
+  merged.smsDepositBalance = smsAuth.smsBalance(merged);
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
   // 席QRカードのデザイン（未設定・不正値は既定に寄せる）
   Object.assign(merged, shop.resolveCardSettings(merged));
@@ -53,7 +55,7 @@ function visitFunShape(id, d) {
     claimedAtMs: typeof d.claimedAtMs === "number" ? d.claimedAtMs : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function reservationShape(id, d) {
-  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, smsVerified: d.smsVerified === true, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 
 async function getSite(db, siteId) {
@@ -452,9 +454,16 @@ async function seatStatus(db, siteId, settings, seatId, siteName) {
 }
 
 // 予約作成。席数はトランザクション内で数えてから入れる（同時予約で溢れないように）。
-async function createReservation(db, siteId, settings, body) {
+async function createReservation(db, siteId, settings, body, { smsAuthRequired = false } = {}) {
   const v = shop.validateReservation(body, settings);
   if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  // SMS認証が有効な店では、認証コードの確認が済んだ予約だけ受け付ける。
+  let verificationRef = null;
+  if (smsAuthRequired) {
+    const checked = await checkSmsVerification(db, siteId, v.value.phone, body && body.smsVerificationId, body && body.smsCode);
+    if (!checked.ok) return { status: checked.status, body: { error: checked.error, message: checked.message } };
+    verificationRef = checked.ref;
+  }
   const col = db.collection(`sites/${siteId}/reservations`);
   const result = await db.runTransaction(async (tx) => {
     const snap = await tx.get(col.where("date", "==", v.value.date));
@@ -471,13 +480,14 @@ async function createReservation(db, siteId, settings, body) {
       return { status: 409, body: { error: "slot_full", message: "その時間帯は満席です。別の時間をお選びください。" } };
     }
     const ref = col.doc();
-    tx.set(ref, { ...v.value, status: "booked", createdAt: now(), updatedAt: now() });
-    return { status: 201, body: { id: ref.id, ...v.value, status: "booked" } };
+    tx.set(ref, { ...v.value, status: "booked", smsVerified: !!verificationRef, createdAt: now(), updatedAt: now() });
+    if (verificationRef) tx.update(verificationRef, { status: "used", usedAt: now(), reservationId: ref.id });
+    return { status: 201, body: { id: ref.id, ...v.value, status: "booked", smsVerified: !!verificationRef } };
   });
   return result;
 }
 
-async function listReservations(db, siteId, { date, from, to } = {}) {
+async function listReservations(db, siteId, { date, from, to, dates } = {}) {
   let q = db.collection(`sites/${siteId}/reservations`);
   if (date) q = q.where("date", "==", date);
   const snap = await q.get();
@@ -485,6 +495,8 @@ async function listReservations(db, siteId, { date, from, to } = {}) {
   if (!date && (from || to)) {
     list = list.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
   }
+  const selected = shop.normalizeSelectedDates(dates);
+  if (selected.length) list = list.filter(r => selected.includes(r.date));
   list.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
   return list.slice(0, 500);
 }
@@ -501,6 +513,98 @@ async function updateReservation(db, siteId, reservationId, body) {
   await ref.update({ status: to, updatedAt: now() });
   const after = await ref.get();
   return { status: 200, body: reservationShape(reservationId, after.data()) };
+}
+
+// ---- 予約のSMS認証（一通8円・デポジット式）----
+// 残高は shopSettings/current の smsDepositBalance、増減の記録は smsLedger、
+// 認証コードの控え（ハッシュのみ）は smsVerifications。どちらも Functions 経由のみ。
+function smsLedgerShape(id, d) {
+  return { id, kind: d.kind || "", amount: d.amount || 0, balanceAfter: d.balanceAfter ?? null,
+    note: d.note || "", createdAt: iso(d.createdAt) };
+}
+async function listSmsLedger(db, siteId, limit = 20) {
+  const snap = await db.collection(`sites/${siteId}/smsLedger`).get();
+  return snap.docs.map(d => smsLedgerShape(d.id, d.data()))
+    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).slice(0, limit);
+}
+// デポジット入金（Stripe決済完了時に webhook から呼ぶ）。sessionId で冪等にする。
+async function creditSmsDeposit(db, siteId, amount, sessionId) {
+  const settingsRef = db.doc(`sites/${siteId}/shopSettings/current`);
+  const ledgerRef = db.doc(`sites/${siteId}/smsLedger/deposit_${sessionId}`);
+  return db.runTransaction(async (tx) => {
+    const [settingsSnap, ledgerSnap] = await Promise.all([tx.get(settingsRef), tx.get(ledgerRef)]);
+    if (ledgerSnap.exists) return { credited: false, duplicate: true };
+    const balance = smsAuth.smsBalance(settingsSnap.exists ? settingsSnap.data() : null) + amount;
+    tx.set(settingsRef, { smsDepositBalance: balance, updatedAt: now() }, { merge: true });
+    tx.set(ledgerRef, { kind: "deposit", amount, balanceAfter: balance, note: "デポジット入金", createdAt: now() });
+    return { credited: true, balance };
+  });
+}
+// 認証コード発行の予約: 残高から8円引いて控えを作る。送信に失敗したら refundSmsCode で戻す。
+async function reserveSmsCode(db, siteId, phone) {
+  const settingsRef = db.doc(`sites/${siteId}/shopSettings/current`);
+  const verifications = db.collection(`sites/${siteId}/smsVerifications`);
+  const recent = await verifications.where("phone", "==", phone).get();
+  const lastSentMs = recent.docs.reduce((max, d) => Math.max(max, d.data().sentAtMs || 0), 0);
+  if (Date.now() - lastSentMs < smsAuth.SMS_RESEND_COOLDOWN_MS) {
+    return { ok: false, status: 429, error: "sms_cooldown", message: "認証コードは続けて送れません。少し待ってからもう一度お試しください。" };
+  }
+  const code = smsAuth.generateSmsCode();
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(settingsRef);
+    const balance = smsAuth.smsBalance(snap.exists ? snap.data() : null);
+    if (balance < smsAuth.SMS_AUTH_PRICE_YEN) {
+      return { ok: false, status: 409, error: "sms_balance_insufficient", message: "お店のSMS認証の残高が不足しています。お店へ直接ご連絡ください。" };
+    }
+    const after = balance - smsAuth.SMS_AUTH_PRICE_YEN;
+    const ref = verifications.doc();
+    tx.set(settingsRef, { smsDepositBalance: after, updatedAt: now() }, { merge: true });
+    tx.set(db.doc(`sites/${siteId}/smsLedger/${ref.id}`), {
+      kind: "send", amount: -smsAuth.SMS_AUTH_PRICE_YEN, balanceAfter: after, note: "認証コード送信", createdAt: now(),
+    });
+    tx.set(ref, {
+      phone, codeHash: smsAuth.hashSmsCode(siteId, phone, code), status: "sent", attempts: 0,
+      sentAtMs: Date.now(), expiresAtMs: Date.now() + smsAuth.SMS_CODE_TTL_MS, createdAt: now(),
+    });
+    return { ok: true, verificationId: ref.id, balance: after };
+  });
+  return result.ok ? { ...result, code } : result;
+}
+async function refundSmsCode(db, siteId, verificationId) {
+  const settingsRef = db.doc(`sites/${siteId}/shopSettings/current`);
+  const verificationRef = db.doc(`sites/${siteId}/smsVerifications/${verificationId}`);
+  await db.runTransaction(async (tx) => {
+    const [settingsSnap, verificationSnap] = await Promise.all([tx.get(settingsRef), tx.get(verificationRef)]);
+    if (!verificationSnap.exists || verificationSnap.data().status !== "sent") return;
+    const balance = smsAuth.smsBalance(settingsSnap.exists ? settingsSnap.data() : null) + smsAuth.SMS_AUTH_PRICE_YEN;
+    tx.set(settingsRef, { smsDepositBalance: balance, updatedAt: now() }, { merge: true });
+    tx.set(db.doc(`sites/${siteId}/smsLedger/refund_${verificationId}`), {
+      kind: "refund", amount: smsAuth.SMS_AUTH_PRICE_YEN, balanceAfter: balance, note: "送信失敗のため返金", createdAt: now(),
+    });
+    tx.update(verificationRef, { status: "send_failed" });
+  });
+}
+// 予約時のコード確認。間違いは試行回数を数え、上限で無効にする。
+async function checkSmsVerification(db, siteId, phone, verificationId, code) {
+  const fail = (status, error, message) => ({ ok: false, status, error, message });
+  if (typeof verificationId !== "string" || !verificationId || typeof code !== "string" || !code) {
+    return fail(422, "sms_code_required", "SMS認証コードを入力してください。");
+  }
+  const ref = db.doc(`sites/${siteId}/smsVerifications/${verificationId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return fail(422, "sms_code_invalid", "認証コードが正しくありません。もう一度お試しください。");
+  const d = snap.data();
+  if (d.phone !== phone) return fail(422, "sms_code_invalid", "認証コードを送った電話番号と違います。");
+  if (d.status !== "sent") return fail(422, "sms_code_invalid", "この認証コードは使えません。もう一度コードを送ってください。");
+  if (Date.now() > (d.expiresAtMs || 0)) return fail(422, "sms_code_expired", "認証コードの有効期限が切れました。もう一度コードを送ってください。");
+  if ((d.attempts || 0) >= smsAuth.SMS_CODE_MAX_ATTEMPTS) {
+    return fail(429, "sms_code_locked", "認証コードの入力回数が上限に達しました。もう一度コードを送ってください。");
+  }
+  if (!smsAuth.smsCodeMatches(siteId, phone, code, d.codeHash)) {
+    await ref.update({ attempts: (d.attempts || 0) + 1 });
+    return fail(422, "sms_code_invalid", "認証コードが正しくありません。もう一度お試しください。");
+  }
+  return { ok: true, ref };
 }
 
 // 分析のベース集計。期間は range（today/week/month）・from/to・date（その日だけ）で指定。
@@ -571,4 +675,5 @@ module.exports = {
   createOrder, listOrders, updateOrder, paySeatOrders, openSeatOrders, seatStatus, recordCheckout, revealGacha,
   activeVisitFun, visitFunStatus, claimVisitFun, revealVisitGacha, closeVisitFunForSeat, listVisitFun,
   createReservation, listReservations, updateReservation, summary,
+  listSmsLedger, creditSmsDeposit, reserveSmsCode, refundSmsCode, checkSmsVerification,
 };

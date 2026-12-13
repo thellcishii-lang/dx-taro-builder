@@ -136,6 +136,13 @@ service cloud.firestore {
       match /reservations/{docId} {
         allow read, write: if false;
       }
+      // SMS認証の残高記録と認証コードの控え。Functions 経由のみ。
+      match /smsLedger/{docId} {
+        allow read, write: if false;
+      }
+      match /smsVerifications/{docId} {
+        allow read, write: if false;
+      }
       match /funVisits/{docId} {
         allow read, write: if false;
       }

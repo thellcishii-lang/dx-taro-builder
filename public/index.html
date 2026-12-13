@@ -947,6 +947,27 @@
           <button class="orange shop-save-btn" id="shopSaveBtn">設定を保存</button>
         </div>
         <div id="shopReserveUrls" style="margin-top:8px"></div>
+        <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+          <p class="muted"><strong>予約のSMS認証:</strong> 予約の時に、お客さんの電話番号へ認証コードを送って確認できます。いたずら予約の防止に使えます。料金は一通8円のデポジット式で、先にデポジット（前払い残高）を入れておき、1通送るごとに残高から8円引かれます。</p>
+          <div class="shop-fun-btns">
+            <button type="button" class="shop-fun-btn" id="shopSmsAuthToggle" aria-pressed="false">📱 SMS認証をつける<span class="state">オフ</span></button>
+          </div>
+          <div id="shopSmsAuthBody" class="hidden">
+            <p class="muted" id="shopSmsAuthState">残高を読み込んでいます…</p>
+            <div class="row">
+              <select id="shopSmsDepositAmount" style="width:auto">
+                <option value="800">800円（100通分）</option>
+                <option value="1600">1,600円（200通分）</option>
+                <option value="4000">4,000円（500通分）</option>
+                <option value="8000">8,000円（1,000通分）</option>
+              </select>
+              <button type="button" id="shopSmsDepositBtn">デポジットを入れる</button>
+            </div>
+            <p class="muted">デポジットはカード決済で入れます。決済が終わると残高に入ります。残高が足りなくなると認証コードは送れなくなるので、残り通数を見て早めに入れてください。</p>
+            <div id="shopSmsLedger"></div>
+          </div>
+          <p class="muted" id="shopSmsAuthMsg"></p>
+        </div>
       </div>
 
       <div class="shop-section" id="shopScreenEditSection">
@@ -2527,6 +2548,55 @@ document.querySelectorAll("[data-fun-toggle]").forEach(btn => btn.onclick = asyn
   }catch(e){ $("shopFunMsg").textContent = e.message; }
   btn.disabled = false;
 });
+// 予約のSMS認証（一通8円・デポジット式）。オン/オフと残高・入金はここ。
+async function renderShopSmsAuth(){
+  const st = shopLastSettings || {};
+  const on = st.smsAuthEnabled === true;
+  const btn = $("shopSmsAuthToggle");
+  btn.classList.toggle("active", on);
+  btn.setAttribute("aria-pressed", String(on));
+  btn.querySelector(".state").textContent = on ? "オン" : "オフ";
+  $("shopSmsAuthBody").classList.toggle("hidden", !on);
+  if(!on || !currentSite) return;
+  try{
+    const { smsAuth, ledger } = await shopApi("sms-auth");
+    $("shopSmsAuthState").textContent =
+      `デポジット残高 ${smsAuth.depositBalance.toLocaleString("ja-JP")}円（あと${smsAuth.remainingMessages}通送れます。一通8円）`
+      + (smsAuth.providerConfigured ? "" : "。送信事業者の設定が終わるまでは、予約フォームに認証は出ません（設定後に有効になります）。");
+    $("shopSmsLedger").innerHTML = (ledger || []).length
+      ? `<p class="muted" style="margin:10px 0 4px">最近の増減</p>` + ledger.slice(0, 8).map(l =>
+          `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
+            <span class="grow">${escapeHtml(l.note || l.kind)}</span>
+            <span>${l.amount > 0 ? "+" : ""}${l.amount.toLocaleString("ja-JP")}円</span>
+            <span class="muted">残高 ${l.balanceAfter == null ? "-" : l.balanceAfter.toLocaleString("ja-JP") + "円"}</span></div>`).join("")
+      : "";
+  }catch(e){ $("shopSmsAuthState").textContent = e.message; }
+}
+$("shopSmsAuthToggle").onclick = async () => {
+  if(!currentSite) return;
+  const btn = $("shopSmsAuthToggle");
+  const next = !(shopLastSettings && shopLastSettings.smsAuthEnabled === true);
+  btn.disabled = true;
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { smsAuthEnabled: next } });
+    shopLastSettings = settings;
+    await renderShopSmsAuth();
+    $("shopSmsAuthMsg").textContent = next
+      ? "オンにしました。デポジットを入れておくと、認証コードを送るたびに一通8円ずつ残高から引かれます。"
+      : "オフにしました。予約フォームにSMS認証は出なくなります（残高は残ります）。";
+  }catch(e){ $("shopSmsAuthMsg").textContent = e.message; }
+  btn.disabled = false;
+};
+$("shopSmsDepositBtn").onclick = async () => {
+  if(!currentSite) return;
+  const btn = $("shopSmsDepositBtn");
+  btn.disabled = true;
+  try{
+    const data = await shopApi("sms-auth/deposit-checkout", { method: "POST",
+      body: { amount: parseInt($("shopSmsDepositAmount").value, 10) } });
+    if(data.url) location.href = data.url;
+  }catch(e){ $("shopSmsAuthMsg").textContent = e.message; btn.disabled = false; }
+};
 // このサイトの業種（ライトは契約業種）。旧idは新7業種へ読み替える。
 function currentIndustryId(){
   if(!currentSite) return null;
@@ -3839,6 +3909,7 @@ async function loadShopSettings(){
     shopLastSettings = settings;
     $("shopEnabled").checked = !!settings.enabled;
     renderShopFunToggles();
+    renderShopSmsAuth();
     shopCurrentSeats = settings.seats || [];
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderWindowRows(settings.reservationWindows || []);

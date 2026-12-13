@@ -207,6 +207,8 @@ const DEFAULT_SETTINGS = {
   customCss: "", // AIが自由変形するための追加CSS（全お店画面に適用）
   // お楽しみ機能のオン/オフ。コンソールの「当たり機能をつける」等のボタンで切り替える。
   // オフの間は設定欄・メニューバッジを出さず、抽選・クーポン発行もしない（商品側の設定は残る）。
+  smsAuthEnabled: false, // 予約のSMS認証（一通8円・デポジット式。送信事業者設定後に有効）
+  smsDepositBalance: 0, // SMS認証のデポジット残高（円）。サーバーだけが書く
   atariEnabled: false, // 当たり（注文したその場で結果）
   gachaEnabled: false, // ガチャ（注文後に回して結果）
   couponEnabled: false, // クーポン（頼んだお客さんに付く）
@@ -677,7 +679,7 @@ function validateSettings(body) {
     if (!POS_LAYOUTS.some(t => t.id === b.posLayout)) errors.push(`posLayout は ${POS_LAYOUTS.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.posLayout = b.posLayout;
   }
-  for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled"]) {
+  for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) {
     if (b[f] === undefined) continue;
     if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
     else out[f] = b[f];
@@ -711,7 +713,7 @@ function validateSettings(body) {
     if (!CARD_QR_SIZES.some(t => t.id === b.cardQrSize)) errors.push(`cardQrSize は ${CARD_QR_SIZES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.cardQrSize = b.cardQrSize;
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -834,6 +836,28 @@ function shiftDateStr(dateStr, days) {
   const d = new Date(`${dateStr}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+// 予約管理カレンダーの日付選択。ドラッグで「この日からこの日」、
+// Shiftで日にちを足していく形を、選択済み日付の集合として持つ。
+const RESERVATION_SELECT_MAX_DAYS = 62;
+function expandDateRange(from, to) {
+  if (!isValidDateStr(from) || !isValidDateStr(to)) return [];
+  const [a, b] = from <= to ? [from, to] : [to, from];
+  const dates = [];
+  for (let d = a; d <= b && dates.length < RESERVATION_SELECT_MAX_DAYS; d = shiftDateStr(d, 1)) dates.push(d);
+  return dates;
+}
+// 選択日の並び替えと検証（重複除去・日付順・上限）。
+function normalizeSelectedDates(input) {
+  if (!Array.isArray(input)) return [];
+  return [...new Set(input.filter(isValidDateStr))].sort().slice(0, RESERVATION_SELECT_MAX_DAYS);
+}
+// 予約一覧は上が新しい順（日付・時間・受付時刻の新しい順）。
+function sortReservationsNewestFirst(list) {
+  return [...(list || [])].sort((a, b) =>
+    `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)
+    || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 }
 
 // 分析の期間を決める。range: today（今日）/ week（直近7日）/ month（今月1日〜今日）。
@@ -1082,7 +1106,7 @@ module.exports = {
   canTransitionOrder, canTransitionReservation,
   DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
-  validateReservation, seatsRemaining, summarizeOrders, shiftDateStr, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,
+  validateReservation, seatsRemaining, summarizeOrders, shiftDateStr, expandDateRange, normalizeSelectedDates, sortReservationsNewestFirst, RESERVATION_SELECT_MAX_DAYS, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,
   buildConnectAccountParams, buildAccountLinkParams, buildSeatCheckoutParams,
   validateReservationWindows, resolveReservationWindows, reservationWindowLabel, reservationInWindow,
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,

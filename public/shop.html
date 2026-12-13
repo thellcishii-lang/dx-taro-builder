@@ -153,6 +153,28 @@
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
   #historyBtn, #historyBackBtn{ display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important; }
+
+  /* 予約管理: 左カレンダー、右一覧。日にちを押す・ドラッグで期間・Shiftで足す */
+  body[data-mode="reserve-manage"] main{ max-width:1280px; }
+  .reserve-manage{ display:grid; grid-template-columns:340px 1fr; gap:14px; align-items:start; }
+  @media (max-width:760px){ .reserve-manage{ grid-template-columns:1fr; } }
+  .cal-head{ display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .cal-head .cal-title{ font-size:17px; font-weight:900; flex:1; text-align:center; }
+  .cal-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; user-select:none; -webkit-user-select:none; }
+  .cal-dow{ text-align:center; font-size:12px; font-weight:800; color:var(--muted); padding:4px 0; }
+  .cal-dow.sun{ color:#c0392b; } .cal-dow.sat{ color:#2563eb; }
+  .cal-day{ position:relative; aspect-ratio:1; border:1px solid var(--line); border-radius:10px;
+    background:var(--card); color:var(--text); font-weight:700; padding:0; cursor:pointer; touch-action:pan-y; }
+  .cal-day.other{ opacity:.35; }
+  .cal-day.today{ border-color:var(--orange); box-shadow:inset 0 0 0 1px var(--orange); }
+  .cal-day.selected{ background:var(--orange); border-color:var(--orange); color:#fff; }
+  .cal-day .cal-count{ position:absolute; right:3px; bottom:3px; min-width:17px; height:17px; padding:0 4px;
+    border-radius:99px; background:var(--badge-bg); color:var(--text); font-size:11px; font-weight:900;
+    display:flex; align-items:center; justify-content:center; }
+  .cal-day.selected .cal-count{ background:#fff; color:var(--orange); }
+  .cal-help{ font-size:12px; color:var(--muted); margin-top:10px; line-height:1.7; }
+  .reserve-date-head{ margin:16px 0 8px; font-size:15px; }
+  .reserve-date-head:first-child{ margin-top:0; }
   @media print{
     body *{ visibility:hidden; }
     #printArea, #printArea *{ visibility:visible; }
@@ -615,19 +637,40 @@ async function renderPreview() {
   }
   if (mode === "reserve-manage") {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+    const [y, m] = today.split("-").map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    const startDate = new Date(first.getTime() - first.getUTCDay() * 86400000);
+    const cells = ["日", "月", "火", "水", "木", "金", "土"]
+      .map((d, i) => `<div class="cal-dow ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${d}</div>`).join("")
+      + Array.from({ length: 42 }, (_, i) => {
+        const d = new Date(startDate.getTime() + i * 86400000);
+        const ds = d.toISOString().slice(0, 10);
+        return `<button type="button" class="cal-day ${ds.slice(0, 7) !== today.slice(0, 7) ? "other" : ""} ${ds === today ? "today selected" : ""}" data-pv-act>
+          ${d.getUTCDate()}${ds === today ? `<span class="cal-count">2</span>` : ""}</button>`;
+      }).join("");
     $("app").innerHTML = previewBanner() + `
-      <div class="card"><div class="row">
-        <button class="small ghost">← 前日</button><input type="date" value="${today}" style="width:auto">
-        <button class="small ghost">翌日 →</button><button class="small">今日</button>
-        <span class="grow"></span><span class="muted">2組・5名（サンプル）</span></div>
-        <h2 style="margin-top:16px">予約枠ごとの残席</h2>
-        <div class="slots">${settings.reservationWindows.map(w => `<span class="slot">${w.from}〜${w.to} 残り${w.seats}人</span>`).join("")}</div>
-        <h2 style="margin-top:18px">予約一覧</h2>
-        <div class="order"><div class="row"><strong>${settings.reservationWindows[0].from}〜${settings.reservationWindows[0].to}</strong>
-          <span>山田 様・2名（サンプル）</span><span class="badge hot">予約済み</span></div>
-          <div class="row" style="margin-top:8px"><button class="small orange" data-pv-act>来店済みにする</button>
-          <button class="small ghost" data-pv-act>キャンセル</button></div></div>
-        <p class="muted" id="pvDone"></p>
+      <div class="reserve-manage">
+        <div class="card">
+          <div class="cal-head"><button class="small ghost" data-pv-act>←</button>
+            <span class="cal-title">${y}年${m}月</span>
+            <button class="small ghost" data-pv-act>→</button><button class="small" data-pv-act>今日</button></div>
+          <div class="cal-grid">${cells}</div>
+          <p class="cal-help">日にちを押すと、その日の予約が右に出ます。クリックしながら動かすと期間を選べ、Shiftで日にちを足せます。</p>
+          <h2 style="margin-top:16px;font-size:15px">予約枠ごとの残席</h2>
+          <div class="slots">${settings.reservationWindows.map(w => `<span class="slot">${w.from}〜${w.to} 残り${w.seats}人</span>`).join("")}</div>
+        </div>
+        <div class="card">
+          <div class="row"><h2 class="grow" style="margin:0">予約一覧</h2>
+            <span class="muted">2組・5名（サンプル）</span>
+            <button class="small ghost" data-pv-act>予約一覧を印刷</button></div>
+          <div style="margin-top:12px">
+            <div class="order"><div class="row"><strong>${settings.reservationWindows[0].from}〜${settings.reservationWindows[0].to}</strong>
+              <span>山田 様・2名（サンプル）</span><span class="badge hot">予約済み</span></div>
+              <div class="row" style="margin-top:8px"><button class="small orange" data-pv-act>来店済みにする</button>
+              <button class="small ghost" data-pv-act>キャンセル</button></div></div>
+          </div>
+          <p class="muted" id="pvDone"></p>
+        </div>
       </div>`;
     document.querySelectorAll("[data-pv-act]").forEach(b => b.onclick = () => pvMsg("pvDone"));
     return;
@@ -924,16 +967,33 @@ async function renderReserve() {
         <label>人数</label><input type="number" id="rParty" min="1" max="50" value="2">
         <label>お名前</label><input id="rName" maxlength="50">
         <label>電話番号</label><input id="rPhone" type="tel" autocomplete="tel">
+        ${info.smsAuth && info.smsAuth.active ? `
+        <label>SMS認証コード</label>
+        <div class="row"><input id="rSmsCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6桁のコード" style="flex:1">
+        <button type="button" class="ghost" id="rSmsSendBtn">認証コードを送る</button></div>
+        <p class="muted" id="rSmsMsg">電話番号に認証コードを送ります。コードを入力してから予約してください。</p>` : ""}
         <label>備考（任意）</label><input id="rNote" maxlength="300">
         <div class="row" style="margin-top:16px"><button class="orange grow" id="submitReserve">予約する</button></div>
         <p class="muted" id="reserveDone"></p>
       </div>`;
+    let smsVerificationId = null;
+    if ($("rSmsSendBtn")) $("rSmsSendBtn").onclick = async () => {
+      clearErr(); $("rSmsSendBtn").disabled = true;
+      try {
+        const r = await publicApi("reservations/sms-code", { method: "POST", body: { phone: $("rPhone").value } });
+        smsVerificationId = r.verificationId;
+        $("rSmsMsg").textContent = "認証コードを送りました。届いた6桁のコードを入力してください（10分間有効）。";
+        $("rSmsCode").focus();
+      } catch (e) { showErr(e); }
+      $("rSmsSendBtn").disabled = false;
+    };
     $("submitReserve").onclick = async () => {
       clearErr(); $("submitReserve").disabled = true;
       try {
         const r = await publicApi("reservations", { method: "POST", body: {
           date: $("rDate").value, time: $("rTime").value, endTime: $("rTime").selectedOptions[0]?.dataset.to || undefined, partySize: parseInt($("rParty").value, 10),
-          name: $("rName").value, phone: $("rPhone").value, note: $("rNote").value } });
+          name: $("rName").value, phone: $("rPhone").value, note: $("rNote").value,
+          smsVerificationId, smsCode: $("rSmsCode") ? $("rSmsCode").value.trim() : undefined } });
         $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様）。`;
       } catch (e) { showErr(e); }
       $("submitReserve").disabled = false;
@@ -1162,66 +1222,185 @@ async function renderPos() {
   setInterval(loadOrders, 10000);
 }
 
-/* ---------- お店: 予約管理 ---------- */
+/* ---------- お店: 予約管理（左カレンダー、右一覧） ---------- */
+// 日にちを押すとその日の予約が右に出る。クリックしながらマウスを動かすと
+// 「この日からこの日」の期間を動的に選べ、PCではShiftを押しながら日にちを
+// どんどん足せる。選択された日の予約が右に並び、上が新しい順。印刷も出せる。
 async function renderReserveManage() {
   const { settings, siteName } = await ownerApi("settings");
   applyTheme(settings.posTheme, settings.customCss, settings.posLayout);
   $("headSub").textContent = siteName;
-  const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
-  let viewMode = "day"; // day=日毎 / range=期間
-  let date = today();
-  let fromDate = date, toDate = date;
-  let lastReservations = [], lastLabel = date;
-  $("app").innerHTML = `
-    <div class="card">
-      <div class="row" role="group" aria-label="表示方法">
-        <button class="small" id="reserveDayMode">日毎で見る</button>
-        <button class="small ghost" id="reserveRangeMode">期間で見る</button>
-        <span class="grow"></span>
-        <button class="small ghost" id="reservePrintBtn">予約一覧を印刷</button>
-        <span class="muted" id="reserveSummary"></span>
-      </div>
-      <div class="row" id="reserveDayControls" style="margin-top:12px">
-        <button class="small ghost" id="prevDay">← 前日</button>
-        <input type="date" id="manageDate" value="${date}" style="width:auto">
-        <button class="small ghost" id="nextDay">翌日 →</button>
-        <button class="small" id="todayBtn">今日</button>
-      </div>
-      <div class="row hidden" id="reserveRangeControls" style="margin-top:12px">
-        <input type="date" id="reserveFrom" value="${fromDate}" style="width:auto" aria-label="開始日">
-        <span>から</span>
-        <input type="date" id="reserveTo" value="${toDate}" style="width:auto" aria-label="終了日">
-        <span>まで</span>
-        <button class="small" id="reserveRangeBtn">この期間で見る</button>
-      </div>
-      <h2 style="margin-top:16px" id="slotTitle">予約枠ごとの残席</h2><div class="slots" id="slotList"></div>
-      <h2 style="margin-top:18px">予約一覧</h2><div id="reserveList"></div>
-    </div>`;
-  const shift = days => {
-    const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + days);
-    date = d.toISOString().slice(0, 10); $("manageDate").value = date; load();
+  const todayStr = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+  const shiftDate = (dateStr, days) => {
+    const d = new Date(dateStr + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
   };
-  function setViewMode(next) {
-    viewMode = next;
-    $("reserveDayMode").className = "small" + (next === "day" ? "" : " ghost");
-    $("reserveRangeMode").className = "small" + (next === "range" ? "" : " ghost");
-    $("reserveDayControls").classList.toggle("hidden", next !== "day");
-    $("reserveRangeControls").classList.toggle("hidden", next !== "range");
-    $("slotTitle").classList.toggle("hidden", next !== "day");
-    $("slotList").classList.toggle("hidden", next !== "day");
-    load();
+  const expandRange = (from, to) => {
+    const [a, b] = from <= to ? [from, to] : [to, from];
+    const dates = [];
+    for (let d = a; d <= b && dates.length < 62; d = shiftDate(d, 1)) dates.push(d);
+    return dates;
+  };
+  const fmtDate = dateStr => {
+    const d = new Date(dateStr + "T00:00:00Z");
+    return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日（${"日月火水木金土"[d.getUTCDay()]}）`;
+  };
+
+  let viewMonth = todayStr().slice(0, 7); // YYYY-MM
+  let selected = new Set([todayStr()]); // 選択中の日付
+  let monthCounts = {}; // 表示中の月の日別予約数（キャンセル除く）
+  let lastReservations = [], lastLabel = "";
+  let drag = null; // { anchor, base:Set, additive }
+
+  $("app").innerHTML = `
+    <div class="reserve-manage">
+      <div class="card">
+        <div class="cal-head">
+          <button class="small ghost" id="calPrev" aria-label="前の月">←</button>
+          <span class="cal-title" id="calTitle"></span>
+          <button class="small ghost" id="calNext" aria-label="次の月">→</button>
+          <button class="small" id="calToday">今日</button>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+        <p class="cal-help">日にちを押すと、その日の予約が右に出ます。<br>
+        クリックしながら動かすと、この日からこの日まで選べます。<br>
+        Shiftを押しながら押すと、日にちを足していけます。</p>
+        <div id="slotArea"></div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <h2 class="grow" style="margin:0">予約一覧</h2>
+          <span class="muted" id="reserveSummary"></span>
+          <button class="small ghost" id="reservePrintBtn">予約一覧を印刷</button>
+        </div>
+        <div id="reserveList" style="margin-top:12px"></div>
+      </div>
+    </div>`;
+
+  function monthDates(month) {
+    const [y, m] = month.split("-").map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    const start = shiftDate(first.toISOString().slice(0, 10), -first.getUTCDay());
+    return Array.from({ length: 42 }, (_, i) => shiftDate(start, i));
   }
-  $("reserveDayMode").onclick = () => setViewMode("day");
-  $("reserveRangeMode").onclick = () => setViewMode("range");
-  $("prevDay").onclick = () => shift(-1);
-  $("nextDay").onclick = () => shift(1);
-  $("todayBtn").onclick = () => { date = today(); $("manageDate").value = date; load(); };
-  $("manageDate").onchange = e => { date = e.target.value; load(); };
-  $("reserveRangeBtn").onclick = () => {
-    fromDate = $("reserveFrom").value; toDate = $("reserveTo").value;
-    if (!fromDate || !toDate) return showErr(new Error("開始日と終了日を選んでください。"));
-    if (toDate < fromDate) return showErr(new Error("終了日は開始日より後にしてください。"));
-    load();
+  function drawCalendar() {
+    const [y, m] = viewMonth.split("-").map(Number);
+    $("calTitle").textContent = `${y}年${m}月`;
+    const today = todayStr();
+    const cells = ["日", "月", "火", "水", "木", "金", "土"]
+      .map((d, i) => `<div class="cal-dow ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${d}</div>`).join("")
+      + monthDates(viewMonth).map(dateStr => {
+        const count = monthCounts[dateStr] || 0;
+        return `<button type="button" class="cal-day ${dateStr.slice(0, 7) !== viewMonth ? "other" : ""} ${dateStr === today ? "today" : ""} ${selected.has(dateStr) ? "selected" : ""}" data-cal-date="${dateStr}" aria-pressed="${selected.has(dateStr)}">
+          ${Number(dateStr.slice(8, 10))}${count ? `<span class="cal-count">${count}</span>` : ""}</button>`;
+      }).join("");
+    $("calGrid").innerHTML = cells;
+    $("calGrid").querySelectorAll("[data-cal-date]").forEach(btn => {
+      btn.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        const dateStr = btn.dataset.calDate;
+        if (e.shiftKey) {
+          // Shift: 今の選択に足す（もう一度押すと外れる）。ドラッグすれば範囲ごと足せる。
+          drag = { anchor: dateStr, base: new Set(selected), additive: true, moved: false };
+          if (selected.has(dateStr) && selected.size > 1) selected.delete(dateStr);
+          else selected.add(dateStr);
+        } else {
+          drag = { anchor: dateStr, base: new Set(), additive: false, moved: false };
+          selected = new Set([dateStr]);
+        }
+        drawCalendar();
+        loadSelected();
+      });
+      btn.addEventListener("pointerenter", () => {
+        if (!drag) return;
+        const dateStr = btn.dataset.calDate;
+        if (dateStr === drag.anchor && !drag.moved) return;
+        drag.moved = true;
+        // 動的に期間が伸び縮みする。Shift中は元の選択に範囲を足す。
+        selected = new Set([...drag.base, ...expandRange(drag.anchor, dateStr)]);
+        drawCalendar();
+        loadSelected();
+      });
+    });
+  }
+  window.addEventListener("pointerup", () => { drag = null; });
+
+  async function loadMonthCounts() {
+    try {
+      const [y, m] = viewMonth.split("-").map(Number);
+      const from = `${viewMonth}-01`;
+      const to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+      const data = await ownerApi(`reservations?from=${from}&to=${to}`);
+      monthCounts = {};
+      for (const r of data.reservations || []) {
+        if (r.status !== "cancelled") monthCounts[r.date] = (monthCounts[r.date] || 0) + 1;
+      }
+      drawCalendar();
+    } catch (e) { showErr(e); }
+  }
+
+  let loadSeq = 0;
+  async function loadSelected() {
+    const seq = ++loadSeq;
+    const dates = [...selected].sort();
+    try {
+      clearErr();
+      const data = await ownerApi(`reservations?dates=${dates.join(",")}`);
+      if (seq !== loadSeq) return; // ドラッグ中の古い応答は捨てる
+      // 上が新しい順（日付・時間・受付の新しい順）
+      lastReservations = [...(data.reservations || [])].sort((a, b) =>
+        `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)
+        || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      lastLabel = dates.length === 1 ? fmtDate(dates[0])
+        : `${fmtDate(dates[0])} 〜 ${fmtDate(dates[dates.length - 1])}（${dates.length}日分）`;
+      const active = lastReservations.filter(r => r.status !== "cancelled");
+      $("reserveSummary").textContent = `${lastLabel}・${active.length}組・${active.reduce((sum, r) => sum + r.partySize, 0)}名`;
+      // 1日だけ選んでいる時は、その日の予約枠ごとの残席も左に出す
+      $("slotArea").innerHTML = dates.length === 1
+        ? `<h2 style="margin-top:16px;font-size:15px">予約枠ごとの残席</h2>
+           <div class="slots">${(data.slots || []).map(s =>
+             `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${esc(s.label || s.time)} 残り${Math.max(0, s.remaining)}人</span>`).join("")
+             || `<span class="muted">予約枠が未設定です</span>`}</div>`
+        : "";
+      let currentDate = "";
+      $("reserveList").innerHTML = lastReservations.length ? lastReservations.map(r => {
+        const dateHead = r.date !== currentDate
+          ? `<h3 class="reserve-date-head">${fmtDate(r.date)}</h3>` : "";
+        currentDate = r.date;
+        return dateHead + `
+        <div class="order">
+          <div class="row"><strong>${r.time}${r.endTime ? "〜" + r.endTime : ""}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
+            <span class="badge ${r.status === "booked" ? "hot" : ""}">${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status]}</span>
+            ${r.smsVerified ? `<span class="badge">SMS認証済み</span>` : ""}
+            <span class="grow"></span><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div>
+          ${r.note ? `<div class="muted" style="margin:6px 0">${esc(r.note)}</div>` : ""}
+          <div class="row" style="margin-top:8px">
+            ${r.status === "booked" ? `<button class="small orange" data-act="arrived" data-id="${r.id}">来店済みにする</button>
+            <button class="small ghost" data-act="cancelled" data-id="${r.id}">キャンセル</button>` : ""}
+          </div>
+        </div>`;
+      }).join("") : `<p class="muted">選んだ日の予約はありません。</p>`;
+      $("reserveList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
+        try {
+          await ownerApi(`reservations/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act } });
+          loadSelected(); loadMonthCounts();
+        } catch (e) { showErr(e); }
+      });
+    } catch (e) { if (seq === loadSeq) showErr(e); }
+  }
+
+  const shiftMonth = delta => {
+    const [y, m] = viewMonth.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    viewMonth = d.toISOString().slice(0, 7);
+    drawCalendar(); loadMonthCounts();
+  };
+  $("calPrev").onclick = () => shiftMonth(-1);
+  $("calNext").onclick = () => shiftMonth(1);
+  $("calToday").onclick = () => {
+    viewMonth = todayStr().slice(0, 7);
+    selected = new Set([todayStr()]);
+    drawCalendar(); loadMonthCounts(); loadSelected();
   };
   $("reservePrintBtn").onclick = () => {
     const active = lastReservations.filter(r => r.status !== "cancelled");
@@ -1237,43 +1416,9 @@ async function renderReserveManage() {
       <tbody>${rows || `<tr><td colspan="7">予約はありません。</td></tr>`}</tbody></table></div>`;
     window.print();
   };
-  async function load() {
-    try {
-      clearErr();
-      const query = viewMode === "range" ? `reservations?from=${fromDate}&to=${toDate}` : `reservations?date=${date}`;
-      const data = await ownerApi(query);
-      lastReservations = data.reservations || [];
-      lastLabel = viewMode === "range" ? `${fromDate} 〜 ${toDate}` : date;
-      const active = lastReservations.filter(r => r.status !== "cancelled");
-      $("reserveSummary").textContent = `${lastLabel}・${active.length}組・${active.reduce((sum, r) => sum + r.partySize, 0)}名`;
-      if (viewMode === "day") {
-        $("slotList").innerHTML = (data.slots || []).map(s =>
-          `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${s.label || s.time} 残り${Math.max(0, s.remaining)}人</span>`).join("") || `<span class="muted">予約枠が未設定です</span>`;
-      }
-      let currentDate = "";
-      $("reserveList").innerHTML = lastReservations.length ? lastReservations.map(r => {
-        const dateHead = viewMode === "range" && r.date !== currentDate
-          ? `<h3 style="margin:16px 0 8px">${esc(r.date)}</h3>` : "";
-        currentDate = r.date;
-        return dateHead + `
-        <div class="order">
-          <div class="row"><strong>${viewMode === "range" ? esc(r.date) + " " : ""}${r.time}${r.endTime ? "〜" + r.endTime : ""}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
-            <span class="badge ${r.status === "booked" ? "hot" : ""}">${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status]}</span>
-            <span class="grow"></span><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div>
-          ${r.note ? `<div class="muted" style="margin:6px 0">${esc(r.note)}</div>` : ""}
-          <div class="row" style="margin-top:8px">
-            ${r.status === "booked" ? `<button class="small orange" data-act="arrived" data-id="${r.id}">来店済みにする</button>
-            <button class="small ghost" data-act="cancelled" data-id="${r.id}">キャンセル</button>` : ""}
-          </div>
-        </div>`;
-      }).join("") : `<p class="muted">${viewMode === "range" ? "この期間の" : "この日の"}予約はありません。</p>`;
-      $("reserveList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
-        try { await ownerApi(`reservations/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act } }); load(); }
-        catch (e) { showErr(e); }
-      });
-    } catch (e) { showErr(e); }
-  }
-  await load();
+
+  drawCalendar();
+  await Promise.all([loadMonthCounts(), loadSelected()]);
 }
 
 </script>

@@ -18,6 +18,8 @@ const plans = require("./lib/plans");
 const industries = require("./lib/industries");
 const mail = require("./lib/mail");
 const errorlog = require("./lib/errorlog");
+const shopStore = require("./lib/shop-store");
+const smsAuth = require("./lib/sms-auth");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -187,6 +189,18 @@ async function findUserByCustomer(customerId) {
 }
 
 async function handleCheckoutCompleted(session) {
+  // SMS認証デポジットの入金（お店機能）。決済完了で残高へ入れる（再送に対して冪等）。
+  if (session.metadata && session.metadata.kind === "sms_deposit") {
+    const siteId = session.metadata.siteId;
+    const amount = parseInt(session.metadata.amount, 10);
+    if (!siteId || !smsAuth.SMS_DEPOSIT_AMOUNTS.includes(amount) || session.payment_status !== "paid") {
+      console.error(`[billing] sms deposit checkout invalid: session=${session.id}`);
+      return;
+    }
+    const result = await shopStore.creditSmsDeposit(db(), siteId, amount, session.id);
+    console.log(`[billing] sms deposit: site=${siteId} amount=${amount} credited=${result.credited}`);
+    return;
+  }
   const applicationId = (session.metadata && session.metadata.applicationId) || session.client_reference_id;
   let appRef = null;
   let app = null;
