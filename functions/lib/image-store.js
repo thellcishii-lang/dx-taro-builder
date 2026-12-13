@@ -7,6 +7,7 @@
 // url をページや商品 imageUrl に使う。
 const crypto = require("crypto");
 const images = require("./images");
+const imageEdit = require("./image-edit");
 const numbering = require("./numbering");
 
 function bucketName() {
@@ -176,6 +177,105 @@ async function uploadImage(admin, db, siteId, value, uploadedBy, isoTime) {
   return { status: 201, body: await labeledImage(db, siteId, ref.id, isoTime) };
 }
 
+// 編集画面・AIが元画像を取り出すためのデータ取得。
+// 公開URLはブラウザのCORSで読めないことがあるので、Functions経由で渡す。
+async function getImageData(admin, db, siteId, imageId) {
+  const snap = await db.doc(`sites/${siteId}/images/${imageId}`).get();
+  if (!snap.exists) {
+    return { status: 404, body: { error: "image_not_found", message: "画像が見つかりません。" } };
+  }
+  const d = snap.data();
+  if (!d.path) {
+    return { status: 404, body: { error: "image_not_found", message: "画像の実体が見つかりません。" } };
+  }
+  const [buffer] = await admin.storage().bucket(bucketName()).file(d.path).download();
+  return {
+    status: 200,
+    body: {
+      id: imageId,
+      name: d.name || "",
+      contentType: d.contentType || "",
+      size: buffer.length,
+      dataBase64: buffer.toString("base64"),
+    },
+  };
+}
+
+async function saveToStorage(admin, siteId, imageId, value) {
+  const path = images.storagePath(siteId, imageId, value.ext);
+  const token = crypto.randomUUID();
+  await admin.storage().bucket(bucketName()).file(path).save(value.buffer, {
+    contentType: value.contentType,
+    resumable: false,
+    metadata: {
+      cacheControl: "public, max-age=31536000, immutable",
+      metadata: { firebaseStorageDownloadTokens: token },
+    },
+  });
+  return { path, url: images.downloadUrl(bucketName(), path, token) };
+}
+
+// 編集済み画像の保存。value は imageEdit.validateEdit の結果。
+// mode "new": 元画像と同じ一覧・フォルダに新しい画像として保存（名前は既定で「○○（編集）」）。
+// mode "overwrite": 同じ画像を差し替える（URLは新しくなるので、使っているページ・商品は
+//   商品写真なら imageUrl も追随させる。ページに貼った旧URLはそのまま旧画像を指すため、
+//   実体は消さずに残す）。
+// 商品写真（shop-item）はどちらの形でも商品の imageUrl を編集後のURLに付け替える。
+async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoTime) {
+  const ref = db.doc(`sites/${siteId}/images/${imageId}`);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    return { status: 404, body: { error: "image_not_found", message: "画像が見つかりません。" } };
+  }
+  const current = snap.data();
+  const now = admin.firestore.FieldValue.serverTimestamp();
+  const editRecord = { ...(value.edit || {}), editedBy, editedFrom: imageId };
+
+  if (value.mode === "overwrite") {
+    // キャッシュを避けるため実体は新しいパスに置き、控えの url/path を差し替える
+    const { path, url } = await saveToStorage(admin, siteId, `${imageId}-${crypto.randomUUID().slice(0, 8)}`, value);
+    await ref.update({
+      name: value.name || current.name || "画像",
+      url,
+      path,
+      contentType: value.contentType,
+      size: value.size,
+      lastEdit: editRecord,
+      updatedAt: now,
+    });
+    if (current.purpose === "shop-item" && current.itemId) {
+      await db.doc(`sites/${siteId}/shopItems/${current.itemId}`)
+        .update({ imageUrl: url, updatedAt: now }).catch(() => {});
+    }
+    return { status: 200, body: await labeledImage(db, siteId, imageId, isoTime) };
+  }
+
+  const countSnap = await db.collection(`sites/${siteId}/images`).count().get();
+  if (countSnap.data().count >= images.MAX_IMAGES_PER_SITE) {
+    return { status: 409, body: { error: "image_limit", message: `画像は1サイト${images.MAX_IMAGES_PER_SITE}枚までです。不要な画像を削除するか、上書き保存してください。` } };
+  }
+  const newRef = db.collection(`sites/${siteId}/images`).doc();
+  const { path, url } = await saveToStorage(admin, siteId, newRef.id, value);
+  await newRef.set({
+    name: value.name || imageEdit.editedName(current.name),
+    url,
+    path,
+    contentType: value.contentType,
+    size: value.size,
+    purpose: current.purpose || "site",
+    folderId: current.folderId ?? null,
+    itemId: current.itemId ?? null,
+    uploadedBy: editedBy,
+    lastEdit: editRecord,
+    createdAt: now,
+  });
+  if (current.purpose === "shop-item" && current.itemId) {
+    await db.doc(`sites/${siteId}/shopItems/${current.itemId}`)
+      .update({ imageUrl: url, updatedAt: now }).catch(() => {});
+  }
+  return { status: 201, body: await labeledImage(db, siteId, newRef.id, isoTime) };
+}
+
 async function deleteImage(admin, db, siteId, imageId) {
   const ref = db.doc(`sites/${siteId}/images/${imageId}`);
   const snap = await ref.get();
@@ -191,4 +291,5 @@ async function deleteImage(admin, db, siteId, imageId) {
 module.exports = {
   bucketName, listImages, listFolders, listImagesAndFolders, checkFolder,
   createFolder, renameFolder, deleteFolder, patchImage, uploadImage, deleteImage,
+  getImageData, saveEditedImage,
 };

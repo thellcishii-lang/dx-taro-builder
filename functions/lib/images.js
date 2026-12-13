@@ -180,6 +180,7 @@ function imageShape(id, d, isoTime) {
     itemId: d.itemId ?? null,
     createdAt: iso(d.createdAt),
     uploadedBy: d.uploadedBy ?? null,
+    lastEdit: d.lastEdit ?? null,
   };
 }
 

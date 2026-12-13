@@ -13,6 +13,7 @@ const trialLib = require("./lib/trial");
 const industries = require("./lib/industries");
 const { validateDomainRequest, domainRequestShape } = require("./lib/domain-requests");
 const imagesLib = require("./lib/images");
+const imageEditLib = require("./lib/image-edit");
 const imageStore = require("./lib/image-store");
 const pdfsLib = require("./lib/pdfs");
 const pdfStore = require("./lib/pdf-store");
@@ -143,6 +144,20 @@ async function handleImageUpload(uid, siteId, body, uploadedBy) {
   return imageStore.uploadImage(admin, db, siteId, v.value, uploadedBy, isoTime);
 }
 
+// 画像編集の保存。編集そのものはコンソールの編集画面（ブラウザ）かAI自身の道具で行い、
+// こちらは編集済みデータを受け取って新しい画像／上書きで保存する道具を持つ。
+async function handleImageEdit(uid, siteId, imageId, body, editedBy) {
+  const siteSnap = await db.doc(`sites/${siteId}`).get();
+  if (!siteSnap.exists || siteSnap.data().ownerId !== uid) {
+    return { status: 404, body: { error: "site_not_found", message: "サイトが見つかりません。" } };
+  }
+  const blocked = await billingBlockedStatus(uid);
+  if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、編集した画像を保存できません。" } };
+  const v = imageEditLib.validateEdit(body);
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  return imageStore.saveEditedImage(admin, db, siteId, imageId, v.value, editedBy, isoTime);
+}
+
 // PDF読み込み（サイト用・店舗用、画像一覧とは別）。実体は Firebase Storage、
 // 控えは sites/{siteId}/pdfs。コンソール（IDトークン）とAI窓口（dxk_）で共通。
 async function handlePdfUpload(uid, siteId, body, uploadedBy) {
@@ -180,7 +195,8 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
   // フォルダは scope でどちらの一覧のものかを持つ。
   if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
       && (seg0[5] === "images" || seg0[5] === "image-folders" || seg0[5] === "pdfs" || seg0[5] === "pdf-folders")
-      && (seg0.length === 6 || seg0.length === 7)) {
+      && (seg0.length === 6 || seg0.length === 7
+        || (seg0.length === 8 && seg0[5] === "images" && (seg0[7] === "edit" || seg0[7] === "data")))) {
     try {
       const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
       if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
@@ -208,6 +224,16 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         if (seg0.length === 7 && req.method === "DELETE") {
           const ok = await imageStore.deleteImage(admin, db, siteId, seg0[6]);
           return ok ? send(200, { ok: true }) : send(404, { error: "image_not_found", message: "画像が見つかりません。" });
+        }
+        // 編集画面が元画像を取り出す（公開URLはCORSで読めないことがあるため）
+        if (seg0.length === 8 && seg0[7] === "data" && req.method === "GET") {
+          const result = await imageStore.getImageData(admin, db, siteId, seg0[6]);
+          return send(result.status, result.body);
+        }
+        // 編集済み画像の保存 { mode: "new"|"overwrite", name?, contentType, dataBase64, edit? }
+        if (seg0.length === 8 && seg0[7] === "edit" && req.method === "POST") {
+          const result = await handleImageEdit(decoded.uid, siteId, seg0[6], body0, "console");
+          return send(result.status, result.body);
         }
       }
       if (seg0[5] === "image-folders") {
@@ -744,9 +770,14 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       // { name?, contentType, dataBase64, purpose?, itemId?, folderId? } /
       // PATCH .../images/{imageId} { folderId?, name?, purpose? }（移動・名前変更）/
       // DELETE .../images/{imageId}
+      // GET .../images/{imageId}/data（元画像データ。AIが自分の道具で編集するために取り出す）/
+      // POST .../images/{imageId}/edit { mode: "new"|"overwrite", name?, contentType, dataBase64, edit? }
+      // （編集済みデータの保存。編集・生成そのものはAI側の仕事で、こちらは道具を持つ）
       // GET/POST .../image-folders { name, scope } / PATCH・DELETE .../image-folders/{folderId}
       // （フォルダ削除で中身は未分類に戻る。画像は消えない）
-      if ((r[2] === "images" || r[2] === "image-folders") && (r.length === 3 || r.length === 4)) {
+      if ((r[2] === "images" || r[2] === "image-folders")
+          && (r.length === 3 || r.length === 4
+            || (r.length === 5 && r[2] === "images" && (r[4] === "edit" || r[4] === "data")))) {
         if (r[2] === "images") {
           if (r.length === 3 && req.method === "GET") {
             return send(200, await imageStore.listImagesAndFolders(db, r[1], isoTime));
@@ -764,6 +795,14 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           if (r.length === 4 && req.method === "DELETE") {
             const ok = await imageStore.deleteImage(admin, db, r[1], r[3]);
             return ok ? send(200, { ok: true }) : send(404, { error: "image_not_found", message: "画像が見つかりません。" });
+          }
+          if (r.length === 5 && r[4] === "data" && req.method === "GET") {
+            const result = await imageStore.getImageData(admin, db, r[1], r[3]);
+            return send(result.status, result.body);
+          }
+          if (r.length === 5 && r[4] === "edit" && req.method === "POST") {
+            const result = await handleImageEdit(uid, r[1], r[3], body, "ai");
+            return send(result.status, result.body);
           }
         }
         if (r[2] === "image-folders") {

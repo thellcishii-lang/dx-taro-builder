@@ -645,6 +645,21 @@
   .seat-qr-card .card-qr img{ width:100%; height:100%; display:block; }
   .seat-qr-card .card-msg{ font-weight:700; line-height:1.35; }
   .shop-card-layout-note{ border:1px solid var(--line); border-radius:10px; background:#fff; padding:10px 12px; margin-top:10px; line-height:1.7; }
+  /* 画像編集: 一覧の各画像から開く。切り抜き・回転・明るさ・サイズをブラウザで編集し、
+     新しい画像として保存するか上書きか選べる */
+  #imageEditOverlay{ z-index:95; }
+  .image-edit-box{ background:#fff; border-radius:14px; padding:20px; max-width:920px; width:100%; max-height:calc(100vh - 32px); overflow-y:auto; box-shadow:0 20px 60px rgba(11,30,58,.4); }
+  .image-edit-box h2{ font-size:18px; margin:0; }
+  .image-edit-stage{ position:relative; margin-top:14px; background:repeating-conic-gradient(#eef2f7 0% 25%, #fff 0% 50%) 0 0/22px 22px; border:1px solid var(--line); border-radius:12px; display:flex; align-items:center; justify-content:center; min-height:220px; overflow:hidden; }
+  .image-edit-stage canvas{ max-width:100%; max-height:52vh; display:block; touch-action:none; cursor:crosshair; }
+  .image-edit-crop{ position:absolute; border:2px solid #ff5a00; box-shadow:0 0 0 9999px rgba(11,30,58,.45); pointer-events:none; }
+  .image-edit-tools{ display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px 22px; margin-top:16px; }
+  .image-edit-tools label{ font-size:12px; font-weight:800; color:#5a6a7a; display:block; margin:0 0 5px; }
+  .image-edit-tools input[type="range"]{ width:100%; }
+  .image-edit-tools input[type="number"]{ width:110px; }
+  .image-edit-btns{ display:flex; gap:8px; flex-wrap:wrap; }
+  .image-edit-btns button{ min-height:40px; padding:8px 14px; border-radius:10px; border:2px solid #94a3b8; background:#fff; color:#14213d; font-size:13.5px; font-weight:800; cursor:pointer; }
+  .image-edit-btns button.active{ border-color:#ff5a00; background:#ff5a00; color:#fff; }
   .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
   .modal-box h2{ font-size:18px; }
   .warn{ background:#fff4ec; border:1px solid #ffd9bd; border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.7; }
@@ -862,7 +877,7 @@
 
     <div class="card file-drop-zone" id="siteImagesCard" data-drop-label="ここに画像をドロップして読み込む">
       <h2>サイト用画像一覧（サイトの素材）</h2>
-      <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。お店用の写真は、サイト設定「お店機能」の店舗用画像一覧にあります。</p>
+      <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。各画像の「✏️ 編集」で切り抜き・回転・明るさ・サイズを変えられます（AIに「A-1を明るくして」と頼んでも編集できます）。お店用の写真は、サイト設定「お店機能」の店舗用画像一覧にあります。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteImageFile">＋ 画像をアップロード</label>
         <input type="file" id="siteImageFile" accept="image/*" multiple class="hidden">
@@ -1031,7 +1046,7 @@
         <div id="shopItemsList"><p class="muted">商品を読み込んでいます…</p></div>
         <div class="file-drop-zone" id="shopImagesDrop" data-drop-label="ここに画像をドロップして読み込む" style="padding:4px 8px 10px;margin:14px -8px 0">
         <h4 style="margin:22px 0 4px">店舗用画像一覧</h4>
-        <p class="muted">お店で使う写真の一覧です。商品の写真もここに入ります。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。AIに「店舗の写真をフォルダ分けして」「A-1の写真をラーメンに付けて」と番号で頼めます。</p>
+        <p class="muted">お店で使う写真の一覧です。商品の写真もここに入ります。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。AIに「店舗の写真をフォルダ分けして」「A-1の写真をラーメンに付けて」と番号で頼めます。各画像の「✏️ 編集」で切り抜き・回転・明るさ・サイズを変えられます。</p>
         <div class="row">
           <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopImageFile">＋ 店舗の画像をアップロード</label>
           <input type="file" id="shopImageFile" accept="image/*" multiple class="hidden">
@@ -1401,6 +1416,69 @@
     <div class="row" style="margin-top:18px; justify-content:flex-end">
       <button class="ghost" id="createSiteCancelBtn">キャンセル</button>
       <button class="orange" id="createSiteOkBtn">作る</button>
+    </div>
+  </div>
+</div>
+
+<!-- 画像編集（サイト用・店舗用の各画像から開く。切り抜き・回転・明るさ・サイズ） -->
+<div class="modal-overlay hidden" id="imageEditOverlay" role="dialog" aria-modal="true" aria-labelledby="imageEditTitle">
+  <div class="image-edit-box">
+    <div class="row" style="align-items:center">
+      <h2 id="imageEditTitle">画像を編集</h2>
+      <span class="muted" id="imageEditName"></span>
+      <span style="flex:1"></span>
+      <button type="button" class="small ghost" id="imageEditCloseBtn">閉じる ✕</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">画像の上をドラッグすると切り抜く範囲を選べます。保存は「新しい画像として保存」か「上書き保存」か選べます。AIに「A-1の写真を明るくして」「正方形に切り抜いて」と頼んでも編集できます。</p>
+    <div class="image-edit-stage" id="imageEditStage">
+      <canvas id="imageEditCanvas"></canvas>
+      <div class="image-edit-crop hidden" id="imageEditCropBox"></div>
+    </div>
+    <div class="muted" id="imageEditSize" style="margin-top:8px"></div>
+    <div class="image-edit-tools">
+      <div>
+        <label>切り抜きの形</label>
+        <div class="image-edit-btns" id="imageEditAspectBtns">
+          <button type="button" data-aspect="free" class="active">自由</button>
+          <button type="button" data-aspect="1">1:1</button>
+          <button type="button" data-aspect="1.3333">4:3</button>
+          <button type="button" data-aspect="0.75">3:4</button>
+          <button type="button" data-aspect="1.7778">16:9</button>
+          <button type="button" data-aspect="0.5625">9:16</button>
+        </div>
+        <div class="image-edit-btns" style="margin-top:8px">
+          <button type="button" id="imageEditCropClearBtn">切り抜きをやめる</button>
+        </div>
+      </div>
+      <div>
+        <label>回転・反転</label>
+        <div class="image-edit-btns">
+          <button type="button" id="imageEditRotateLeftBtn">↺ 左に回す</button>
+          <button type="button" id="imageEditRotateRightBtn">↻ 右に回す</button>
+          <button type="button" id="imageEditFlipBtn">⇋ 左右反転</button>
+        </div>
+      </div>
+      <div>
+        <label>明るさ <span id="imageEditBrightnessVal">100%</span></label>
+        <input type="range" id="imageEditBrightness" min="50" max="150" value="100">
+        <label>コントラスト <span id="imageEditContrastVal">100%</span></label>
+        <input type="range" id="imageEditContrast" min="50" max="150" value="100">
+        <label>鮮やかさ <span id="imageEditSaturationVal">100%</span></label>
+        <input type="range" id="imageEditSaturation" min="0" max="200" value="100">
+      </div>
+      <div>
+        <label>サイズ（横幅 px。空欄は元のまま）</label>
+        <input type="number" id="imageEditWidth" min="16" max="8000" placeholder="例: 1200">
+        <div class="image-edit-btns" style="margin-top:8px">
+          <button type="button" id="imageEditResetBtn">全部戻す</button>
+        </div>
+      </div>
+    </div>
+    <div class="err" id="imageEditErr"></div>
+    <div class="row" style="margin-top:18px; justify-content:flex-end; flex-wrap:wrap">
+      <button type="button" class="ghost" id="imageEditCancelBtn">キャンセル</button>
+      <button type="button" class="ghost" id="imageEditSaveNewBtn">新しい画像として保存</button>
+      <button type="button" class="orange" id="imageEditSaveOverwriteBtn">上書き保存</button>
     </div>
   </div>
 </div>
@@ -3430,6 +3508,7 @@ function renderImageList(scope, hostId){
             ${folders.map(f => `<option value="${escapeHtml(f.id)}"${img.folderId === f.id ? " selected" : ""}>${escapeHtml(folderDisplayName(f))}</option>`).join("")}
           </select></label>
         <div class="row" style="margin-top:6px">
+          <button type="button" class="small ghost" data-image-edit="${escapeHtml(img.id)}">✏️ 編集</button>
           <button type="button" class="small ghost" data-image-copy="${escapeHtml(img.url)}">URLをコピー</button>
           <button type="button" class="small ghost" data-image-delete="${escapeHtml(img.id)}" style="color:#c0392b">削除</button>
         </div></div>
@@ -3468,6 +3547,10 @@ function renderImageList(scope, hostId){
       await imageApi(`images/${selEl.dataset.imageFolder}`, { method: "PATCH", body: { folderId: selEl.value || null } });
       loadSiteImages();
     }catch(e){ alert(e.message); loadSiteImages(); }
+  });
+  host.querySelectorAll("[data-image-edit]").forEach(b => b.onclick = () => {
+    const img = imageData.images.find(i => i.id === b.dataset.imageEdit);
+    if(img) openImageEditor(img);
   });
   host.querySelectorAll("[data-image-copy]").forEach(b => b.onclick = async () => {
     try{ await navigator.clipboard.writeText(b.dataset.imageCopy); b.textContent = "コピーしました"; }
@@ -3522,6 +3605,265 @@ setupFileDropZone($("siteImagesCard"), { accept: isImageDropFile, msgId: "siteIm
   onFiles: (files) => handleImageFiles(files, { purpose: "site", scope: "site", msgId: "siteImageMsg" }) });
 setupFileDropZone($("shopImagesDrop"), { accept: isImageDropFile, msgId: "shopImageMsg",
   onFiles: (files) => handleImageFiles(files, { purpose: "shop", scope: "shop", msgId: "shopImageMsg" }) });
+
+// 画像編集: 一覧の各画像から開く。切り抜き（ドラッグ＋形の指定）・回転・反転・
+// 明るさ／コントラスト／鮮やかさ・サイズ変更をブラウザのキャンバスで行い、
+// 「新しい画像として保存」か「上書き保存」か選んで保存する。
+// 元画像は公開URLがCORSで読めないことがあるため、Functions経由（images/{id}/data）で取り出す。
+let imageEditState = null;
+function imageEditDefaults(){
+  return { rotate: 0, flipHorizontal: false, brightness: 100, contrast: 100, saturation: 100,
+    crop: null, aspect: "free", width: null };
+}
+async function openImageEditor(img){
+  const overlay = $("imageEditOverlay");
+  $("imageEditErr").textContent = "";
+  $("imageEditName").textContent = `${img.label ? img.label + " " : ""}${img.name || ""}`;
+  overlay.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  imageEditState = { img, bitmap: null, ...imageEditDefaults() };
+  syncImageEditControls();
+  try{
+    const data = await imageApi(`images/${img.id}/data`);
+    const bytes = Uint8Array.from(atob(data.dataBase64), c => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: data.contentType || img.contentType || "image/jpeg" }));
+    if(!imageEditState || imageEditState.img.id !== img.id) return; // 閉じられた後
+    imageEditState.bitmap = bitmap;
+    renderImageEditPreview();
+  }catch(e){
+    $("imageEditErr").textContent = e.message || "画像を読み込めませんでした。";
+  }
+}
+function closeImageEditor(){
+  $("imageEditOverlay").classList.add("hidden");
+  document.body.style.overflow = "";
+  imageEditState = null;
+}
+function syncImageEditControls(){
+  const s = imageEditState;
+  if(!s) return;
+  $("imageEditBrightness").value = s.brightness;
+  $("imageEditContrast").value = s.contrast;
+  $("imageEditSaturation").value = s.saturation;
+  $("imageEditBrightnessVal").textContent = s.brightness + "%";
+  $("imageEditContrastVal").textContent = s.contrast + "%";
+  $("imageEditSaturationVal").textContent = s.saturation + "%";
+  $("imageEditWidth").value = s.width || "";
+  $("imageEditAspectBtns").querySelectorAll("[data-aspect]").forEach(b =>
+    b.classList.toggle("active", b.dataset.aspect === String(s.aspect)));
+}
+// 回転・反転を当てた作業用キャンバス（切り抜きの座標はこの絵に対する割合）
+function imageEditRotatedCanvas(){
+  const s = imageEditState;
+  const bmp = s.bitmap;
+  const swap = s.rotate === 90 || s.rotate === 270;
+  const canvas = document.createElement("canvas");
+  canvas.width = swap ? bmp.height : bmp.width;
+  canvas.height = swap ? bmp.width : bmp.height;
+  const ctx = canvas.getContext("2d");
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(s.rotate * Math.PI / 180);
+  if(s.flipHorizontal) ctx.scale(-1, 1);
+  ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+  return canvas;
+}
+// 編集結果の寸法（切り抜き後・サイズ指定後）
+function imageEditOutputSize(rotW, rotH){
+  const s = imageEditState;
+  let w = rotW, h = rotH;
+  if(s.crop){ w = Math.max(1, Math.round(s.crop.width * rotW)); h = Math.max(1, Math.round(s.crop.height * rotH)); }
+  if(s.width){ h = Math.max(1, Math.round(h * s.width / w)); w = s.width; }
+  return { width: w, height: h };
+}
+function renderImageEditPreview(){
+  const s = imageEditState;
+  if(!s || !s.bitmap) return;
+  const rotated = imageEditRotatedCanvas();
+  s.rotatedSize = { width: rotated.width, height: rotated.height };
+  const canvas = $("imageEditCanvas");
+  // プレビューは長辺1200pxまで（保存時は原寸で描き直す）
+  const scale = Math.min(1, 1200 / Math.max(rotated.width, rotated.height));
+  canvas.width = Math.max(1, Math.round(rotated.width * scale));
+  canvas.height = Math.max(1, Math.round(rotated.height * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.filter = `brightness(${s.brightness}%) contrast(${s.contrast}%) saturate(${s.saturation}%)`;
+  ctx.drawImage(rotated, 0, 0, canvas.width, canvas.height);
+  const out = imageEditOutputSize(rotated.width, rotated.height);
+  $("imageEditSize").textContent =
+    `元の大きさ ${s.bitmap.width}×${s.bitmap.height}px → 保存される大きさ ${out.width}×${out.height}px`
+    + (s.crop ? "（切り抜き範囲が保存されます）" : "（ドラッグで切り抜き範囲を選べます）");
+  positionImageEditCropBox();
+}
+function positionImageEditCropBox(){
+  const s = imageEditState;
+  const box = $("imageEditCropBox");
+  const canvas = $("imageEditCanvas");
+  if(!s || !s.crop || !canvas.width){ box.classList.add("hidden"); return; }
+  const stage = $("imageEditStage");
+  const cRect = canvas.getBoundingClientRect();
+  const sRect = stage.getBoundingClientRect();
+  box.classList.remove("hidden");
+  box.style.left = (cRect.left - sRect.left + s.crop.x * cRect.width) + "px";
+  box.style.top = (cRect.top - sRect.top + s.crop.y * cRect.height) + "px";
+  box.style.width = (s.crop.width * cRect.width) + "px";
+  box.style.height = (s.crop.height * cRect.height) + "px";
+}
+// 切り抜き: 画像の上をドラッグして範囲を選ぶ（形を指定すると縦横比を保つ）
+(function setupImageEditCropDrag(){
+  const canvas = $("imageEditCanvas");
+  let start = null;
+  const pos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+      y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
+      rect: r,
+    };
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    if(!imageEditState || !imageEditState.bitmap) return;
+    start = pos(e);
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if(!start || !imageEditState) return;
+    const cur = pos(e);
+    let x = Math.min(start.x, cur.x), y = Math.min(start.y, cur.y);
+    let w = Math.abs(cur.x - start.x), h = Math.abs(cur.y - start.y);
+    const aspect = Number(imageEditState.aspect);
+    if(aspect > 0 && imageEditState.rotatedSize){
+      // 割合座標のまま縦横比（ピクセル比）を合わせる
+      const ratio = aspect * imageEditState.rotatedSize.height / imageEditState.rotatedSize.width;
+      if(w / Math.max(h, 0.0001) > ratio) w = h * ratio; else h = w / ratio;
+      x = cur.x < start.x ? start.x - w : start.x;
+      y = cur.y < start.y ? start.y - h : start.y;
+      x = Math.min(1 - w, Math.max(0, x));
+      y = Math.min(1 - h, Math.max(0, y));
+    }
+    imageEditState.crop = w > 0.01 && h > 0.01 ? { x, y, width: w, height: h } : null;
+    renderImageEditPreview();
+  });
+  const end = () => { start = null; };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+})();
+$("imageEditAspectBtns").querySelectorAll("[data-aspect]").forEach(b => b.onclick = () => {
+  if(!imageEditState) return;
+  imageEditState.aspect = b.dataset.aspect;
+  const aspect = Number(b.dataset.aspect);
+  const s = imageEditState;
+  if(aspect > 0 && s.rotatedSize){
+    // 形を選んだら、真ん中にその形の切り抜きを置く（ドラッグで選び直せる）
+    const rotW = s.rotatedSize.width, rotH = s.rotatedSize.height;
+    let w = rotW, h = w / aspect;
+    if(h > rotH){ h = rotH; w = h * aspect; }
+    s.crop = { x: (rotW - w) / 2 / rotW, y: (rotH - h) / 2 / rotH, width: w / rotW, height: h / rotH };
+  }
+  syncImageEditControls();
+  renderImageEditPreview();
+});
+$("imageEditCropClearBtn").onclick = () => {
+  if(!imageEditState) return;
+  imageEditState.crop = null;
+  renderImageEditPreview();
+};
+$("imageEditRotateLeftBtn").onclick = () => {
+  if(!imageEditState) return;
+  imageEditState.rotate = (imageEditState.rotate + 270) % 360;
+  imageEditState.crop = null;
+  renderImageEditPreview();
+};
+$("imageEditRotateRightBtn").onclick = () => {
+  if(!imageEditState) return;
+  imageEditState.rotate = (imageEditState.rotate + 90) % 360;
+  imageEditState.crop = null;
+  renderImageEditPreview();
+};
+$("imageEditFlipBtn").onclick = () => {
+  if(!imageEditState) return;
+  imageEditState.flipHorizontal = !imageEditState.flipHorizontal;
+  renderImageEditPreview();
+};
+for(const [id, key] of [["imageEditBrightness", "brightness"], ["imageEditContrast", "contrast"], ["imageEditSaturation", "saturation"]]){
+  $(id).oninput = (e) => {
+    if(!imageEditState) return;
+    imageEditState[key] = Number(e.target.value);
+    syncImageEditControls();
+    renderImageEditPreview();
+  };
+}
+$("imageEditWidth").oninput = (e) => {
+  if(!imageEditState) return;
+  const v = Number(e.target.value);
+  imageEditState.width = v >= 16 ? Math.round(v) : null;
+  renderImageEditPreview();
+};
+$("imageEditResetBtn").onclick = () => {
+  if(!imageEditState) return;
+  Object.assign(imageEditState, imageEditDefaults());
+  syncImageEditControls();
+  renderImageEditPreview();
+};
+$("imageEditCloseBtn").onclick = closeImageEditor;
+$("imageEditCancelBtn").onclick = closeImageEditor;
+async function saveImageEdit(mode){
+  const s = imageEditState;
+  if(!s || !s.bitmap) return;
+  if(mode === "overwrite" && !confirm("元の画像を上書きしますか？ページや商品で使っている画像も新しい見た目になります（商品写真は自動で付け替わります）。")) return;
+  const btns = [$("imageEditSaveNewBtn"), $("imageEditSaveOverwriteBtn")];
+  btns.forEach(b => b.disabled = true);
+  $("imageEditErr").textContent = "";
+  try{
+    const rotated = imageEditRotatedCanvas();
+    const cropPx = s.crop
+      ? { x: Math.floor(s.crop.x * rotated.width), y: Math.floor(s.crop.y * rotated.height),
+          width: Math.max(1, Math.round(s.crop.width * rotated.width)),
+          height: Math.max(1, Math.round(s.crop.height * rotated.height)) }
+      : { x: 0, y: 0, width: rotated.width, height: rotated.height };
+    const out = imageEditOutputSize(rotated.width, rotated.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = out.width; canvas.height = out.height;
+    const ctx = canvas.getContext("2d");
+    ctx.filter = `brightness(${s.brightness}%) contrast(${s.contrast}%) saturate(${s.saturation}%)`;
+    ctx.drawImage(rotated, cropPx.x, cropPx.y, cropPx.width, cropPx.height, 0, 0, out.width, out.height);
+    // PNGの元画像はPNGのまま、それ以外はJPEG（写真向けに軽くする）
+    const keepPng = (s.img.contentType || "") === "image/png";
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, keepPng ? "image/png" : "image/jpeg", 0.9));
+    if(!blob) throw new Error("画像の変換に失敗しました。");
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("画像を読み込めませんでした。"));
+      reader.readAsDataURL(blob);
+    });
+    const saved = await imageApi(`images/${s.img.id}/edit`, {
+      method: "POST",
+      body: {
+        mode,
+        contentType: blob.type,
+        dataBase64: String(dataUrl).split(",")[1] || "",
+        edit: {
+          rotate: s.rotate, flipHorizontal: s.flipHorizontal,
+          brightness: s.brightness, contrast: s.contrast, saturation: s.saturation,
+          crop: s.crop, width: out.width, height: out.height,
+        },
+      },
+    });
+    closeImageEditor();
+    loadSiteImages();
+    if(typeof loadShopItems === "function") loadShopItems().catch(() => {});
+    alert(mode === "overwrite"
+      ? "上書き保存しました。"
+      : `新しい画像として保存しました${saved && saved.label ? `（${saved.label}）` : ""}。`);
+  }catch(e){
+    $("imageEditErr").textContent = e.message || "保存に失敗しました。";
+  }finally{
+    btns.forEach(b => b.disabled = false);
+  }
+}
+$("imageEditSaveNewBtn").onclick = () => saveImageEdit("new");
+$("imageEditSaveOverwriteBtn").onclick = () => saveImageEdit("overwrite");
+window.addEventListener("resize", () => { if(imageEditState) positionImageEditCropBox(); });
 
 // PDF一覧は画像とは別に、サイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
 // フォルダはA、B、C…と自動で付き、中のPDFはA-1、A-2…、未分類はただの数字。

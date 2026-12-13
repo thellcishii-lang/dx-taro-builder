@@ -48,7 +48,7 @@ test("保存パスと公開URLと形", () => {
   const url = images.downloadUrl("dx-taro.firebasestorage.app", "sites/site1/images/img1.jpg", "tok123");
   assert.equal(url, "https://firebasestorage.googleapis.com/v0/b/dx-taro.firebasestorage.app/o/sites%2Fsite1%2Fimages%2Fimg1.jpg?alt=media&token=tok123");
   const shaped = images.imageShape("img1", { name: "店内.jpg", url, contentType: "image/jpeg", size: 123, purpose: "shop-item", itemId: "ramen", uploadedBy: "console" });
-  assert.deepEqual(shaped, { id: "img1", name: "店内.jpg", url, contentType: "image/jpeg", size: 123, purpose: "shop-item", scope: "shop", folderId: null, folderCode: null, number: null, label: null, itemId: "ramen", createdAt: null, uploadedBy: "console" });
+  assert.deepEqual(shaped, { id: "img1", name: "店内.jpg", url, contentType: "image/jpeg", size: 123, purpose: "shop-item", scope: "shop", folderId: null, folderCode: null, number: null, label: null, itemId: "ramen", createdAt: null, uploadedBy: "console", lastEdit: null });
 });
 
 test("画面・説明書・ルール・窓口に画像アップロードがある", () => {
