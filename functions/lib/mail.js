@@ -251,6 +251,7 @@ function operatorSignupMail(event, app) {
   if (app.email) rows.push(["メールアドレス", app.email]);
   rows.push(["プラン", planLabel]);
   if (app.industryName) rows.push(["業種", app.industryName]);
+  if (app.claimUrl) rows.push(["引き継ぎ希望", app.claimUrl]);
   if (app.amountLabel) rows.push(["金額", app.amountLabel]);
   if (app.applicationId) rows.push(["申し込みID", app.applicationId]);
 

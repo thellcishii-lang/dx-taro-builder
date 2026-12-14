@@ -48,8 +48,13 @@ function validateSignup(body) {
     password: String(body.password || ""),
     plan: String(body.plan || "light"),
     industry: body.industry,
+    // 引き継ぎ希望（任意）: まる八の市町村ページURL等。先着1店の管理は運営側で行う。
+    claimUrl: String(body.claimUrl || "").trim().slice(0, 300) || null,
     agreedToTerms: body.agreedToTerms === true || body.agreedToTerms === "true",
   };
+  if (data.claimUrl && !/^https:\/\/dx-taro\.com\//.test(data.claimUrl) && !data.claimUrl.startsWith("お母さんのライスカレー")) {
+    errors.push("引き継ぎ希望には、引き継ぎたいページのURL（https://dx-taro.com/…）を書いてください。");
+  }
   if (!data.companyName) errors.push("会社名（屋号）を入力してください。");
   if (!data.contactName) errors.push("ご担当者名を入力してください。");
   if (!EMAIL_RE.test(data.email)) errors.push("メールアドレスの形式が正しくありません。");
@@ -119,6 +124,7 @@ async function handleSignup(req, res) {
     email: data.email,
     plan: data.plan,
     industry: data.industry,
+    claimUrl: data.claimUrl,
     status: "pending",
     stripeCheckoutSessionId: null,
     stripeCustomerId: null,
@@ -133,6 +139,7 @@ async function handleSignup(req, res) {
     contactName: data.contactName,
     plan: data.plan,
     industry: data.industry,
+    claimUrl: data.claimUrl,
     billingStatus: "pending",
     // お客様アカウントとして明示（自社用フラグ。運営管理画面で切替可能。
     // 集計除外の判定は operator.js の isInternalUser を参照）

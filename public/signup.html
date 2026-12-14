@@ -80,6 +80,10 @@
       <p class="muted" id="industryPreset" style="margin:6px 0 0"></p>
       <p class="muted" id="industryNote" style="margin:6px 0 0">ライトプランは業種別です。契約の時に業種を選び、その業種のサイトを作ります。スタンダードから上は、サイトごとに業種を選べます（ここでの選択は任意です）。</p>
 
+      <label>引き継ぎ希望（任意）</label>
+      <input type="text" id="claimUrl" maxlength="300" placeholder="例：https://dx-taro.com/maruhachi/saitama/hanno/">
+      <p class="muted" style="margin:6px 0 0">八百屋まる八の市町村ページなど、引き継ぎたいページがある方は、そのURLを書いてください。先着1店です。「お母さんのライスカレー」をやってみたい方も、ここに書いてください。</p>
+
       <label style="display:flex; gap:8px; align-items:center; font-weight:400">
         <input type="checkbox" id="agreedToTerms" required style="width:auto">
         <span><a href="https://dx-taro.com/terms/" target="_blank" rel="noopener">利用規約</a>に同意します</span>
@@ -157,6 +161,12 @@
       planList.innerHTML = '<p class="err">プランの読み込みに失敗しました。ページを再読み込みしてください。</p>';
     });
 
+  // まる八の町ページ等から「このURLで申し込む」で来た場合、引き継ぎ希望に自動で入れる。
+  const claimParam = new URLSearchParams(location.search).get("claim");
+  if (claimParam) {
+    document.getElementById("claimUrl").value = claimParam.slice(0, 300);
+  }
+
   if (new URLSearchParams(location.search).get("canceled")) {
     document.getElementById("canceledNotice").classList.remove("hidden");
   }
@@ -192,6 +202,7 @@
           password: document.getElementById("password").value,
           plan,
           industry: industry || null,
+          claimUrl: document.getElementById("claimUrl").value.trim() || null,
           agreedToTerms: document.getElementById("agreedToTerms").checked,
         }),
       });
