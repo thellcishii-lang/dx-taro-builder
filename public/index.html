@@ -689,12 +689,67 @@
   .modal-box{ background:#fff; border-radius:14px; padding:22px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(11,30,58,.4); }
   .modal-box h2{ font-size:18px; }
   .warn{ background:#fff4ec; border:1px solid #ffd9bd; border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.7; }
+  /* スタートアップ画面（スプラッシュ）: 開いた時と、しばらく離れて戻ってきた時に出す。
+     白地のど真ん中に DX-taro. ／ じぶんでサイト作成 の2行。数秒で管理画面へ。 */
+  #splash{ position:fixed; inset:0; z-index:200; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; opacity:1; transition:opacity .45s ease; cursor:pointer; }
+  #splash.hide{ opacity:0; pointer-events:none; }
+  #splash .splash-logo{ font-family:"Archivo","Hiragino Kaku Gothic ProN",sans-serif; font-weight:900; font-size:clamp(46px,11vw,78px); line-height:1; letter-spacing:.01em; color:var(--navy); }
+  #splash .splash-logo .hy, #splash .splash-logo .dot{ color:var(--orange); }
+  #splash .splash-bar{ width:58px; height:5px; border-radius:99px; background:var(--orange); }
+  #splash .splash-sub{ font-family:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; font-weight:900; font-size:clamp(23px,5.8vw,37px); line-height:1.2; letter-spacing:.14em; text-indent:.14em; color:var(--navy); }
+  #splash.play .splash-logo{ animation:splashIn .7s ease both; }
+  #splash.play .splash-bar{ animation:splashIn .7s .08s ease both; }
+  #splash.play .splash-sub{ animation:splashIn .7s .16s ease both; }
+  @keyframes splashIn{ from{ opacity:0; transform:translateY(14px) scale(.97); } to{ opacity:1; transform:none; } }
+  @media (prefers-reduced-motion: reduce){ #splash{ transition:none; } #splash.play .splash-logo, #splash.play .splash-bar, #splash.play .splash-sub{ animation:none; } }
 </style>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 </head>
 <body>
+<!-- スタートアップ画面: 開いた時にど真ん中へ出し、数秒で管理画面に切り替わる。
+     閉じずに離れて戻ってきた時（30秒以上離れていた場合）も出す。タップで早送りできる。 -->
+<div id="splash" role="presentation" aria-hidden="true">
+  <div class="splash-logo">DX<span class="hy">-</span>taro<span class="dot">.</span></div>
+  <div class="splash-bar"></div>
+  <div class="splash-sub">じぶんでサイト作成</div>
+</div>
+<script>
+(function(){
+  var splash = document.getElementById("splash");
+  if (!splash) return;
+  var timer = null, showing = false, hiddenAt = 0;
+  function show(ms){
+    if (showing) return;
+    showing = true;
+    splash.style.display = "flex";
+    splash.classList.remove("hide", "play");
+    void splash.offsetWidth; // アニメーションを最初から流し直す
+    splash.classList.add("play");
+    clearTimeout(timer);
+    timer = setTimeout(hide, ms);
+  }
+  function hide(){
+    if (!showing) return;
+    showing = false;
+    clearTimeout(timer);
+    splash.classList.add("hide");
+    setTimeout(function(){ if (!showing) splash.style.display = "none"; }, 500);
+  }
+  splash.addEventListener("click", hide);
+  show(2400); // 開いた時
+  document.addEventListener("visibilitychange", function(){
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    // 閉じずに離れて戻ってきた時。短い行き来（AIアプリとの往復など）で
+    // 毎回出て邪魔にならないよう、30秒以上離れていた場合だけ出す。
+    if (hiddenAt && Date.now() - hiddenAt >= 30000) show(2000);
+    hiddenAt = 0;
+  });
+  // ブラウザの戻る／進むでページが復元された時も「再度開く」として出す
+  window.addEventListener("pageshow", function(e){ if (e.persisted) show(2000); });
+})();
+</script>
 <header>
   <div class="logo">DX-taro<span class="dot">.</span></div>
   <div class="muted" style="color:#c8d3e6">じぶんでサイト作成</div>
