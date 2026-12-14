@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>解約手続き — DX-taro じぶんでサイト作成</title>
+<meta name="robots" content="noindex">
+<style>
+  :root{ --navy:#0b1e3a; --orange:#ff7a1a; --bg:#f4f6fa; --card:#fff; --line:#dde3ec; --text:#1c2733; --muted:#6b7686; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
+  header{ background:var(--navy); color:#fff; padding:14px 20px; display:flex; align-items:center; gap:14px; }
+  header .logo{ font-size:20px; font-weight:800; letter-spacing:.02em; }
+  header .logo .dot{ color:var(--orange); }
+  main{ max-width:560px; margin:0 auto; padding:24px 16px 64px; }
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:24px 20px; }
+  h1{ font-size:22px; margin:0 0 8px; }
+  .muted{ color:var(--muted); font-size:13px; line-height:1.8; }
+  .err{ color:#c0392b; font-size:14px; margin-top:12px; white-space:pre-wrap; line-height:1.8; }
+  .hidden{ display:none !important; }
+  .reason{ display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:8px; cursor:pointer; font-size:15px; }
+  .reason input{ margin-top:3px; width:18px; height:18px; }
+  label.field{ display:block; font-size:13px; font-weight:700; margin:16px 0 6px; }
+  textarea{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; min-height:72px; }
+  button{ font:inherit; cursor:pointer; border:none; border-radius:8px; padding:13px 20px; font-weight:700; width:100%; margin-top:14px; }
+  button:disabled{ opacity:.45; cursor:not-allowed; }
+  #cancelBtn{ background:var(--navy); color:#fff; }
+  #keepBtn{ background:var(--orange); color:#fff; font-size:16px; }
+  .thanks{ font-size:16px; line-height:2; }
+</style>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+</head>
+<body>
+<header>
+  <div class="logo">DX-taro<span class="dot">.</span></div>
+  <div style="color:#c8d3e6; font-size:13px">じぶんでサイト作成</div>
+</header>
+
+<main>
+  <div class="card">
+    <!-- 読み込み中 -->
+    <div id="loadingView">
+      <h1>解約手続き</h1>
+      <p class="muted">確認しています…</p>
+    </div>
+
+    <!-- エラー（期限切れ・無効リンク） -->
+    <div id="errorView" class="hidden">
+      <h1>解約手続き</h1>
+      <p class="err" id="errorText"></p>
+      <button id="errorKeepBtn" type="button">編集画面に戻る</button>
+    </div>
+
+    <!-- 解約フォーム -->
+    <div id="formView" class="hidden">
+      <h1>解約手続き</h1>
+      <p class="muted" id="contractText"></p>
+      <p class="muted">よろしければ、解約の理由を教えてください（複数選択可）。</p>
+      <div id="reasonList"></div>
+      <label class="field" for="otherText">その他・詳しく（任意）</label>
+      <textarea id="otherText" maxlength="1000" placeholder="理由を自由にお書きください"></textarea>
+      <p class="err hidden" id="formErr"></p>
+      <button id="cancelBtn" type="button">この内容で解約する</button>
+      <button id="keepBtn" type="button">やはり続ける</button>
+    </div>
+
+    <!-- 解約完了 -->
+    <div id="doneView" class="hidden">
+      <p class="thanks">今までご利用頂き誠に有難う御座いました。<br>
+      また機会が御座いましたら、何卒宜しくお願い申し上げます。</p>
+      <p class="thanks">今後ともDX-taroをよろしくお願いします。</p>
+      <p class="thanks">解約完了メールをお送りしております。<br>
+      <span id="doneUntil"></span></p>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const token = new URLSearchParams(location.search).get("token") || "";
+
+function show(viewId){
+  for(const id of ["loadingView","errorView","formView","doneView"]){
+    $(id).classList.toggle("hidden", id !== viewId);
+  }
+}
+function showError(message){
+  $("errorText").textContent = message;
+  show("errorView");
+}
+function showDone(usableUntilLabel){
+  $("doneUntil").textContent = usableUntilLabel
+    ? `ご利用は、${usableUntilLabel}までご利用頂けます。` : "";
+  show("doneView");
+}
+
+async function postJson(path, body){
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+(async () => {
+  if(!token){
+    showError("このリンクは無効です。管理画面からもう一度お手続きください。");
+    return;
+  }
+  try{
+    const { ok, data } = await postJson("/billing/cancel-info", { token });
+    if(!ok){
+      showError(data.message || "確認できませんでした。管理画面からもう一度お手続きください。");
+      return;
+    }
+    if(data.state === "completed"){
+      showDone(data.usableUntilLabel);
+      return;
+    }
+    const who = data.companyName ? `${data.companyName} 様` : "";
+    const plan = data.planName ? `（${data.planName}プラン）` : "";
+    const until = data.nextBillingDateLabel
+      ? `解約すると、次回お支払い日（${data.nextBillingDateLabel}）の前日までご利用いただけて、以降の課金は停止されます。`
+      : "解約すると、次回お支払い日の前日までご利用いただけて、以降の課金は停止されます。";
+    $("contractText").textContent = `${who}${plan}の解約手続きです。${until}`;
+    $("reasonList").innerHTML = (data.reasons || []).map((r) => `
+      <label class="reason"><input type="checkbox" name="reason" value="${r.id}"><span></span></label>
+    `).join("");
+    [...$("reasonList").querySelectorAll("label")].forEach((label, i) => {
+      label.querySelector("span").textContent = data.reasons[i].label;
+    });
+    show("formView");
+  }catch(e){
+    showError("確認できませんでした。少し時間を置いて、もう一度お試しください。");
+  }
+})();
+
+$("keepBtn").onclick = () => { location.href = "/"; };
+$("errorKeepBtn").onclick = () => { location.href = "/"; };
+
+$("cancelBtn").onclick = async () => {
+  $("formErr").classList.add("hidden");
+  $("cancelBtn").disabled = true;
+  $("keepBtn").disabled = true;
+  const reasons = [...document.querySelectorAll('input[name="reason"]:checked')].map((el) => el.value);
+  try{
+    const { ok, data } = await postJson("/billing/cancel-confirm", {
+      token,
+      reasons,
+      otherText: $("otherText").value.trim(),
+    });
+    if(!ok){
+      $("formErr").textContent = data.message || "解約手続きを受け付けられませんでした。少し時間を置いて、もう一度お試しください。";
+      $("formErr").classList.remove("hidden");
+      $("cancelBtn").disabled = false;
+      $("keepBtn").disabled = false;
+      return;
+    }
+    showDone(data.usableUntilLabel);
+  }catch(e){
+    $("formErr").textContent = "解約手続きを受け付けられませんでした。少し時間を置いて、もう一度お試しください。";
+    $("formErr").classList.remove("hidden");
+    $("cancelBtn").disabled = false;
+    $("keepBtn").disabled = false;
+  }
+};
+</script>
+</body>
+</html>

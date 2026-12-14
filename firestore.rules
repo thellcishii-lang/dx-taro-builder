@@ -21,7 +21,9 @@ service cloud.firestore {
     // plan / industry も契約で決まるものなので含める（ライトは業種別で契約業種固定）。
     function touchesBillingFields() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasAny(["billingStatus", "stripeCustomerId", "stripeSubscriptionId", "applicationId", "plan", "industry"]);
+        .hasAny(["billingStatus", "stripeCustomerId", "stripeSubscriptionId", "applicationId", "plan", "industry",
+                 "cancelAtPeriodEnd", "cancelRequestedAt", "cancelEffectiveAt", "currentPeriodEndAt",
+                 "cancelReasons", "cancelOtherText"]);
     }
     function userData(ownerId) {
       return get(/databases/$(database)/documents/users/$(ownerId)).data;

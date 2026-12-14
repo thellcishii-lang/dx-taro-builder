@@ -20,6 +20,7 @@ const mail = require("./lib/mail");
 const errorlog = require("./lib/errorlog");
 const shopStore = require("./lib/shop-store");
 const smsAuth = require("./lib/sms-auth");
+const cancelLib = require("./lib/cancel");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -294,6 +295,11 @@ async function handleSubscriptionUpdated(subscription) {
   const userDoc = await findUserByCustomer(subscription.customer);
   if (!userDoc) return;
   const patch = { stripeSubscriptionId: subscription.id };
+  // 解約予約（cancel_at_period_end）と次回引落日をコンソール表示用に同期する。
+  // 解約予約中も status は active のままなので billingStatus は変えない。
+  patch.cancelAtPeriodEnd = subscription.cancel_at_period_end === true;
+  const periodEnd = cancelLib.subscriptionPeriodEnd(subscription);
+  if (periodEnd) patch.currentPeriodEndAt = admin.firestore.Timestamp.fromMillis(periodEnd * 1000);
   const status = billingStatusForSubscription(subscription.status);
   if (status && userDoc.data().billingStatus !== "cancelled") patch.billingStatus = status;
   const price = subscription.items && subscription.items.data[0] && subscription.items.data[0].price && subscription.items.data[0].price.id;
@@ -310,7 +316,7 @@ async function handleSubscriptionUpdated(subscription) {
 async function handleSubscriptionDeleted(subscription) {
   const userDoc = await findUserByCustomer(subscription.customer);
   if (!userDoc) return;
-  const patch = { billingStatus: "cancelled" };
+  const patch = { billingStatus: "cancelled", cancelAtPeriodEnd: false };
   if (!userDoc.data().contractEndedAt) patch.contractEndedAt = admin.firestore.FieldValue.serverTimestamp();
   await userDoc.ref.update(patch);
 }
@@ -401,12 +407,196 @@ async function handleWebhook(req, res) {
   return res.status(200).send(JSON.stringify({ received: true }));
 }
 
+// ---- 解約フロー（2026-12-15 ユーザー指定） ----
+// 1. POST /billing/cancel-request  コンソール（IDトークン認証）から。
+//    本人メールへ、期限付きトークン入りの解約リンクを送る。
+// 2. POST /billing/cancel-info     解約ページ表示用。トークンを検証し契約情報を返す。
+// 3. POST /billing/cancel-confirm  理由を受け取り、cancel_at_period_end で解約を確定する。
+//    次回引落日まで利用可能で、以降の課金は止まる（利用規約第7条と同じ）。
+
+async function loadCancellableUser(uid) {
+  const snap = await db().doc(`users/${uid}`).get();
+  if (!snap.exists) return { error: [404, "user_not_found", "アカウントが見つかりません。"] };
+  const user = snap.data();
+  if (!("billingStatus" in user) || !user.stripeSubscriptionId) {
+    return { error: [409, "no_subscription", "解約できるご契約がありません。"] };
+  }
+  if (user.billingStatus === "cancelled") {
+    return { error: [409, "already_cancelled", "ご契約は既に終了しています。"] };
+  }
+  if (user.billingStatus === "pending") {
+    return { error: [409, "not_started", "お支払いが完了していないため、解約手続きは不要です。"] };
+  }
+  return { user };
+}
+
+async function handleCancelRequest(req, res) {
+  const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+  if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(m[1]);
+  } catch (_) {
+    return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+  }
+  const { user, error } = await loadCancellableUser(decoded.uid);
+  if (error) return send(error[0], { error: error[1], message: error[2] });
+  if (user.cancelAtPeriodEnd) {
+    return send(409, { error: "cancel_scheduled", message: "解約手続きは既に完了しています。" });
+  }
+  const email = user.email || decoded.email;
+  if (!email) return send(409, { error: "no_email", message: "メールアドレスが登録されていません。" });
+
+  // 前回の未使用リンクは無効化して、新しいリンクだけを有効にする。
+  const prev = await db().collection("cancelRequests")
+    .where("uid", "==", decoded.uid).where("status", "==", "pending").get();
+  const batch = db().batch();
+  prev.docs.forEach((d) => batch.update(d.ref, { status: "superseded" }));
+  const token = cancelLib.newCancelToken();
+  const expiresAtMs = Date.now() + cancelLib.CANCEL_TOKEN_TTL_HOURS * 3600 * 1000;
+  batch.set(db().doc(`cancelRequests/${cancelLib.hashCancelToken(token)}`), {
+    uid: decoded.uid,
+    email,
+    status: "pending",
+    expiresAt: admin.firestore.Timestamp.fromMillis(expiresAtMs),
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+
+  const cancelUrl = `${plans.publicBaseUrl()}/cancel.html?token=${encodeURIComponent(token)}`;
+  const appView = { companyName: user.companyName || user.contactName || email, email };
+  const sent = await mail.sendMail(mail.cancelRequestMail(appView, cancelUrl, cancelLib.CANCEL_TOKEN_TTL_HOURS));
+  if (!sent.sent) {
+    return send(502, { error: "mail_failed", message: "解約手続きのメールを送れませんでした。少し時間を置いて、もう一度お試しください。" });
+  }
+  return send(200, { ok: true, email });
+}
+
+async function loadCancelRequest(token) {
+  if (!token || typeof token !== "string" || token.length < 20) return null;
+  const ref = db().doc(`cancelRequests/${cancelLib.hashCancelToken(token)}`);
+  const snap = await ref.get();
+  return snap.exists ? { ref, data: snap.data() } : null;
+}
+
+function cancelTokenState(data) {
+  if (data.status === "completed") return "completed";
+  if (data.status !== "pending") return "invalid";
+  const exp = data.expiresAt && data.expiresAt.toMillis ? data.expiresAt.toMillis() : 0;
+  return exp > Date.now() ? "pending" : "expired";
+}
+
+async function handleCancelInfo(req, res) {
+  const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const found = await loadCancelRequest((req.body || {}).token);
+  if (!found) return send(404, { error: "invalid_token", message: "このリンクは無効です。管理画面からもう一度お手続きください。" });
+  const state = cancelTokenState(found.data);
+  if (state === "expired" || state === "invalid") {
+    return send(410, { error: "expired_token", message: "このリンクの有効期限が切れています。管理画面からもう一度お手続きください。" });
+  }
+  const userSnap = await db().doc(`users/${found.data.uid}`).get();
+  const user = userSnap.exists ? userSnap.data() : {};
+  const plan = plans.getPlan(user.plan);
+  let nextBillingMs = user.currentPeriodEndAt && user.currentPeriodEndAt.toMillis
+    ? user.currentPeriodEndAt.toMillis() : null;
+  const stripe = stripeClient();
+  if (stripe && user.stripeSubscriptionId) {
+    try {
+      const sub = await stripe.subscriptions.retrieve(user.stripeSubscriptionId);
+      const periodEnd = cancelLib.subscriptionPeriodEnd(sub);
+      if (periodEnd) nextBillingMs = periodEnd * 1000;
+    } catch (e) {
+      console.error("[billing] cancel-info subscription retrieve failed", e);
+    }
+  }
+  return send(200, {
+    ok: true,
+    state,
+    companyName: user.companyName || null,
+    planName: plan ? plan.name : null,
+    reasons: cancelLib.CANCEL_REASONS,
+    nextBillingDateLabel: cancelLib.formatJstDate(nextBillingMs),
+    usableUntilLabel: cancelLib.formatJstDate(
+      found.data.usableUntilAt && found.data.usableUntilAt.toMillis
+        ? found.data.usableUntilAt.toMillis() : nextBillingMs),
+  });
+}
+
+async function handleCancelConfirm(req, res) {
+  const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const body = req.body || {};
+  const found = await loadCancelRequest(body.token);
+  if (!found) return send(404, { error: "invalid_token", message: "このリンクは無効です。管理画面からもう一度お手続きください。" });
+  const state = cancelTokenState(found.data);
+  if (state === "completed") {
+    // 二度押し・再送でも同じ完了画面を返す。
+    const ms = found.data.usableUntilAt && found.data.usableUntilAt.toMillis
+      ? found.data.usableUntilAt.toMillis() : null;
+    return send(200, { ok: true, alreadyDone: true, usableUntilLabel: cancelLib.formatJstDate(ms) });
+  }
+  if (state !== "pending") {
+    return send(410, { error: "expired_token", message: "このリンクの有効期限が切れています。管理画面からもう一度お手続きください。" });
+  }
+  const { user, error } = await loadCancellableUser(found.data.uid);
+  if (error) return send(error[0], { error: error[1], message: error[2] });
+
+  const stripe = stripeClient();
+  if (!stripe) return send(500, { error: "stripe_not_configured", message: "解約手続きを受け付けられませんでした。お問い合わせください。" });
+
+  // 次回引落日まで利用可能・以降の課金停止（即時解約ではない）。
+  const sub = await stripe.subscriptions.update(user.stripeSubscriptionId, { cancel_at_period_end: true });
+  const periodEnd = cancelLib.subscriptionPeriodEnd(sub);
+  const usableUntilMs = periodEnd ? periodEnd * 1000 : null;
+  const usableUntilLabel = cancelLib.formatJstDate(usableUntilMs);
+  const { reasons, otherText } = cancelLib.validateCancelReasons(body);
+  const now = admin.firestore.FieldValue.serverTimestamp();
+
+  await found.ref.update({
+    status: "completed",
+    reasons,
+    otherText: otherText || null,
+    usableUntilAt: usableUntilMs ? admin.firestore.Timestamp.fromMillis(usableUntilMs) : null,
+    completedAt: now,
+  });
+  await db().doc(`users/${found.data.uid}`).update({
+    cancelAtPeriodEnd: true,
+    cancelRequestedAt: now,
+    cancelEffectiveAt: usableUntilMs ? admin.firestore.Timestamp.fromMillis(usableUntilMs) : null,
+    ...(usableUntilMs ? { currentPeriodEndAt: admin.firestore.Timestamp.fromMillis(usableUntilMs) } : {}),
+    cancelReasons: reasons,
+    cancelOtherText: otherText || null,
+  });
+
+  const plan = plans.getPlan(user.plan);
+  const appView = {
+    companyName: user.companyName || user.contactName || found.data.email,
+    contactName: user.contactName || null,
+    email: found.data.email,
+    plan: user.plan,
+    planName: plan ? plan.name : user.plan,
+  };
+  // 解約完了メール（本人）＋運営通知（理由入り）。失敗しても解約確定は戻さない。
+  await mail.sendMail(mail.cancelCompletedMail(appView, usableUntilLabel));
+  await mail.notifyOperator("cancelled", {
+    ...appView,
+    usableUntilLabel,
+    cancelReasonLabels: cancelLib.reasonLabels(reasons),
+    cancelOtherText: otherText || null,
+  });
+  console.log(`[billing] cancelled (at period end): uid=${found.data.uid} usableUntil=${usableUntilLabel}`);
+  return send(200, { ok: true, usableUntilLabel });
+}
+
 exports.billing = onRequest({ region: "asia-northeast1", secrets: BILLING_SECRETS }, async (req, res) => {
   res.set("Content-Type", "application/json");
   try {
     if (req.method === "GET" && req.path.endsWith("/plans")) return await handlePlans(req, res);
     if (req.method === "POST" && req.path.endsWith("/signup")) return await handleSignup(req, res);
     if (req.method === "POST" && req.path.endsWith("/webhook")) return await handleWebhook(req, res);
+    if (req.method === "POST" && req.path.endsWith("/cancel-request")) return await handleCancelRequest(req, res);
+    if (req.method === "POST" && req.path.endsWith("/cancel-info")) return await handleCancelInfo(req, res);
+    if (req.method === "POST" && req.path.endsWith("/cancel-confirm")) return await handleCancelConfirm(req, res);
     return res.status(404).send(JSON.stringify({ error: "not_found" }));
   } catch (e) {
     console.error(e);

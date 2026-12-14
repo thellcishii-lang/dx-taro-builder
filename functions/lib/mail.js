@@ -214,6 +214,7 @@ const OPERATOR_NOTIFY_TO = ["info@dx-taro.com", "everyone.s.ishii@gmail.com"];
 const OPERATOR_EVENTS = {
   received: "申し込み受付",
   activated: "決済完了・利用開始",
+  cancelled: "解約",
 };
 
 // Stripe の amount_total（最小通貨単位）→ 表示用文字列。JPY は最小単位＝円。
@@ -252,6 +253,9 @@ function operatorSignupMail(event, app) {
   rows.push(["プラン", planLabel]);
   if (app.industryName) rows.push(["業種", app.industryName]);
   if (app.claimUrl) rows.push(["引き継ぎ希望", app.claimUrl]);
+  if (app.usableUntilLabel) rows.push(["ご利用可能期限", app.usableUntilLabel]);
+  if (app.cancelReasonLabels && app.cancelReasonLabels.length) rows.push(["解約理由", app.cancelReasonLabels.join("、")]);
+  if (app.cancelOtherText) rows.push(["解約理由（自由記述）", app.cancelOtherText]);
   if (app.amountLabel) rows.push(["金額", app.amountLabel]);
   if (app.applicationId) rows.push(["申し込みID", app.applicationId]);
 
@@ -427,8 +431,72 @@ function siteContactMail({ sourceLabel, to, inquiry }) {
   };
 }
 
+// 解約手続きの案内メール（コンソールの解約ボタン → 確認ポップアップの後に送る）。
+// リンクは本人確認用トークン付き・期限付き。押しただけでは解約にならない。
+function cancelRequestMail(app, cancelUrl, ttlHours) {
+  return {
+    to: app.email,
+    subject: "解約手続きのご案内",
+    text: `${app.companyName} 様
+
+${PRODUCT_NAME}の解約手続きのご案内です。
+解約をご希望の場合は、以下のリンクから手続きをお願いいたします。
+
+${cancelUrl}
+
+※このリンクを開いただけでは解約になりません。解約ページで「この内容で解約する」を押すと解約が確定します。
+※リンクの有効期限は発行から${ttlHours}時間です。期限が切れた場合は、管理画面からもう一度お手続きください。
+※解約後も、次回お支払い日の前日までご利用いただけます。以降の課金は停止されます。
+
+お心当たりがない場合は、このメールを破棄してください。
+
+ご不明な点がございましたら、お気軽にお問い合わせください。
+`,
+    html: layout(
+      p(`${esc(app.companyName)} 様`) +
+        p(`${PRODUCT_NAME}の解約手続きのご案内です。<br>解約をご希望の場合は、下のボタンから手続きをお願いいたします。`) +
+        button(cancelUrl, "解約はこちら") +
+        p(
+          `※このリンクを開いただけでは解約になりません。解約ページで「この内容で解約する」を押すと解約が確定します。<br>※リンクの有効期限は発行から${ttlHours}時間です。期限が切れた場合は、管理画面からもう一度お手続きください。<br>※解約後も、次回お支払い日の前日までご利用いただけます。以降の課金は停止されます。`
+        ) +
+        p("お心当たりがない場合は、このメールを破棄してください。") +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
+// 解約完了メール。usableUntilLabel は次回引落日（「2027年1月15日」）。
+function cancelCompletedMail(app, usableUntilLabel) {
+  const until = usableUntilLabel ? `ご利用は、${usableUntilLabel}までご利用頂けます。` : "";
+  return {
+    to: app.email,
+    subject: "解約手続きが完了しました",
+    text: `${app.companyName} 様
+
+今までご利用頂き誠に有難う御座いました。
+また機会が御座いましたら、何卒宜しくお願い申し上げます。
+
+今後ともDX-taroをよろしくお願いします。
+
+解約手続きが完了しました。以降の課金は停止されます。
+${until}
+
+ご不明な点がございましたら、お気軽にお問い合わせください。
+`,
+    html: layout(
+      p(`${esc(app.companyName)} 様`) +
+        p("今までご利用頂き誠に有難う御座いました。<br>また機会が御座いましたら、何卒宜しくお願い申し上げます。") +
+        p("今後ともDX-taroをよろしくお願いします。") +
+        p(`解約手続きが完了しました。以降の課金は停止されます。${until ? `<br>${esc(until)}` : ""}`) +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
 module.exports = {
   sendMail,
+  cancelRequestMail,
+  cancelCompletedMail,
   contactInquiryMail,
   siteContactMail,
   receivedMail,

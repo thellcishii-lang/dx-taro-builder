@@ -733,6 +733,24 @@
       <h2>ご契約の状態: <span id="billingStatusLabel"></span></h2>
       <p class="muted" id="billingText"></p>
       <p class="muted hidden" id="billingHelp">お支払いが完了するまで、サイトの作成・公開はできません。お支払いのご案内メールをご確認ください。まだお申し込みでない方は <a href="/signup.html">お申し込みページ</a> からどうぞ。</p>
+      <div class="row hidden" id="cancelRow" style="margin-top:10px">
+        <button class="ghost small" id="cancelBtn">解約する</button>
+        <span class="muted" id="cancelMsg"></span>
+      </div>
+    </div>
+
+    <!-- 解約の確認ポップアップ -->
+    <div class="modal-overlay hidden" id="cancelConfirmModal" role="dialog" aria-modal="true" aria-labelledby="cancelConfirmTitle">
+      <div class="modal-box">
+        <h2 id="cancelConfirmTitle">本当に解約しますか？</h2>
+        <p class="muted">「はい」を押すと、ご登録のメールアドレスに解約手続きのメールをお送りします。メールの中の「解約はこちら」から手続きを完了してください。この画面で解約が確定するわけではありません。</p>
+        <p class="muted">解約後も、次回お支払い日の前日までご利用いただけます。以降の課金は停止されます。</p>
+        <div class="err" id="cancelConfirmErr"></div>
+        <div class="row" style="margin-top:16px">
+          <button class="orange" id="cancelYesBtn">はい</button>
+          <button class="ghost" id="cancelNoBtn">いいえ</button>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -1959,7 +1977,45 @@ async function loadBilling(){
     status === "suspended" ? "お支払いが確認できていないため、サイトの作成・公開を停止しています。" :
     "ご契約は終了しています。サイトの作成・公開はできません。";
   $("billingHelp").classList.toggle("hidden", status === "active");
+  // 解約ボタン: 契約中（解約予約前）だけ出す。解約予約済みなら期限を表示する。
+  const cancelScheduled = d.cancelAtPeriodEnd === true;
+  $("cancelRow").classList.toggle("hidden", !(status === "active" || cancelScheduled));
+  $("cancelBtn").classList.toggle("hidden", cancelScheduled || status !== "active");
+  if(cancelScheduled){
+    const ms = (d.cancelEffectiveAt && d.cancelEffectiveAt.toMillis) ? d.cancelEffectiveAt.toMillis() : null;
+    const label = ms ? new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "numeric", day: "numeric" }).format(new Date(ms)) : null;
+    $("cancelMsg").textContent = "解約手続きは完了しています。" + (label ? `ご利用は、${label}までご利用頂けます。` : "");
+  } else {
+    $("cancelMsg").textContent = "";
+  }
 }
+
+// 解約ボタン → 確認ポップアップ → 「はい」で解約手続きメールを送る。
+$("cancelBtn").onclick = () => {
+  $("cancelConfirmErr").textContent = "";
+  $("cancelConfirmModal").classList.remove("hidden");
+};
+$("cancelNoBtn").onclick = () => $("cancelConfirmModal").classList.add("hidden");
+$("cancelYesBtn").onclick = async () => {
+  $("cancelYesBtn").disabled = true;
+  $("cancelConfirmErr").textContent = "";
+  try{
+    const token = await user.getIdToken();
+    const res = await fetch("/billing/cancel-request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      body: "{}",
+    });
+    const data = await res.json().catch(() => ({}));
+    if(!res.ok) throw new Error(data.message || "解約手続きのメールを送れませんでした。");
+    $("cancelConfirmModal").classList.add("hidden");
+    $("cancelMsg").textContent = `解約手続きのメールを ${data.email || "ご登録のメールアドレス"} へお送りしました。メールの中の「解約はこちら」から手続きを完了してください。`;
+  }catch(e){
+    $("cancelConfirmErr").textContent = e.message || "解約手続きのメールを送れませんでした。少し時間を置いて、もう一度お試しください。";
+  }finally{
+    $("cancelYesBtn").disabled = false;
+  }
+};
 
 $("loginBtn").onclick = async () => {
   $("authErr").textContent = "";

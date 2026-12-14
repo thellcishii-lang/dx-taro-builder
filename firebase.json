@@ -55,6 +55,10 @@
         "destination": "/signup.html"
       },
       {
+        "source": "/cancel",
+        "destination": "/cancel.html"
+      },
+      {
         "source": "/admin",
         "destination": "/admin.html"
       },
