@@ -736,6 +736,7 @@ async function renderPreview() {
         <label>日付</label><input type="date" min="${today}" value="${today}">
         <label>時間</label><select>${settings.reservationWindows.map(w => `<option>${w.from}〜${w.to}</option>`).join("")}</select>
         <label>人数</label><input type="number" min="1" max="50" value="2">
+        ${(settings.staffMembers || []).length ? `<label>担当の指名</label><select><option value="">指名なし</option>${settings.staffMembers.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select>` : ""}
         <label>お名前</label><input maxlength="50">
         <label>電話番号</label><input type="tel">
         <label>備考（任意）</label><input maxlength="300">
@@ -1076,7 +1077,8 @@ async function renderOrder() {
 /* ---------- お客さん: 予約フォーム ---------- */
 async function renderReserve() {
   try {
-    const info = await publicApi("reserve-info");
+    const today0 = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+    const info = await publicApi(`reserve-info?date=${today0}`);
     if (info.theme) applyTheme(info.theme.orderTheme, info.theme.customCss, info.theme.orderLayout);
     $("headSub").textContent = info.siteName;
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
@@ -1085,6 +1087,8 @@ async function renderReserve() {
         <label>日付</label><input type="date" id="rDate" min="${today}" value="${today}">
         <label>時間</label><select id="rTime">${(info.reservationWindows && info.reservationWindows.length ? info.reservationWindows : (info.reservationSlots || []).map(t => ({ from: t, to: "" }))).map(w => `<option value="${w.from}" data-to="${w.to || ""}">${w.from}${w.to ? "〜" + w.to : ""}</option>`).join("")}</select>
         <label>人数</label><input type="number" id="rParty" min="1" max="50" value="2">
+        ${(info.staffMembers || []).length ? `<label>担当の指名</label><select id="rStaff"><option value="">指名なし</option>${info.staffMembers.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select>
+        <p class="muted" id="rStaffMsg">指名なしの1名予約は、空いている担当に割り当てられます。</p>` : ""}
         <label>お名前</label><input id="rName" maxlength="50">
         <label>電話番号</label><input id="rPhone" type="tel" autocomplete="tel">
         ${info.smsAuth && info.smsAuth.active ? `
@@ -1096,6 +1100,39 @@ async function renderReserve() {
         <div class="row" style="margin-top:16px"><button class="orange grow" id="submitReserve">予約する</button></div>
         <p class="muted" id="reserveDone"></p>
       </div>`;
+    // 指名の空き: 日付・時間を変えたら、その枠で埋まっている担当を選べなくする
+    let staffAvailability = info.staffAvailability || null;
+    const refreshStaffOptions = () => {
+      const sel = $("rStaff");
+      if (!sel || !staffAvailability) return;
+      const from = $("rTime").value;
+      const slot = staffAvailability.find(a => a.from === from);
+      const booked = new Set(slot ? slot.bookedStaffIds : []);
+      [...sel.options].forEach(opt => {
+        if (!opt.value) return;
+        const member = (info.staffMembers || []).find(m => m.id === opt.value);
+        opt.disabled = booked.has(opt.value);
+        opt.textContent = (member ? member.name : opt.value) + (opt.disabled ? "（この時間は埋まっています）" : "");
+      });
+      if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = "";
+      const freeCount = (info.staffMembers || []).filter(m => !booked.has(m.id)).length;
+      if ($("rStaffMsg")) $("rStaffMsg").textContent = freeCount
+        ? `この時間は担当${freeCount}名が空いています。指名なしの1名予約は、空いている担当に割り当てられます。`
+        : "この時間は担当が全員埋まっています。別の時間をお選びください。";
+    };
+    const reloadStaffAvailability = async () => {
+      if (!$("rStaff")) return;
+      try {
+        const data = await publicApi(`reserve-info?date=${encodeURIComponent($("rDate").value)}`);
+        staffAvailability = data.staffAvailability || null;
+        refreshStaffOptions();
+      } catch (_) { /* 空きが取れなくても予約自体はサーバーで判定する */ }
+    };
+    if ($("rStaff")) {
+      refreshStaffOptions();
+      $("rDate").addEventListener("change", reloadStaffAvailability);
+      $("rTime").addEventListener("change", refreshStaffOptions);
+    }
     let smsVerificationId = null;
     if ($("rSmsSendBtn")) $("rSmsSendBtn").onclick = async () => {
       clearErr(); $("rSmsSendBtn").disabled = true;
@@ -1112,9 +1149,11 @@ async function renderReserve() {
       try {
         const r = await publicApi("reservations", { method: "POST", body: {
           date: $("rDate").value, time: $("rTime").value, endTime: $("rTime").selectedOptions[0]?.dataset.to || undefined, partySize: parseInt($("rParty").value, 10),
+          staffId: $("rStaff") ? ($("rStaff").value || null) : null,
           name: $("rName").value, phone: $("rPhone").value, note: $("rNote").value,
           smsVerificationId, smsCode: $("rSmsCode") ? $("rSmsCode").value.trim() : undefined } });
-        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様）。`;
+        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様${r.staffName ? "・担当 " + r.staffName : ""}）。`;
+        reloadStaffAvailability();
       } catch (e) { showErr(e); }
       $("submitReserve").disabled = false;
     };
@@ -1746,7 +1785,7 @@ async function renderReserveManage() {
       $("slotArea").innerHTML = dates.length === 1
         ? `<h2 style="margin-top:16px;font-size:15px">予約枠ごとの残席</h2>
            <div class="slots">${(data.slots || []).map(s =>
-             `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${esc(s.label || s.time)} 残り${Math.max(0, s.remaining)}人</span>`).join("")
+             `<span class="slot ${s.remaining <= 0 ? "full" : ""}">${esc(s.label || s.time)} 残り${Math.max(0, s.remaining)}人${(data.staffMembers || []).length ? `／空き担当: ${(s.freeStaff || []).map(m => esc(m.name)).join("・") || "なし"}` : ""}</span>`).join("")
              || `<span class="muted">予約枠が未設定です</span>`}</div>`
         : "";
       let currentDate = "";
@@ -1758,6 +1797,7 @@ async function renderReserveManage() {
         <div class="order">
           <div class="row"><strong>${r.time}${r.endTime ? "〜" + r.endTime : ""}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
             <span class="badge ${r.status === "booked" ? "hot" : ""}">${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status]}</span>
+            ${r.staffName ? `<span class="badge">担当 ${esc(r.staffName)}${r.staffAssigned ? "（指名なし）" : ""}</span>` : ""}
             ${r.smsVerified ? `<span class="badge">SMS認証済み</span>` : ""}
             <span class="grow"></span><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div>
           ${r.note ? `<div class="muted" style="margin:6px 0">${esc(r.note)}</div>` : ""}
@@ -1793,14 +1833,14 @@ async function renderReserveManage() {
     const active = lastReservations.filter(r => r.status !== "cancelled");
     const rows = lastReservations.map(r => `<tr>
       <td>${esc(r.date)}</td><td>${esc(r.time)}${r.endTime ? "〜" + esc(r.endTime) : ""}</td>
-      <td>${esc(r.name)} 様</td><td>${r.partySize}名</td><td>${esc(r.phone)}</td>
+      <td>${esc(r.name)} 様</td><td>${r.partySize}名</td><td>${esc(r.staffName || "")}${r.staffAssigned ? "（指名なし）" : ""}</td><td>${esc(r.phone)}</td>
       <td>${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status] || esc(r.status)}</td>
       <td>${esc(r.note || "")}</td></tr>`).join("");
     $("printArea").innerHTML = `<div class="reserve-print">
       <h2>${esc(siteName)} 予約一覧</h2>
       <p>${esc(lastLabel)}／${active.length}組・${active.reduce((sum, r) => sum + r.partySize, 0)}名（キャンセル除く）</p>
-      <table><thead><tr><th>日付</th><th>時間</th><th>お名前</th><th>人数</th><th>電話</th><th>状態</th><th>備考</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="7">予約はありません。</td></tr>`}</tbody></table></div>`;
+      <table><thead><tr><th>日付</th><th>時間</th><th>お名前</th><th>人数</th><th>担当</th><th>電話</th><th>状態</th><th>備考</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="8">予約はありません。</td></tr>`}</tbody></table></div>`;
     window.print();
   };
 

@@ -19,6 +19,7 @@ const plans = require("./lib/plans");
 const connectWebhook = require("./lib/connect-webhook");
 const smsAuth = require("./lib/sms-auth");
 const contactStore = require("./lib/contact-store");
+const industries = require("./lib/industries");
 const errorlog = require("./lib/errorlog");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
@@ -39,10 +40,13 @@ async function ownerAuth(req) {
   } catch (_) { return null; }
 }
 
-// 公開側の前提: サイト公開中＋お店機能ON
-async function publicSite(siteId) {
+// 公開側の前提: サイト公開中＋お店機能ON。
+// 業種タイプが決まっているサイトは、そのタイプに無い機能の公開受付をしない
+// （例: 予約だけ型でモバイルオーダー、サイトだけ型で予約）。未設定は従来どおり全部可。
+async function publicSite(siteId, feature) {
   const site = await store.getSite(db(), siteId);
   if (!site || site.status !== "published") return null;
+  if (feature && !industries.industryAllows(site.industry, feature)) return null;
   const settings = await store.getSettings(db(), siteId);
   if (!settings.enabled) return null;
   return { site, settings };
@@ -204,7 +208,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
     // ---- 公開エンドポイント: ガチャを開く ----
     // POST /shop-api/public/{siteId}/orders/{orderId}/gacha/{drawId} { seatId }
     if (r[0] === "public" && r.length === 6 && r[2] === "orders" && r[4] === "gacha" && req.method === "POST") {
-      const found = await publicSite(r[1]);
+      const found = await publicSite(r[1], "mobileOrder");
       if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
       const result = await store.revealGacha(db(), r[1], r[3], r[5], typeof body.seatId === "string" ? body.seatId : "");
       return send(result.status, result.body);
@@ -212,7 +216,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
     // ---- 公開エンドポイント: 来店ガチャを開く ----
     // POST /shop-api/public/{siteId}/visit/{visitId}/gacha/{drawId} { seatId }
     if (r[0] === "public" && r.length === 6 && r[2] === "visit" && r[4] === "gacha" && req.method === "POST") {
-      const found = await publicSite(r[1]);
+      const found = await publicSite(r[1], "mobileOrder");
       if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
       const result = await store.revealVisitGacha(db(), r[1], r[3], r[5], typeof body.seatId === "string" ? body.seatId : "");
       return send(result.status, result.body);
@@ -220,7 +224,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
     // ---- 公開エンドポイント: 予約のSMS認証コード送信 ----
     // POST /shop-api/public/{siteId}/reservations/sms-code { phone }
     if (r[0] === "public" && r.length === 4 && r[2] === "reservations" && r[3] === "sms-code" && req.method === "POST") {
-      const found = await publicSite(r[1]);
+      const found = await publicSite(r[1], "reservation");
       if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
       const state = smsAuth.smsAuthState(found.settings, smsProviderConfigured());
       if (!state.active) return send(409, { error: "sms_auth_not_active", message: "このお店ではSMS認証を使っていません。" });
@@ -243,6 +247,11 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const found = await publicSite(siteId);
       if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
       const { site, settings } = found;
+      const featureFor = { menu: "mobileOrder", orders: "mobileOrder", visit: "mobileOrder",
+        "seat-status": "mobileOrder", "reserve-info": "reservation", reservations: "reservation" }[r[2]];
+      if (featureFor && !industries.industryAllows(site.industry, featureFor)) {
+        return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
+      }
       if (req.method === "GET" && r[2] === "menu") {
         const funFeatures = shop.resolveFunFeatures(settings);
         // オフの機能の設定はお客さん向けメニューに出さない（バッジも出ない）
@@ -252,7 +261,18 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon }, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
-        return send(200, { siteName: site.name || "", reservationWindows: settings.reservationWindows, reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, smsAuth: smsAuth.smsAuthState(settings, smsProviderConfigured()), theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
+        // 指名あり: 担当一覧と、date 指定時はその日の枠ごとの指名の空き
+        // （埋まっている担当idだけ。予約した人の情報は出さない）。
+        const staffMembers = industries.industryAllows(site.industry, "staffNomination")
+          ? shop.resolveStaffMembers(settings) : [];
+        let staffAvailability = null;
+        const date = typeof req.query.date === "string" && shop.isValidDateStr(req.query.date) ? req.query.date : null;
+        if (date && staffMembers.length) {
+          const reservations = await store.listReservations(db(), siteId, { date });
+          staffAvailability = shop.staffAvailability(settings, reservations)
+            .map(a => ({ from: a.from, to: a.to, label: a.label, bookedStaffIds: a.bookedStaffIds, remaining: a.remaining }));
+        }
+        return send(200, { siteName: site.name || "", industry: industries.migrateIndustryId(site.industry), reservationWindows: settings.reservationWindows, reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, staffMembers, staffAvailability, smsAuth: smsAuth.smsAuthState(settings, smsProviderConfigured()), theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "seat-status") {
         // お客さん画面: 席の注文状況と直近のレシート（会計後3時間以内のみ）
@@ -350,12 +370,20 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         const date = dates.length || from || to ? null : (typeof req.query.date === "string" ? req.query.date : shop.todayJst());
         const reservations = await store.listReservations(db(), siteId, { date, from, to, dates });
         // 予約枠（何時〜何時）ごとの残席（予約管理画面の席数確認用）
-        const slots = settings.reservationWindows.map(w => ({
-          from: w.from, to: w.to, time: w.from, label: shop.reservationWindowLabel(w),
-          seats: w.seats, seatsPerSlot: w.seats,
-          remaining: shop.seatsRemaining(reservations.filter(x => shop.reservationInWindow(x, w)), w.seats),
-        }));
-        return send(200, { date, from, to, dates, reservations, slots });
+        const slots = settings.reservationWindows.map(w => {
+          const inWindow = reservations.filter(x => shop.reservationInWindow(x, w));
+          const bookedStaffIds = [...new Set(inWindow
+            .filter(x => x.status === "booked" || x.status === "arrived")
+            .map(x => x.staffId).filter(Boolean))];
+          return {
+            from: w.from, to: w.to, time: w.from, label: shop.reservationWindowLabel(w),
+            seats: w.seats, seatsPerSlot: w.seats,
+            remaining: shop.seatsRemaining(inWindow, w.seats),
+            bookedStaffIds,
+            freeStaff: shop.resolveStaffMembers(settings).filter(m => !bookedStaffIds.includes(m.id)),
+          };
+        });
+        return send(200, { date, from, to, dates, reservations, slots, staffMembers: shop.resolveStaffMembers(settings) });
       }
       if (rest[0] === "reservations" && rest.length === 2 && req.method === "PATCH") {
         const result = await store.updateReservation(db(), siteId, rest[1], body);

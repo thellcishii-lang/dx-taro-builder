@@ -32,11 +32,12 @@ service cloud.firestore {
         && "billingStatus" in userData(ownerId)
         && userData(ownerId).get("plan", "") == "light";
     }
-    // 旧10業種のid → 新7業種のidへの読み替え（functions/lib/industries.js と同じ）。
-    // 保存済みデータに旧idが残っていても、同じ業種として扱う。
+    // 旧業種のid → 5タイプのidへの読み替え（functions/lib/industries.js と同じ）。
+    // 保存済みデータに旧idが残っていても、同じタイプとして扱う。
     function migrateIndustry(id) {
-      return id == "esthetics" || id == "salon" ? "beauty"
-        : id == "clinic" || id == "office" ? "reservation"
+      return id == "beauty" || id == "salon" ? "reservePayNomination"
+        : id == "esthetics" || id == "school" || id == "retail" ? "reservePay"
+        : id == "hotel" || id == "clinic" || id == "office" ? "reservation"
         : id == "construction" || id == "other" ? "siteonly"
         : id;
     }

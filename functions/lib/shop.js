@@ -207,6 +207,7 @@ const DEFAULT_SETTINGS = {
   customCss: "", // AIが自由変形するための追加CSS（全お店画面に適用）
   // お楽しみ機能のオン/オフ。コンソールの「当たり機能をつける」等のボタンで切り替える。
   // オフの間は設定欄・メニューバッジを出さず、抽選・クーポン発行もしない（商品側の設定は残る）。
+  staffMembers: [], // 担当スタッフ [{id, name}]。指名ありタイプで登録すると予約フォームに指名が出る
   smsAuthEnabled: false, // 予約のSMS認証（一通8円・デポジット式。送信事業者設定後に有効）
   smsDepositBalance: 0, // SMS認証のデポジット残高（円）。サーバーだけが書く
   atariEnabled: false, // 当たり（注文したその場で結果）
@@ -325,6 +326,50 @@ function validateSeats(input) {
     ids.add(id); names.add(name); seats.push({ id, name });
   });
   return { ok: !errors.length, value: seats, errors };
+}
+
+// 担当スタッフ（指名ありタイプ）。名前だけで登録でき、id は予約の指名先として固定する。
+// 名前を変えても id が同じなら指名の履歴は繋がる。消したスタッフへの既存予約は名前の控えで残る。
+function validateStaffMembers(input) {
+  if (!Array.isArray(input) || input.length > 50) {
+    return { ok: false, errors: ["担当スタッフ（staffMembers）は0〜50件の配列で送ってください。"] };
+  }
+  const members = []; const ids = new Set(); const names = new Set(); const errors = [];
+  input.forEach((raw, i) => {
+    const name = typeof raw === "string" ? raw.trim() : (raw && typeof raw.name === "string" ? raw.name.trim() : "");
+    let id = raw && typeof raw === "object" && typeof raw.id === "string" ? raw.id.trim() : "";
+    if (!name || name.length > 30) { errors.push(`スタッフ名は1〜30字で送ってください（${i + 1}件目）。`); return; }
+    if (names.has(name)) { errors.push(`スタッフ名「${name}」が重複しています。`); return; }
+    if (!id) id = `staff${i + 1}`;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { errors.push(`スタッフID（id）は英数字・-・_ で40字までです（${name}）。`); return; }
+    if (ids.has(id)) { errors.push(`スタッフID「${id}」が重複しています。`); return; }
+    ids.add(id); names.add(name); members.push({ id, name });
+  });
+  return { ok: !errors.length, value: members, errors };
+}
+function resolveStaffMembers(settings) {
+  const v = validateStaffMembers((settings && settings.staffMembers) || []);
+  return v.ok ? v.value : [];
+}
+function findStaffMember(settings, staffId) {
+  if (typeof staffId !== "string" || !staffId) return null;
+  return resolveStaffMembers(settings).find(m => m.id === staffId) || null;
+}
+// 指名ごとの空き。その日の予約（status付き）から、枠ごとに「埋まっている担当」と
+// 「空いている担当」を出す。担当1人は同じ枠で1組まで（指名なしで割り当てられた分も埋まる）。
+function staffAvailability(settings, reservations) {
+  const members = resolveStaffMembers(settings);
+  return resolveReservationWindows(settings).map(w => {
+    const inWindow = (reservations || []).filter(r =>
+      (r.status === "booked" || r.status === "arrived") && reservationInWindow(r, w));
+    const bookedStaffIds = [...new Set(inWindow.map(r => r.staffId).filter(Boolean))];
+    return {
+      from: w.from, to: w.to, label: reservationWindowLabel(w),
+      bookedStaffIds,
+      freeStaff: members.filter(m => !bookedStaffIds.includes(m.id)),
+      remaining: seatsRemaining(inWindow, w.seats),
+    };
+  });
 }
 
 // お楽しみ（当たり・ガチャ・クーポン）の有効期間。「今日だけ」「今週末まで」の日替わり用。
@@ -638,6 +683,11 @@ function validateSettings(body) {
     if (!v.ok) errors.push(...v.errors);
     else { out.seats = v.value; out.tables = v.value.length; }
   }
+  if (b.staffMembers !== undefined) {
+    const v = validateStaffMembers(b.staffMembers);
+    if (!v.ok) errors.push(...v.errors);
+    else out.staffMembers = v.value;
+  }
   if (b.seatsPerSlot !== undefined) {
     if (!isInt(b.seatsPerSlot) || b.seatsPerSlot < 1 || b.seatsPerSlot > 1000) errors.push("時間帯あたりの席数（seatsPerSlot）は1〜1000の整数で送ってください。");
     else out.seatsPerSlot = b.seatsPerSlot;
@@ -713,7 +763,7 @@ function validateSettings(body) {
     if (!CARD_QR_SIZES.some(t => t.id === b.cardQrSize)) errors.push(`cardQrSize は ${CARD_QR_SIZES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.cardQrSize = b.cardQrSize;
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -816,6 +866,13 @@ function validateReservation(body, settings, now = new Date()) {
   const phone = typeof b.phone === "string" ? b.phone.replace(/[\s-]/g, "") : "";
   if (!/^\+?\d{10,15}$/.test(phone)) errors.push("電話番号（phone）を正しく送ってください。");
   else value.phone = phone;
+  // 担当指名。スタッフが登録されている店では指名でき、指名なし（空）も選べる。
+  // 登録にない staffId は受け付けない（消えたスタッフへの指名で空き判定が狂わないように）。
+  if (b.staffId !== undefined && b.staffId !== null && b.staffId !== "") {
+    const member = findStaffMember(settings, b.staffId);
+    if (!member) errors.push("指名した担当が見つかりません。担当を選び直してください。");
+    else { value.staffId = member.id; value.staffName = member.name; }
+  } else { value.staffId = null; value.staffName = null; }
   if (b.note !== undefined) {
     if (typeof b.note !== "string" || b.note.length > 300) errors.push("備考（note）は300字までです。");
     else value.note = b.note.trim();
@@ -1109,6 +1166,7 @@ module.exports = {
   validateReservation, seatsRemaining, summarizeOrders, shiftDateStr, expandDateRange, normalizeSelectedDates, sortReservationsNewestFirst, RESERVATION_SELECT_MAX_DAYS, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,
   buildConnectAccountParams, buildAccountLinkParams, buildSeatCheckoutParams,
   validateReservationWindows, resolveReservationWindows, reservationWindowLabel, reservationInWindow,
+  validateStaffMembers, resolveStaffMembers, findStaffMember, staffAvailability,
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
   validateReceiptRequest, receiptNumber, buildReceipt,

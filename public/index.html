@@ -960,7 +960,7 @@
       <div class="row">
         <span id="siteIndustry"></span>
       </div>
-      <p class="muted" style="margin-top:8px">業種に合わせて、使える機能が最初から揃って出ます。</p>
+      <p class="muted" style="margin-top:8px">業種タイプに合わせて、必要な機能だけが出ます（要らない設定は出ません）。</p>
     </div>
 
     <div class="card" id="deleteSiteCard">
@@ -999,7 +999,7 @@
     <div class="card" id="shopCard">
       <h2>お店機能</h2>
       <p class="muted" id="shopPreset"></p>
-      <p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と下のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
+      <p class="muted" id="shopIntro">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と下のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
       <label class="row" style="gap:8px" id="shopEnabledRow"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
 
       <div class="shop-section" id="shopAnalyticsSection">
@@ -1047,6 +1047,17 @@
         </div>
       </div>
 
+      <div class="shop-section" id="shopStaffSection">
+        <h3>担当スタッフ（指名）</h3>
+        <p class="muted">指名を受け付ける担当を登録してください。登録すると予約フォームに「担当の指名」が出て、お客さんが担当を選べます（指名なしも選べます。指名なしの1名予約は、空いている担当に自動で割り当てられます）。担当1人は同じ予約枠で1組までで、埋まっている担当はその枠では選べなくなります。名前を変えても指名の履歴は繋がります。担当を消すと、その担当への新しい指名はできなくなります（入っている予約は残ります）。</p>
+        <div id="shopStaffRows"></div>
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="small ghost" id="shopStaffAddBtn">＋ 担当を追加</button>
+          <span class="grow"></span>
+          <button class="orange shop-save-btn">設定を保存</button>
+        </div>
+      </div>
+
       <div class="shop-section" id="shopScreenEditSection">
         <h3>画面編集</h3>
         <p class="muted">お客さんや店員が使う画面の見た目を、実際の画面を見ながら変えられます。色と配置はその場で見比べられて、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます（注文・予約・会計は確定しません）。もっと変えたい時は、画面を見ながらAIに「ここを変えたい」と話しかけてください。</p>
@@ -1072,7 +1083,7 @@
       </div>
 
       <div class="shop-section" id="shopItemsSection">
-        <h3>商品一覧</h3>
+        <h3 id="shopItemsTitle">商品一覧</h3>
         <p class="muted">商品の登録はAIに頼んでください。モバイルオーダー画面編集を見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品は下の商品一覧プレビューに画像と一緒に並びます。商品の写真は、各商品の「写真をアップロード」から付けられます。</p>
         <h4 style="margin:14px 0 4px">商品一覧プレビュー</h4>
         <p class="muted">登録した商品が画像と一緒に並ぶ見た目です。印刷ボタンで印刷・PDF保存もできます。</p>
@@ -1083,7 +1094,7 @@
         <div id="shopItemsList"><p class="muted">商品を読み込んでいます…</p></div>
         <p class="muted"><strong>当たり・ガチャ・クーポン:</strong> 使いたい機能のボタンを押してオンにしてください。オンにすると、その下に付け方が出てきます。付け方はAIに頼むのが主です（上の商品一覧プレビューでも設定できます）。オフの間は、お客さん画面にバッジは出ず、抽選やクーポンの発行もされません（付けた設定は残ります）。</p>
         <div class="shop-fun-btns" id="shopFunBtns">
-          <div>
+          <div id="shopFunAtari">
             <button type="button" class="shop-fun-btn" data-fun-toggle="atariEnabled" aria-pressed="false">🎯 当たり機能をつける<span class="state">オフ</span></button>
             <div class="shop-fun-howto hidden" data-fun-howto="atariEnabled">
               <p><strong>付け方:</strong> AIに頼んでください。例:「ラーメンに10%で味玉サービスの当たり付けて」「今日だけ餃子に当たり付けて」。</p>
@@ -1091,7 +1102,7 @@
               <p class="muted">出るタイミングも選べます。例:「QR読み込んだら当たりが出るようにして（来店当たり）」「今日はこの商品が当たり商品にして」「来店でも注文でも出るようにして」。来店分は1席・1来店で1回だけです。使い方が分からなければ、AIに「この当たりとかどう使うの？」と聞いてください。活用例を提案してくれます。</p>
             </div>
           </div>
-          <div>
+          <div id="shopFunGacha">
             <button type="button" class="shop-fun-btn" data-fun-toggle="gachaEnabled" aria-pressed="false">🎰 ガチャ機能をつける<span class="state">オフ</span></button>
             <div class="shop-fun-howto hidden" data-fun-howto="gachaEnabled">
               <p><strong>付け方:</strong> AIに頼んでください。例:「餃子はガチャで、20%でドリンクサービスにして」「今日だけラーメンにガチャ付けて」。</p>
@@ -1099,7 +1110,7 @@
               <p class="muted">出るタイミングも選べます。例:「QR読み込んだらガチャ回せるようにして（来店ガチャ。注文しなくても引けます）」「餃子頼んだらガチャ、来店でも引けるようにして」。来店分は1席・1来店で1回だけ、会計すると次のお客さんがまた引けます。使い方が分からなければ、AIに「このガチャとかどう使うの？」と聞いてください。活用例を提案してくれます。</p>
             </div>
           </div>
-          <div>
+          <div id="shopFunCoupon">
             <button type="button" class="shop-fun-btn" data-fun-toggle="couponEnabled" aria-pressed="false">🎟 クーポン機能をつける<span class="state">オフ</span></button>
             <div class="shop-fun-howto hidden" data-fun-howto="couponEnabled">
               <p><strong>付け方:</strong> AIに頼んでください。例:「今日はラーメン頼むと次回餃子無料クーポン付けて」「ドリンクに10%オフクーポン付けて」。</p>
@@ -1747,30 +1758,27 @@ import { firebaseConfig } from "./firebase-config.js";
 // サイト/ページ上限はプラン別。billingStatus が無いレガシーアカウントはプロ相当（5/200）。
 const PLAN_LIMITS = { light: [1, 30, 1], standard: [3, 120, 1], pro: [5, 200, 3], promax: [20, 1000, 5], ec: [5, 200, 3] }; // [本番サイト, 全ページ, 試作]
 const PLAN_NAMES = { light: "ライト", standard: "スタンダード", pro: "プロ", promax: "プロマックス", ec: "会員予約付きプラン" };
-// 業種7つと機能プリセット（functions/lib/industries.js と同じ一覧）。
-// ライトは契約時の業種で固定、スタンダード以上はサイトごとに選べる。
-// status "coming" は近日（未実装）で、まだ使えない。物販・サブスク・コース契約・
-// 都度払いが該当し、サブスクはStripe Connect審査後に有効化する前提。
+// 業種5タイプと機能プリセット（functions/lib/industries.js と同じ一覧）。
+// 飲食型／予約会計型・指名なし／予約会計型・指名あり／予約だけ型／サイトだけ型。
+// タイプごとに要らない設定は出さない（席・モバイルオーダー・ガチャ等）。
+// エステ・教室はサブスク後、小売はバーコード後、宿泊は泊数型後として前面に出さない。
+// ライトは契約時のタイプで固定、スタンダード以上はサイトごとに選べる。
 const INDUSTRY_FEATURES = {
   reservation: { name: "予約", status: "available" },
+  staffNomination: { name: "担当指名", status: "available" },
   pos: { name: "POSレジ", status: "available" },
   mobileOrder: { name: "モバイルオーダー", status: "available" },
-  retail: { name: "物販", status: "coming" },
-  subscription: { name: "サブスク", status: "coming" },
-  course: { name: "コース契約", status: "coming" },
-  payPerUse: { name: "都度払い", status: "coming" },
+  analytics: { name: "分析", status: "available" },
 };
 const INDUSTRIES = [
-  { id: "restaurant", name: "飲食店", note: "レストラン・カフェ・居酒屋など", features: ["reservation", "pos", "mobileOrder"] },
-  { id: "beauty", name: "美容・エステ", note: "エステサロン・美容室・ネイル・まつエクなど", features: ["reservation", "payPerUse", "course", "retail", "subscription"] },
-  { id: "school", name: "教室・スクール", note: "習い事・塾・レッスンなど。サブスクは月謝として使います", features: ["reservation", "subscription"] },
-  { id: "retail", name: "小売店", note: "物販のお店", features: ["retail"] },
-  { id: "hotel", name: "宿泊", note: "旅館・ホテル・民泊など。予約は泊数型（近日）", features: ["reservation"] },
-  { id: "reservation", name: "予約だけ", note: "歯科・クリニック・士業・事務所など", features: ["reservation"] },
-  { id: "siteonly", name: "サイトだけ", note: "建設・工事・その他。機能は付けず、サイトのみ", features: [] },
+  { id: "restaurant", name: "飲食型", note: "レストラン・カフェ・居酒屋など。予約・席・モバイルオーダー・店員用オーダー・POSレジ全部入り", features: ["reservation", "pos", "mobileOrder", "analytics"] },
+  { id: "reservePay", name: "予約会計型・指名なし", note: "整体・鍼灸、動物病院、その他の予約業。予約・メニュー・POS会計・分析", features: ["reservation", "pos", "analytics"] },
+  { id: "reservePayNomination", name: "予約会計型・指名あり", note: "美容室・理容室、ネイル、マツエクなど。予約・担当指名・メニュー・POS会計・分析", features: ["reservation", "staffNomination", "pos", "analytics"] },
+  { id: "reservation", name: "予約だけ型", note: "歯科・クリニック・士業・事務所など。予約だけ（商品・POSレジは出ません）", features: ["reservation"] },
+  { id: "siteonly", name: "サイトだけ型", note: "建設・工事・その他。お店機能は出さず、サイトのみ", features: [] },
 ];
-// 旧10業種のidで保存された分は新7業種へ読み替える（保存済みデータを壊さない）。
-const LEGACY_INDUSTRY_MAP = { esthetics: "beauty", salon: "beauty", clinic: "reservation", office: "reservation", construction: "siteonly", other: "siteonly" };
+// 旧業種のidで保存された分は5タイプへ読み替える（保存済みデータを壊さない）。
+const LEGACY_INDUSTRY_MAP = { beauty: "reservePayNomination", salon: "reservePayNomination", esthetics: "reservePay", school: "reservePay", retail: "reservePay", hotel: "reservation", clinic: "reservation", office: "reservation", construction: "siteonly", other: "siteonly" };
 const migrateIndustryId = id => {
   if(typeof id !== "string" || !id.trim()) return null;
   const t = id.trim();
@@ -1782,10 +1790,12 @@ const industryName = id => (getIndustry(id) || {}).name || null;
 const industryPresetLabel = id => {
   const ind = getIndustry(id);
   if(!ind || !ind.features.length) return "サイトのみ";
-  return ind.features.map(fid => {
-    const f = INDUSTRY_FEATURES[fid];
-    return f.status === "coming" ? `${f.name}（近日）` : f.name;
-  }).join("・");
+  return ind.features.map(fid => INDUSTRY_FEATURES[fid].name).join("・");
+};
+// このタイプでその機能を使うか。未設定は従来どおり全部出す（壊さない）。
+const industryAllows = (id, feature) => {
+  const ind = getIndustry(id);
+  return !ind || ind.features.includes(feature);
 };
 let userPlan = "pro", userIndustry = null; // loadBilling で設定（レガシーはプロ相当）
 let MAX_SITES = 5, MAX_PAGES = 200, MAX_TRIAL = 3;
@@ -2801,31 +2811,70 @@ $("shopSmsDepositBtn").onclick = async () => {
     if(data.url) location.href = data.url;
   }catch(e){ $("shopSmsAuthMsg").textContent = e.message; btn.disabled = false; }
 };
-// このサイトの業種（ライトは契約業種）。旧idは新7業種へ読み替える。
+// このサイトの業種タイプ（ライトは契約業種）。旧idは5タイプへ読み替える。
 function currentIndustryId(){
   if(!currentSite) return null;
   return migrateIndustryId(currentSite.industry) || (userPlan === "light" ? userIndustry : null);
 }
-// 業種プリセットは「その業種で通常使う機能」の案内だけ。設定項目は隠さず全部出す
-// （隠すと「どこにあるか分からない」になるため。使わない機能はONにしなければよい）。
-function shopPresetMode(){ return "all"; }
+// タイプごとに要らない設定を出さない。
+// 飲食型=全部入り／予約会計型=席・モバイルオーダー・店員用・当たり・ガチャなし
+// （指名ありだけ担当スタッフ欄）／予約だけ型=予約だけ／サイトだけ型=お店機能カード自体なし。
+// 未設定は従来どおり全部出す（タイプを選ぶまでは壊さない）。
+function applyShopTypeVisibility(){
+  const id = currentIndustryId();
+  const allows = f => industryAllows(id, f);
+  const show = (elId, visible) => { const el = $(elId); if(el) el.classList.toggle("hidden", !visible); };
+  show("shopCard", id !== "siteonly");
+  show("shopAnalyticsSection", allows("analytics"));
+  show("shopReserveSection", allows("reservation"));
+  show("shopStaffSection", !id || allows("staffNomination"));
+  show("shopSeatSection", allows("mobileOrder"));
+  show("shopItemsSection", allows("pos"));
+  show("shopPosSection", allows("pos"));
+  show("shopConnectSection", allows("pos"));
+  show("shopScreenEditSection", allows("pos") || allows("mobileOrder"));
+  show("shopOrderEditBtn", allows("mobileOrder"));
+  show("shopPosEditBtn", allows("pos"));
+  show("shopFunAtari", allows("mobileOrder"));
+  show("shopFunGacha", allows("mobileOrder"));
+  // クーポンはリピートに効くので予約会計型でも残す（POS会計で発行表示が出る）
+  show("shopFunCoupon", allows("pos"));
+  const title = $("shopItemsTitle");
+  if(title) title.textContent = (id === "reservePay" || id === "reservePayNomination") ? "メニュー一覧（施術・サービス）" : "商品一覧";
+  const intro = $("shopIntro");
+  if(intro){
+    intro.textContent = id === "reservation"
+      ? "ここは予約の設定とQRの発行だけ。日々の運用は予約管理画面をスマホ・タブレットのホーム画面に貼って使います。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。"
+      : (id === "reservePay" || id === "reservePayNomination")
+        ? "ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「カット5,000円で登録して」）。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。"
+        : "ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と下のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。";
+  }
+}
 function renderShopPreset(){
-  const mode = shopPresetMode();
   const ind = getIndustry(currentIndustryId());
-  const presetText = ind
-    ? `業種「${ind.name}」の機能: ${industryPresetLabel(ind.id)}。${ind.note}。`
-    : "業種が未設定のため、全機能を表示しています。業種を選ぶと、その業種で使う機能が最初から揃って出ます。";
-  const extra = ind && ind.id === "siteonly"
-    ? "この業種はサイトのみが通常ですが、必要なら下でお店機能も設定できます。"
-    : ind && ind.id === "retail"
-      ? "物販は近日リリースです。まだ使えません（予約・レジは下で設定できます）。"
-      : ind && ind.id === "hotel"
-        ? "泊数型の予約は近日です。今は時間帯の予約として使えます。"
-        : ind && ind.id !== "restaurant"
-          ? "下の設定は全部出しています。この業種で通常使わないものは、ONにしなければ出てきません。"
-          : "";
-  $("shopPreset").textContent = presetText + extra;
+  $("shopPreset").textContent = ind
+    ? `業種タイプ「${ind.name}」の機能: ${industryPresetLabel(ind.id)}。${ind.note}。要らない設定は出していません。`
+    : "業種タイプが未設定のため、全機能を表示しています。タイプを選ぶと、必要な設定だけが出ます。";
+  applyShopTypeVisibility();
   if(shopLastSettings) renderShopUrls(shopLastSettings);
+}
+// 担当スタッフ（指名）: 名前の行で登録する。id は行に保持して名前変更でも繋げる。
+function shopStaffRowHtml(member){
+  return `<div class="row shop-staff-row" data-staff-id="${escapeHtml(member.id || "")}" style="margin-top:6px">
+    <input type="text" class="staff-name" value="${escapeHtml(member.name || "")}" placeholder="例: 山田" maxlength="30" style="width:220px">
+    <button type="button" class="small ghost staff-remove">この担当を消す</button>
+  </div>`;
+}
+function renderStaffRows(members){
+  const rows = members && members.length ? members : [{ id: "", name: "" }];
+  $("shopStaffRows").innerHTML = rows.map(shopStaffRowHtml).join("");
+  document.querySelectorAll(".shop-staff-row .staff-remove").forEach(b => b.onclick = () => b.closest(".shop-staff-row").remove());
+}
+function readStaffRows(){
+  return [...document.querySelectorAll(".shop-staff-row")].map(row => ({
+    id: row.dataset.staffId || ("staff-" + Math.random().toString(36).slice(2, 10)),
+    name: row.querySelector(".staff-name").value.trim(),
+  })).filter(m => m.name);
 }
 function shopUrl(mode, extra = ""){ return `${location.origin}/shop.html?site=${currentSite.id}&mode=${mode}${extra}`; }
 // お店画面プレビュー: 中央モーダルで、左が色×配置の操作エリア、右が端末実寸の枠。
@@ -3456,7 +3505,9 @@ function renderShopUrls(settings){
   // POSレジのところ: POSレジと店員用オーダー（どちらもお店用・ログイン必須）。
   $("shopPosUrls").innerHTML =
     shopUrlRowHtml("POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos")) +
-    shopUrlRowHtml("店員用オーダー（お店用・ホーム画面に貼る）", shopUrl("staff"), "店員用オーダー プレビュー");
+    (industryAllows(currentIndustryId(), "mobileOrder")
+      ? shopUrlRowHtml("店員用オーダー（お店用・ホーム画面に貼る）", shopUrl("staff"), "店員用オーダー プレビュー")
+      : "");
   // 席とモバイルオーダーのところ: 席ごとのQRだけ（種類ごとに分かれて番号が振られる）。
   const seatQrGroups = [];
   for(const seat of (settings.seats || [])){
@@ -4639,6 +4690,7 @@ async function loadShopSettings(){
     shopCurrentSeats = settings.seats || [];
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderWindowRows(settings.reservationWindows || []);
+    renderStaffRows(settings.staffMembers || []);
     shopCardDesign = resolveShopCardDesign(settings);
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
     renderShopUrls(settings);
@@ -4650,6 +4702,13 @@ async function loadShopSettings(){
     }
   }catch(e){ $("shopErr").textContent = e.message; }
 }
+$("shopStaffAddBtn").onclick = () => {
+  const host = $("shopStaffRows");
+  host.insertAdjacentHTML("beforeend", shopStaffRowHtml({ id: "", name: "" }));
+  const row = host.lastElementChild;
+  row.querySelector(".staff-remove").onclick = () => row.remove();
+  row.querySelector(".staff-name").focus();
+};
 $("shopSeatTypeAddBtn").onclick = () => {
   const host = $("shopSeatTypeRows");
   host.insertAdjacentHTML("beforeend", seatTypeRowHtml({ type: "", count: 0, numbered: true }));
@@ -4677,6 +4736,7 @@ async function saveShopSettings(){
     const { settings } = await shopApi("settings", { method: "PUT", body: {
       enabled: $("shopEnabled").checked,
       seats,
+      staffMembers: readStaffRows(),
       reservationWindows: windows,
       // 色・配置は画面編集で選んで保存する。ここでは送らず、今の値を残す。
       ...shopCardDesign,
@@ -4684,6 +4744,7 @@ async function saveShopSettings(){
     shopLastSettings = settings;
     shopCurrentSeats = settings.seats || [];
     renderWindowRows(settings.reservationWindows || []);
+    renderStaffRows(settings.staffMembers || []);
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderShopUrls(settings);
     $("shopErr").textContent = "";

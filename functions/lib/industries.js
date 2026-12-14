@@ -1,89 +1,89 @@
-// 業種の定義と、プランによる業種の決まり方、業種ごとの機能プリセット。
+// 業種タイプの定義と、プランによる業種の決まり方、タイプごとの機能プリセット。
 //
-// 決定（2026-12-12）:
-//   - 業種は7つに絞る。業種を選ぶと、その業種で使う機能が最初から揃って出る。
-//   - ライトは業種別プラン。契約（申し込み）の時に業種を選び、
-//     1サイトしか持てないので、その業種がそのサイトの業種になる。
-//     コンソール・AI窓口では表示のみで変更できない（変更は契約変更扱い）。
-//   - スタンダードから上は、サイトごとに業種を選べる（作成時・後から変更可）。
-//   - 業種で機能は完全にロックしない（プリセットは表示の初期形で、
-//     設定で全機能を出せる逃げ道を残す）。
-//   - 業種が未設定の既存アカウント・サイトは「未設定」として扱い、壊さない。
-//   - 旧10業種のidが保存済みデータに残っていても、新7業種へ読み替えて扱う。
+// 決定（2026-12-14）: 業種は「何を押さえる商売か」の5タイプに分ける。
+//   1. 飲食型（全部入り: 予約・席・モバイルオーダー・店員用・POS）
+//   2. 予約会計型・指名なし（整体・鍼灸、動物病院、その他の予約業）
+//   3. 予約会計型・指名あり（美容室・理容室、ネイル、マツエク）
+//   4. 予約だけ型（歯科・クリニック・士業など。商品・POSは出さない）
+//   5. サイトだけ型（お店機能を全部隠す）
+//   タイプごとに要らない設定はコンソールに出さない。公開側の注文・予約も
+//   タイプに合わない物は受け付けない（未設定の既存サイトは従来どおり全部可）。
+//   エステ・教室・スクールはサブスク／コースが入るまで、小売はバーコードが
+//   入るまで、宿泊は泊数型が入るまで、業種として前面に出さない。
+//   ライトは業種別プラン。契約（申し込み）の時にタイプを選び、
+//   1サイトしか持てないので、そのタイプがそのサイトのタイプになる。
+//   コンソール・AI窓口では表示のみで変更できない（変更は契約変更扱い）。
+//   スタンダードから上は、サイトごとにタイプを選べる（作成時・後から変更可）。
+//   旧7業種・旧10業種のidが保存済みデータに残っていても、5タイプへ読み替える。
 
 // 機能カタログ。status: "available" = 実装済みで使える / "coming" = 近日（未実装）。
-// 物販・サブスク・コース契約・都度払いは未実装。サブスクはStripe Connect審査後に有効化する前提。
+// 物販・サブスク・コース契約・都度払いは未実装で、前面のタイプには含めない。
 // 使えるように見せないため、画面・説明書では必ず「近日」と出す。
 const FEATURES = {
   reservation: { id: "reservation", name: "予約", status: "available" },
+  staffNomination: { id: "staffNomination", name: "担当指名", status: "available" },
   pos: { id: "pos", name: "POSレジ", status: "available" },
   mobileOrder: { id: "mobileOrder", name: "モバイルオーダー", status: "available" },
+  analytics: { id: "analytics", name: "分析", status: "available" },
   retail: { id: "retail", name: "物販", status: "coming" },
   subscription: { id: "subscription", name: "サブスク", status: "coming" },
   course: { id: "course", name: "コース契約", status: "coming" },
   payPerUse: { id: "payPerUse", name: "都度払い", status: "coming" },
 };
 
-// 業種7つと機能プリセット。features は FEATURES の id の並び（表示順）。
+// 5タイプと機能プリセット。features は FEATURES の id の並び（表示順）。
 // note は含まれる業態・補足（申し込み画面・コンソール・説明書で使う）。
 const INDUSTRIES = [
   {
     id: "restaurant",
-    name: "飲食店",
-    note: "レストラン・カフェ・居酒屋など",
-    features: ["reservation", "pos", "mobileOrder"],
+    name: "飲食型",
+    note: "レストラン・カフェ・居酒屋など。予約・席・モバイルオーダー・店員用オーダー・POSレジ全部入り",
+    features: ["reservation", "pos", "mobileOrder", "analytics"],
   },
   {
-    id: "beauty",
-    name: "美容・エステ",
-    note: "エステサロン・美容室・ネイル・まつエクなど",
-    features: ["reservation", "payPerUse", "course", "retail", "subscription"],
+    id: "reservePay",
+    name: "予約会計型・指名なし",
+    note: "整体・鍼灸、動物病院、その他の予約業。予約・メニュー・POS会計・分析（席・モバイルオーダー・ガチャは出ません）",
+    features: ["reservation", "pos", "analytics"],
   },
   {
-    id: "school",
-    name: "教室・スクール",
-    note: "習い事・塾・レッスンなど。サブスクは月謝として使います",
-    features: ["reservation", "subscription"],
-  },
-  {
-    id: "retail",
-    name: "小売店",
-    note: "物販のお店",
-    features: ["retail"],
-  },
-  {
-    id: "hotel",
-    name: "宿泊",
-    note: "旅館・ホテル・民泊など。予約は泊数型（近日）",
-    features: ["reservation"],
+    id: "reservePayNomination",
+    name: "予約会計型・指名あり",
+    note: "美容室・理容室、ネイル、マツエクなど。予約・担当指名・メニュー・POS会計・分析（席・モバイルオーダー・ガチャは出ません）",
+    features: ["reservation", "staffNomination", "pos", "analytics"],
   },
   {
     id: "reservation",
-    name: "予約だけ",
-    note: "歯科・クリニック・士業・事務所など",
+    name: "予約だけ型",
+    note: "歯科・クリニック・士業・事務所など。予約だけ（商品・POSレジは出ません）",
     features: ["reservation"],
   },
   {
     id: "siteonly",
-    name: "サイトだけ",
-    note: "建設・工事・その他。機能は付けず、サイトのみ",
+    name: "サイトだけ型",
+    note: "建設・工事・その他。お店機能は出さず、サイトのみ",
     features: [],
   },
 ];
 
-// 旧10業種 → 新7業種の読み替え。保存済みデータ（users.industry / sites.industry /
+// 旧業種id → 5タイプの読み替え。保存済みデータ（users.industry / sites.industry /
 // applications.industry）に旧idが残っていても壊れないようにする。
+// 前面に出さない業種（エステ・教室・小売・宿泊）は、今の形で一番近いタイプへ寄せる。
 const LEGACY_INDUSTRY_MAP = {
-  esthetics: "beauty", // エステサロン → 美容・エステ
-  salon: "beauty", // 美容室 → 美容・エステ
-  clinic: "reservation", // 歯科・クリニック → 予約だけ
-  office: "reservation", // 士業・事務所 → 予約だけ
-  construction: "siteonly", // 建設・工事 → サイトだけ
-  other: "siteonly", // その他 → サイトだけ
-  // restaurant / retail / hotel / school は新旧で同じid
+  beauty: "reservePayNomination", // 美容・エステ → 指名あり（美容室・ネイル・マツエク中心）
+  salon: "reservePayNomination", // 美容室 → 指名あり
+  esthetics: "reservePay", // エステ → サブスクが入るまでは予約会計型
+  school: "reservePay", // 教室・スクール → サブスクが入るまでは予約会計型
+  retail: "reservePay", // 小売店 → バーコードが入るまでは予約会計型（POS会計）
+  hotel: "reservation", // 宿泊 → 泊数型が入るまでは予約だけ型
+  clinic: "reservation", // 歯科・クリニック → 予約だけ型
+  office: "reservation", // 士業・事務所 → 予約だけ型
+  construction: "siteonly", // 建設・工事 → サイトだけ型
+  other: "siteonly", // その他 → サイトだけ型
+  // restaurant / reservation / siteonly は新旧で同じid
 };
 
-// 保存済み・入力された業種idを新7業種のidへ読み替える。
+// 保存済み・入力された業種idを5タイプのidへ読み替える。
 // 未設定・不明は null。
 function migrateIndustryId(industryId) {
   if (typeof industryId !== "string") return null;
@@ -116,8 +116,8 @@ function industryPreset(industryId) {
   return industry.features.map((fid) => ({ ...FEATURES[fid] }));
 }
 
-// プリセットの表示文。例: "予約・POSレジ・モバイルオーダー" /
-// "予約・都度払い（近日）・コース契約（近日）・物販（近日）・サブスク（近日）" /
+// プリセットの表示文。例: "予約・POSレジ・モバイルオーダー・分析" /
+// "予約・担当指名・POSレジ・分析" /
 // 機能なしは "サイトのみ"。
 function industryPresetLabel(industryId) {
   const preset = industryPreset(industryId);
@@ -125,6 +125,14 @@ function industryPresetLabel(industryId) {
   return preset
     .map((f) => (f.status === "coming" ? `${f.name}（近日）` : f.name))
     .join("・");
+}
+
+// このタイプでその機能を使うか。未設定・不明の既存サイトは従来どおり全部可
+// （業種を選ぶまでは壊さない）。タイプが決まっているサイトだけ絞る。
+function industryAllows(industryId, featureId) {
+  const industry = getIndustry(industryId);
+  if (!industry) return true;
+  return industry.features.includes(featureId);
 }
 
 // 入力を正規化する。空・未指定は null、不正な値は undefined（エラー判定用）。
@@ -215,6 +223,7 @@ module.exports = {
   industryName,
   industryPreset,
   industryPresetLabel,
+  industryAllows,
   normalizeIndustry,
   validateSignupIndustry,
   effectivePlanId,

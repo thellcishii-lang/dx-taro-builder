@@ -19,6 +19,8 @@ function settingsShape(d) {
   if (merged.reservationWindows.length) merged.seatsPerSlot = merged.reservationWindows[0].seats;
   // 席リストは常に返す（未設定は空。旧設定の卓数が残る場合だけ 1卓,2卓… へ移行）
   merged.seats = shop.resolveSeats(merged);
+  // 担当スタッフ（指名ありタイプ）。不正な保存値は落として空にする。
+  merged.staffMembers = shop.resolveStaffMembers(merged);
   merged.tables = merged.seats.length;
   merged.orderTheme = shop.resolveTheme(shop.ORDER_THEMES, merged.orderTheme);
   merged.posTheme = shop.resolveTheme(shop.POS_THEMES, merged.posTheme);
@@ -55,7 +57,7 @@ function visitFunShape(id, d) {
     claimedAtMs: typeof d.claimedAtMs === "number" ? d.claimedAtMs : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function reservationShape(id, d) {
-  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, smsVerified: d.smsVerified === true, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, staffId: d.staffId || null, staffName: d.staffName || null, staffAssigned: d.staffAssigned === true, smsVerified: d.smsVerified === true, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 
 async function getSite(db, siteId) {
@@ -475,6 +477,27 @@ async function createReservation(db, siteId, settings, body, { smsAuthRequired =
     // 同じ電話・同じ日時の二重予約を止める
     if (sameSlot.some(r => r.phone === v.value.phone && r.status !== "cancelled")) {
       return { status: 409, body: { error: "duplicate_reservation", message: "同じ電話番号で同じ時間のご予約が既にあります。" } };
+    }
+    // 担当指名の空き。担当1人は同じ枠で1組まで。指名なし（1名）は空いている担当へ割り当て、
+    // 全員埋まっていたら受け付けない（席が空いていても施術できる人がいないため）。
+    const members = shop.resolveStaffMembers(settings);
+    if (members.length) {
+      const bookedStaffIds = new Set(sameSlot
+        .filter(r => r.status === "booked" || r.status === "arrived")
+        .map(r => r.staffId).filter(Boolean));
+      if (v.value.staffId) {
+        if (bookedStaffIds.has(v.value.staffId)) {
+          return { status: 409, body: { error: "staff_full", message: `${v.value.staffName}はその時間帯は埋まっています。別の時間か、別の担当をお選びください。` } };
+        }
+      } else if (v.value.partySize === 1) {
+        const free = members.find(m => !bookedStaffIds.has(m.id));
+        if (!free) {
+          return { status: 409, body: { error: "staff_full", message: "その時間帯は担当が全員埋まっています。別の時間をお選びください。" } };
+        }
+        v.value.staffId = free.id;
+        v.value.staffName = free.name;
+        v.value.staffAssigned = true; // 指名なしで割り当てられた分（表示で区別できるように）
+      }
     }
     if (shop.seatsRemaining(sameSlot, win ? win.seats : settings.seatsPerSlot) < v.value.partySize) {
       return { status: 409, body: { error: "slot_full", message: "その時間帯は満席です。別の時間をお選びください。" } };

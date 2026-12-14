@@ -196,9 +196,9 @@ function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
 function fmtDate(iso){ if(!iso) return "-"; var d = new Date(iso); return isNaN(d) ? "-" : d.toLocaleString("ja-JP"); }
 function planLabel(p){ return PLAN_LABELS[p] || p || "-"; }
-var INDUSTRY_LABELS = { restaurant: "飲食店", beauty: "美容・エステ", school: "教室・スクール", retail: "小売店", hotel: "宿泊", reservation: "予約だけ", siteonly: "サイトだけ",
-  // 旧10業種のidで保存された分は新7業種へ読み替えて表示する
-  esthetics: "美容・エステ", salon: "美容・エステ", clinic: "予約だけ", office: "予約だけ", construction: "サイトだけ", other: "サイトだけ" };
+var INDUSTRY_LABELS = { restaurant: "飲食型", reservePay: "予約会計型・指名なし", reservePayNomination: "予約会計型・指名あり", reservation: "予約だけ型", siteonly: "サイトだけ型",
+  // 旧業種のidで保存された分は5タイプへ読み替えて表示する
+  beauty: "予約会計型・指名あり", salon: "予約会計型・指名あり", esthetics: "予約会計型・指名なし", school: "予約会計型・指名なし", retail: "予約会計型・指名なし", hotel: "予約だけ型", clinic: "予約だけ型", office: "予約だけ型", construction: "サイトだけ型", other: "サイトだけ型" };
 function industryLabel(i){ return INDUSTRY_LABELS[i] || i || null; }
 
 async function api(method, path, body){
