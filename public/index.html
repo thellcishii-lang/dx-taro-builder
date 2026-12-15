@@ -1295,7 +1295,7 @@
 
       <div class="shop-section" id="shopStampSection">
         <h3>スタンプ・プッシュ通知</h3>
-        <p class="muted">スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」）。集めると特典、フルセットではクーポンが発行されて店側で消し込めます。お客さんはホーム画面にスタンプ帳をしまえて、お知らせ（プッシュ通知）も受け取れます。</p>
+        <p class="muted">スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、フルセットではクーポンが発行されて店側で消し込めます。お客さんはホーム画面にスタンプ帳をしまえて、お知らせ（プッシュ通知）も受け取れます。</p>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="row" id="stampOptionBtns"></div>
         <div id="stampBody" class="hidden">
@@ -1304,6 +1304,13 @@
           </div>
           <div class="terminal-grid" style="margin-top:12px">
             <div><label for="stampGoal">集める数</label><input id="stampGoal" type="number" min="2" max="60" step="1"></div>
+            <div><label for="stampGoalMode">目標の数え方</label>
+              <select id="stampGoalMode" style="width:100%">
+                <option value="count">個数で達成</option>
+                <option value="kinds">全種類そろえたら制覇</option>
+                <option value="both">個数も制覇も両方</option>
+              </select></div>
+            <div><label for="stampKindUnit">種類の数え方（例: か国）</label><input id="stampKindUnit" type="text" maxlength="10" placeholder="例: か国"></div>
             <div><label for="stampRewardText">特典</label><input id="stampRewardText" type="text" maxlength="100" placeholder="例: 好きな餃子1皿無料"></div>
             <div><label for="stampColor">スタンプの色</label><input id="stampColor" type="color"></div>
             <div><label for="stampText">スタンプの中の文字</label><input id="stampText" type="text" maxlength="6" placeholder="例: 済"></div>
@@ -1332,20 +1339,20 @@
                 <option value="threshold">◯円以上で◯個</option>
                 <option value="per">◯円ごとに1個</option>
               </select></div>
-            <div><label for="stampTrigAmountCount">以上で押す数</label><input id="stampTrigAmountCount" type="number" min="1" max="30" step="1"></div>
+            <div><label for="stampTrigAmountCount">以上で押す数</label><input id="stampTrigAmountCount" type="number" min="1" max="999" step="1"></div>
             <div><label for="stampTrigAmountSource">金額を見る時</label>
               <select id="stampTrigAmountSource" style="width:100%">
                 <option value="both">注文と会計の両方</option>
                 <option value="order">注文の時だけ</option>
                 <option value="checkout">会計の時だけ</option>
               </select></div>
-            <div><label for="stampDailyLimit">1日の上限（個）</label><input id="stampDailyLimit" type="number" min="1" max="30" step="1"></div>
+            <div><label for="stampDailyLimit">1日の上限（個・大きくするとその日に制覇も可）</label><input id="stampDailyLimit" type="number" min="1" max="999" step="1"></div>
           </div>
           <div id="stampTrigKinds" style="margin-top:10px"></div>
           <div style="margin-top:10px">
             <label for="stampKinds">スタンプの種類（任意・1行に1種類。複数入れると日替わりで回ります）</label>
             <textarea id="stampKinds" rows="4" placeholder="例:&#10;ネパール モモ&#10;モンゴル ボーズ&#10;コロンビア エンパナーダ" style="width:100%"></textarea>
-            <p class="muted">種類ごとに色や文字を変えたい時はAIに頼んでください。</p>
+            <p class="muted">商品ごとに押す種類は、商品一覧の「スタンプ対象」の下で選べます（例: ボーズ→モンゴル、モモ→ネパール）。全種類そろえたら制覇、にもできます。種類ごとに色や文字を変えたい時や、全商品への割り当てはAIに頼んでください。</p>
           </div>
           <div class="row" style="margin-top:8px">
             <button type="button" class="orange" id="stampSaveBtn">スタンプ設定を保存</button>
@@ -4886,6 +4893,13 @@ async function loadShopItems(){
           <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
           <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div>
           <label style="display:block;margin-top:6px;font-size:13px"><input type="checkbox" data-stamp-target="${escapeHtml(i.id)}"${i.stampTarget ? " checked" : ""}> 🥟 スタンプ対象（頼むと押される）</label>
+          ${(() => { const kinds = ((shopLastSettings && shopLastSettings.stampDesign && shopLastSettings.stampDesign.kinds)
+              || (typeof stampData !== "undefined" && stampData && stampData.settings.stampDesign.kinds) || []);
+            return kinds.length ? `<label style="display:block;font-size:12px;margin-top:4px">押される種類
+              <select data-stamp-kind="${escapeHtml(i.id)}" style="width:100%">
+                <option value="">指定なし（日替わり等）</option>
+                ${kinds.map(k => `<option value="${escapeHtml(k.id)}"${i.stampKindId === k.id ? " selected" : ""}>${escapeHtml(k.label)}</option>`).join("")}
+              </select></label>` : ""; })()}
           <div style="margin-top:8px">
             <label class="small ghost" style="display:inline-block;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:700" for="shopItemImageFile-${escapeHtml(i.id)}">📷 写真をアップロード</label>
             <input type="file" id="shopItemImageFile-${escapeHtml(i.id)}" accept="image/*" class="hidden" data-item-image-file="${escapeHtml(i.id)}">
@@ -4914,6 +4928,22 @@ async function loadShopItems(){
         const item = shopItemsCache.find(x => x.id === cb.dataset.stampTarget);
         if (item) item.stampTarget = cb.checked;
       } catch (e) { alert(e.message); cb.checked = !cb.checked; }
+    });
+    host.querySelectorAll("[data-stamp-kind]").forEach(sel => sel.onchange = async () => {
+      const prev = sel.dataset.prev || "";
+      try {
+        // 種類を選んだらスタンプ対象もオンにする（選んだのに押されない、を防ぐ）
+        const body = { stampKindId: sel.value || null };
+        if (sel.value) body.stampTarget = true;
+        await shopApi(`items/${sel.dataset.stampKind}`, { method: "PATCH", body });
+        const item = shopItemsCache.find(x => x.id === sel.dataset.stampKind);
+        if (item) { item.stampKindId = sel.value || null; if (sel.value) item.stampTarget = true; }
+        sel.dataset.prev = sel.value;
+        if (sel.value) {
+          const cb = host.querySelector(`[data-stamp-target="${CSS.escape(sel.dataset.stampKind)}"]`);
+          if (cb) cb.checked = true;
+        }
+      } catch (e) { alert(e.message); sel.value = prev; }
     });
     host.querySelectorAll("[data-lottery-save]").forEach(btn => btn.onclick = async () => {
       const id = btn.dataset.lotterySave;
@@ -5179,6 +5209,8 @@ function renderStampSection(){
   toggle.setAttribute("aria-pressed", String(on));
   toggle.querySelector(".state").textContent = on ? "オン" : "オフ";
   $("stampGoal").value = st.stampGoal;
+  $("stampGoalMode").value = st.stampGoalMode || "count";
+  $("stampKindUnit").value = st.stampKindUnit || "種類";
   $("stampRewardText").value = st.stampRewardText;
   $("stampColor").value = st.stampDesign.color;
   $("stampText").value = st.stampDesign.text;
@@ -5216,7 +5248,7 @@ function renderStampSection(){
     : "プッシュ通知の鍵（VAPID）がまだ設定されていません。運営側の設定後に送れるようになります。";
   $("pushSendBtn").disabled = !d.pushConfigured;
   const sm = d.summary;
-  $("stampSummary").innerHTML = `<p class="muted">お客さん ${sm.customerCount}人／スタンプ通算 ${sm.stampTotal}個（今日 ${sm.stampToday}個）／通知の購読 ${sm.subscriberCount}人／クーポン 発行 ${sm.couponIssued}枚・使用済み ${sm.couponUsed}枚・未使用 ${sm.couponOpen}枚</p>`;
+  $("stampSummary").innerHTML = `<p class="muted">お客さん ${sm.customerCount}人／スタンプ通算 ${sm.stampTotal}個（今日 ${sm.stampToday}個・仮押印 ${sm.stampProvisional || 0}個）／通知の購読 ${sm.subscriberCount}人／クーポン 発行 ${sm.couponIssued}枚・使用済み ${sm.couponUsed}枚・未使用 ${sm.couponOpen}枚</p>`;
   $("stampMessages").innerHTML = (d.messages || []).length
     ? `<p class="muted" style="margin:10px 0 4px">送信履歴</p>` + d.messages.slice(0, 10).map(m =>
       `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
@@ -5257,6 +5289,8 @@ $("stampSaveBtn").onclick = async () => {
   try{
     const { settings } = await shopApi("settings", { method: "PUT", body: {
       stampGoal: parseInt($("stampGoal").value, 10),
+      stampGoalMode: $("stampGoalMode").value,
+      stampKindUnit: $("stampKindUnit").value.trim() || "種類",
       stampRewardText: $("stampRewardText").value,
       stampCouponValidDays: parseInt($("stampCouponValidDays").value, 10),
       stampDailyLimit: parseInt($("stampDailyLimit").value, 10),
@@ -5305,9 +5339,11 @@ $("stampPrintBtn").onclick = () => {
   w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>店頭QR</title>
     <style>body{font-family:sans-serif;text-align:center;padding:40px}h1{font-size:34px}p{font-size:18px;line-height:1.8}</style></head>
     <body><h1>${escapeHtml(st.stampDesign.title)}</h1>
-    <p>${st.stampGoal}個集めると「${escapeHtml(st.stampRewardText)}」</p>
+    <p>${(st.stampGoalMode === "kinds" || st.stampGoalMode === "both") && (st.stampDesign.kinds || []).length
+      ? `全${st.stampDesign.kinds.length}${escapeHtml(st.stampKindUnit || "種類")}そろえると制覇！「${escapeHtml(st.stampRewardText)}」`
+      : `${st.stampGoal}個集めると「${escapeHtml(st.stampRewardText)}」`}</p>
     <img src="${location.origin}/shop-api/qr?text=${encodeURIComponent(url)}" width="420" height="420">
-    <p>スマホで読み取るとスタンプが押されます（1日1個まで）。<br>無くさないように、ホーム画面にしまってね。</p>
+    <p>スマホで読み取るとスタンプが押されます。<br>無くさないように、ホーム画面にしまってね。</p>
     <script>window.onload = () => window.print()<\/script></body></html>`);
   w.document.close();
 };

@@ -377,3 +377,218 @@ test("商品のスタンプ対象指定（validateItem）", () => {
   assert.equal(patch.ok, true);
   assert.equal(shop.validateItem({ stampTarget: "yes" }, { partial: true }).ok, false);
 });
+
+test("商品ごとの種類指定（stampKindId）と注文イベントの種類分け", () => {
+  const v = shop.validateItem({ name: "ボーズ", price: 680, stampTarget: true, stampKindId: "mongolia" });
+  assert.equal(v.ok, true);
+  assert.equal(v.value.stampKindId, "mongolia");
+  assert.equal(shop.validateItem({ stampKindId: "" }, { partial: true }).value.stampKindId, null);
+  assert.equal(shop.validateItem({ stampKindId: "モンゴル" }, { partial: true }).ok, false);
+  // 注文イベントは種類ごとに分かれる（ボーズ2個→モンゴル、モモ1個→ネパール）
+  const store = require("../lib/shop-store");
+  const itemsById = new Map([
+    ["booz", { stampTarget: true, stampKindId: "mongolia" }],
+    ["momo", { stampTarget: true, stampKindId: "nepal" }],
+    ["beer", { stampTarget: false, stampKindId: null }],
+  ]);
+  const events = store.orderStampEvents(
+    { stampTriggers: { orderItem: true } }, "order9",
+    [{ itemId: "booz", qty: 2 }, { itemId: "momo", qty: 1 }, { itemId: "beer", qty: 3 }],
+    itemsById, 3000);
+  assert.equal(events.length, 2);
+  const byKind = Object.fromEntries(events.map(e => [e.kindId, e]));
+  assert.equal(byKind.mongolia.count, 2);
+  assert.equal(byKind.mongolia.eventId, "order9_mongolia");
+  assert.equal(byKind.nepal.count, 1);
+});
+
+test("目標の数え方: kinds / both の検証と制覇判定（重複は数えない）", () => {
+  assert.equal(stamp.validateStampSettingsPatch({ stampGoalMode: "kinds", stampKindUnit: "か国" }).ok, true);
+  assert.equal(stamp.validateStampSettingsPatch({ stampGoalMode: "all" }).ok, false);
+  assert.equal(stamp.validateStampSettingsPatch({ stampKindUnit: "" }).ok, false);
+  assert.equal(stamp.resolveStampSettings({}).stampGoalMode, "count");
+  // 1日上限は大きく取れる（その日に制覇）
+  assert.equal(stamp.validateStampSettingsPatch({ stampDailyLimit: 20 }).ok, true);
+  assert.equal(stamp.validateStampSettingsPatch({ stampDailyLimit: 1000 }).ok, false);
+  const design = SETTINGS.stampDesign;
+  let p = stamp.kindProgress(design, { mongolia: 3 });
+  assert.equal(p.completeCount, 0);
+  assert.equal(p.remaining, 1);
+  assert.deepEqual(p.missing.map(k => k.id), ["nepal"]);
+  p = stamp.kindProgress(design, { mongolia: 3, nepal: 1 });
+  assert.equal(p.completeCount, 1);
+  assert.equal(p.remaining, 1); // 次の周回はモンゴル済み、ネパール残り
+  assert.deepEqual(p.collected.map(k => k.id), ["mongolia"]);
+  p = stamp.kindProgress(design, { mongolia: 2, nepal: 2 });
+  assert.equal(p.completeCount, 2);
+  assert.equal(p.remaining, 2);
+});
+
+test("制覇: その日に注文を重ねて全種類そろうとクーポン発行・二重押印なし", async () => {
+  const db = fakeDb();
+  const settings = { ...SETTINGS, stampGoalMode: "kinds", stampKindUnit: "か国",
+    stampDailyLimit: 20, stampTriggers: { qr: true, orderItem: true } };
+  const { customer } = await stampStore.ensureCustomer(db, "site1", null, null);
+  const customerId = customer.id;
+  // モンゴルを2回頼んでも制覇には近づかない（重複は数えない）
+  const dup = await stampStore.awardStamps(db, "site1", settings, "full",
+    { customerId, trigger: "orderItem", eventId: "o1_mongolia", count: 2, kindId: "mongolia", today: "2026-12-15" });
+  assert.equal(dup.awarded, 2);
+  assert.equal(dup.conquered, 0);
+  assert.equal(dup.issuedCoupons.length, 0);
+  assert.equal(dup.kind.label, "モンゴル ボーズ");
+  // ネパールを頼むと全2か国そろって制覇、クーポン1枚
+  const win = await stampStore.awardStamps(db, "site1", settings, "full",
+    { customerId, trigger: "orderItem", eventId: "o2_nepal", count: 1, kindId: "nepal", today: "2026-12-15" });
+  assert.equal(win.conquered, 1);
+  assert.equal(win.issuedCoupons.length, 1);
+  // 同じ注文の再処理では二重に押されず、制覇も増えない
+  const retry = await stampStore.awardStamps(db, "site1", settings, "full",
+    { customerId, trigger: "orderItem", eventId: "o2_nepal", count: 1, kindId: "nepal", today: "2026-12-15" });
+  assert.equal(retry.already, true);
+  assert.equal(retry.awarded, 0);
+  assert.equal(retry.conquered, 0);
+  const state = await stampStore.customerState(db, "site1", settings, customerId, "2026-12-15");
+  assert.equal(state.goalMode, "kinds");
+  assert.equal(state.kindUnit, "か国");
+  assert.equal(state.kindTotal, 2);
+  assert.equal(state.kindCompleteCount, 1);
+  assert.equal(state.kindRemaining, 1); // 次の周回: モンゴルは2個目済み、ネパール残り
+  assert.deepEqual(state.kindMissing.map(k => k.id), ["nepal"]);
+  assert.equal(state.coupons.length, 1);
+});
+
+test("both: 個数目標と制覇の両方でクーポンが出る。kinds では個数では出ない", async () => {
+  const db = fakeDb();
+  const base = { ...SETTINGS, stampGoal: 2, stampDailyLimit: 20,
+    stampTriggers: { qr: false, orderItem: true } };
+  // kinds: 2個（同じ種類）でも個数目標では出ない
+  const kindsSettings = { ...base, stampGoalMode: "kinds" };
+  const { customer: custA } = await stampStore.ensureCustomer(db, "site1", null, null);
+  const r1 = await stampStore.awardStamps(db, "site1", kindsSettings, "full",
+    { customerId: custA.id, trigger: "orderItem", eventId: "k1", count: 2, kindId: "mongolia", today: "2026-12-15" });
+  assert.equal(r1.issuedCoupons.length, 0);
+  // both: 個数2個到達と制覇が同時に来たら両方分
+  const db2 = fakeDb();
+  const bothSettings = { ...base, stampGoalMode: "both" };
+  const codes2 = await stampStore.stampCodes(db2, "site1", "2026-12-15");
+  const b = await stampStore.claimStamp(db2, "site1", { ...bothSettings, stampTriggers: { qr: true } }, "full",
+    { code: codes2.printCode }, "2026-12-15");
+  // QRで1個（日替わりのどちらか）。残りの種類を注文すると制覇＋通算2個で個数も達成
+  const stateB = await stampStore.customerState(db2, "site1", bothSettings, b.body.customerId, "2026-12-15");
+  const missingId = stateB.kindMissing[0].id;
+  const r2 = await stampStore.awardStamps(db2, "site1", bothSettings, "full",
+    { customerId: b.body.customerId, trigger: "orderItem", eventId: "b1", count: 1, kindId: missingId, today: "2026-12-15" });
+  assert.equal(r2.conquered, 1);
+  assert.equal(r2.issuedCoupons.length, 2);
+});
+
+test("説明書に提案集と制覇の組み立てが入っている", () => {
+  const root = path.join(__dirname, "..", "..");
+  const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
+  assert.match(manual, /こんなことも出来ます/);
+  assert.match(manual, /餃子パスポート型/);
+  assert.match(manual, /その日制覇型/);
+  assert.match(manual, /全商品に国のスタンプを付けて/);
+  assert.match(manual, /その日に制覇できるようにして/);
+  assert.match(manual, /stampKindId/);
+  assert.match(manual, /stampGoalMode/);
+  assert.match(manual, /あと3か国で制覇/);
+  const shopHtml = fs.readFileSync(path.join(root, "public/shop.html"), "utf8");
+  assert.match(shopHtml, /スタンプ帳と連携中/);
+  const stampHtml = fs.readFileSync(path.join(root, "public/stamp.html"), "utf8");
+  assert.match(stampHtml, /で制覇！/);
+  const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
+  assert.match(consoleHtml, /stampGoalMode/);
+  assert.match(consoleHtml, /data-stamp-kind/);
+});
+
+test("仮押印: 注文では仮、会計で確定。クーポンは確定で判定、二重確定なし", async () => {
+  const db = fakeDb();
+  const settings = { ...SETTINGS, stampGoalMode: "kinds", stampKindUnit: "か国",
+    stampDailyLimit: 20, stampTriggers: { qr: true, orderItem: true } };
+  const codes = await stampStore.stampCodes(db, "site1", "2026-12-15");
+  const first = await stampStore.claimStamp(db, "site1", settings, "full",
+    { code: codes.printCode }, "2026-12-15");
+  const customerId = first.body.customerId;
+  // 注文で2か国分が仮押印されても、確定前は制覇・クーポンにならない
+  const store = require("../lib/shop-store");
+  const events = store.orderStampEvents(settings, "orderA",
+    [{ itemId: "booz", qty: 1 }, { itemId: "momo", qty: 1 }],
+    new Map([["booz", { stampTarget: true, stampKindId: "mongolia" }],
+             ["momo", { stampTarget: true, stampKindId: "nepal" }]]), 1360, "counter1");
+  assert.ok(events.every(e => e.provisional === true && e.orderId === "orderA"));
+  for (const ev of events) {
+    const r = await stampStore.awardStamps(db, "site1", settings, "full",
+      { customerId, today: "2026-12-15", ...ev });
+    assert.equal(r.provisional, 1);
+    assert.equal(r.conquered, 0);
+    assert.equal(r.issuedCoupons.length, 0);
+  }
+  let state = await stampStore.customerState(db, "site1", settings, customerId, "2026-12-15");
+  assert.equal(state.provisionalCount, 2);
+  assert.equal(state.kindCompleteCount, 0);
+  // 会計完了で確定 → 制覇＋クーポン
+  const confirmed = await stampStore.confirmProvisional(db, "site1", settings, "full",
+    { customerId, orderIds: ["orderA"], today: "2026-12-15" });
+  assert.equal(confirmed.confirmed, 2);
+  assert.equal(confirmed.conquered, 1);
+  assert.equal(confirmed.issuedCoupons.length, 1);
+  // 二重確定はしない
+  const again = await stampStore.confirmProvisional(db, "site1", settings, "full",
+    { customerId, orderIds: ["orderA"], today: "2026-12-15" });
+  assert.equal(again.confirmed, 0);
+  assert.equal(again.issuedCoupons.length, 0);
+  state = await stampStore.customerState(db, "site1", settings, customerId, "2026-12-15");
+  assert.equal(state.provisionalCount, 0);
+  assert.equal(state.kindCompleteCount, 1);
+  assert.equal(state.coupons.length, 1);
+});
+
+test("仮押印: キャンセル・日付変更では確定しない。予約は来店で確定", async () => {
+  const db = fakeDb();
+  const settings = { ...SETTINGS, stampDailyLimit: 20, stampTriggers: { qr: true, orderItem: true } };
+  const codes = await stampStore.stampCodes(db, "site1", "2026-12-15");
+  const first = await stampStore.claimStamp(db, "site1", settings, "full",
+    { code: codes.printCode }, "2026-12-15");
+  const customerId = first.body.customerId;
+  await stampStore.awardStamps(db, "site1", settings, "full",
+    { customerId, trigger: "orderItem", eventId: "oX_mongolia", count: 1, kindId: "mongolia",
+      provisional: true, orderId: "oX", today: "2026-12-15" });
+  // 翌日に会計しても確定しない
+  const late = await stampStore.confirmProvisional(db, "site1", settings, "full",
+    { customerId, orderIds: ["oX"], today: "2026-12-16" });
+  assert.equal(late.confirmed, 0);
+  let state = await stampStore.customerState(db, "site1", settings, customerId, "2026-12-16");
+  assert.equal(state.provisionalCount, 0);
+  assert.equal(state.stamps.find(x => x.kindId === "mongolia").status, "expired");
+  // キャンセルで仮押印が消える
+  await stampStore.awardStamps(db, "site1", settings, "full",
+    { customerId, trigger: "orderItem", eventId: "oY_nepal", count: 1, kindId: "nepal",
+      provisional: true, orderId: "oY", today: "2026-12-16" });
+  assert.equal(await stampStore.expireProvisional(db, "site1", { orderId: "oY" }), 1);
+  const cancelled = await stampStore.confirmProvisional(db, "site1", settings, "full",
+    { customerId, orderIds: ["oY"], today: "2026-12-16" });
+  assert.equal(cancelled.confirmed, 0);
+  // 予約（予約時）は仮押印、来店で確定。予約日までは期限切れにならない
+  await stampStore.awardStamps(db, "site1", settings, "full",
+    { customerId, trigger: "reservation", eventId: "res1", count: 1,
+      provisional: true, reservationId: "res1", expiresDate: "2026-12-20", today: "2026-12-16" });
+  state = await stampStore.customerState(db, "site1", settings, customerId, "2026-12-19");
+  assert.equal(state.provisionalCount, 1);
+  const arrived = await stampStore.confirmProvisional(db, "site1", settings, "full",
+    { customerId, reservationId: "res1", today: "2026-12-20" });
+  assert.equal(arrived.confirmed, 1);
+});
+
+test("説明書に仮押印と確定の説明が入っている", () => {
+  const root = path.join(__dirname, "..", "..");
+  const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
+  assert.match(manual, /仮押印と確定/);
+  assert.match(manual, /会計が済んだ時点で確定/);
+  assert.match(manual, /クーポン発行は確定スタンプだけで判定/);
+  const stampHtml = fs.readFileSync(path.join(root, "public/stamp.html"), "utf8");
+  assert.match(stampHtml, /仮押印/);
+  const shopHtml = fs.readFileSync(path.join(root, "public/shop.html"), "utf8");
+  assert.match(shopHtml, /お会計が済むと確定します/);
+});

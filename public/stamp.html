@@ -64,7 +64,7 @@
   <div class="card hidden" id="guideCard">
     <p class="reward">スタンプの押し方</p>
     <div class="dates" id="guide"></div>
-    <p class="muted">注文・予約・お会計で押すには、このスマホで先にスタンプ帳を持っている必要があります（店頭QRを1回読み取ってください）。</p>
+    <p class="muted">注文・予約・お会計で押すには、このスマホで先にスタンプ帳を持っている必要があります（店頭QRを1回読み取ってください）。注文で押された分は仮押印（薄く表示）で、お会計が済むと確定します。予約の分は来店すると確定します。</p>
   </div>
   <div class="card hidden" id="historyCard">
     <p class="reward">集めたスタンプ</p>
@@ -111,35 +111,85 @@ function render(shopData, state) {
     $("todayKind").classList.remove("hidden");
   }
   const goal = shop.goal;
+  const goalMode = shop.goalMode || (state && state.goalMode) || "count";
+  const unit = shop.kindUnit || (state && state.kindUnit) || "種類";
   const progress = state ? state.progress : 0;
   const stamps = state ? state.stamps : [];
-  // 今の周回分（最後の goal 個のうち、進んだ分）を枠に出す
-  const cycleStamps = progress === 0 && stamps.length ? [] : stamps.slice(-progress || undefined).slice(-goal);
+  const kinds = shop.design.kinds || [];
+  const kindsMode = (goalMode === "kinds" || goalMode === "both") && kinds.length;
   let html = "";
-  for (let i = 0; i < goal; i++) {
-    const st = cycleStamps[i];
-    if (st) {
-      const kind = (shop.design.kinds || []).find(k => k.id === st.kindId) || {};
+  if (kindsMode) {
+    // 種類の枠: 今の周回で集めた種類は押印済み、残りは名前入りの空枠
+    const collectedIds = new Set(state ? (state.kindCollected || []).map(k => k.id) : []);
+    const provisionalIds = new Set(state ? (state.provisionalKindIds || []) : []);
+    for (const kind of kinds) {
       const color = kind.color || shop.design.color;
       const img = kind.imageUrl || shop.design.imageUrl;
       const text = kind.text || shop.design.text;
-      html += `<div class="slot on" style="border-color:${esc(color)};color:${esc(color)}">`
-        + (img ? `<img src="${esc(img)}" alt="">` : esc(text))
-        + (st.kindLabel ? `<span class="kind" style="color:${esc(color)}">${esc(st.kindLabel)}</span>` : "")
-        + `</div>`;
-    } else {
-      html += `<div class="slot">${i + 1}</div>`;
+      if (collectedIds.has(kind.id)) {
+        html += `<div class="slot on" style="border-color:${esc(color)};color:${esc(color)}">`
+          + (img ? `<img src="${esc(img)}" alt="">` : esc(text))
+          + `<span class="kind" style="color:${esc(color)}">${esc(kind.label)}</span></div>`;
+      } else if (provisionalIds.has(kind.id)) {
+        // 仮押印: 薄く表示。会計（予約は来店）で確定する
+        html += `<div class="slot on" style="border-color:${esc(color)};color:${esc(color)};opacity:.35">`
+          + (img ? `<img src="${esc(img)}" alt="">` : esc(text))
+          + `<span class="kind" style="color:${esc(color)}">${esc(kind.label)}・仮</span></div>`;
+      } else {
+        html += `<div class="slot"><span class="kind" style="color:#b9a">${esc(kind.label)}</span></div>`;
+      }
+    }
+  } else {
+    // 今の周回分（確定分）を枠に出し、仮押印は薄く続ける
+    const confirmedStamps = stamps.filter(x => x.status === "confirmed");
+    const provisionalStamps = stamps.filter(x => x.status === "provisional");
+    const cycleStamps = progress === 0 && confirmedStamps.length ? []
+      : confirmedStamps.slice(-progress || undefined).slice(-goal);
+    for (let i = 0; i < goal; i++) {
+      const st = cycleStamps[i] || provisionalStamps[i - cycleStamps.length];
+      if (st) {
+        const kind = kinds.find(k => k.id === st.kindId) || {};
+        const color = kind.color || shop.design.color;
+        const img = kind.imageUrl || shop.design.imageUrl;
+        const text = kind.text || shop.design.text;
+        const thin = st.status === "provisional" ? ";opacity:.35" : "";
+        html += `<div class="slot on" style="border-color:${esc(color)};color:${esc(color)}${thin}">`
+          + (img ? `<img src="${esc(img)}" alt="">` : esc(text))
+          + (st.kindLabel ? `<span class="kind" style="color:${esc(color)}">${esc(st.kindLabel)}${st.status === "provisional" ? "・仮" : ""}</span>` : "")
+          + `</div>`;
+      } else {
+        html += `<div class="slot">${i + 1}</div>`;
+      }
     }
   }
   $("grid").innerHTML = html;
-  $("reward").textContent = `${goal}個集めると「${shop.rewardText}」`;
+  $("reward").textContent = kindsMode
+    ? (goalMode === "both"
+      ? `全${kinds.length}${unit}そろえると制覇！${goal}個でも達成。「${shop.rewardText}」`
+      : `全${kinds.length}${unit}そろえると制覇！「${shop.rewardText}」`)
+    : `${goal}個集めると「${shop.rewardText}」`;
   if ((shop.guide || []).length) {
     $("guideCard").classList.remove("hidden");
     $("guide").innerHTML = shop.guide.map(g => `・${esc(g)}`).join("<br>");
   }
-  $("progress").textContent = state
-    ? `いま ${progress} / ${goal} 個（通算 ${state.total} 個${state.achievedCount ? `・達成 ${state.achievedCount} 回` : ""}）`
-    : `下の「スタンプの押し方」を見てください。`;
+  if (!state) {
+    $("progress").textContent = `下の「スタンプの押し方」を見てください。`;
+  } else if (kindsMode) {
+    const remaining = state.kindRemaining || 0;
+    const missing = (state.kindMissing || []).map(k => k.label).join("・");
+    $("progress").textContent =
+      (remaining > 0
+        ? `あと${remaining}${unit}で制覇！（${(state.kindCollected || []).length} / ${kinds.length} ${unit}${missing ? `・残り: ${missing}` : ""}）`
+        : `制覇！全${kinds.length}${unit}そろいました！`)
+      + (state.kindCompleteCount ? `　制覇 ${state.kindCompleteCount} 回` : "")
+      + (goalMode === "both" ? `　個数はいま ${progress} / ${goal} 個` : "")
+      + `（通算 ${state.total} 個）`
+      + (state.provisionalCount ? `　仮押印 ${state.provisionalCount}個（お会計で確定します）` : "");
+  } else {
+    $("progress").textContent =
+      `いま ${progress} / ${goal} 個（通算 ${state.total} 個${state.achievedCount ? `・達成 ${state.achievedCount} 回` : ""}）`
+      + (state.provisionalCount ? `　仮押印 ${state.provisionalCount}個（お会計で確定します）` : "");
+  }
   const coupons = state ? state.coupons : [];
   $("coupons").innerHTML = coupons.map(c => `
     <div class="coupon ${esc(c.status)}">
@@ -150,7 +200,7 @@ function render(shopData, state) {
   if (stamps.length) {
     $("historyCard").classList.remove("hidden");
     const trigLabel = { qr: "店頭QR", order: "注文", orderItem: "対象商品", reservation: "予約・来店", checkout: "お会計", amount: "金額条件" };
-    $("dates").innerHTML = stamps.map(s => `${esc(s.date)}　${esc(trigLabel[s.trigger] || "")}${s.kindLabel ? `　${esc(s.kindLabel)}` : ""}`).join("<br>");
+    $("dates").innerHTML = stamps.map(s => `${esc(s.date)}　${esc(trigLabel[s.trigger] || "")}${s.kindLabel ? `　${esc(s.kindLabel)}` : ""}${s.status === "provisional" ? "　仮押印（会計で確定）" : s.status === "expired" ? "　確定しませんでした" : ""}`).join("<br>");
   }
 }
 
@@ -170,9 +220,11 @@ async function main() {
       render(data.shop, data.state);
       $("msg").textContent = data.already
         ? "今日のQRスタンプは、もう押してあります（1日の上限に達している場合もあります）。"
-        : data.issuedCoupon
-          ? `スタンプが押されました。${data.shop.goal}個達成です！クーポンが出ました。`
-          : "スタンプが押されました！";
+        : data.conquered
+          ? `スタンプが押されました。制覇！全種類そろいました！${data.issuedCoupon ? "クーポンが出ました。" : ""}`
+          : data.issuedCoupon
+            ? `スタンプが押されました。達成です！クーポンが出ました。`
+            : "スタンプが押されました！";
       // コードをURLに残さない（共有・再読み込みでの使い回し防止）
       history.replaceState(null, "", `/stamp.html?site=${encodeURIComponent(siteId)}`);
     } else {

@@ -62,6 +62,9 @@ const STAMP_KIND_MAX = 60;
 const DEFAULT_STAMP_SETTINGS = {
   stampEnabled: false,
   stampGoal: 12, // 集める数
+  // 目標の数え方: count=個数 / kinds=全種類そろえたら制覇 / both=両方
+  stampGoalMode: "count",
+  stampKindUnit: "種類", // 種類の数え方（例: 餃子パスポートなら「か国」→「あと3か国」）
   stampRewardText: "好きな餃子1皿無料", // 特典（店が書き換える）
   stampCouponValidDays: 60, // 達成クーポンの有効日数（フルセット）
   stampDailyLimit: 1, // 1日に押せる上限（トリガーを組み合わせてもここまで）
@@ -169,7 +172,9 @@ function resolveStampDesign(design) {
   };
 }
 const STAMP_TRIGGER_KEYS = ["qr", "order", "orderItem", "reservation", "checkout", "amount"];
-const STAMP_DAILY_LIMIT_MAX = 30;
+// 1日上限は大きく取れる（全種類そろえてその日に制覇、のような使い方のため）
+const STAMP_DAILY_LIMIT_MAX = 999;
+const STAMP_GOAL_MODES = ["count", "kinds", "both"];
 function resolveStampTriggers(input) {
   const t = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const def = DEFAULT_STAMP_SETTINGS.stampTriggers;
@@ -278,8 +283,37 @@ function stampTriggerGuide(settings, targetItemNames = []) {
       ? `${when}が${t.amountYen.toLocaleString("ja-JP")}円ごとに1個`
       : `${when}が${t.amountYen.toLocaleString("ja-JP")}円以上で${t.amountCount}個`);
   }
+  if (t.order || t.orderItem || (t.amount && t.amountSource !== "checkout")) {
+    guide.push("注文で押された分は仮押印です。お会計が済むと確定します");
+  }
+  if (t.reservation && t.reservationTiming === "booked") {
+    guide.push("予約で押された分は仮押印です。来店すると確定します");
+  }
+  if ((s.stampGoalMode === "kinds" || s.stampGoalMode === "both") && s.stampDesign.kinds.length) {
+    guide.push(`全${s.stampDesign.kinds.length}${s.stampKindUnit}そろえると制覇です（同じ種類を重ねても数えません）`);
+  }
   if (guide.length) guide.push(`1日に押せるのは${s.stampDailyLimit}個までです`);
   return guide;
+}
+// 種類コンプリート（制覇）の進み具合。kindCounts は { kindId: 通算個数 }。
+// 制覇回数 = 全種類のうち一番少ない個数（重複は数えない）。
+// 今の周回で集めた種類 = 制覇回数より多く持っている種類。
+function kindProgress(design, kindCounts) {
+  const kinds = (design && design.kinds) || [];
+  const counts = kindCounts && typeof kindCounts === "object" ? kindCounts : {};
+  if (!kinds.length) {
+    return { total: 0, completeCount: 0, collected: [], missing: [], remaining: 0 };
+  }
+  const completeCount = Math.min(...kinds.map(k => Math.max(0, Math.floor(counts[k.id]) || 0)));
+  const collected = kinds.filter(k => (Math.floor(counts[k.id]) || 0) > completeCount);
+  const missing = kinds.filter(k => (Math.floor(counts[k.id]) || 0) <= completeCount);
+  return {
+    total: kinds.length,
+    completeCount,
+    collected: collected.map(k => ({ id: k.id, label: k.label })),
+    missing: missing.map(k => ({ id: k.id, label: k.label })),
+    remaining: missing.length,
+  };
 }
 
 // 設定のうちスタンプ分だけを解決する（不正な保存値は既定に寄せる）
@@ -290,6 +324,9 @@ function resolveStampSettings(settings) {
   return {
     stampEnabled: s.stampEnabled === true,
     stampGoal: Math.min(STAMP_GOAL_MAX, Math.max(STAMP_GOAL_MIN, goal)),
+    stampGoalMode: STAMP_GOAL_MODES.includes(s.stampGoalMode) ? s.stampGoalMode : "count",
+    stampKindUnit: typeof s.stampKindUnit === "string" && s.stampKindUnit.trim()
+      ? s.stampKindUnit.trim().slice(0, 10) : DEFAULT_STAMP_SETTINGS.stampKindUnit,
     stampRewardText: typeof s.stampRewardText === "string" && s.stampRewardText.trim()
       ? s.stampRewardText.trim().slice(0, 100) : DEFAULT_STAMP_SETTINGS.stampRewardText,
     stampCouponValidDays: Math.min(365, Math.max(1, validDays)),
@@ -312,6 +349,16 @@ function validateStampSettingsPatch(body, currentSettings) {
     if (!Number.isInteger(b.stampGoal) || b.stampGoal < STAMP_GOAL_MIN || b.stampGoal > STAMP_GOAL_MAX) {
       errors.push(`集める数（stampGoal）は${STAMP_GOAL_MIN}〜${STAMP_GOAL_MAX}の整数で送ってください。`);
     } else out.stampGoal = b.stampGoal;
+  }
+  if (b.stampGoalMode !== undefined) {
+    if (!STAMP_GOAL_MODES.includes(b.stampGoalMode)) {
+      errors.push("目標の数え方（stampGoalMode）は count（個数）/ kinds（全種類そろえたら制覇）/ both（両方）で送ってください。kinds / both には stampDesign.kinds（種類）が必要です。");
+    } else out.stampGoalMode = b.stampGoalMode;
+  }
+  if (b.stampKindUnit !== undefined) {
+    if (typeof b.stampKindUnit !== "string" || !b.stampKindUnit.trim() || b.stampKindUnit.trim().length > 10) {
+      errors.push("種類の数え方（stampKindUnit）は1〜10字で送ってください（例: か国、種類、店）。「あと3か国」のように出ます。");
+    } else out.stampKindUnit = b.stampKindUnit.trim();
   }
   if (b.stampRewardText !== undefined) {
     if (typeof b.stampRewardText !== "string" || !b.stampRewardText.trim() || b.stampRewardText.trim().length > 100) {
@@ -454,7 +501,7 @@ module.exports = {
   validateStampKinds, validateStampDesign, resolveStampDesign,
   resolveStampSettings, validateStampSettingsPatch, kindForDate,
   STAMP_TRIGGER_KEYS, STAMP_DAILY_LIMIT_MAX, resolveStampTriggers, validateStampTriggers,
-  amountStampCount, kindForTrigger, stampTriggerGuide,
+  amountStampCount, kindForTrigger, stampTriggerGuide, kindProgress, STAMP_GOAL_MODES,
   signCode, verifyCode, newSecret,
   newCustomer, hashToken, tokenMatches, isCustomerId,
   newCouponCode, normalizeCouponCode, couponState,

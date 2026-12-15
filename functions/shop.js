@@ -71,6 +71,8 @@ function stampPublicShape(site, settings, tier, targetItemNames = []) {
     enabled: s.stampEnabled && !!tier,
     tier,
     goal: s.stampGoal,
+    goalMode: s.stampGoalMode,
+    kindUnit: s.stampKindUnit,
     rewardText: s.stampRewardText,
     design: s.stampDesign,
     dailyLimit: s.stampDailyLimit,
@@ -357,7 +359,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         const stampTrg = stampLib.resolveStampTriggers(settings.stampTriggers);
         return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items,
           funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon,
-            stampOrderItem: !!(stampOn && stampTrg.orderItem), stampOrder: !!(stampOn && stampTrg.order) },
+            stampOrderItem: !!(stampOn && stampTrg.orderItem), stampOrder: !!(stampOn && stampTrg.order),
+            // 商品バッジ用: 押される種類の名前（id→label）
+            stampKinds: stampOn ? stampLib.resolveStampSettings(settings).stampDesign.kinds
+              .map(k => ({ id: k.id, label: k.label })) : [] },
           theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {

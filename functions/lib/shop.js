@@ -676,12 +676,20 @@ function validateItem(body, { partial = false } = {}) {
     if (typeof b.stampTarget !== "boolean") errors.push("stampTarget（スタンプ対象の商品か）は true / false で送ってください。");
     else out.stampTarget = b.stampTarget;
   } else if (!partial) out.stampTarget = false;
+  // 商品ごとに押すスタンプの種類（例: ボーズ→mongolia、モモ→nepal）。
+  // stampDesign.kinds の id。空文字・null は種類指定なし（日替わり等に任せる）。
+  if (b.stampKindId !== undefined) {
+    if (b.stampKindId === null || b.stampKindId === "") out.stampKindId = null;
+    else if (typeof b.stampKindId !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(b.stampKindId)) {
+      errors.push("stampKindId（この商品を頼むと押されるスタンプの種類）は stampDesign.kinds の id で送ってください（空文字で指定なし）。");
+    } else out.stampKindId = b.stampKindId;
+  } else if (!partial) out.stampKindId = null;
   if (b.coupon !== undefined) {
     const v = validateCoupon(b.coupon);
     if (!v.ok) errors.push(...v.errors);
     else out.coupon = v.value;
   } else if (!partial) out.coupon = null;
-  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery / coupon / stampTarget のどれかを送ってください。");
+  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery / coupon / stampTarget / stampKindId のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 

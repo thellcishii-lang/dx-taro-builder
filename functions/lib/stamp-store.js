@@ -80,18 +80,39 @@ async function customerState(db, siteId, settings, customerId, today = shop.toda
   ]);
   const stamps = stampsSnap.docs.map(d => {
     const v = d.data();
-    return { date: v.date, trigger: v.trigger || "qr", kindId: v.kindId || null, kindLabel: v.kindLabel || null, createdAt: iso(v.createdAt) };
+    // 仮押印は会計（予約は来店）で確定。日付が変わった仮押印は確定しない（期限切れ扱い）。
+    let status = v.status || "confirmed"; // 旧データは確定扱い
+    if (status === "provisional" && (v.expiresDate || v.date) < today) status = "expired";
+    return { date: v.date, trigger: v.trigger || "qr", kindId: v.kindId || null, kindLabel: v.kindLabel || null,
+      status, createdAt: iso(v.createdAt) };
   }).sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   const coupons = couponsSnap.docs.map(d => couponShape(d.id, d.data(), today))
     .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-  const total = stamps.length;
+  // 数えるのは確定分だけ。仮押印は別枠で出す。
+  const confirmed = stamps.filter(x => x.status === "confirmed");
+  const provisional = stamps.filter(x => x.status === "provisional");
+  const total = confirmed.length;
+  const kindCounts = {};
+  for (const x of confirmed) if (x.kindId) kindCounts[x.kindId] = (kindCounts[x.kindId] || 0) + 1;
+  const kinds = stamp.kindProgress(s.stampDesign, kindCounts);
   return {
     total,
     goal: s.stampGoal,
+    goalMode: s.stampGoalMode,
+    kindUnit: s.stampKindUnit,
     progress: total % s.stampGoal,
     achievedCount: Math.floor(total / s.stampGoal),
+    // 種類コンプリート（制覇）の進み具合
+    kindTotal: kinds.total,
+    kindCollected: kinds.collected,
+    kindMissing: kinds.missing,
+    kindRemaining: kinds.remaining,
+    kindCompleteCount: kinds.completeCount,
     rewardText: s.stampRewardText,
-    stampedToday: stamps.some(x => x.date === today),
+    stampedToday: confirmed.some(x => x.date === today),
+    provisionalCount: provisional.length,
+    provisionalKinds: [...new Set(provisional.map(x => x.kindLabel).filter(Boolean))],
+    provisionalKindIds: [...new Set(provisional.map(x => x.kindId).filter(Boolean))],
     stamps,
     coupons,
   };
@@ -107,14 +128,49 @@ function eventDocId(trigger, eventId) {
   const hash = crypto.createHash("sha256").update(`${trigger}:${eventId}`).digest("hex").slice(0, 32);
   return `${trigger}_${hash}`;
 }
-async function awardStamps(db, siteId, settings, tier, { customerId, trigger, eventId, count = 1, today = shop.todayJst() }) {
+// 確定スタンプでクーポン判定（個数目標・制覇）。仮押印では呼ばない。
+function issueCouponsFor(tx, db, siteId, s, tier, customerId, today, before, awardedCount, conquered) {
+  const issued = [];
+  if (!stamp.tierAllowsCoupon(tier) || !awardedCount) return issued;
+  let couponCount = 0;
+  if (s.stampGoalMode === "count" || s.stampGoalMode === "both") {
+    for (let total = before + 1; total <= before + awardedCount; total++) {
+      if (total % s.stampGoal === 0) couponCount += 1;
+    }
+  }
+  if (s.stampGoalMode === "kinds" || s.stampGoalMode === "both") couponCount += conquered;
+  for (let i = 0; i < couponCount; i++) {
+    const couponRef = db.collection(`sites/${siteId}/stampCoupons`).doc();
+    const coupon = {
+      customerId, code: stamp.newCouponCode(), text: s.stampRewardText,
+      status: "issued", issuedDate: today,
+      validUntil: shop.shiftDateStr(today, s.stampCouponValidDays),
+      usedAt: null, createdAt: now(), updatedAt: now(),
+    };
+    tx.set(couponRef, coupon);
+    issued.push(couponShape(couponRef.id, { ...coupon, createdAt: null }, today));
+  }
+  return issued;
+}
+// 仮押印（provisional）: 注文・予約（予約時）で押される分。会計（予約は来店）が
+// 済んだ時点で確定に変わる。確定するまで個数・種類・クーポンには数えない。
+// 会計されず日付が変わった分・キャンセル分は確定しない。
+async function awardStamps(db, siteId, settings, tier, { customerId, trigger, eventId, count = 1, kindId = null,
+  provisional = false, orderId = null, seatId = null, reservationId = null, expiresDate = null,
+  today = shop.todayJst() }) {
   const s = stamp.resolveStampSettings(settings);
   const wanted = Math.max(0, Math.floor(count) || 0);
-  if (!customerId || !wanted) return { awarded: 0, already: false, capped: false, issuedCoupons: [] };
-  const kind = stamp.kindForTrigger(s.stampDesign, s.stampTriggers, trigger, today);
+  if (!customerId || !wanted) return { awarded: 0, provisional: 0, already: false, capped: false, issuedCoupons: [], conquered: 0 };
+  // 押す種類: 商品ごとの指定（kindId）が最優先。次にトリガー指定、無ければ日替わり。
+  let kind = null;
+  if (kindId) {
+    kind = (s.stampDesign.kinds || []).find(k => k.id === kindId) || { id: kindId, label: kindId };
+  } else {
+    kind = stamp.kindForTrigger(s.stampDesign, s.stampTriggers, trigger, today);
+  }
   const eventRef = db.doc(`sites/${siteId}/stampEvents/${eventDocId(trigger, eventId)}`);
   const customerRef = db.doc(`sites/${siteId}/stampCustomers/${customerId}`);
-  let awarded = 0; let already = false; const issuedCoupons = [];
+  let awarded = 0; let already = false; let conquered = 0; const issuedCoupons = [];
   await db.runTransaction(async (tx) => {
     const [eventSnap, custSnap, todaySnap] = await Promise.all([
       tx.get(eventRef), tx.get(customerRef),
@@ -125,41 +181,113 @@ async function awardStamps(db, siteId, settings, tier, { customerId, trigger, ev
     // 旧形式（{customerId}_{日付}）で今日もうQR押印済みなら二重に押さない
     if (trigger === "qr" && todaySnap.docs.some(d => d.id === `${customerId}_${today}`)) { already = true; return; }
     if (!custSnap.exists) { already = true; return; }
-    const room = Math.max(0, s.stampDailyLimit - todaySnap.size);
+    // 1日上限は仮押印＋確定の合計で見る（キャンセルで消えた分は数えない）
+    const todayCount = todaySnap.docs.filter(d => (d.data().status || "confirmed") !== "expired").length;
+    const room = Math.max(0, s.stampDailyLimit - todayCount);
     awarded = Math.min(wanted, room);
-    const before = Number.isInteger(custSnap.data().stampCount) ? custSnap.data().stampCount : 0;
+    const cust = custSnap.data();
+    const before = Number.isInteger(cust.stampCount) ? cust.stampCount : 0;
+    // 種類ごとの通算個数。旧お客さん（控えが無い）はスタンプ実績から数え直す。
+    let kindCounts = cust.kindCounts && typeof cust.kindCounts === "object" ? { ...cust.kindCounts } : null;
+    if (!kindCounts) {
+      kindCounts = {};
+      const allSnap = await tx.get(db.collection(`sites/${siteId}/stamps`).where("customerId", "==", customerId));
+      for (const d of allSnap.docs) {
+        const v = d.data();
+        if ((v.status || "confirmed") !== "confirmed") continue;
+        if (v.kindId) kindCounts[v.kindId] = (kindCounts[v.kindId] || 0) + 1;
+      }
+    }
+    const completeBefore = stamp.kindProgress(s.stampDesign, kindCounts).completeCount;
     for (let i = 0; i < awarded; i++) {
       const ref = db.doc(`sites/${siteId}/stamps/${customerId}_${today}_${eventDocId(trigger, eventId)}_${i}`);
       tx.set(ref, {
         customerId, date: today, trigger, eventId: String(eventId),
         kindId: kind ? kind.id : null, kindLabel: kind ? kind.label : null,
+        status: provisional ? "provisional" : "confirmed",
+        orderId: orderId || null, seatId: seatId || null, reservationId: reservationId || null,
+        expiresDate: expiresDate || today,
         createdAt: now(),
       });
     }
-    if (awarded) {
-      tx.set(customerRef, { stampCount: before + awarded, lastStampDate: today, updatedAt: now() }, { merge: true });
-      if (stamp.tierAllowsCoupon(tier)) {
-        for (let total = before + 1; total <= before + awarded; total++) {
-          if (total % s.stampGoal !== 0) continue;
-          const couponRef = db.collection(`sites/${siteId}/stampCoupons`).doc();
-          const coupon = {
-            customerId, code: stamp.newCouponCode(), text: s.stampRewardText,
-            status: "issued", issuedDate: today,
-            validUntil: shop.shiftDateStr(today, s.stampCouponValidDays),
-            usedAt: null, createdAt: now(), updatedAt: now(),
-          };
-          tx.set(couponRef, coupon);
-          issuedCoupons.push(couponShape(couponRef.id, { ...coupon, createdAt: null }, today));
-        }
-      }
+    if (awarded && !provisional) {
+      if (kind) kindCounts[kind.id] = (kindCounts[kind.id] || 0) + awarded;
+      const completeAfter = stamp.kindProgress(s.stampDesign, kindCounts).completeCount;
+      conquered = Math.max(0, completeAfter - completeBefore);
+      tx.set(customerRef, {
+        stampCount: before + awarded, kindCounts, lastStampDate: today, updatedAt: now(),
+      }, { merge: true });
+      issuedCoupons.push(...issueCouponsFor(tx, db, siteId, s, tier, customerId, today, before, awarded, conquered));
     }
     tx.set(eventRef, {
       customerId, trigger, eventId: String(eventId), date: today,
-      wanted, awarded, createdAt: now(),
+      kindId: kind ? kind.id : null, wanted, awarded,
+      provisional: !!provisional, createdAt: now(),
     });
   });
-  return { awarded, already, capped: awarded < wanted, issuedCoupons,
+  return { awarded, provisional: provisional ? awarded : 0, already, capped: awarded < wanted, issuedCoupons, conquered,
     kind: kind ? { id: kind.id, label: kind.label } : null };
+}
+// 仮押印の確定（席の会計完了・予約の来店）。二重確定防止: 仮押印のものだけを
+// トランザクション内で読み直して確定に変える。日付が変わった分は確定しない。
+async function confirmProvisional(db, siteId, settings, tier, { customerId, orderIds = [], reservationId = null, today = shop.todayJst() }) {
+  const s = stamp.resolveStampSettings(settings);
+  if (!customerId || (!orderIds.length && !reservationId)) {
+    return { confirmed: 0, conquered: 0, issuedCoupons: [], details: [] };
+  }
+  const snap = await db.collection(`sites/${siteId}/stamps`)
+    .where("customerId", "==", customerId).where("status", "==", "provisional").get();
+  const orderIdSet = new Set(orderIds);
+  const targets = snap.docs.filter(d => {
+    const v = d.data();
+    if ((v.expiresDate || v.date) < today) return false; // 日付が変わった分は確定しない
+    if (reservationId && v.reservationId === reservationId) return true;
+    return v.orderId && orderIdSet.has(v.orderId);
+  });
+  if (!targets.length) return { confirmed: 0, conquered: 0, issuedCoupons: [], details: [] };
+  const customerRef = db.doc(`sites/${siteId}/stampCustomers/${customerId}`);
+  let confirmed = 0; let conquered = 0; const issuedCoupons = []; const details = [];
+  await db.runTransaction(async (tx) => {
+    const custSnap = await tx.get(customerRef);
+    if (!custSnap.exists) return;
+    const cust = custSnap.data();
+    const before = Number.isInteger(cust.stampCount) ? cust.stampCount : 0;
+    let kindCounts = cust.kindCounts && typeof cust.kindCounts === "object" ? { ...cust.kindCounts } : {};
+    const completeBefore = stamp.kindProgress(s.stampDesign, kindCounts).completeCount;
+    for (const d of targets) {
+      const cur = await tx.get(d.ref || db.doc(`sites/${siteId}/stamps/${d.id}`));
+      if (!cur.exists || cur.data().status !== "provisional") continue; // 二重確定防止
+      const v = cur.data();
+      tx.update(d.ref || db.doc(`sites/${siteId}/stamps/${d.id}`),
+        { status: "confirmed", confirmedDate: today, updatedAt: now() });
+      confirmed += 1;
+      if (v.kindId) kindCounts[v.kindId] = (kindCounts[v.kindId] || 0) + 1;
+      details.push({ trigger: v.trigger, kindId: v.kindId || null, kindLabel: v.kindLabel || null });
+    }
+    if (!confirmed) return;
+    const completeAfter = stamp.kindProgress(s.stampDesign, kindCounts).completeCount;
+    conquered = Math.max(0, completeAfter - completeBefore);
+    tx.set(customerRef, {
+      stampCount: before + confirmed, kindCounts, lastStampDate: today, updatedAt: now(),
+    }, { merge: true });
+    issuedCoupons.push(...issueCouponsFor(tx, db, siteId, s, tier, customerId, today, before, confirmed, conquered));
+  });
+  return { confirmed, conquered, issuedCoupons, details };
+}
+// 仮押印の取消（注文・予約のキャンセル）。確定済みは触らない。
+async function expireProvisional(db, siteId, { orderId = null, reservationId = null } = {}) {
+  if (!orderId && !reservationId) return 0;
+  const field = orderId ? "orderId" : "reservationId";
+  const value = orderId || reservationId;
+  const snap = await db.collection(`sites/${siteId}/stamps`)
+    .where(field, "==", value).where("status", "==", "provisional").get();
+  let expired = 0;
+  for (const d of snap.docs) {
+    await (d.ref || db.doc(`sites/${siteId}/stamps/${d.id}`))
+      .update({ status: "expired", updatedAt: now() });
+    expired += 1;
+  }
+  return expired;
 }
 // 段（tier）の解決。注文・予約・会計のフロー側から使う。
 async function stampTierFor(db, siteId, settings) {
@@ -185,16 +313,25 @@ async function awardForEvents(db, siteId, settings, customerId, events, today = 
   if (!s.stampEnabled || !customerId || !events.length) return null;
   const tier = await stampTierFor(db, siteId, settings);
   if (!tier) return null;
-  let awarded = 0; const issuedCoupons = []; const details = [];
+  let awarded = 0; let provisional = 0; let conquered = 0; const issuedCoupons = []; const details = [];
   for (const ev of events) {
     if (!ev.count) continue;
     const r = await awardStamps(db, siteId, settings, tier, { customerId, today, ...ev });
     awarded += r.awarded;
+    provisional += r.provisional || 0;
+    conquered += r.conquered || 0;
     issuedCoupons.push(...r.issuedCoupons);
-    details.push({ trigger: ev.trigger, awarded: r.awarded, capped: r.capped });
+    details.push({ trigger: ev.trigger, awarded: r.awarded, capped: r.capped,
+      provisional: r.provisional || 0,
+      kindId: r.kind ? r.kind.id : null, kindLabel: r.kind ? r.kind.label : null });
   }
   if (!details.length) return null;
-  return { awarded, issuedCoupons, details, dailyLimit: s.stampDailyLimit };
+  const state = await customerState(db, siteId, settings, customerId, today).catch(() => null);
+  return { awarded, provisional, conquered, issuedCoupons, details, dailyLimit: s.stampDailyLimit,
+    provisionalCount: state ? state.provisionalCount : provisional,
+    kindRemaining: state ? state.kindRemaining : null,
+    kindCompleteCount: state ? state.kindCompleteCount : null,
+    kindUnit: s.stampKindUnit, goalMode: s.stampGoalMode };
 }
 
 // 店頭QRでスタンプを押す。QRトリガーがオフの店では押せない。
@@ -219,6 +356,7 @@ async function claimStamp(db, siteId, settings, tier, input, today = shop.todayJ
     status: 200,
     body: {
       ok: true, already: result.already || result.awarded === 0, awarded: result.awarded, codeKind,
+      conquered: result.conquered || 0,
       kind: result.kind,
       issuedCoupon: result.issuedCoupons[0] || null,
       ...(issued ? { customerId: issued.customerId, token: issued.token } : { customerId: customer.id }),
@@ -338,8 +476,11 @@ async function ownerSummary(db, siteId, today = shop.todayJst()) {
   const couponDocs = coupons.docs.map(d => d.data());
   return {
     customerCount: customers.size,
-    stampTotal: stamps.size,
-    stampToday: stamps.docs.filter(d => d.data().date === today).length,
+    stampTotal: stamps.docs.filter(d => (d.data().status || "confirmed") === "confirmed").length,
+    stampProvisional: stamps.docs.filter(d => d.data().status === "provisional"
+      && (d.data().expiresDate || d.data().date) >= today).length,
+    stampToday: stamps.docs.filter(d => d.data().date === today
+      && (d.data().status || "confirmed") !== "expired").length,
     subscriberCount: subs.size,
     couponIssued: couponDocs.length,
     couponUsed: couponDocs.filter(d => d.status === "used").length,
@@ -363,7 +504,7 @@ async function syncOptionStatus(db, siteId, status) {
 module.exports = {
   getOrCreateSecret, rotateSecret, stampCodes,
   findCustomer, ensureCustomer, customerState, claimStamp,
-  awardStamps, awardForEvents, stampTierFor, customerIdFromCreds, eventDocId,
+  awardStamps, awardForEvents, confirmProvisional, expireProvisional, stampTierFor, customerIdFromCreds, eventDocId,
   redeemCoupon, listCoupons,
   saveSubscription, removeSubscription, listSubscriptions,
   sendPushToAll, listPushMessages, ownerSummary,
