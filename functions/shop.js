@@ -72,6 +72,10 @@ function stampPublicShape(site, settings, features, targetItemNames = []) {
     enabled: s.stampEnabled && f.stamp,
     features: f,
     chatEnabled: s.chatEnabled && f.chat,
+    // 公開サイトの「問い合わせチャット」入口。チャットオプション契約＋チャットON＋
+    // 入口ONの時だけ true（未契約では付けられない・出ない）。
+    chatSiteWidget: !!(s.chatEnabled && f.chat && s.chatSiteWidgetEnabled),
+    chatWidgetLabel: s.chatWidgetLabel,
     goal: s.stampGoal,
     goalMode: s.stampGoalMode,
     kindUnit: s.stampKindUnit,
@@ -489,13 +493,14 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         if (req.method === "PUT") {
           const v = shop.validateSettings(body, settings);
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
-          if (v.value.stampEnabled === true || v.value.chatEnabled === true) {
+          if (v.value.stampEnabled === true || v.value.chatEnabled === true
+              || v.value.chatSiteWidgetEnabled === true) {
             const features = await featuresFor(site, settings);
             if (v.value.stampEnabled === true && !features.stamp) {
               return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
             }
-            if (v.value.chatEnabled === true && !features.chat) {
-              return send(403, { error: "chat_option_required", message: "チャットは別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
+            if ((v.value.chatEnabled === true || v.value.chatSiteWidgetEnabled === true) && !features.chat) {
+              return send(403, { error: "chat_option_required", message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
             }
           }
           return send(200, { settings: await store.updateSettings(db(), siteId, v.value) });
@@ -1005,6 +1010,8 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       // GET  chat/threads                     スレッド一覧＋未読数（未契約でも形は返す）
       // GET  chat/threads/{customerId}        履歴（店側の既読になる）
       // POST chat/threads/{customerId}/reply  返信 { text }（通知契約時はプッシュでも知らせる）
+      // POST chat/threads/{customerId}/draft/send  AIの下書きを送る { text? }（直して送れる）
+      // DELETE chat/threads/{customerId}/draft     AIの下書きを捨てる
       if (rest[0] === "chat" && rest.length >= 2 && rest[1] === "threads") {
         const features = await featuresFor(site, settings);
         const entitled = features.chat;
@@ -1018,7 +1025,9 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           if (!stampLib.isCustomerId(rest[2])) return send(404, { error: "thread_not_found", message: "スレッドが見つかりません。" });
           const messages = await stampStore.listChatMessages(db(), siteId, rest[2]);
           await stampStore.markChatRead(db(), siteId, rest[2], "shop");
-          return send(200, { customerId: rest[2], messages });
+          const thread = await stampStore.getChatThread(db(), siteId, rest[2]);
+          return send(200, { customerId: rest[2], messages, aiDraft: thread ? thread.aiDraft : null,
+            chatAiMode: stampLib.resolveStampSettings(settings).chatAiMode });
         }
         if (rest.length === 4 && rest[3] === "reply" && req.method === "POST") {
           if (!entitled) return send(403, { error: "chat_option_required", message: "チャットは別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
@@ -1026,6 +1035,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           const v = stampLib.validateChatMessage(body);
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
           const result = await stampStore.sendChatMessage(db(), siteId, rest[2], "shop", v.value.text);
+          await stampStore.clearChatDraft(db(), siteId, rest[2]).catch(() => {});
           // 通知オプションも契約していれば、そのお客さんへプッシュでも知らせる
           let pushResult = null;
           if (features.push && stampLib.vapidConfig().configured) {
@@ -1035,7 +1045,32 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
             }).catch(() => null);
           }
           const messages = await stampStore.listChatMessages(db(), siteId, rest[2]);
-          return send(200, { ok: true, message: result.message, messages, push: pushResult });
+          return send(200, { ok: true, message: result.message, messages, push: pushResult, aiDraft: null });
+        }
+        if (rest.length === 5 && rest[3] === "draft" && rest[4] === "send" && req.method === "POST") {
+          if (!entitled) return send(403, { error: "chat_option_required", message: "チャットは別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
+          if (!stampLib.isCustomerId(rest[2])) return send(404, { error: "thread_not_found", message: "スレッドが見つかりません。" });
+          const thread = await stampStore.getChatThread(db(), siteId, rest[2]);
+          const draftText = thread && thread.aiDraft ? thread.aiDraft.text : "";
+          const v = stampLib.validateChatMessage({ text: typeof body.text === "string" && body.text.trim() ? body.text : draftText });
+          if (!v.ok) return send(422, { error: "validation", messages: ["送れる下書きがありません。"] });
+          const result = await stampStore.sendChatMessage(db(), siteId, rest[2], "shop", v.value.text);
+          await stampStore.clearChatDraft(db(), siteId, rest[2]).catch(() => {});
+          let pushResult = null;
+          if (features.push && stampLib.vapidConfig().configured) {
+            pushResult = await stampStore.sendPushToCustomer(db(), siteId, rest[2], {
+              title: `${site.name || "お店"}からメッセージ`,
+              body: v.value.text.slice(0, 100),
+            }).catch(() => null);
+          }
+          const messages = await stampStore.listChatMessages(db(), siteId, rest[2]);
+          return send(200, { ok: true, message: result.message, messages, push: pushResult, aiDraft: null });
+        }
+        if (rest.length === 4 && rest[3] === "draft" && req.method === "DELETE") {
+          if (!entitled) return send(403, { error: "chat_option_required", message: "チャットは別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。" });
+          if (!stampLib.isCustomerId(rest[2])) return send(404, { error: "thread_not_found", message: "スレッドが見つかりません。" });
+          await stampStore.clearChatDraft(db(), siteId, rest[2]);
+          return send(200, { ok: true, aiDraft: null });
         }
         return send(404, { error: "not_found" });
       }

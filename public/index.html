@@ -1404,13 +1404,29 @@
           <div id="stampSummary" style="margin-top:14px"></div>
           <div id="chatBlock">
           <h4 style="margin:20px 0 4px">チャット <span class="muted" id="chatUnreadBadge"></span></h4>
-          <p class="muted">お客さんと1対1でやり取りできます。お客さんはホーム画面の画面から送ります（名前などの個人情報は持っていません）。POSレジ画面でも同じ一覧が見られます。</p>
+          <p class="muted">お客さんと1対1でやり取りできます。お客さんはホーム画面の画面から送ります（名前などの個人情報は持っていません）。POSレジ画面でも同じ一覧が見られます。問い合わせチャット（公開サイトの入口）とAI連携のチャット対応も、このチャットオプション（月額1,500円・税別）を付けたら使えます。未契約では付けられません。</p>
           <div class="shop-fun-btns">
             <button type="button" class="shop-fun-btn" id="chatToggle" aria-pressed="false">💬 チャット機能をつける<span class="state">オフ</span></button>
+            <button type="button" class="shop-fun-btn" id="chatWidgetToggle" aria-pressed="false">🌐 サイトに問い合わせチャットを付ける<span class="state">オフ</span></button>
+          </div>
+          <p class="muted" style="margin-top:10px">AI連携の返信（Museなど、接続できるAIに任せる分）</p>
+          <div class="shop-fun-btns" id="chatAiModeBtns">
+            <button type="button" class="shop-fun-btn" data-chat-ai-mode="off">AIは読むだけ<span class="state"></span></button>
+            <button type="button" class="shop-fun-btn" data-chat-ai-mode="draft">AIは下書きまで（確認して送る）<span class="state"></span></button>
+            <button type="button" class="shop-fun-btn" data-chat-ai-mode="auto">AIがそのまま返信<span class="state"></span></button>
           </div>
           <div id="chatThreads" style="margin-top:10px"></div>
           <div id="chatThreadDetail" class="hidden" style="margin-top:10px">
             <div id="chatMessages" style="display:grid;gap:6px;max-height:320px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px"></div>
+            <div id="chatAiDraft" class="hidden" style="margin-top:10px;padding:10px;border:1px dashed var(--orange, #ff5a00);border-radius:10px">
+              <strong>AIの下書き</strong> <span class="muted">（まだお客さんには届いていません）</span>
+              <div id="chatAiDraftText" style="margin:6px 0;white-space:pre-wrap"></div>
+              <div class="row">
+                <button type="button" class="orange" id="chatDraftSendBtn">このまま送る</button>
+                <button type="button" class="ghost" id="chatDraftEditBtn">直して送る</button>
+                <button type="button" class="ghost" id="chatDraftDiscardBtn">捨てる</button>
+              </div>
+            </div>
             <div class="row" style="margin-top:8px">
               <input id="chatReplyText" type="text" maxlength="1000" placeholder="返信を書いてください" style="flex:1">
               <button type="button" class="orange" id="chatReplyBtn">返信する</button>
@@ -5250,6 +5266,18 @@ function renderStampSection(){
   chatToggle.setAttribute("aria-pressed", String(chatOn));
   chatToggle.querySelector(".state").textContent = chatOn ? "オン" : "オフ";
   $("chatUnreadBadge").textContent = d.chatUnreadCount ? `未読 ${d.chatUnreadCount}件` : "";
+  const widgetOn = st.chatSiteWidgetEnabled === true;
+  const widgetToggle = $("chatWidgetToggle");
+  widgetToggle.classList.toggle("active", widgetOn);
+  widgetToggle.setAttribute("aria-pressed", String(widgetOn));
+  widgetToggle.querySelector(".state").textContent = widgetOn ? "オン" : "オフ";
+  const aiMode = st.chatAiMode || "draft";
+  document.querySelectorAll("[data-chat-ai-mode]").forEach(btn => {
+    const active = btn.dataset.chatAiMode === aiMode;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+    btn.querySelector(".state").textContent = active ? "選択中" : "";
+  });
   if(features.chat) loadChatThreads();
   const on = st.stampEnabled === true;
   const toggle = $("stampToggle");
@@ -5449,7 +5477,7 @@ async function loadChatThreads(){
     $("chatUnreadBadge").textContent = unreadCount ? `未読 ${unreadCount}件` : "";
     $("chatThreads").innerHTML = threads.length ? threads.map(t => `
       <button type="button" class="ghost" data-chat-thread="${escapeHtml(t.customerId)}" style="display:block;width:100%;text-align:left;margin:4px 0">
-        ${t.unreadForShop ? `<strong>未読 ${t.unreadForShop}件</strong>　` : ""}${escapeHtml(t.lastMessageFrom === "shop" ? "お店: " : "お客さん: ")}${escapeHtml(t.lastMessageText || "")}
+        ${t.unreadForShop ? `<strong>未読 ${t.unreadForShop}件</strong>　` : ""}${t.aiDraft ? `<strong>AIの下書きあり</strong>　` : ""}${escapeHtml(t.lastMessageFrom === "shop" ? "お店: " : "お客さん: ")}${escapeHtml(t.lastMessageText || "")}
         <span class="muted">${escapeHtml(chatTimeLabel(t.lastMessageAt))}</span>
       </button>`).join("")
       : `<p class="muted">まだチャットはありません。お客さんがホーム画面の画面から送ると、ここに出ます。</p>`;
@@ -5459,9 +5487,15 @@ async function loadChatThreads(){
 function renderChatMessages(messages){
   $("chatMessages").innerHTML = (messages || []).map(m => `
     <div style="justify-self:${m.from === "shop" ? "end" : "start"};max-width:85%;padding:8px 12px;border-radius:14px;background:${m.from === "shop" ? "var(--orange, #ff5a00)" : "#eee"};color:${m.from === "shop" ? "#fff" : "inherit"}">
-      ${escapeHtml(m.text)}<div style="font-size:11px;opacity:.75">${m.from === "shop" ? "お店" : "お客さん"}・${escapeHtml(chatTimeLabel(m.createdAt))}</div>
+      ${escapeHtml(m.text)}<div style="font-size:11px;opacity:.75">${m.from === "shop" ? (m.via === "ai" ? "お店（AI連携）" : "お店") : "お客さん"}・${escapeHtml(chatTimeLabel(m.createdAt))}</div>
     </div>`).join("") || `<p class="muted">まだメッセージはありません。</p>`;
   $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+}
+let chatCurrentDraft = null;
+function renderChatDraft(draft){
+  chatCurrentDraft = draft || null;
+  $("chatAiDraft").classList.toggle("hidden", !chatCurrentDraft);
+  if(chatCurrentDraft) $("chatAiDraftText").textContent = chatCurrentDraft.text;
 }
 async function openChatThread(customerId){
   chatCurrentCustomerId = customerId;
@@ -5469,6 +5503,7 @@ async function openChatThread(customerId){
   try{
     const data = await shopApi(`chat/threads/${encodeURIComponent(customerId)}`);
     renderChatMessages(data.messages);
+    renderChatDraft(data.aiDraft);
     loadChatThreads();
   }catch(e){ $("chatMsg").textContent = e.message; }
 }
@@ -5491,6 +5526,7 @@ $("chatReplyBtn").onclick = async () => {
     const data = await shopApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}/reply`, { method: "POST", body: { text } });
     $("chatReplyText").value = "";
     renderChatMessages(data.messages);
+    renderChatDraft(null);
     $("chatMsg").textContent = data.push && data.push.successCount
       ? "返信しました。プッシュ通知でも知らせました。" : "返信しました。";
     loadChatThreads();
@@ -5498,6 +5534,56 @@ $("chatReplyBtn").onclick = async () => {
   btn.disabled = false;
 };
 
+
+$("chatWidgetToggle").onclick = async () => {
+  if(!currentSite || !stampData) return;
+  const next = !(stampData.settings.chatSiteWidgetEnabled === true);
+  try{
+    const body = next ? { chatEnabled: true, chatSiteWidgetEnabled: true } : { chatSiteWidgetEnabled: false };
+    const { settings } = await shopApi("settings", { method: "PUT", body });
+    shopLastSettings = settings;
+    await loadStampSection();
+    $("chatMsg").textContent = next
+      ? "公開サイトの右下に「チャットで問い合わせ」ボタンが出ます（チャットもオンにしました）。"
+      : "サイトの問い合わせチャット入口を外しました（ホーム画面のチャットはそのままです）。";
+  }catch(e){ $("chatMsg").textContent = e.message; }
+};
+document.querySelectorAll("[data-chat-ai-mode]").forEach(btn => btn.onclick = async () => {
+  if(!currentSite) return;
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { chatAiMode: btn.dataset.chatAiMode } });
+    shopLastSettings = settings;
+    await loadStampSection();
+    $("chatMsg").textContent = {
+      off: "AIはチャットを読むだけにしました。返信はお店の人が行います。",
+      draft: "AIは返信の下書きまで作ります。ここかPOSレジで確認して送ってください。",
+      auto: "AIがそのまま返信します（一次対応を任せる形です）。",
+    }[btn.dataset.chatAiMode];
+  }catch(e){ $("chatMsg").textContent = e.message; }
+});
+$("chatDraftSendBtn").onclick = async () => {
+  if(!currentSite || !chatCurrentCustomerId) return;
+  try{
+    const data = await shopApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}/draft/send`, { method: "POST", body: {} });
+    renderChatMessages(data.messages);
+    renderChatDraft(null);
+    $("chatMsg").textContent = "AIの下書きを送りました。";
+    loadChatThreads();
+  }catch(e){ $("chatMsg").textContent = e.message; }
+};
+$("chatDraftEditBtn").onclick = () => {
+  if(chatCurrentDraft) $("chatReplyText").value = chatCurrentDraft.text;
+  $("chatReplyText").focus();
+};
+$("chatDraftDiscardBtn").onclick = async () => {
+  if(!currentSite || !chatCurrentCustomerId) return;
+  try{
+    await shopApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}/draft`, { method: "DELETE" });
+    renderChatDraft(null);
+    $("chatMsg").textContent = "AIの下書きを捨てました。";
+    loadChatThreads();
+  }catch(e){ $("chatMsg").textContent = e.message; }
+};
 
 $("couponIssueNormalBtn").onclick = async () => {
   if(!currentSite) return;

@@ -273,6 +273,9 @@ const DEFAULT_SETTINGS = {
   stampDailyLimit: stampLib.DEFAULT_STAMP_SETTINGS.stampDailyLimit,
   stampTriggers: stampLib.DEFAULT_STAMP_SETTINGS.stampTriggers,
   chatEnabled: false,
+  chatSiteWidgetEnabled: false,
+  chatWidgetLabel: stampLib.DEFAULT_STAMP_SETTINGS.chatWidgetLabel,
+  chatAiMode: stampLib.DEFAULT_STAMP_SETTINGS.chatAiMode,
   couponRules: [],
   weatherLat: null,
   weatherLng: null,
@@ -849,7 +852,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 

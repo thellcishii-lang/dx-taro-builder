@@ -1179,14 +1179,15 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
             const current = await shopStore.getSettings(db, siteId);
             const v = shopLib.validateSettings(body, current);
             if (!v.ok) return send(422, { error: "validation", messages: v.errors });
-            if (v.value.stampEnabled === true || v.value.chatEnabled === true) {
+            if (v.value.stampEnabled === true || v.value.chatEnabled === true
+                || v.value.chatSiteWidgetEnabled === true) {
               const userSnap = await db.doc(`users/${uid}`).get();
               const features = stampLib.entitledFeatures(current, userSnap.exists ? userSnap.data() : {});
               if (v.value.stampEnabled === true && !features.stamp) {
                 return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
               }
-              if (v.value.chatEnabled === true && !features.chat) {
-                return send(403, { error: "chat_option_required", message: "チャットは別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
+              if ((v.value.chatEnabled === true || v.value.chatSiteWidgetEnabled === true) && !features.chat) {
+                return send(403, { error: "chat_option_required", message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
               }
             }
             return send(200, { settings: await shopStore.updateSettings(db, siteId, v.value) });
@@ -1252,22 +1253,79 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
             pushConfigured: stampLib.vapidConfig().configured,
           });
         }
-        // チャットの確認（未読件数とスレッド読み）。お客さんは匿名で個人情報は持っていない。
-        // AIが読んでも店側の既読にはしない（店の人がPOS／コンソールで開いて初めて既読）。
+        // チャットの確認とAI連携の返信。チャットオプション（月額1,500円・税別／
+        // フルセット）契約時のみ使える。未契約では読めない・付けられない・返せない。
+        // お客さんは匿名で個人情報は持っていない。本文に書かれた連絡先らしいものは
+        // AIへ渡す前に伏せる（店の画面では原文）。AIが読んでも店側の既読にはしない
+        // （店の人がPOS／コンソールで開いて初めて既読。AIが auto で送信した分は
+        // 店側の未読が解け、draft の下書きは確認が要るので未読のまま残る）。
         if (r[3] === "chat" && (r.length === 4 || r.length === 5) && req.method === "GET") {
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
           const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          const resolved = stampLib.resolveStampSettings(settings);
           if (!features.chat) {
-            return send(200, { entitled: false, chatEnabled: settings.chatEnabled === true, unreadCount: 0, threads: [] });
+            return send(200, { entitled: false, chatEnabled: settings.chatEnabled === true,
+              chatSiteWidget: false, chatAiMode: resolved.chatAiMode, unreadCount: 0, threads: [],
+              message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。未契約のため使えません。" });
           }
           if (r.length === 5) {
             if (!stampLib.isCustomerId(r[4])) return send(404, { error: "thread_not_found", message: "スレッドが見つかりません。" });
             const messages = await stampStore.listChatMessages(db, siteId, r[4]);
-            return send(200, { entitled: true, customerId: r[4], messages });
+            const thread = await stampStore.getChatThread(db, siteId, r[4]);
+            return send(200, { entitled: true, customerId: r[4],
+              chatEnabled: settings.chatEnabled === true, chatAiMode: resolved.chatAiMode,
+              messages: stampLib.maskChatMessagesForAi(messages),
+              aiDraft: thread && thread.aiDraft
+                ? { ...thread.aiDraft, text: stampLib.maskPersonalText(thread.aiDraft.text) } : null });
           }
           const { threads, unreadCount } = await stampStore.listChatThreads(db, siteId);
-          return send(200, { entitled: true, chatEnabled: settings.chatEnabled === true, unreadCount, threads });
+          return send(200, { entitled: true, chatEnabled: settings.chatEnabled === true,
+            chatSiteWidget: !!(settings.chatEnabled && resolved.chatSiteWidgetEnabled),
+            chatAiMode: resolved.chatAiMode, unreadCount,
+            threads: stampLib.maskChatThreadsForAi(threads) });
+        }
+        // AI連携の返信: POST .../shop/chat/{customerId}/reply { text }
+        // 店の設定 chatAiMode で行き先が決まる（AI側では選べない）:
+        //   auto  … そのまま送信（一次対応を任せる。via:"ai" が付く）
+        //   draft … 下書きとして置く（店がPOS／コンソールで確認して送る）
+        //   off   … 拒否（AIは読むだけ）
+        if (r[3] === "chat" && r.length === 6 && r[5] === "reply" && req.method === "POST") {
+          const blocked = await billingBlockedStatus(uid);
+          if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、チャットに返信できません。" });
+          const settings = await shopStore.getSettings(db, siteId);
+          const userSnap = await db.doc(`users/${uid}`).get();
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          if (!features.chat) {
+            return send(403, { error: "chat_option_required", message: "チャット（AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。未契約のため返信できません。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
+          }
+          if (settings.chatEnabled !== true) {
+            return send(409, { error: "chat_not_active", message: "このサイトではチャットがオフです。先に chatEnabled をオンにしてください。" });
+          }
+          if (!stampLib.isCustomerId(r[4])) return send(404, { error: "thread_not_found", message: "スレッドが見つかりません。" });
+          const v = stampLib.validateChatMessage(body);
+          if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+          const mode = stampLib.resolveStampSettings(settings).chatAiMode;
+          if (mode === "off") {
+            return send(403, { error: "chat_ai_off", message: "このサイトはAI返信モードが off（AIは読むだけ）です。返信は店の人がPOSレジ／管理画面で行います。モードは管理画面か PUT shop/settings の chatAiMode で変えられます。" });
+          }
+          if (mode === "draft") {
+            const draft = await stampStore.saveChatDraft(db, siteId, r[4], v.value.text);
+            return send(200, { ok: true, sent: false, draft: true, chatAiMode: mode,
+              customerId: r[4], aiDraft: draft,
+              message: "下書きとして置きました。店の人がPOSレジ／管理画面で確認して送ります（まだお客さんには届いていません）。" });
+          }
+          const result = await stampStore.sendChatMessage(db, siteId, r[4], "shop", v.value.text, { via: "ai" });
+          await stampStore.clearChatDraft(db, siteId, r[4]).catch(() => {});
+          let pushResult = null;
+          if (features.push && stampLib.vapidConfig().configured) {
+            pushResult = await stampStore.sendPushToCustomer(db, siteId, r[4], {
+              title: `${siteSnap.data().name || "お店"}からメッセージ`,
+              body: v.value.text.slice(0, 100),
+            }).catch(() => null);
+          }
+          return send(200, { ok: true, sent: true, draft: false, chatAiMode: mode,
+            customerId: r[4], message: result.message, push: pushResult });
         }
         // 通常／休眠復活クーポンの発行（他の5種類は couponRules で自動発行）。
         // ユーザーに内容と対象を読み上げて確認してから送ること（説明書参照）。

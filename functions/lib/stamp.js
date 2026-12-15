@@ -296,6 +296,11 @@ const DEFAULT_STAMP_SETTINGS = {
   stampRewardText: "好きな餃子1皿無料", // 特典（店が書き換える）
   stampCouponValidDays: 60, // 達成クーポンの有効日数（クーポン／フルセット契約時）
   chatEnabled: false, // チャットのオン/オフ（チャット／フルセット契約時のみオンにできる）
+  chatSiteWidgetEnabled: false, // 公開サイトに「問い合わせチャット」入口を出すか（チャット契約＋オンの時だけ出る）
+  chatWidgetLabel: "チャットで問い合わせ", // 入口ボタンの文言
+  // AI連携の返信モード: off=AIは読むだけ / draft=AIは下書きまで（店が確認して送る）/
+  // auto=AIがそのまま送信（一次対応を任せる）。既定は安全側の下書きまで。
+  chatAiMode: "draft",
   couponRules: [], // クーポン11種類のルール配列（空でも特別達成は従来どおり発行）
   weatherLat: null, // 雨の日判定の所在地（緯度。AIに言葉で設定できる）
   weatherLng: null, // 雨の日判定の所在地（経度）
@@ -569,6 +574,10 @@ function resolveStampSettings(settings) {
       ? Math.min(STAMP_DAILY_LIMIT_MAX, Math.max(1, s.stampDailyLimit)) : DEFAULT_STAMP_SETTINGS.stampDailyLimit,
     stampTriggers: resolveStampTriggers(s.stampTriggers),
     chatEnabled: s.chatEnabled === true,
+    chatSiteWidgetEnabled: s.chatSiteWidgetEnabled === true,
+    chatWidgetLabel: typeof s.chatWidgetLabel === "string" && s.chatWidgetLabel.trim()
+      ? s.chatWidgetLabel.trim().slice(0, 30) : DEFAULT_STAMP_SETTINGS.chatWidgetLabel,
+    chatAiMode: CHAT_AI_MODES.includes(s.chatAiMode) ? s.chatAiMode : DEFAULT_STAMP_SETTINGS.chatAiMode,
     couponRules: resolveCouponRules(s),
     weatherLat: typeof s.weatherLat === "number" && s.weatherLat >= -90 && s.weatherLat <= 90 ? s.weatherLat : null,
     weatherLng: typeof s.weatherLng === "number" && s.weatherLng >= -180 && s.weatherLng <= 180 ? s.weatherLng : null,
@@ -626,6 +635,20 @@ function validateStampSettingsPatch(body, currentSettings) {
   if (b.chatEnabled !== undefined) {
     if (typeof b.chatEnabled !== "boolean") errors.push("chatEnabled は true / false で送ってください。");
     else out.chatEnabled = b.chatEnabled;
+  }
+  if (b.chatSiteWidgetEnabled !== undefined) {
+    if (typeof b.chatSiteWidgetEnabled !== "boolean") errors.push("chatSiteWidgetEnabled は true / false で送ってください。");
+    else out.chatSiteWidgetEnabled = b.chatSiteWidgetEnabled;
+  }
+  if (b.chatWidgetLabel !== undefined) {
+    if (typeof b.chatWidgetLabel !== "string" || !b.chatWidgetLabel.trim() || b.chatWidgetLabel.trim().length > 30) {
+      errors.push("問い合わせチャット入口の文言（chatWidgetLabel）は1〜30字で送ってください（例: チャットで問い合わせ）。");
+    } else out.chatWidgetLabel = b.chatWidgetLabel.trim();
+  }
+  if (b.chatAiMode !== undefined) {
+    if (!CHAT_AI_MODES.includes(b.chatAiMode)) {
+      errors.push("AI返信モード（chatAiMode）は off（AIは読むだけ）/ draft（下書きまで。店が確認して送る）/ auto（AIがそのまま送信）で送ってください。");
+    } else out.chatAiMode = b.chatAiMode;
   }
   if (b.couponRules !== undefined) {
     const v = validateCouponRules(b.couponRules);
@@ -753,6 +776,29 @@ function subscriptionId(endpoint) {
 }
 // ---- チャット（お客さんと店の1:1。匿名ID＋トークンはスタンプ帳と共通）----
 const CHAT_TEXT_MAX = 1000;
+// AI連携の返信モード（店の設定で選ぶ。既定 draft=下書きまで）
+const CHAT_AI_MODES = ["off", "draft", "auto"];
+// AI窓口へ渡す前に、お客さんが本文に書いた連絡先らしいものを伏せる。
+// 予約の電話番号・お問い合わせ本文をAIに渡さない既存の作法と同じで、
+// 店の画面（POS／コンソール）とお客さん画面では原文のまま見える。
+function maskPersonalText(text) {
+  return String(text || "")
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[メールアドレス]")
+    .replace(/0\d{1,4}[-ー−]\d{1,4}[-ー−]\d{3,4}/g, "[電話番号]")
+    .replace(/\b0\d{9,10}\b/g, "[電話番号]")
+    .replace(/\b\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4}\b/g, "[カード番号らしい数字]")
+    .replace(/〒?\d{3}-\d{4}/g, "[郵便番号]");
+}
+function maskChatMessagesForAi(messages) {
+  return (messages || []).map(m => ({ ...m, text: maskPersonalText(m.text) }));
+}
+function maskChatThreadsForAi(threads) {
+  return (threads || []).map(t => ({
+    ...t,
+    lastMessageText: maskPersonalText(t.lastMessageText),
+    ...(t.aiDraft ? { aiDraft: { ...t.aiDraft, text: maskPersonalText(t.aiDraft.text) } } : {}),
+  }));
+}
 function validateChatMessage(body) {
   const b = body || {};
   const text = typeof b.text === "string" ? b.text.trim() : "";
@@ -782,7 +828,8 @@ module.exports = {
   newCustomer, hashToken, tokenMatches, isCustomerId,
   newCouponCode, normalizeCouponCode, couponState,
   validatePushMessage, validatePushSubscription, subscriptionId, vapidConfig,
-  CHAT_TEXT_MAX, validateChatMessage,
+  CHAT_TEXT_MAX, CHAT_AI_MODES, validateChatMessage,
+  maskPersonalText, maskChatMessagesForAi, maskChatThreadsForAi,
   COUPON_KINDS, COUPON_RULE_MAX, validateCouponRules, resolveCouponRules,
   couponRulesFor, achievementCouponRule, couponRuleTextValidDays,
   nextStreak, stepupMilestones, isDormant, isRainyWeatherCode, parseOpenMeteoRainy,

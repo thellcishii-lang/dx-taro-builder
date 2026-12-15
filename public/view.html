@@ -70,7 +70,10 @@ else {
             else if(document.body)document.body.appendChild(d);
           }catch(e){}})();<\/script>`;
           const html = page.html || "";
-          const inject = fix + credit;
+          // 問い合わせチャット入口。出すかどうかは chat-widget.js がサーバーの
+          // 公開設定で判定する（チャットオプション契約＋オン＋入口オンの時だけ出る）。
+          const chatWidget = `<script src="/chat-widget.js" data-site-id="${siteId}" defer><\/script>`;
+          const inject = fix + credit + chatWidget;
           const bodyEnd = html.toLowerCase().lastIndexOf("</body");
           const out = bodyEnd >= 0 ? html.slice(0, bodyEnd) + inject + html.slice(bodyEnd) : html + inject;
           document.open(); document.write(out); document.close();

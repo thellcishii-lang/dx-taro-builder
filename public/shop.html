@@ -1495,10 +1495,19 @@ async function renderPos() {
       <div id="inquiryList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>
     <div class="card hidden" id="chatCard"><div class="row"><h2 class="grow" style="margin:0">チャット <span class="badge hot hidden" id="chatUnreadBadge"></span></h2>
       <button class="small ghost" id="chatReloadBtn">更新</button></div>
-      <p class="muted">お客さんと1対1のチャットです。押すと履歴が開いて、その場で返信できます。</p>
+      <p class="muted">お客さんと1対1のチャットです。押すと履歴が開いて、その場で返信できます。AI連携の下書きがある時は、確認してそのまま送れます。</p>
       <div id="chatThreadList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div>
       <div id="chatDetail" class="hidden" style="margin-top:12px">
         <div id="chatMessages" style="display:grid;gap:6px;max-height:320px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px"></div>
+        <div id="chatAiDraft" class="hidden" style="margin-top:10px;padding:10px;border:1px dashed var(--orange);border-radius:10px">
+          <strong>AIの下書き</strong> <span class="muted">（まだお客さんには届いていません）</span>
+          <div id="chatAiDraftText" style="margin:6px 0;white-space:pre-wrap"></div>
+          <div class="row">
+            <button type="button" class="orange" id="chatDraftSendBtn">このまま送る</button>
+            <button type="button" class="ghost" id="chatDraftEditBtn">直して送る</button>
+            <button type="button" class="ghost" id="chatDraftDiscardBtn">捨てる</button>
+          </div>
+        </div>
         <div class="row" style="margin-top:8px">
           <input id="chatReplyText" type="text" maxlength="1000" placeholder="返信を書いてください" style="flex:1">
           <button class="orange" id="chatReplyBtn">返信する</button>
@@ -1687,10 +1696,16 @@ async function renderPos() {
 
   // チャット（お客さんと1対1）。チャット契約のサイトだけカードが出る。
   let chatCurrentCustomerId = null;
+  let chatCurrentDraft = null;
+  function renderChatDraft(draft) {
+    chatCurrentDraft = draft || null;
+    $("chatAiDraft").classList.toggle("hidden", !chatCurrentDraft);
+    if (chatCurrentDraft) $("chatAiDraftText").textContent = chatCurrentDraft.text;
+  }
   function renderChatMessages(messages) {
     $("chatMessages").innerHTML = (messages || []).map(m => `
       <div style="justify-self:${m.from === "shop" ? "end" : "start"};max-width:85%;padding:8px 12px;border-radius:14px;background:${m.from === "shop" ? "var(--orange)" : "var(--bg)"};color:${m.from === "shop" ? "#fff" : "inherit"}">
-        ${esc(m.text)}<div style="font-size:11px;opacity:.75">${m.from === "shop" ? "お店" : "お客さん"}・${fmtInquiryTime(m.createdAt)}</div>
+        ${esc(m.text)}<div style="font-size:11px;opacity:.75">${m.from === "shop" ? (m.via === "ai" ? "お店（AI連携）" : "お店") : "お客さん"}・${fmtInquiryTime(m.createdAt)}</div>
       </div>`).join("") || `<p class="muted">まだメッセージはありません。</p>`;
     $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
   }
@@ -1704,7 +1719,7 @@ async function renderPos() {
       badge.classList.toggle("hidden", !(unreadCount > 0));
       $("chatThreadList").innerHTML = threads.length ? threads.map(t => `
         <button type="button" class="ghost" data-chat-thread="${esc(t.customerId)}" style="display:block;width:100%;text-align:left;margin:4px 0">
-          ${t.unreadForShop ? `<span class="badge hot">未読 ${t.unreadForShop}件</span> ` : ""}${esc(t.lastMessageFrom === "shop" ? "お店: " : "お客さん: ")}${esc(t.lastMessageText || "")}
+          ${t.unreadForShop ? `<span class="badge hot">未読 ${t.unreadForShop}件</span> ` : ""}${t.aiDraft ? `<span class="badge">AIの下書きあり</span> ` : ""}${esc(t.lastMessageFrom === "shop" ? "お店: " : "お客さん: ")}${esc(t.lastMessageText || "")}
           <span class="muted">${fmtInquiryTime(t.lastMessageAt)}</span>
         </button>`).join("")
         : `<p class="muted">まだチャットはありません。お客さんがホーム画面の画面から送ると、ここに出ます。</p>`;
@@ -1714,6 +1729,7 @@ async function renderPos() {
         try {
           const data = await ownerApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}`);
           renderChatMessages(data.messages);
+          renderChatDraft(data.aiDraft);
           loadChatThreads();
         } catch (e) { showErr(e); }
       });
@@ -1732,11 +1748,36 @@ async function renderPos() {
         { method: "POST", body: { text } });
       $("chatReplyText").value = "";
       renderChatMessages(data.messages);
+      renderChatDraft(null);
       $("chatMsg").textContent = data.push && data.push.successCount
         ? "返信しました。プッシュ通知でも知らせました。" : "返信しました。";
       loadChatThreads();
     } catch (e) { showErr(e); }
     btn.disabled = false;
+  };
+  $("chatDraftSendBtn").onclick = async () => {
+    if (!chatCurrentCustomerId) return;
+    try {
+      const data = await ownerApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}/draft/send`,
+        { method: "POST", body: {} });
+      renderChatMessages(data.messages);
+      renderChatDraft(null);
+      $("chatMsg").textContent = "AIの下書きを送りました。";
+      loadChatThreads();
+    } catch (e) { showErr(e); }
+  };
+  $("chatDraftEditBtn").onclick = () => {
+    if (chatCurrentDraft) $("chatReplyText").value = chatCurrentDraft.text;
+    $("chatReplyText").focus();
+  };
+  $("chatDraftDiscardBtn").onclick = async () => {
+    if (!chatCurrentCustomerId) return;
+    try {
+      await ownerApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}/draft`, { method: "DELETE" });
+      renderChatDraft(null);
+      $("chatMsg").textContent = "AIの下書きを捨てました。";
+      loadChatThreads();
+    } catch (e) { showErr(e); }
   };
 
 

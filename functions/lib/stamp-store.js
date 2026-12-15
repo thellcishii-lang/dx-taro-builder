@@ -884,6 +884,10 @@ async function issueCouponsByRequest(db, siteId, settings, features, body, today
 // ---- チャット（お客さんと店の1:1）----
 // スレッドはお客さん（匿名ID）ごとに1つ。個人情報は持たない。
 // 未読は店側（unreadForShop）とお客さん側（unreadForCustomer）を別々に数える。
+function chatDraftShape(d) {
+  if (!d || typeof d.text !== "string" || !d.text) return null;
+  return { text: d.text, createdAt: iso(d.createdAt), by: d.by || "ai" };
+}
 function chatThreadShape(id, d) {
   return {
     id, customerId: d.customerId || id,
@@ -892,11 +896,14 @@ function chatThreadShape(id, d) {
     lastMessageAt: iso(d.lastMessageAt),
     unreadForShop: Number.isInteger(d.unreadForShop) ? d.unreadForShop : 0,
     unreadForCustomer: Number.isInteger(d.unreadForCustomer) ? d.unreadForCustomer : 0,
+    // AI連携の下書き（chatAiMode=draft の時。店が確認して送るまでお客さんには出ない）
+    aiDraft: chatDraftShape(d.aiDraft),
     createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt),
   };
 }
 function chatMessageShape(id, d) {
-  return { id, from: d.from, text: d.text, createdAt: iso(d.createdAt) };
+  // via: "ai" はAI連携が店の代わりに送った分（店の画面で分かるように。お客さんには「お店」表示）
+  return { id, from: d.from, text: d.text, via: d.via || null, createdAt: iso(d.createdAt) };
 }
 async function listChatMessages(db, siteId, customerId, limit = 100) {
   const snap = await db.collection(`sites/${siteId}/chatThreads/${customerId}/messages`).get();
@@ -906,10 +913,10 @@ async function listChatMessages(db, siteId, customerId, limit = 100) {
 }
 // from: "customer"（お客さん→店）/ "shop"（店→お客さん）。
 // 送った側の未読は0にし、受け取る側の未読を増やす。
-async function sendChatMessage(db, siteId, customerId, from, text) {
+async function sendChatMessage(db, siteId, customerId, from, text, opts = {}) {
   const threadRef = db.doc(`sites/${siteId}/chatThreads/${customerId}`);
   const msgRef = db.collection(`sites/${siteId}/chatThreads/${customerId}/messages`).doc();
-  const message = { from, text, createdAt: now() };
+  const message = { from, text, ...(opts.via ? { via: opts.via } : {}), createdAt: now() };
   await msgRef.set(message);
   const snap = await threadRef.get();
   const prev = snap.exists ? snap.data() : {};
@@ -927,9 +934,37 @@ async function sendChatMessage(db, siteId, customerId, from, text) {
   };
   await threadRef.set(thread, { merge: true });
   return {
-    message: { id: msgRef.id, from, text, createdAt: new Date().toISOString() },
-    thread: chatThreadShape(customerId, { ...thread, lastMessageAt: null, createdAt: null, updatedAt: null }),
+    message: { id: msgRef.id, from, text, via: opts.via || null, createdAt: new Date().toISOString() },
+    thread: chatThreadShape(customerId, { ...thread, aiDraft: prev.aiDraft || null, lastMessageAt: null, createdAt: null, updatedAt: null }),
   };
+}
+// AI連携の下書きを置く（お客さんには出ない。店がPOS／コンソールで確認して送る）。
+// スレッドが無ければ作る（AIが先に声をかける下書きも置ける）。
+async function saveChatDraft(db, siteId, customerId, text) {
+  const ref = db.doc(`sites/${siteId}/chatThreads/${customerId}`);
+  const snap = await ref.get();
+  const prev = snap.exists ? snap.data() : {};
+  const aiDraft = { text, by: "ai", createdAt: now() };
+  await ref.set({
+    customerId,
+    unreadForShop: Number.isInteger(prev.unreadForShop) ? prev.unreadForShop : 0,
+    unreadForCustomer: Number.isInteger(prev.unreadForCustomer) ? prev.unreadForCustomer : 0,
+    aiDraft,
+    createdAt: prev.createdAt || now(),
+    updatedAt: now(),
+  }, { merge: true });
+  return { text, by: "ai", createdAt: new Date().toISOString() };
+}
+async function clearChatDraft(db, siteId, customerId) {
+  const ref = db.doc(`sites/${siteId}/chatThreads/${customerId}`);
+  const snap = await ref.get();
+  if (!snap.exists || !snap.data().aiDraft) return false;
+  await ref.set({ aiDraft: null, updatedAt: now() }, { merge: true });
+  return true;
+}
+async function getChatThread(db, siteId, customerId) {
+  const snap = await db.doc(`sites/${siteId}/chatThreads/${customerId}`).get();
+  return snap.exists ? chatThreadShape(customerId, snap.data()) : null;
 }
 async function listChatThreads(db, siteId, limit = 100) {
   const snap = await db.collection(`sites/${siteId}/chatThreads`).get();
@@ -980,6 +1015,7 @@ module.exports = {
   sendPushToAll, sendPushToCustomer, listPushMessages, ownerSummary,
   activateOption, syncOptionStatus, couponShape,
   sendChatMessage, listChatThreads, listChatMessages, markChatRead, chatThreadShape,
+  saveChatDraft, clearChatDraft, getChatThread,
   issueWelcomeCoupons, touchCustomerActivity, issueNormalCoupons, issueDormantCoupons, issueCouponsByRequest,
   issueBirthdayCoupons, setBirthMonth, issueReferralCoupons,
   issueReservationCoupons, confirmReservationCoupons, expireReservationCoupons,
