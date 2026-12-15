@@ -865,7 +865,7 @@
         <div class="grow">
           <h1>あなたのサイト</h1>
           <div class="muted">本番 <span id="siteCount">0</span> / <span id="siteLimit">5</span> サイト ・ 試作 <span id="trialCount">0</span> / <span id="trialLimit">3</span> ・ 全ページ <span id="pageCount">0</span> / <span id="pageLimit">200</span> ページ</div>
-          <div class="muted">試作は公開できないサイトで、空き枠も含めて全部この一覧に並びます（プロプランなら試作が3つ並びます）。本番1サイトの契約でも、本番とは別に試作を作れます。試作を作ってMY書庫に入れれば、何個でも貯められます（書庫の中は枠に数えません）。気に入ったら本番にできます。</div>
+          <div class="muted">試作は公開できないサイトで、空き枠も含めて最初から全部この一覧に並びます（プロプランなら試作が3つ並びます）。サイトを作ると一番上に出て、試作はその下に下がって並びます。本番1サイトの契約でも、本番とは別に試作を作れます。試作を作ってMY書庫に入れれば、何個でも貯められます（書庫の中は枠に数えません）。気に入ったら本番にできます。</div>
         </div>
         <button class="orange" id="addSiteBtn">＋ サイトを作る</button>
       </div>
@@ -2215,7 +2215,13 @@ async function loadSites(){
   const snap = await getDocs(query(collection(db, "sites"), where("ownerId", "==", user.uid)));
   sites = [];
   let totalPages = 0;
-  const docs = snap.docs.slice().sort((a,b) => (a.data().createdAt?.seconds||0) - (b.data().createdAt?.seconds||0));
+  // 新しいサイトが一番上に出る並び。試作は本番の下に並ぶので、サイトを作ると試作は下がって表示される。
+  // createdAtがまだ入っていない（作りたて）ものは一番新しい扱いにして上に置く。
+  const createdAtValue = d => {
+    const t = d.data().createdAt;
+    return t?.seconds ? t.seconds + (t.nanoseconds || 0) / 1e9 : Number.MAX_SAFE_INTEGER;
+  };
+  const docs = snap.docs.slice().sort((a,b) => createdAtValue(b) - createdAtValue(a));
   for(const d of docs){
     const pagesSnap = await getDocs(collection(db, "sites", d.id, "pages"));
     totalPages += pagesSnap.size;
@@ -2226,9 +2232,11 @@ async function loadSites(){
   $("pageCount").textContent = totalPages;
   $("pageMeter").style.width = Math.min(100, totalPages / MAX_PAGES * 100) + "%";
   $("addSiteBtn").disabled = (productionSites().length >= MAX_SITES && trialSites().length >= MAX_TRIAL) || billingRestricted;
-  $("noSites").classList.toggle("hidden", sites.length > 0);
+  // 試作の空き枠は最初から並んでいるので、サイトが無くても「まだサイトがありません」は出さない。
+  $("noSites").classList.toggle("hidden", sites.length > 0 || MAX_TRIAL > 0);
   // 試作は「試作に戻す」ボタンではなく、本番サイトの他に並ぶ行として出す。
-  // 空き枠も含めてプランの試作枠の数だけ常時並べる（プロプランなら試作が3つ並ぶ）。
+  // 空き枠も含めてプランの試作枠の数だけ最初から常時並べる（プロプランなら試作が3つ並ぶ）。
+  // 並びは本番（新しい順）→試作→空き枠。サイトを作ると一番上に出て、試作は下がって表示される。
   // 本番1サイトの契約で本番枠が埋まっていても、試作枠は別なので作れることが分かる。
   const production = productionSites();
   const trials = trialSites();
@@ -6883,7 +6891,7 @@ $("deleteSiteBtn").onclick = async () => {
     document.querySelector(`[data-site-item="${deletedId}"]`)?.remove();
     $("siteCount").textContent = productionSites().length;
     $("trialCount").textContent = trialSites().length;
-    $("noSites").classList.toggle("hidden", sites.length > 0);
+    $("noSites").classList.toggle("hidden", sites.length > 0 || MAX_TRIAL > 0);
     currentSite = null;
     currentPages = [];
     if(largePreviewOpen) closeLargePreview();

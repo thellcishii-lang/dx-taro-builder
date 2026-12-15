@@ -85,7 +85,10 @@ test("コンソール: 試作は本番の他に、空き枠も含めてプラン
   assert.match(consoleHtml, /site-item trial-slot/);
   assert.match(consoleHtml, /試作枠・空き/);
   assert.match(consoleHtml, /production\.map\(siteRow\)\.join\(""\) \+ trials\.map\(siteRow\)\.join\(""\) \+ trialSlotRows;/);
-  assert.match(consoleHtml, /空き枠も含めて全部この一覧に並びます（プロプランなら試作が3つ並びます）/);
+  assert.match(consoleHtml, /空き枠も含めて最初から全部この一覧に並びます（プロプランなら試作が3つ並びます）/);
+  // 並び順: 新しいサイトが一番上に出て、試作はその下に下がって表示される
+  assert.match(consoleHtml, /sort\(\(a,b\) => createdAtValue\(b\) - createdAtValue\(a\)\)/);
+  assert.match(consoleHtml, /サイトを作ると一番上に出て、試作はその下に下がって並びます/);
   // 空き行のボタン（複数）から試作を初期選択にして作成モーダルを開く
   assert.match(consoleHtml, /querySelectorAll\("\[data-create-trial\]"\)/);
   assert.match(consoleHtml, /openCreateSiteModal\("trial"\)/);
