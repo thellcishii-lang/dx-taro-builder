@@ -12,7 +12,7 @@ const PAYMENT_METHODS = ["cash", "card", "qr", "other"];
 const ORDER_TRANSITIONS = {
   new: ["preparing", "served", "paid", "cancelled"],
   preparing: ["served", "paid", "cancelled"],
-  served: ["paid", "cancelled"],
+  served: ["preparing", "paid", "cancelled"], // preparing へは「出した」の押し間違いを戻す時だけ
   paid: [],
   cancelled: [],
 };
@@ -27,6 +27,52 @@ function canTransitionOrder(from, to) {
 }
 function canTransitionReservation(from, to) {
   return (RESERVATION_TRANSITIONS[from] || []).includes(to);
+}
+
+// ---- 「注文きたよ」画面（キッチン／提供管理）の提供状態 ----
+// 注文の状態は既存の status（new=未対応 / preparing=作ってる / served=出したよ /
+// paid=会計済み / cancelled=取消）を使い、明細ごとの「出した」は
+// servedLineIndexes（明細の番号の配列）だけを足す。全部出したら served、
+// 一部出したら preparing に寄せるので、状態と明細チェックがずれない。
+const KITCHEN_OPEN_STATUSES = ["new", "preparing", "served"];
+function resolveServedLineIndexes(order) {
+  const items = Array.isArray(order && order.items) ? order.items : [];
+  if (order && order.status === "served") return items.map((_, i) => i);
+  const raw = Array.isArray(order && order.servedLineIndexes) ? order.servedLineIndexes : [];
+  return [...new Set(raw.filter(i => Number.isInteger(i) && i >= 0 && i < items.length))].sort((a, b) => a - b);
+}
+// 明細1行の「出した」付け外し。戻り値 { ok, servedLineIndexes, status }。
+function applyServedLine(order, lineIndex, served) {
+  const items = Array.isArray(order && order.items) ? order.items : [];
+  if (!order || !KITCHEN_OPEN_STATUSES.includes(order.status)) {
+    return { ok: false, error: "order_closed", message: "会計済み・取消の注文は変更できません。" };
+  }
+  if (!Number.isInteger(lineIndex) || lineIndex < 0 || lineIndex >= items.length) {
+    return { ok: false, error: "validation", message: "明細の番号（lineIndex）が正しくありません。" };
+  }
+  const set = new Set(resolveServedLineIndexes(order));
+  if (served) set.add(lineIndex); else set.delete(lineIndex);
+  const servedLineIndexes = [...set].sort((a, b) => a - b);
+  const status = items.length && servedLineIndexes.length >= items.length ? "served"
+    : servedLineIndexes.length ? "preparing"
+    : order.status === "served" ? "preparing" : order.status;
+  return { ok: true, servedLineIndexes, status };
+}
+// 「注文きたよ」に出す注文: 今日の未会計（未対応・作ってる・出したよ）だけ。
+// 会計済み・取消は出さないので溜まらない。古い順（先に来た注文が上）。
+// 昨日の未会計が残っていたら今日分と一緒に出す（出し忘れを埋もれさせない）。
+function kitchenOrders(orders, today) {
+  return (orders || [])
+    .filter(o => KITCHEN_OPEN_STATUSES.includes(o.status) && (!o.orderDate || o.orderDate <= today))
+    .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+}
+function kitchenCounts(orders) {
+  const counts = { new: 0, preparing: 0, served: 0, open: 0 };
+  for (const o of orders || []) {
+    if (counts[o.status] !== undefined) counts[o.status] += 1;
+  }
+  counts.open = counts.new + counts.preparing + counts.served;
+  return counts;
 }
 
 // 画面ベース（テンプレート）。色テーマ3種と配置スタイル3種を分けて、自由に組み合わせる。
@@ -1276,6 +1322,7 @@ function terminalReaderShape(reader, selectedReaderId) {
 module.exports = {
   ORDER_STATUSES, RESERVATION_STATUSES, PAYMENT_METHODS,
   canTransitionOrder, canTransitionReservation,
+  KITCHEN_OPEN_STATUSES, resolveServedLineIndexes, applyServedLine, kitchenOrders, kitchenCounts,
   DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
   validateReservation, seatsRemaining, summarizeOrders, shiftDateStr, expandDateRange, normalizeSelectedDates, sortReservationsNewestFirst, RESERVATION_SELECT_MAX_DAYS, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,

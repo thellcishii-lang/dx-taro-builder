@@ -49,7 +49,7 @@ function orderShape(id, d) {
   // 発行済みクーポン（お客さん画面で店に見せる形。POSにも発行が分かるよう同じ形で出す）
   const coupons = Array.isArray(d.coupons) ? d.coupons.filter(c => c && typeof c.text === "string")
     .map(c => ({ id: c.id || null, itemId: c.itemId || null, itemName: c.itemName || "", text: c.text, trigger: shop.resolveTrigger(c), issuedDate: c.issuedDate || null, validFrom: c.validFrom || null, validUntil: c.validUntil || null })) : [];
-  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, stampCustomerId: d.stampCustomerId || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
+  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, stampCustomerId: d.stampCustomerId || null, receipt: d.receipt || null, servedLineIndexes: shop.resolveServedLineIndexes(d), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt), preparingAt: iso(d.preparingAt), servedAt: iso(d.servedAt) };
 }
 // 来店お楽しみ（QR読み込み時に出る当たり・ガチャ・クーポン）の表示形。
 // 回していないガチャの結果は注文分と同じく伏せる。
@@ -255,6 +255,8 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
     table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: lines, total: built.total, lottery: draws, coupons,
     stampCustomerId,
     status: source === "pos" && body.paid === true ? "paid" : "new",
+    // 「注文きたよ」画面の明細ごとの「出した」。レジ即会計は渡し済みとして全部入れる
+    servedLineIndexes: source === "pos" && body.paid === true ? lines.map((_, i) => i) : [],
     source, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
     orderDate: shop.todayJst(), paidDate: source === "pos" && body.paid === true ? shop.todayJst() : null,
     paidAt: source === "pos" && body.paid === true ? now() : null,
@@ -308,6 +310,8 @@ async function revealGacha(db, siteId, orderId, drawId, seatId) {
     const items = await listItems(db, siteId);
     prizeLine = shop.lotteryPrizeLine(draw, new Map(items.map(i => [i.id, i])));
     patch.items = [...(order.items || []), prizeLine];
+    // サービス品が増えたら、出し終わっていた注文も「作ってる」に戻す（出し忘れ防止）
+    if (order.status === "served") patch.status = "preparing";
   }
   await ref.update(patch);
   return { status: 200, body: { draw: shop.publicLotteryDraw(draw), prizeLine } };
@@ -445,14 +449,45 @@ async function updateOrder(db, siteId, orderId, body) {
   const ref = db.doc(`sites/${siteId}/orders/${orderId}`);
   const snap = await ref.get();
   if (!snap.exists) return { status: 404, body: { error: "order_not_found", message: "注文が見つかりません。" } };
+  const current = snap.data();
+  // 明細ごとの「出した」付け外し（「注文きたよ」画面・AI窓口）。
+  // { lineIndex, served: true|false }。全部出したら served、一部なら preparing に寄る。
+  if (body && (body.lineIndex !== undefined || body.servedLineIndexes !== undefined)) {
+    let result;
+    if (Array.isArray(body.servedLineIndexes)) {
+      const wanted = new Set(body.servedLineIndexes);
+      result = { ok: true, servedLineIndexes: shop.resolveServedLineIndexes({ ...current, status: "preparing", servedLineIndexes: [...wanted] }) };
+      const items = Array.isArray(current.items) ? current.items : [];
+      if (!shop.KITCHEN_OPEN_STATUSES.includes(current.status)) {
+        return { status: 409, body: { error: "order_closed", message: "会計済み・取消の注文は変更できません。" } };
+      }
+      result.status = items.length && result.servedLineIndexes.length >= items.length ? "served"
+        : result.servedLineIndexes.length ? "preparing"
+        : current.status === "served" ? "preparing" : current.status;
+    } else {
+      result = shop.applyServedLine(current, body.lineIndex, body.served !== false);
+      if (!result.ok) return { status: result.error === "order_closed" ? 409 : 422, body: { error: result.error, message: result.message } };
+    }
+    const patch = { status: result.status, servedLineIndexes: result.servedLineIndexes, updatedAt: now() };
+    if (result.status === "preparing" && !current.preparingAt) patch.preparingAt = now();
+    if (result.status === "served") patch.servedAt = now();
+    await ref.update(patch);
+    const after = await ref.get();
+    return { status: 200, body: orderShape(orderId, after.data()) };
+  }
   const to = body && body.status;
   if (!shop.ORDER_STATUSES.includes(to)) return { status: 422, body: { error: "validation", messages: [`status は ${shop.ORDER_STATUSES.join(" / ")} のどれかで送ってください。`] } };
-  if (!shop.canTransitionOrder(snap.data().status, to)) {
-    return { status: 409, body: { error: "invalid_transition", message: `「${snap.data().status}」から「${to}」へは変更できません。` } };
+  if (!shop.canTransitionOrder(current.status, to)) {
+    return { status: 409, body: { error: "invalid_transition", message: `「${current.status}」から「${to}」へは変更できません。` } };
   }
   const receiptV = shop.validateReceiptRequest(body);
   if (!receiptV.ok) return { status: 422, body: { error: "validation", messages: receiptV.errors } };
   const patch = { status: to, updatedAt: now() };
+  if (to === "preparing" && !current.preparingAt) patch.preparingAt = now();
+  if (to === "served") {
+    patch.servedAt = now();
+    patch.servedLineIndexes = (Array.isArray(current.items) ? current.items : []).map((_, i) => i);
+  }
   if (to === "paid") {
     patch.paymentMethod = shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash";
     patch.paidAt = now();

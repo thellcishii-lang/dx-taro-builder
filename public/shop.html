@@ -18,6 +18,7 @@
     "reserve-manage": ["予約管理", "/shop-reserve-icon.png"],
     "order": ["モバイルオーダー", "/apple-touch-icon.png"],
     "staff": ["店員用オーダー", "/shop-pos-icon.png"],
+    "kitchen": ["注文きたよ", "/shop-pos-icon.png"],
     "reserve": ["ご予約", "/shop-reserve-icon.png"]
   }[mode] || ["お店機能", "/apple-touch-icon.png"];
   document.title = conf[0] + " — DX-taro";
@@ -195,6 +196,10 @@
   #inquiryNotifyBtn, #inquiryToast, #staffSeatBtn, #seatListBackBtn, #staffSeatNumberBtn{
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
+  [data-kitchen-line], [data-kitchen-act], #kitchenSoundBtn, #kitchenToast{
+    display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
+  }
+  .kitchen-line{ display:flex !important; }
   #historyBtn, #historyBackBtn{ display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important; }
 
   /* 予約管理: 左カレンダー、右一覧。日にちを押す・ドラッグで期間・Shiftで足す */
@@ -218,6 +223,36 @@
   .cal-help{ font-size:12px; color:var(--muted); margin-top:10px; line-height:1.7; }
   .reserve-date-head{ margin:16px 0 8px; font-size:15px; }
   .reserve-date-head:first-child{ margin-top:0; }
+
+  /* 注文きたよ画面（キッチン／提供管理）: 未対応が目立ち、明細ごとに出したチェック */
+  body[data-mode="kitchen"] main{ max-width:1280px; }
+  .kitchen-counts{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .kitchen-count{ border:2px solid var(--line); border-radius:99px; padding:6px 14px; font-weight:900; background:var(--card); }
+  .kitchen-count.hot{ border-color:var(--orange); background:var(--orange); color:#fff; }
+  .kitchen-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; align-items:start; }
+  .kitchen-card{ border:2px solid var(--line); border-radius:var(--radius); padding:14px; background:var(--card); }
+  .kitchen-card.st-new{ border-color:var(--orange); background:var(--hot-bg); box-shadow:0 6px 20px rgba(255,90,0,.18); }
+  .kitchen-card.st-served{ opacity:.55; }
+  .kitchen-card.flash{ animation:kitchen-flash .6s ease 3; }
+  @keyframes kitchen-flash{ 0%,100%{transform:scale(1)} 50%{transform:scale(1.03)} }
+  .kitchen-seat{ font-size:24px; font-weight:900; }
+  .kitchen-elapsed{ font-weight:900; color:var(--orange); white-space:nowrap; }
+  .kitchen-elapsed.late{ color:#c0392b; }
+  .kitchen-lines{ display:flex; flex-direction:column; gap:8px; margin:12px 0; }
+  .kitchen-line{ display:flex; gap:10px; align-items:center; width:100%; text-align:left;
+    background:var(--card); color:var(--text); border:2px solid var(--line); border-radius:10px;
+    padding:12px 14px; font-size:17px; font-weight:800; }
+  .kitchen-line .check{ flex:none; width:30px; height:30px; border-radius:8px; border:2px solid var(--muted);
+    display:flex; align-items:center; justify-content:center; font-size:19px; color:#fff; }
+  .kitchen-line.done{ opacity:.55; }
+  .kitchen-line.done .nm{ text-decoration:line-through; }
+  .kitchen-line.done .check{ background:#16a34a; border-color:#16a34a; }
+  .kitchen-line .qty-n{ margin-left:auto; font-size:20px; white-space:nowrap; }
+  #kitchenToast{ position:fixed; top:64px; right:14px; z-index:60; max-width:min(360px,calc(100vw - 28px));
+    background:var(--orange); color:#fff; border:none; border-radius:14px; padding:14px 18px;
+    text-align:left; font-weight:900; font-size:17px; box-shadow:0 12px 32px rgba(0,0,0,.3);
+    animation:inquiry-toast-in .3s ease; }
+  #kitchenToast .toast-sub{ font-size:13px; font-weight:700; opacity:.92; margin-top:2px; }
   @media print{
     body *{ visibility:hidden; }
     #printArea, #printArea *{ visibility:visible; }
@@ -273,18 +308,18 @@ const isPreview = params.get("preview") === "1";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
-const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", staff: "店員用オーダー", reserve: "ご予約" };
+const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", staff: "店員用オーダー", reserve: "ご予約", kitchen: "注文きたよ" };
 $("headTitle").textContent = TITLES[mode] || "お店機能";
 document.body.dataset.mode = mode;
 document.body.dataset.theme = isPreview && ["simple", "dark", "colorful"].includes(params.get("theme")) ? params.get("theme") : "simple";
 document.body.dataset.layout = isPreview && ["list", "grid", "big"].includes(params.get("layout")) ? params.get("layout")
-  : (mode === "pos" || mode === "reserve-manage" ? "list" : "grid");
+  : (mode === "pos" || mode === "reserve-manage" || mode === "kitchen" ? "list" : "grid");
 // ベース適用＋AIの自由変形（customCss）。customCssはベースの後に重なるので、
 // 色・大きさ・配置・角丸・フォントサイズ等を自由に上書きできる。
 function applyTheme(themeId, customCss, layoutId) {
   document.body.dataset.theme = ["simple", "dark", "colorful"].includes(themeId) ? themeId : "simple";
   document.body.dataset.layout = ["list", "grid", "big"].includes(layoutId) ? layoutId
-    : (mode === "pos" || mode === "reserve-manage" ? "list" : "grid");
+    : (mode === "pos" || mode === "reserve-manage" || mode === "kitchen" ? "list" : "grid");
   let el = document.getElementById("shopCustomCss");
   if (!el) { el = document.createElement("style"); el.id = "shopCustomCss"; document.head.appendChild(el); }
   el.textContent = typeof customCss === "string" ? customCss.replace(/<\/?style[^>]*>/gi, "") : "";
@@ -564,7 +599,7 @@ else {
     user = u;
     $("headUser").textContent = u ? u.email : "";
     $("loginView").classList.toggle("hidden", !!u);
-    if (u) { clearErr(); mode === "pos" ? renderPos() : mode === "staff" ? renderStaffOrder() : renderReserveManage(); }
+    if (u) { clearErr(); mode === "pos" ? renderPos() : mode === "staff" ? renderStaffOrder() : mode === "kitchen" ? renderKitchen() : renderReserveManage(); }
   });
   $("loginBtn").onclick = async () => {
     $("loginErr").textContent = "";
@@ -670,7 +705,7 @@ async function renderPreview() {
   $("app").innerHTML = `<div class="card"><p class="muted">プレビューを読み込んでいます…</p></div>`;
   const { settings, items, siteName, sampleMenu } = await loadPreviewData();
   setFunFeatures(settings);
-  const posSide = mode === "pos" || mode === "reserve-manage";
+  const posSide = mode === "pos" || mode === "reserve-manage" || mode === "kitchen";
   applyTheme(previewThemeOverride || params.get("theme") || (posSide ? settings.posTheme : settings.orderTheme),
     settings.customCss, previewLayoutOverride || params.get("layout") || (posSide ? settings.posLayout : settings.orderLayout));
   const seat = (settings.seats || []).find(x => x.id === seatParam) || (settings.seats || [])[0] || null;
@@ -805,6 +840,42 @@ async function renderPreview() {
         <p class="muted" id="pvDone"></p>
       </div>`;
     $("submitReserve").onclick = () => pvMsg("pvDone");
+    return;
+  }
+  if (mode === "kitchen") {
+    // 注文きたよ画面のプレビュー: 未対応・作ってる・出したよのサンプル注文
+    const pvCard = (seat, label, hot, mins, lines, actions) => `
+      <div class="kitchen-card ${hot ? "st-new" : label === "出したよ" ? "st-served" : ""}">
+        <div class="row"><span class="kitchen-seat">${seat}</span>
+          <span class="badge ${hot ? "hot" : ""}">${label}</span><span class="grow"></span>
+          <span class="muted">モバイルオーダー</span>${mins ? `<span class="kitchen-elapsed">${mins}分</span>` : ""}</div>
+        <div class="kitchen-lines">${lines.map(([name, qty, done]) => `
+          <button type="button" class="kitchen-line ${done ? "done" : ""}" data-pv-act>
+            <span class="check">${done ? "✓" : ""}</span><span class="nm">${name}</span>
+            <span class="qty-n">×${qty}</span></button>`).join("")}
+        </div>
+        <div class="row">${actions}</div>
+      </div>`;
+    $("app").innerHTML = previewBanner(sampleNote) + `
+      <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文きたよ</h2>
+        <span class="kitchen-counts"><span class="kitchen-count hot">未対応 1件</span>
+        <span class="kitchen-count">作ってる 1件</span><span class="kitchen-count">出したよ 1件</span></span>
+        <button class="small ghost" data-pv-act>注文の音をONにする</button></div>
+        <p class="muted">新しい注文は上に大きく出ます。明細を押すと「出した」になり、全部出したら注文が「出したよ」になります。会計が済んだ注文はここから消えます。（サンプル注文）</p>
+        <div class="kitchen-grid">
+          ${pvCard("ボックス1", "未対応", true, 1,
+            [[items[0].name, 2, false], [items[1].name, 1, false]],
+            `<button class="orange" data-pv-act>作ってる</button><button data-pv-act>全部出したよ</button>`)}
+          ${pvCard("カウンター2", "作ってる", false, 8,
+            [[items[2].name, 1, true], [items[3].name, 2, false]],
+            `<button data-pv-act>全部出したよ</button>`)}
+          ${pvCard("テーブル3", "出したよ", false, 0,
+            [[items[1].name, 2, true]],
+            `<span class="muted">会計はPOSレジでどうぞ</span>`)}
+        </div>
+        <p class="muted" id="pvDone"></p>
+      </div>`;
+    document.querySelectorAll("[data-pv-act]").forEach(b => b.onclick = () => pvMsg("pvDone"));
     return;
   }
   if (mode === "reserve-manage") {
@@ -1397,7 +1468,7 @@ async function renderStaffOrder() {
 /* ---------- お店: POSレジ ---------- */
 const ORDER_LABEL = { new: "新規", preparing: "調理中", served: "提供済み", paid: "会計済み", cancelled: "取消" };
 async function renderPos() {
-  const { settings, siteName } = await ownerApi("settings");
+  const { settings, siteName, industry } = await ownerApi("settings");
   // Stripe Checkout から戻ってきたら、session を確認して会計済みに反映する
   if (params.get("cardPaid") === "1" && params.get("session_id")) {
     try {
@@ -1414,6 +1485,7 @@ async function renderPos() {
   $("app").innerHTML = `
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文</h2>
       <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=staff" target="_blank" rel="noopener"><button class="small" type="button" id="staffOrderBtn">店員用オーダーを開く</button></a>
+      ${!industry || industry === "restaurant" ? `<a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=kitchen" target="_blank" rel="noopener"><button class="small orange" type="button" id="kitchenBtn">注文きたよ画面を開く <span class="badge hidden" id="kitchenNewBadge" style="background:#fff;color:var(--orange)"></span></button></a>` : ""}
       <button class="small ghost" id="soundBtn">注文の音をONにする</button>
       <span class="muted" id="summaryLine"></span></div>
       <div id="orderList" style="margin-top:12px"></div></div>
@@ -1608,6 +1680,12 @@ async function renderPos() {
       const visitFunList = (visitData.visitFun || []).filter(v =>
         (v.lottery || []).some(d => !d.revealed || d.result === "win") || (v.coupons || []).length);
       $("summaryLine").textContent = `本日売上 ${yen(summary.sales)}（${summary.paidOrders}件）・未会計 ${summary.openOrders}件`;
+      const kitchenBadge = $("kitchenNewBadge");
+      if (kitchenBadge) {
+        const newCount = orders.filter(o => o.status === "new").length;
+        kitchenBadge.textContent = newCount ? `未対応 ${newCount}件` : "";
+        kitchenBadge.classList.toggle("hidden", !newCount);
+      }
       const ids = new Set(orders.map(o => o.id));
       if (knownOrderIds && soundOn && orders.some(o => o.status === "new" && !knownOrderIds.has(o.id))) beep();
       knownOrderIds = ids;
@@ -1717,6 +1795,144 @@ async function renderPos() {
   loadInquiries();
   setInterval(loadOrders, 10000);
   setInterval(loadInquiries, 10000);
+}
+
+/* ---------- お店: 注文きたよ画面（キッチン／提供管理） ---------- */
+// モバイルオーダー・店員注文が来たら分かる画面。未対応→作ってる→出したよ、
+// 明細ごとに出したチェック（全部出したら自動で「出したよ」）。
+// 会計済み・取消は出ないので溜まらない。会計はPOSレジで席ごとにまとめて行う。
+const KITCHEN_LABEL = { new: "未対応", preparing: "作ってる", served: "出したよ" };
+async function renderKitchen() {
+  const { settings, siteName } = await ownerApi("settings");
+  applyTheme(settings.posTheme, settings.customCss, settings.posLayout);
+  $("headSub").textContent = siteName;
+  let knownIds = null, soundOn = false, audioCtx = null, cache = [], toastTimer = null;
+  const flashIds = new Set();
+  $("app").innerHTML = `
+    <div class="card"><div class="row">
+      <h2 class="grow" style="margin:0">注文きたよ</h2>
+      <span class="kitchen-counts" id="kitchenCounts"></span>
+      <button class="small ghost" id="kitchenSoundBtn">注文の音をONにする</button>
+      <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=pos" target="_blank" rel="noopener"><button class="small" type="button">POSレジを開く</button></a>
+    </div>
+    <p class="muted">新しい注文は上に大きく出ます。明細を押すと「出した」になり、全部出したら注文が「出したよ」になります。会計が済んだ注文はここから消えます。</p>
+    <div id="kitchenList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>`;
+  $("kitchenSoundBtn").onclick = () => {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    soundOn = !soundOn;
+    $("kitchenSoundBtn").textContent = soundOn ? "注文の音: ON" : "注文の音をONにする";
+    if (soundOn) beep();
+  };
+  function beep() {
+    if (!audioCtx) return;
+    [880, 1174].forEach((freq, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = freq; o.connect(g); g.connect(audioCtx.destination);
+      const t = audioCtx.currentTime + i * 0.22;
+      g.gain.setValueAtTime(0.2, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      o.start(t); o.stop(t + 0.5);
+    });
+  }
+  const fmtTime = iso => iso ? new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit",
+  }).format(new Date(iso)) : "";
+  const elapsedMin = iso => iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000)) : 0;
+  const seatLabel = o => o.seatName || (o.table ? `${o.table}卓` : "テイクアウト等");
+  const sourceLabel = o => o.source === "mobile" ? "モバイルオーダー" : o.source === "staff" ? "店員" : "レジ";
+  function showToast(fresh) {
+    const old = $("kitchenToast"); if (old) old.remove();
+    const toast = document.createElement("button");
+    toast.type = "button"; toast.id = "kitchenToast";
+    const first = fresh[0];
+    const lines = (first.items || []).map(i => `${i.name}×${i.qty}`).join("、");
+    toast.innerHTML = `🔔 注文が来ました${fresh.length > 1 ? `（${fresh.length}件）` : ""}
+      <div class="toast-sub">${esc(seatLabel(first))}・${esc(lines)}</div>`;
+    toast.onclick = () => toast.remove();
+    document.body.appendChild(toast);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.remove(), 10000);
+  }
+  function render() {
+    const counts = { new: 0, preparing: 0, served: 0 };
+    for (const o of cache) if (counts[o.status] !== undefined) counts[o.status] += 1;
+    $("kitchenCounts").innerHTML =
+      `<span class="kitchen-count ${counts.new ? "hot" : ""}">未対応 ${counts.new}件</span>`
+      + `<span class="kitchen-count">作ってる ${counts.preparing}件</span>`
+      + `<span class="kitchen-count">出したよ ${counts.served}件</span>`;
+    document.title = counts.new ? `（未対応${counts.new}）注文きたよ — DX-taro` : "注文きたよ — DX-taro";
+    const rank = { new: 0, preparing: 1, served: 2 };
+    const sorted = [...cache].sort((a, b) => rank[a.status] - rank[b.status]
+      || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+    $("kitchenList").innerHTML = sorted.length ? `<div class="kitchen-grid">${sorted.map(o => {
+      const servedSet = new Set(o.servedLineIndexes || []);
+      const mins = elapsedMin(o.createdAt);
+      return `<div class="kitchen-card st-${o.status} ${flashIds.has(o.id) ? "flash" : ""}">
+        <div class="row"><span class="kitchen-seat">${esc(seatLabel(o))}</span>
+          <span class="badge ${o.status === "new" ? "hot" : ""}">${KITCHEN_LABEL[o.status]}</span>
+          <span class="grow"></span>
+          <span class="muted">${fmtTime(o.createdAt)}・${sourceLabel(o)}</span>
+          ${o.status !== "served" ? `<span class="kitchen-elapsed ${mins >= 15 ? "late" : ""}">${mins}分</span>` : ""}
+        </div>
+        ${o.note ? `<p style="margin:8px 0 0;font-weight:800">備考: ${esc(o.note)}</p>` : ""}
+        <div class="kitchen-lines">${(o.items || []).map((i, idx) => `
+          <button type="button" class="kitchen-line ${servedSet.has(idx) ? "done" : ""}"
+            data-kitchen-line="${idx}" data-id="${o.id}" data-served="${servedSet.has(idx) ? "1" : ""}">
+            <span class="check">${servedSet.has(idx) ? "✓" : ""}</span>
+            <span class="nm">${i.lotteryPrize ? "🎯 " : ""}${esc(i.name)}${i.lotteryPrize ? "（サービス）" : ""}</span>
+            <span class="qty-n">×${i.qty}</span>
+          </button>`).join("")}
+        </div>
+        ${lotteryDrawsHtml(o)}${couponsHtml(o)}
+        <div class="row">
+          ${o.status === "new" ? `<button class="orange" data-kitchen-act="preparing" data-id="${o.id}">作ってる</button>` : ""}
+          ${o.status !== "served" ? `<button data-kitchen-act="served" data-id="${o.id}">全部出したよ</button>` : `<span class="muted">会計はPOSレジでどうぞ</span>`}
+          <span class="grow"></span>
+          <button class="small ghost" data-kitchen-act="cancelled" data-id="${o.id}">取消</button>
+        </div>
+      </div>`;
+    }).join("")}</div>`
+      : `<p class="muted" style="font-size:16px">今の注文はありません。モバイルオーダーや店員注文が入ると、ここに大きく出ます。</p>`;
+    $("kitchenList").querySelectorAll("[data-kitchen-line]").forEach(b => b.onclick = async () => {
+      try {
+        await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: {
+          lineIndex: Number(b.dataset.kitchenLine), served: !b.dataset.served } });
+        loadOrders();
+      } catch (e) { showErr(e); }
+    });
+    $("kitchenList").querySelectorAll("[data-kitchen-act]").forEach(b => b.onclick = async () => {
+      if (b.dataset.kitchenAct === "cancelled" && !confirm("この注文を取り消しますか？")) return;
+      try {
+        await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.kitchenAct } });
+        loadOrders();
+      } catch (e) { showErr(e); }
+    });
+  }
+  async function loadOrders() {
+    try {
+      // 今日＋昨日の未会計（出し忘れ・会計忘れを埋もれさせない）。会計済み・取消は出さない。
+      const fmt = d => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(d);
+      const today = fmt(new Date());
+      const yesterday = fmt(new Date(Date.now() - 86400000));
+      const [a, b] = await Promise.all([
+        ownerApi(`orders?date=${today}`), ownerApi(`orders?date=${yesterday}`)]);
+      const open = [...(b.orders || []), ...(a.orders || [])]
+        .filter(o => ["new", "preparing", "served"].includes(o.status));
+      const fresh = knownIds ? open.filter(o => o.status === "new" && !knownIds.has(o.id)) : [];
+      knownIds = new Set(open.map(o => o.id));
+      cache = open;
+      if (fresh.length) {
+        fresh.forEach(o => flashIds.add(o.id));
+        showToast(fresh);
+        if (soundOn) beep();
+        setTimeout(() => { fresh.forEach(o => flashIds.delete(o.id)); render(); }, 2000);
+      }
+      render();
+    } catch (e) { showErr(e); }
+  }
+  await loadOrders();
+  setInterval(loadOrders, 5000);
+  setInterval(render, 30000); // 経過時間の更新
 }
 
 /* ---------- お店: 予約管理（左カレンダー、右一覧） ---------- */

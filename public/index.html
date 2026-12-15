@@ -3891,6 +3891,7 @@ function renderShopUrls(settings){
     shopUrlRowHtml("POSレジ（お店用・ホーム画面に貼る）", shopUrl("pos")) +
     (industryAllows(currentIndustryId(), "mobileOrder")
       ? shopUrlRowHtml("店員用オーダー（お店用・ホーム画面に貼る）", shopUrl("staff"), "店員用オーダー プレビュー")
+        + shopUrlRowHtml("注文きたよ画面（キッチン用・ホーム画面に貼る）", shopUrl("kitchen"), "注文きたよ画面 プレビュー")
       : "");
   // 席とモバイルオーダーのところ: 席ごとのQRだけ（種類ごとに分かれて番号が振られる）。
   const seatQrGroups = [];

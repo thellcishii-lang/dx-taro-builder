@@ -419,7 +419,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const rest = r.slice(2);
 
       if (rest[0] === "settings" && rest.length === 1) {
-        if (req.method === "GET") return send(200, { siteName: site.name || "", siteStatus: site.status, settings });
+        if (req.method === "GET") return send(200, { siteName: site.name || "", siteStatus: site.status, industry: industries.migrateIndustryId(site.industry), settings });
         if (req.method === "PUT") {
           const v = shop.validateSettings(body, settings);
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });

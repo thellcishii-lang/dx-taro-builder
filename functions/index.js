@@ -1138,7 +1138,8 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       // お店機能（予約・POSレジ・モバイルオーダー）。サイトごと、全プラン共通。
       // メニュー登録はAIの仕事（「ラーメン800円」→ POST items）。予約・注文・売上は読み取り。
       // GET/POST /api/v1/sites/:id/shop/items, PATCH/DELETE .../shop/items/:itemId
-      // GET .../shop/reservations?date=YYYY-MM-DD, GET .../shop/orders?date=&status=, GET .../shop/summary?date=
+      // GET .../shop/reservations?date=YYYY-MM-DD, GET .../shop/orders?date=&status=,
+      // PATCH .../shop/orders/:orderId（提供状態）, GET .../shop/summary?date=
       if (r[2] === "shop" && r.length >= 4) {
         const siteId = r[1];
         if (r[3] === "items" && r.length === 4) {
@@ -1194,10 +1195,28 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           return send(200, { date, reservations });
         }
         if (r[3] === "orders" && r.length === 4 && req.method === "GET") {
-          // AI分析用。備考と領収書の宛名は渡さない。
-          const orders = (await shopStore.listOrders(db, siteId, { date: req.query.date, status: req.query.status }))
-            .map(({ note, receipt, ...rest }) => rest);
-          return send(200, { orders });
+          // AI分析・「未対応の注文ある？」用。備考と領収書の宛名は渡さない。
+          // status: new=未対応 / preparing=作ってる / served=出したよ / paid=会計済み / cancelled=取消。
+          // kitchenCounts は今日の未会計（未対応・作ってる・出したよ）の件数。
+          const all = await shopStore.listOrders(db, siteId, { date: req.query.date, status: req.query.status });
+          const orders = all.map(({ note, receipt, ...rest }) => rest);
+          const kitchenSource = req.query.date || req.query.status
+            ? await shopStore.listOrders(db, siteId, {}) : all;
+          const kitchen = shopLib.kitchenOrders(kitchenSource, shopLib.todayJst());
+          return send(200, { orders, kitchenCounts: shopLib.kitchenCounts(kitchen) });
+        }
+        if (r[3] === "orders" && r.length === 5 && req.method === "PATCH") {
+          // 提供状態の変更: { status: "preparing"|"served" } か
+          // 明細ごとの「出した」 { lineIndex, served: true|false }。
+          // 会計・取消はお店の画面（POSレジ）の仕事なので、AI窓口では受け付けない。
+          const blocked = await billingBlockedStatus(uid);
+          if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、注文の状態を変更できません。" });
+          if (body && body.status !== undefined && !["preparing", "served"].includes(body.status)) {
+            return send(422, { error: "validation", messages: ["AI窓口で変えられるのは status: preparing（作ってる）/ served（出したよ）だけです。会計・取消はPOSレジ画面でお願いします。"] });
+          }
+          const result = await shopStore.updateOrder(db, siteId, r[4], body);
+          if (result.status === 200) { const { note, receipt, ...rest } = result.body; return send(200, rest); }
+          return send(result.status, result.body);
         }
         if (r[3] === "summary" && r.length === 4 && req.method === "GET") {
           // AI分析のベース集計: ?range=today|week|month / ?from=&to= / ?date=
