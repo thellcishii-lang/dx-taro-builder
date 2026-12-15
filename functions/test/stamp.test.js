@@ -23,12 +23,8 @@ test("オプション料金: バラ500/1,500/1,800/1,500円（合計5,300円）�
   assert.equal(stamp.STAMP_OPTIONS.chat.priceYenInTax, 1650);
   assert.equal(stamp.STAMP_OPTIONS.full.priceYenInTax, 4180);
   assert.deepEqual(stamp.STAMP_OPTIONS.full.features, ["stamp", "push", "coupon", "chat"]);
-  // プッシュ通知とフルセットは準備中（申込不可。実装とゲートは残す）
-  assert.equal(stamp.STAMP_OPTIONS.push.comingSoon, true);
-  assert.equal(stamp.STAMP_OPTIONS.full.comingSoon, true);
-  assert.equal(stamp.STAMP_OPTIONS.stamp.comingSoon, undefined);
-  assert.equal(stamp.STAMP_OPTIONS.coupon.comingSoon, undefined);
-  assert.equal(stamp.STAMP_OPTIONS.chat.comingSoon, undefined);
+  // 4オプション＋フルセット全部が準備中（申込不可。実装とゲートは残す）
+  for (const id of stamp.OPTION_IDS) assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, true, id);
   // price ID は env 参照（未設定なら申し込めない形＝画面では準備中）
   for (const env of ["STRIPE_PRICE_ID_STAMP", "STRIPE_PRICE_ID_PUSH", "STRIPE_PRICE_ID_COUPON",
     "STRIPE_PRICE_ID_CHAT", "STRIPE_PRICE_ID_FULL", "STRIPE_PRICE_ID_STAMP_FULL"]) {
@@ -341,10 +337,10 @@ test("画面と説明書にスタンプ・通知・クーポン・チャット�
   const root = path.join(__dirname, "..", "..");
   const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
   assert.match(consoleHtml, /shopStampSection/);
-  assert.match(consoleHtml, /スタンプ 月額500円（税別）/);
+  assert.match(consoleHtml, /スタンプ 月額500円（税別・準備中）/);
   assert.match(consoleHtml, /プッシュ通知 月額1,500円（税別・準備中）/);
-  assert.match(consoleHtml, /クーポン11 月額1,800円（税別）/);
-  assert.match(consoleHtml, /チャット 月額1,500円（税別）/);
+  assert.match(consoleHtml, /クーポン11 月額1,800円（税別・準備中）/);
+  assert.match(consoleHtml, /チャット 月額1,500円（税別・準備中）/);
   assert.match(consoleHtml, /フルセット 月額3,800円（税別・準備中）/);
   assert.match(consoleHtml, /バラ合計5,300円/);
   assert.match(consoleHtml, /1,500円引き/);
@@ -949,8 +945,8 @@ test("画面と説明書にクーポン11と準備中が入っている", () => 
   assert.match(consoleHtml, /プッシュ通知 月額1,500円（税別・準備中）/);
   assert.match(consoleHtml, /couponRulesList/);
   const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
-  assert.match(manual, /クーポン11（11種類のクーポン。月額1,800円・税別）/);
-  assert.match(manual, /プッシュ通知は準備中/);
+  assert.match(manual, /クーポン11（11種類のクーポン。月額1,800円・税別。現在は準備中/);
+  assert.match(manual, /すべて準備中/);
   assert.match(manual, /couponRules/);
   assert.match(manual, /weatherLat/);
   assert.match(manual, /coupon-issue/);

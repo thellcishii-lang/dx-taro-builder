@@ -1,6 +1,7 @@
 // サイト毎オプション（スタンプ／プッシュ通知／クーポン／チャット／フルセット）の純粋ロジック。
-// 料金（2026-12-16決定・税別月額・サイト毎）: スタンプ500円、プッシュ通知1,500円（準備中）、
+// 料金（2026-12-16決定・税別月額・サイト毎）: スタンプ500円、プッシュ通知1,500円、
 // クーポン11 1,800円、チャット1,500円（バラ合計5,300円）、フルセット3,800円（1,500円引き）。
+// 2026-12-16時点で4オプション＋フルセット全部「準備中」（まだ売らない）。
 // 旧2段（スタンプ＋通知1,000円／フル3,800円、2026-12-15）は置き換え。
 // ライトプラン等への別料金オプション。今はpush-taroと離して売る。
 // 将来push-taroの上にくっつけられるよう、お客さん・購読・送信履歴・チャットの形は
@@ -20,13 +21,13 @@ const crypto = require("node:crypto");
 // フルセット（full）は4機能全部。価格IDは env（税込額でStripeに作る:
 // スタンプ550円／通知・チャット各1,650円／クーポン11 1,980円／フル4,180円）。
 // env未設定のオプションは申し込めない（画面では「準備中」）。
-// プッシュ通知は2026-12-16時点で準備中（まだ売らない）。フルセットは通知を
-// 含むため、フル経由で通知が売れないようフルも準備中（価格は変えない）。
+// 2026-12-16時点で4オプション＋フルセット全部 comingSoon（準備中・まだ売らない）。
+// 価格はそのまま残し、開始するものから comingSoon を外す。
 // 実装・ゲート・送信コードは残し、運営自社（課金対象外）のドッグフードは可。
 const OPTION_FEATURES = ["stamp", "push", "coupon", "chat"];
 const STAMP_OPTIONS = {
   stamp: {
-    id: "stamp", name: "スタンプ", features: ["stamp"],
+    id: "stamp", name: "スタンプ", features: ["stamp"], comingSoon: true,
     priceYenExTax: 500, priceYenInTax: 550,
     priceLabel: "月額 500円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP",
   },
@@ -36,12 +37,12 @@ const STAMP_OPTIONS = {
     priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_PUSH",
   },
   coupon: {
-    id: "coupon", name: "クーポン11", features: ["coupon"],
+    id: "coupon", name: "クーポン11", features: ["coupon"], comingSoon: true,
     priceYenExTax: 1800, priceYenInTax: 1980,
     priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_COUPON",
   },
   chat: {
-    id: "chat", name: "チャット", features: ["chat"],
+    id: "chat", name: "チャット", features: ["chat"], comingSoon: true,
     priceYenExTax: 1500, priceYenInTax: 1650,
     priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_CHAT",
   },
