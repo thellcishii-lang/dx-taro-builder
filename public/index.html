@@ -1294,11 +1294,12 @@
 
 
       <div class="shop-section" id="shopStampSection">
-        <h3>スタンプ・プッシュ通知</h3>
-        <p class="muted">スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、フルセットではクーポンが発行されて店側で消し込めます。お客さんはホーム画面にスタンプ帳をしまえて、お知らせ（プッシュ通知）も受け取れます。</p>
+        <h3>スタンプ・通知・クーポン・チャット</h3>
+        <p class="muted">サイト毎の別料金オプションです。スタンプ 月額500円（税別）／プッシュ通知 月額1,500円（税別・準備中）／クーポン11 月額1,800円（税別）／チャット 月額1,500円（税別）。バラで全部付けると合計5,300円（税別）ですが、フルセットなら月額3,800円（税別）で1,500円引きです（フルセットはプッシュ通知の開始後に申込開始）。必要なものだけ単体でも契約できます（例: チャットだけ、クーポン11だけ）。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="row" id="stampOptionBtns"></div>
         <div id="stampBody" class="hidden">
+          <div id="stampOnlyBlock">
           <div class="shop-fun-btns">
             <button type="button" class="shop-fun-btn" id="stampToggle" aria-pressed="false">🥟 スタンプ機能をつける<span class="state">オフ</span></button>
           </div>
@@ -1316,7 +1317,7 @@
             <div><label for="stampText">スタンプの中の文字</label><input id="stampText" type="text" maxlength="6" placeholder="例: 済"></div>
             <div><label for="stampTitle">お客さん画面の見出し</label><input id="stampTitle" type="text" maxlength="40" placeholder="例: 餃子パスポート"></div>
             <div><label for="stampImageUrl">スタンプ画像URL（任意）</label><input id="stampImageUrl" type="text" placeholder="https://…（空で文字スタンプ）"></div>
-            <div><label for="stampCouponValidDays">クーポンの有効日数（フルセット）</label><input id="stampCouponValidDays" type="number" min="1" max="365" step="1"></div>
+            <div><label for="stampCouponValidDays">クーポンの有効日数（クーポン契約時）</label><input id="stampCouponValidDays" type="number" min="1" max="365" step="1"></div>
           </div>
           <h4 style="margin:16px 0 4px">押されるきっかけ（組み合わせ自由）</h4>
           <p class="muted">AIに言葉で頼んでも組み合わせられます。ここは確認・微調整用です。注文・予約・会計で押すには、お客さんが先にスタンプ帳を持っていること（店頭QRを1回読み取っていること）が要ります。</p>
@@ -1358,6 +1359,8 @@
             <button type="button" class="orange" id="stampSaveBtn">スタンプ設定を保存</button>
             <span class="muted" id="stampMsg"></span>
           </div>
+          </div>
+          <div id="stampQrBlock">
           <h4 style="margin:20px 0 4px">店頭QRコード</h4>
           <p class="muted">印刷して店頭・レジ横に貼ってください。お客さんが読み取るとスタンプが押されます。写真で使い回されても1日1個までしか押せません。心配な時はコードを作り直してください（古い印刷QRは使えなくなります）。その場用QRは今日だけ有効で、画面に表示して読み取らせる用です。</p>
           <div class="row" id="stampQrRow" style="align-items:flex-start;gap:24px"></div>
@@ -1365,6 +1368,8 @@
             <button type="button" class="small" id="stampPrintBtn">店頭QRを印刷</button>
             <button type="button" class="small ghost" id="stampRotateBtn">コードを作り直す</button>
           </div>
+          </div>
+          <div id="pushBlock">
           <h4 style="margin:20px 0 4px">プッシュ通知を送る</h4>
           <p class="muted" id="stampPushState"></p>
           <div class="terminal-grid">
@@ -1376,9 +1381,10 @@
             <button type="button" class="orange" id="pushSendBtn">通知を送る</button>
             <span class="muted" id="pushMsg"></span>
           </div>
-          <div id="stampSummary" style="margin-top:14px"></div>
           <div id="stampMessages"></div>
-          <h4 style="margin:20px 0 4px">クーポンの消し込み（フルセット）</h4>
+          </div>
+          <div id="couponBlock">
+          <h4 style="margin:20px 0 4px">クーポンの消し込み</h4>
           <p class="muted">お客さん画面のクーポンコードを入れて消し込んでください。使用済み・期限切れはその場で分かります。</p>
           <div class="row">
             <input id="redeemCode" type="text" placeholder="例: ABCD-2345" style="width:200px;text-transform:uppercase">
@@ -1386,6 +1392,32 @@
             <span class="muted" id="redeemMsg"></span>
           </div>
           <div id="stampCoupons" style="margin-top:10px"></div>
+          <h4 style="margin:20px 0 4px">クーポンのルール（11種類）</h4>
+          <p class="muted">ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日。組み合わせはAIに言葉で頼むのが一番簡単です。ここは確認用です。</p>
+          <div id="couponRulesList"></div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" id="couponIssueNormalBtn">通常クーポンを全員に発行</button>
+            <button type="button" id="couponIssueDormantBtn">休眠復活クーポンを送る</button>
+            <span class="muted" id="couponIssueMsg"></span>
+          </div>
+          </div>
+          <div id="stampSummary" style="margin-top:14px"></div>
+          <div id="chatBlock">
+          <h4 style="margin:20px 0 4px">チャット <span class="muted" id="chatUnreadBadge"></span></h4>
+          <p class="muted">お客さんと1対1でやり取りできます。お客さんはホーム画面の画面から送ります（名前などの個人情報は持っていません）。POSレジ画面でも同じ一覧が見られます。</p>
+          <div class="shop-fun-btns">
+            <button type="button" class="shop-fun-btn" id="chatToggle" aria-pressed="false">💬 チャット機能をつける<span class="state">オフ</span></button>
+          </div>
+          <div id="chatThreads" style="margin-top:10px"></div>
+          <div id="chatThreadDetail" class="hidden" style="margin-top:10px">
+            <div id="chatMessages" style="display:grid;gap:6px;max-height:320px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px"></div>
+            <div class="row" style="margin-top:8px">
+              <input id="chatReplyText" type="text" maxlength="1000" placeholder="返信を書いてください" style="flex:1">
+              <button type="button" class="orange" id="chatReplyBtn">返信する</button>
+            </div>
+            <span class="muted" id="chatMsg"></span>
+          </div>
+          </div>
         </div>
       </div>
 
@@ -2039,7 +2071,7 @@ const INDUSTRY_FEATURES = {
   pos: { name: "POSレジ", status: "available" },
   mobileOrder: { name: "モバイルオーダー", status: "available" },
   analytics: { name: "分析", status: "available" },
-  stampPush: { name: "スタンプ・プッシュ通知", status: "available" },
+  stampPush: { name: "スタンプ・通知・クーポン・チャット", status: "available" },
 };
 const INDUSTRIES = [
   { id: "restaurant", name: "飲食型", note: "レストラン・カフェ・居酒屋など。予約・席・モバイルオーダー・店員用オーダー・POSレジ全部入り", features: ["reservation", "pos", "mobileOrder", "analytics", "stampPush"] },
@@ -5170,7 +5202,7 @@ async function saveShopSettings(){
   }catch(e){ $("shopErr").textContent = e.message; }
 }
 
-// スタンプ＋プッシュ通知（別料金オプション: 月1,000円／フルセット月3,800円・税別）
+// サイト毎オプション（スタンプ500円・通知1,500円・クーポン11 1,800円・チャット1,500円、バラ合計5,300円／フルセット3,800円・税別）
 let stampData = null;
 function stampQrHtml(label, url, note){
   return `<div style="text-align:center">
@@ -5183,27 +5215,42 @@ function stampQrHtml(label, url, note){
 function renderStampSection(){
   if(!stampData) return;
   const d = stampData, st = d.settings;
-  const tierName = d.tier === "full" ? "フルセット（月額3,800円・税別）"
-    : d.tier === "stamp" ? "スタンプ＋プッシュ通知（月額1,000円・税別）" : null;
-  $("stampPlanState").innerHTML = tierName
-    ? `契約中: <strong>${tierName}</strong>。下で設定して使えます。`
-    : `別料金オプションです。<strong>スタンプ＋プッシュ通知 月額1,000円（税別）</strong>／<strong>クーポン機能満載フルセット 月額3,800円（税別）</strong>。ライトプラン等に足して使えます。`;
+  const features = d.features || {};
+  const activeOptions = (d.options || []).filter(o => o.active);
+  const priceNote = "バラ合計5,300円（税別）のところ、フルセットは月額3,800円（税別）で1,500円引き。サイト毎の契約です。プッシュ通知とフルセットは準備中です（通知の開始後に申し込めます）。";
+  $("stampPlanState").innerHTML = activeOptions.length
+    ? `契約中: <strong>${activeOptions.map(o => escapeHtml(o.name)).join("・")}</strong>。下で設定して使えます。${priceNote}`
+    : `別料金オプションです。<strong>スタンプ 月額500円（税別）</strong>／<strong>プッシュ通知 月額1,500円（税別・準備中）</strong>／<strong>クーポン11 月額1,800円（税別）</strong>／<strong>チャット 月額1,500円（税別）</strong>／<strong>フルセット 月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
+  const fullActive = activeOptions.some(o => o.id === "full");
   $("stampOptionBtns").innerHTML = (d.options || []).map(o => {
-    const current = d.tier === o.id;
-    const label = current ? `${o.name}（契約中）`
-      : `${o.name} ${o.priceLabel}で申し込む`;
-    return `<button type="button" class="${current ? "ghost" : "orange"}" data-stamp-option="${o.id}" ${current || !o.checkoutConfigured ? "disabled" : ""}>${escapeHtml(label)}</button>`;
-  }).join("") + ((d.options || []).some(o => !o.checkoutConfigured)
-    ? `<span class="muted">申込の準備中です（価格設定後に申し込めます）。</span>` : "");
+    if(o.active) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（契約中）</button>`;
+    if(fullActive) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（フルセットに含まれています）</button>`;
+    if(o.comingSoon) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
+    if(!o.checkoutConfigured) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
+    return `<button type="button" class="orange" data-stamp-option="${o.id}">${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}で申し込む</button>`;
+  }).join("");
   document.querySelectorAll("[data-stamp-option]").forEach(btn => btn.onclick = async () => {
     btn.disabled = true;
     try{
-      const data = await shopApi("stamp/option-checkout", { method: "POST", body: { tier: btn.dataset.stampOption } });
+      const data = await shopApi("stamp/option-checkout", { method: "POST", body: { option: btn.dataset.stampOption } });
       if(data.url) location.href = data.url;
     }catch(e){ $("stampPlanState").textContent = e.message; btn.disabled = false; }
   });
-  $("stampBody").classList.toggle("hidden", !d.tier);
-  if(!d.tier) return;
+  const anyFeature = features.stamp || features.push || features.coupon || features.chat;
+  $("stampBody").classList.toggle("hidden", !anyFeature);
+  if(!anyFeature) return;
+  $("stampOnlyBlock").classList.toggle("hidden", !features.stamp);
+  $("stampQrBlock").classList.toggle("hidden", !features.stamp);
+  $("pushBlock").classList.toggle("hidden", !features.push);
+  $("couponBlock").classList.toggle("hidden", !features.coupon);
+  $("chatBlock").classList.toggle("hidden", !features.chat);
+  const chatOn = st.chatEnabled === true;
+  const chatToggle = $("chatToggle");
+  chatToggle.classList.toggle("active", chatOn);
+  chatToggle.setAttribute("aria-pressed", String(chatOn));
+  chatToggle.querySelector(".state").textContent = chatOn ? "オン" : "オフ";
+  $("chatUnreadBadge").textContent = d.chatUnreadCount ? `未読 ${d.chatUnreadCount}件` : "";
+  if(features.chat) loadChatThreads();
   const on = st.stampEnabled === true;
   const toggle = $("stampToggle");
   toggle.classList.toggle("active", on);
@@ -5249,13 +5296,31 @@ function renderStampSection(){
     : "プッシュ通知の鍵（VAPID）がまだ設定されていません。運営側の設定後に送れるようになります。";
   $("pushSendBtn").disabled = !d.pushConfigured;
   const sm = d.summary;
-  $("stampSummary").innerHTML = `<p class="muted">お客さん ${sm.customerCount}人／スタンプ通算 ${sm.stampTotal}個（今日 ${sm.stampToday}個・仮押印 ${sm.stampProvisional || 0}個）／通知の購読 ${sm.subscriberCount}人／クーポン 発行 ${sm.couponIssued}枚・使用済み ${sm.couponUsed}枚・未使用 ${sm.couponOpen}枚</p>`;
+  const summaryParts = [`お客さん ${sm.customerCount}人`];
+  if(features.stamp) summaryParts.push(`スタンプ通算 ${sm.stampTotal}個（今日 ${sm.stampToday}個・仮押印 ${sm.stampProvisional || 0}個）`);
+  if(features.push) summaryParts.push(`通知の購読 ${sm.subscriberCount}人`);
+  if(features.coupon) summaryParts.push(`クーポン 発行 ${sm.couponIssued}枚・使用済み ${sm.couponUsed}枚・未使用 ${sm.couponOpen}枚`);
+  if(features.chat && d.chatUnreadCount) summaryParts.push(`チャット未読 ${d.chatUnreadCount}件`);
+  $("stampSummary").innerHTML = `<p class="muted">${summaryParts.join("／")}</p>`;
   $("stampMessages").innerHTML = (d.messages || []).length
     ? `<p class="muted" style="margin:10px 0 4px">送信履歴</p>` + d.messages.slice(0, 10).map(m =>
       `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
         <span class="grow"><strong>${escapeHtml(m.title)}</strong> ${escapeHtml(m.body)}</span>
         <span class="muted">${m.successCount}/${m.targetCount}件・${escapeHtml(String(m.createdAt || "").slice(0, 16).replace("T", " "))}</span></div>`).join("")
     : "";
+  const couponKindNames = { welcome: "ウェルカム", stepup: "ステップアップ", streak: "連続",
+    achievement: "特別達成", normal: "通常", dormant: "休眠復活", dailyLogin: "毎日ログイン達成",
+    birthday: "誕生日", referral: "紹介", reservation: "予約", rainy: "雨の日" };
+  const rules = st.couponRules || [];
+  $("couponRulesList").innerHTML = rules.length ? rules.map(r => {
+    const params = [r.every ? `${r.every}個ごと` : "", r.days ? `${r.days}日` : "",
+      r.timing ? (r.timing === "arrived" ? "来店で発行" : "予約で仮発行→来店で確定") : "",
+      r.validDays ? `有効${r.validDays}日` : ""].filter(Boolean).join("・");
+    return `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
+      <span class="grow"><strong>${escapeHtml(couponKindNames[r.kind] || r.kind)}クーポン</strong>${r.enabled === false ? "（オフ）" : ""}　${escapeHtml(r.text || "")}</span>
+      <span class="muted">${escapeHtml(params)}</span></div>`;
+  }).join("")
+    : `<p class="muted">ルールはまだありません。特別達成クーポン（目標達成・制覇）だけ従来どおり発行されます。AIに「ウェルカムクーポン付けて」「雨の日クーポン出して」のように頼むと組めます。</p>`;
   $("stampCoupons").innerHTML = (d.coupons || []).length
     ? `<p class="muted" style="margin:4px 0">最近のクーポン</p>` + d.coupons.slice(0, 10).map(c =>
       `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
@@ -5369,6 +5434,94 @@ $("redeemBtn").onclick = async () => {
     $("redeemCode").value = "";
     await loadStampSection();
   }catch(e){ $("redeemMsg").textContent = e.message; }
+};
+
+
+// チャット（コンソール側。POSレジでも同じ一覧が見られる）
+let chatCurrentCustomerId = null;
+function chatTimeLabel(iso){
+  return iso ? new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
+}
+async function loadChatThreads(){
+  if(!currentSite || !$("chatThreads")) return;
+  try{
+    const { threads, unreadCount } = await shopApi("chat/threads");
+    $("chatUnreadBadge").textContent = unreadCount ? `未読 ${unreadCount}件` : "";
+    $("chatThreads").innerHTML = threads.length ? threads.map(t => `
+      <button type="button" class="ghost" data-chat-thread="${escapeHtml(t.customerId)}" style="display:block;width:100%;text-align:left;margin:4px 0">
+        ${t.unreadForShop ? `<strong>未読 ${t.unreadForShop}件</strong>　` : ""}${escapeHtml(t.lastMessageFrom === "shop" ? "お店: " : "お客さん: ")}${escapeHtml(t.lastMessageText || "")}
+        <span class="muted">${escapeHtml(chatTimeLabel(t.lastMessageAt))}</span>
+      </button>`).join("")
+      : `<p class="muted">まだチャットはありません。お客さんがホーム画面の画面から送ると、ここに出ます。</p>`;
+    document.querySelectorAll("[data-chat-thread]").forEach(btn => btn.onclick = () => openChatThread(btn.dataset.chatThread));
+  }catch(e){ $("chatThreads").innerHTML = `<p class="muted">${escapeHtml(e.message)}</p>`; }
+}
+function renderChatMessages(messages){
+  $("chatMessages").innerHTML = (messages || []).map(m => `
+    <div style="justify-self:${m.from === "shop" ? "end" : "start"};max-width:85%;padding:8px 12px;border-radius:14px;background:${m.from === "shop" ? "var(--orange, #ff5a00)" : "#eee"};color:${m.from === "shop" ? "#fff" : "inherit"}">
+      ${escapeHtml(m.text)}<div style="font-size:11px;opacity:.75">${m.from === "shop" ? "お店" : "お客さん"}・${escapeHtml(chatTimeLabel(m.createdAt))}</div>
+    </div>`).join("") || `<p class="muted">まだメッセージはありません。</p>`;
+  $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+}
+async function openChatThread(customerId){
+  chatCurrentCustomerId = customerId;
+  $("chatThreadDetail").classList.remove("hidden");
+  try{
+    const data = await shopApi(`chat/threads/${encodeURIComponent(customerId)}`);
+    renderChatMessages(data.messages);
+    loadChatThreads();
+  }catch(e){ $("chatMsg").textContent = e.message; }
+}
+$("chatToggle").onclick = async () => {
+  if(!currentSite || !stampData) return;
+  const next = !(stampData.settings.chatEnabled === true);
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { chatEnabled: next } });
+    shopLastSettings = settings;
+    await loadStampSection();
+    $("chatMsg").textContent = next ? "チャットをオンにしました。お客さんのホーム画面にチャット欄が出ます。" : "チャットをオフにしました。新しいメッセージは受け付けません（履歴は残ります）。";
+  }catch(e){ $("chatMsg").textContent = e.message; }
+};
+$("chatReplyBtn").onclick = async () => {
+  if(!currentSite || !chatCurrentCustomerId) return;
+  const text = $("chatReplyText").value.trim();
+  if(!text) return;
+  const btn = $("chatReplyBtn"); btn.disabled = true;
+  try{
+    const data = await shopApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}/reply`, { method: "POST", body: { text } });
+    $("chatReplyText").value = "";
+    renderChatMessages(data.messages);
+    $("chatMsg").textContent = data.push && data.push.successCount
+      ? "返信しました。プッシュ通知でも知らせました。" : "返信しました。";
+    loadChatThreads();
+  }catch(e){ $("chatMsg").textContent = e.message; }
+  btn.disabled = false;
+};
+
+
+$("couponIssueNormalBtn").onclick = async () => {
+  if(!currentSite) return;
+  const rule = ((stampData && stampData.settings.couponRules) || []).find(r => r.kind === "normal" && r.enabled !== false);
+  const text = rule && rule.text ? rule.text : prompt("通常クーポンの内容を入れてください（例: ドリンク1杯無料）");
+  if(!text) return;
+  if(!confirm(`通常クーポン「${text}」を登録済みのお客さん全員に発行しますか？`)) return;
+  try{
+    const data = await shopApi("stamp/coupon-issue", { method: "POST", body: { kind: "normal", text } });
+    $("couponIssueMsg").textContent = `${data.issuedCount}人に発行しました。`;
+    await loadStampSection();
+  }catch(e){ $("couponIssueMsg").textContent = e.message; }
+};
+$("couponIssueDormantBtn").onclick = async () => {
+  if(!currentSite) return;
+  const rule = ((stampData && stampData.settings.couponRules) || []).find(r => r.kind === "dormant" && r.enabled !== false);
+  const days = rule && rule.days ? rule.days : parseInt(prompt("何日以上来ていない人に送りますか？", "30"), 10);
+  if(!days) return;
+  if(!confirm(`${days}日以上来ていないお客さんに休眠復活クーポンを送りますか？`)) return;
+  try{
+    const data = await shopApi("stamp/coupon-issue", { method: "POST", body: { kind: "dormant", days } });
+    $("couponIssueMsg").textContent = `対象${data.targetCount}人中${data.issuedCount}人に発行しました${data.notifiedCount ? `（通知${data.notifiedCount}件）` : ""}。`;
+    await loadStampSection();
+  }catch(e){ $("couponIssueMsg").textContent = e.message; }
 };
 
 document.querySelectorAll(".shop-save-btn").forEach(b => b.onclick = saveShopSettings);

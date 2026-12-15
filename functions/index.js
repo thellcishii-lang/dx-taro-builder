@@ -1179,10 +1179,15 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
             const current = await shopStore.getSettings(db, siteId);
             const v = shopLib.validateSettings(body, current);
             if (!v.ok) return send(422, { error: "validation", messages: v.errors });
-            if (v.value.stampEnabled === true) {
+            if (v.value.stampEnabled === true || v.value.chatEnabled === true) {
               const userSnap = await db.doc(`users/${uid}`).get();
-              const tier = stampLib.entitledTier(current, userSnap.exists ? userSnap.data() : {});
-              if (!tier) return send(403, { error: "stamp_option_required", message: "スタンプ＋プッシュ通知は別料金オプション（月額1,000円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・プッシュ通知」からお申し込みください。" });
+              const features = stampLib.entitledFeatures(current, userSnap.exists ? userSnap.data() : {});
+              if (v.value.stampEnabled === true && !features.stamp) {
+                return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
+              }
+              if (v.value.chatEnabled === true && !features.chat) {
+                return send(403, { error: "chat_option_required", message: "チャットは別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
+              }
             }
             return send(200, { settings: await shopStore.updateSettings(db, siteId, v.value) });
           }
@@ -1222,33 +1227,66 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           // AI分析のベース集計: ?range=today|week|month / ?from=&to= / ?date=
           return send(200, await shopStore.summary(db, siteId, req.query));
         }
-        // スタンプ＋プッシュ通知。設定は shop/settings（stampEnabled / stampGoal /
-        // stampRewardText / stampDesign）。ここは状態確認と通知送信。
-        // お客さんの個人情報・購読先はAIに出さない（人数と送信履歴だけ）。
+        // サイト毎オプション（スタンプ・通知・クーポン・チャット）。設定は shop/settings
+        // （stampEnabled / chatEnabled / stampGoal / stampRewardText / stampDesign）。
+        // ここは状態確認と通知送信。お客さんの個人情報・購読先はAIに出さない（人数と送信履歴だけ）。
         if (r[3] === "stamp" && r.length === 4 && req.method === "GET") {
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
-          const tier = stampLib.entitledTier(settings, userSnap.exists ? userSnap.data() : {});
-          const [summary, messages] = await Promise.all([
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          const contracted = stampLib.resolveOptions(settings);
+          const [summary, messages, chat] = await Promise.all([
             stampStore.ownerSummary(db, siteId),
             stampStore.listPushMessages(db, siteId, 20),
+            stampStore.listChatThreads(db, siteId, 1).catch(() => ({ unreadCount: 0 })),
           ]);
           return send(200, {
-            tier,
+            features,
             options: Object.values(stampLib.STAMP_OPTIONS).map(o => ({
-              id: o.id, name: o.name, priceLabel: o.priceLabel, coupon: o.coupon })),
+              id: o.id, name: o.name, priceLabel: o.priceLabel,
+              priceYenExTax: o.priceYenExTax, optionFeatures: o.features, comingSoon: o.comingSoon === true,
+              status: contracted[o.id] ? contracted[o.id].status : null })),
             settings: stampLib.resolveStampSettings(settings),
             summary, messages,
+            chatUnreadCount: chat.unreadCount || 0,
             pushConfigured: stampLib.vapidConfig().configured,
           });
+        }
+        // チャットの確認（未読件数とスレッド読み）。お客さんは匿名で個人情報は持っていない。
+        // AIが読んでも店側の既読にはしない（店の人がPOS／コンソールで開いて初めて既読）。
+        if (r[3] === "chat" && (r.length === 4 || r.length === 5) && req.method === "GET") {
+          const settings = await shopStore.getSettings(db, siteId);
+          const userSnap = await db.doc(`users/${uid}`).get();
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          if (!features.chat) {
+            return send(200, { entitled: false, chatEnabled: settings.chatEnabled === true, unreadCount: 0, threads: [] });
+          }
+          if (r.length === 5) {
+            if (!stampLib.isCustomerId(r[4])) return send(404, { error: "thread_not_found", message: "スレッドが見つかりません。" });
+            const messages = await stampStore.listChatMessages(db, siteId, r[4]);
+            return send(200, { entitled: true, customerId: r[4], messages });
+          }
+          const { threads, unreadCount } = await stampStore.listChatThreads(db, siteId);
+          return send(200, { entitled: true, chatEnabled: settings.chatEnabled === true, unreadCount, threads });
+        }
+        // 通常／休眠復活クーポンの発行（他の5種類は couponRules で自動発行）。
+        // ユーザーに内容と対象を読み上げて確認してから送ること（説明書参照）。
+        if (r[3] === "coupon-issue" && r.length === 4 && req.method === "POST") {
+          const blocked = await billingBlockedStatus(uid);
+          if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、クーポンを発行できません。" });
+          const settings = await shopStore.getSettings(db, siteId);
+          const userSnap = await db.doc(`users/${uid}`).get();
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          const result = await stampStore.issueCouponsByRequest(db, siteId, settings, features, body);
+          return send(result.status, result.body);
         }
         if (r[3] === "push" && r.length === 4 && req.method === "POST") {
           const blocked = await billingBlockedStatus(uid);
           if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、プッシュ通知を送れません。" });
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
-          const tier = stampLib.entitledTier(settings, userSnap.exists ? userSnap.data() : {});
-          if (!tier) return send(403, { error: "stamp_option_required", message: "プッシュ通知は別料金オプションです。管理画面からお申し込みください。" });
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          if (!features.push) return send(403, { error: "push_option_required", message: "プッシュ通知は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。管理画面からお申し込みください。" });
           if (!stampLib.vapidConfig().configured) {
             return send(503, { error: "push_not_configured", message: "プッシュ通知の鍵（VAPID）がまだ設定されていません。運営側の設定後に使えます。" });
           }

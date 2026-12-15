@@ -1493,6 +1493,18 @@ async function renderPos() {
       <button class="small ghost" id="inquiryReloadBtn">更新</button></div>
       <p class="muted">サイトのお問い合わせフォームから届いた分です。押すと本文が開きます。返信はメールからどうぞ。</p>
       <div id="inquiryList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>
+    <div class="card hidden" id="chatCard"><div class="row"><h2 class="grow" style="margin:0">チャット <span class="badge hot hidden" id="chatUnreadBadge"></span></h2>
+      <button class="small ghost" id="chatReloadBtn">更新</button></div>
+      <p class="muted">お客さんと1対1のチャットです。押すと履歴が開いて、その場で返信できます。</p>
+      <div id="chatThreadList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div>
+      <div id="chatDetail" class="hidden" style="margin-top:12px">
+        <div id="chatMessages" style="display:grid;gap:6px;max-height:320px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px"></div>
+        <div class="row" style="margin-top:8px">
+          <input id="chatReplyText" type="text" maxlength="1000" placeholder="返信を書いてください" style="flex:1">
+          <button class="orange" id="chatReplyBtn">返信する</button>
+        </div>
+        <p class="muted" id="chatMsg"></p>
+      </div></div>
     <div class="card"><h2>レジ会計</h2>
       <div class="menu-grid" id="posMenu"></div>
       <div class="row" style="margin-top:14px">
@@ -1673,6 +1685,61 @@ async function renderPos() {
   }
   $("inquiryReloadBtn").onclick = loadInquiries;
 
+  // チャット（お客さんと1対1）。チャット契約のサイトだけカードが出る。
+  let chatCurrentCustomerId = null;
+  function renderChatMessages(messages) {
+    $("chatMessages").innerHTML = (messages || []).map(m => `
+      <div style="justify-self:${m.from === "shop" ? "end" : "start"};max-width:85%;padding:8px 12px;border-radius:14px;background:${m.from === "shop" ? "var(--orange)" : "var(--bg)"};color:${m.from === "shop" ? "#fff" : "inherit"}">
+        ${esc(m.text)}<div style="font-size:11px;opacity:.75">${m.from === "shop" ? "お店" : "お客さん"}・${fmtInquiryTime(m.createdAt)}</div>
+      </div>`).join("") || `<p class="muted">まだメッセージはありません。</p>`;
+    $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+  }
+  async function loadChatThreads() {
+    try {
+      const { entitled, threads, unreadCount } = await ownerApi("chat/threads");
+      $("chatCard").classList.toggle("hidden", !entitled);
+      if (!entitled) return;
+      const badge = $("chatUnreadBadge");
+      badge.textContent = unreadCount > 0 ? `未読 ${unreadCount}件` : "";
+      badge.classList.toggle("hidden", !(unreadCount > 0));
+      $("chatThreadList").innerHTML = threads.length ? threads.map(t => `
+        <button type="button" class="ghost" data-chat-thread="${esc(t.customerId)}" style="display:block;width:100%;text-align:left;margin:4px 0">
+          ${t.unreadForShop ? `<span class="badge hot">未読 ${t.unreadForShop}件</span> ` : ""}${esc(t.lastMessageFrom === "shop" ? "お店: " : "お客さん: ")}${esc(t.lastMessageText || "")}
+          <span class="muted">${fmtInquiryTime(t.lastMessageAt)}</span>
+        </button>`).join("")
+        : `<p class="muted">まだチャットはありません。お客さんがホーム画面の画面から送ると、ここに出ます。</p>`;
+      $("chatThreadList").querySelectorAll("[data-chat-thread]").forEach(b => b.onclick = async () => {
+        chatCurrentCustomerId = b.dataset.chatThread;
+        $("chatDetail").classList.remove("hidden");
+        try {
+          const data = await ownerApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}`);
+          renderChatMessages(data.messages);
+          loadChatThreads();
+        } catch (e) { showErr(e); }
+      });
+    } catch (_) {
+      // チャットが読めなくてもレジは止めない
+    }
+  }
+  $("chatReloadBtn").onclick = loadChatThreads;
+  $("chatReplyBtn").onclick = async () => {
+    if (!chatCurrentCustomerId) return;
+    const text = $("chatReplyText").value.trim();
+    if (!text) return;
+    const btn = $("chatReplyBtn"); btn.disabled = true;
+    try {
+      const data = await ownerApi(`chat/threads/${encodeURIComponent(chatCurrentCustomerId)}/reply`,
+        { method: "POST", body: { text } });
+      $("chatReplyText").value = "";
+      renderChatMessages(data.messages);
+      $("chatMsg").textContent = data.push && data.push.successCount
+        ? "返信しました。プッシュ通知でも知らせました。" : "返信しました。";
+      loadChatThreads();
+    } catch (e) { showErr(e); }
+    btn.disabled = false;
+  };
+
+
   async function loadOrders() {
     try {
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
@@ -1793,8 +1860,10 @@ async function renderPos() {
   }
   await loadOrders();
   loadInquiries();
+  loadChatThreads();
   setInterval(loadOrders, 10000);
   setInterval(loadInquiries, 10000);
+  setInterval(loadChatThreads, 10000);
 }
 
 /* ---------- お店: 注文きたよ画面（キッチン／提供管理） ---------- */

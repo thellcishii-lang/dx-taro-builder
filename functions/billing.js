@@ -199,15 +199,17 @@ async function findUserByCustomer(customerId) {
 }
 
 async function handleCheckoutCompleted(session) {
-  // スタンプ＋プッシュ通知オプションの申込。決済完了でそのサイトの段を有効化する。
+  // サイト毎オプションの申込。決済完了でそのオプションだけを有効化する
+  // （他のオプション・本体契約は上書きしない）。
   if (session.metadata && session.metadata.kind === "stamp_option") {
-    const { siteId, tier } = session.metadata;
-    if (!siteId || !stampLib.stampOption(tier)) {
+    const siteId = session.metadata.siteId;
+    const option = session.metadata.option || session.metadata.tier;
+    if (!siteId || !stampLib.stampOption(option)) {
       console.error(`[billing] stamp option checkout invalid: session=${session.id}`);
       return;
     }
-    await stampStore.activateOption(db(), siteId, tier, session.subscription || null);
-    console.log(`[billing] stamp option activated: site=${siteId} tier=${tier}`);
+    await stampStore.activateOption(db(), siteId, option, session.subscription || null);
+    console.log(`[billing] stamp option activated: site=${siteId} option=${option}`);
     return;
   }
   // SMS認証デポジットの入金（お店機能）。決済完了で残高へ入れる（再送に対して冪等）。
@@ -305,15 +307,16 @@ function billingStatusForSubscription(status) {
 }
 
 async function handleSubscriptionUpdated(subscription) {
-  // オプション契約は本体契約（users）を上書きしない。サイト側の段だけ同期する。
+  // オプション契約は本体契約（users）を上書きしない。該当オプションだけ同期する。
   if (subscription.metadata && subscription.metadata.kind === "stamp_option") {
-    const { siteId, tier } = subscription.metadata;
-    if (siteId && stampLib.stampOption(tier)) {
+    const siteId = subscription.metadata.siteId;
+    const option = subscription.metadata.option || subscription.metadata.tier;
+    if (siteId && stampLib.stampOption(option)) {
       const status = subscription.status === "active" || subscription.status === "trialing" ? "active"
         : subscription.status === "past_due" || subscription.status === "unpaid" ? "past_due"
         : "cancelled";
-      if (status === "active") await stampStore.activateOption(db(), siteId, tier, subscription.id);
-      else await stampStore.syncOptionStatus(db(), siteId, status);
+      if (status === "active") await stampStore.activateOption(db(), siteId, option, subscription.id);
+      else await stampStore.syncOptionStatus(db(), siteId, option, status);
     }
     return;
   }
@@ -340,8 +343,9 @@ async function handleSubscriptionUpdated(subscription) {
 
 async function handleSubscriptionDeleted(subscription) {
   if (subscription.metadata && subscription.metadata.kind === "stamp_option") {
-    if (subscription.metadata.siteId) {
-      await stampStore.syncOptionStatus(db(), subscription.metadata.siteId, "cancelled");
+    const option = subscription.metadata.option || subscription.metadata.tier;
+    if (subscription.metadata.siteId && stampLib.stampOption(option)) {
+      await stampStore.syncOptionStatus(db(), subscription.metadata.siteId, option, "cancelled");
     }
     return;
   }

@@ -44,6 +44,27 @@ STRIPE_PRICE_ID_PROMAX=price_（プロマックス ¥29,800税別／税込¥32,7
 STRIPE_PRICE_ID_EC=price_（会員予約付きプランの price ID。内部IDは ec）
 ```
 
+### サイト毎オプション（スタンプ・通知・クーポン・チャット）の料金
+
+オプションも同じく商品カタログで定期（月次）料金を5つ作り、`functions/.env` に追記します。
+金額は税込で作ります（表示は税別）。未設定のオプションは管理画面で「準備中」になり申し込めません。
+
+```
+STRIPE_PRICE_ID_STAMP=price_（スタンプ ¥500税別／税込¥550 の price ID）
+STRIPE_PRICE_ID_PUSH=price_（プッシュ通知 ¥1,500税別／税込¥1,650 の price ID）
+STRIPE_PRICE_ID_COUPON=price_（クーポン11 ¥1,800税別／税込¥1,980 の price ID）
+STRIPE_PRICE_ID_CHAT=price_（チャット ¥1,500税別／税込¥1,650 の price ID）
+STRIPE_PRICE_ID_FULL=price_（フルセット ¥3,800税別／税込¥4,180 の price ID）
+```
+
+プッシュ通知の送信には VAPID 鍵も必要です（未設定の間は送信だけ止まります）。
+
+```
+VAPID_PUBLIC_KEY=（公開鍵）
+VAPID_PRIVATE_KEY=（秘密鍵）
+VAPID_SUBJECT=mailto:admin@agent-partners.space
+```
+
 任意: 申し込み画面の料金表記を変えたい場合は次も書けます。
 
 ```

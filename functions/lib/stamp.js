@@ -1,8 +1,10 @@
-// スタンプ＋プッシュ通知（＋クーポンフルセット）の純粋ロジック。
-// 料金（2026-12-15決定）: スタンプ＋プッシュ通知 月1,000円（税別）、
-// クーポン機能満載フルセット 月3,800円（税別）。ライトプラン等への別料金オプション。
-// 今はpush-taroと離して売る。将来push-taroの上にくっつけられるよう、
-// お客さん・購読・送信履歴の形はサイト単位で独立に持つ（push-taro側へ移せる形）。
+// サイト毎オプション（スタンプ／プッシュ通知／クーポン／チャット／フルセット）の純粋ロジック。
+// 料金（2026-12-16決定・税別月額・サイト毎）: スタンプ500円、プッシュ通知1,500円（準備中）、
+// クーポン11 1,800円、チャット1,500円（バラ合計5,300円）、フルセット3,800円（1,500円引き）。
+// 旧2段（スタンプ＋通知1,000円／フル3,800円、2026-12-15）は置き換え。
+// ライトプラン等への別料金オプション。今はpush-taroと離して売る。
+// 将来push-taroの上にくっつけられるよう、お客さん・購読・送信履歴・チャットの形は
+// サイト単位で独立に持つ（push-taro側へ移せる形）。
 //
 // 不正防止の考え方:
 // - 店頭QRには店ごとの秘密鍵で署名したコードが入る。写真で使い回されても
@@ -13,47 +15,273 @@
 //   個人情報（名前・メール・電話）は持たない。AI窓口にも出さない。
 const crypto = require("node:crypto");
 
-// ---- オプション料金 ----
+// ---- オプション料金（サイト毎・税別月額）----
+// 機能は4つ（stamp / push / coupon / chat）。バラ契約は機能ごとに単体で効き、
+// フルセット（full）は4機能全部。価格IDは env（税込額でStripeに作る:
+// スタンプ550円／通知・チャット各1,650円／クーポン11 1,980円／フル4,180円）。
+// env未設定のオプションは申し込めない（画面では「準備中」）。
+// プッシュ通知は2026-12-16時点で準備中（まだ売らない）。フルセットは通知を
+// 含むため、フル経由で通知が売れないようフルも準備中（価格は変えない）。
+// 実装・ゲート・送信コードは残し、運営自社（課金対象外）のドッグフードは可。
+const OPTION_FEATURES = ["stamp", "push", "coupon", "chat"];
 const STAMP_OPTIONS = {
   stamp: {
-    id: "stamp",
-    name: "スタンプ＋プッシュ通知",
-    priceYenExTax: 1000,
-    priceLabel: "月額 1,000円（税別）",
-    priceEnv: "STRIPE_PRICE_ID_STAMP",
-    coupon: false,
+    id: "stamp", name: "スタンプ", features: ["stamp"],
+    priceYenExTax: 500, priceYenInTax: 550,
+    priceLabel: "月額 500円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP",
+  },
+  push: {
+    id: "push", name: "プッシュ通知", features: ["push"], comingSoon: true,
+    priceYenExTax: 1500, priceYenInTax: 1650,
+    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_PUSH",
+  },
+  coupon: {
+    id: "coupon", name: "クーポン11", features: ["coupon"],
+    priceYenExTax: 1800, priceYenInTax: 1980,
+    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_COUPON",
+  },
+  chat: {
+    id: "chat", name: "チャット", features: ["chat"],
+    priceYenExTax: 1500, priceYenInTax: 1650,
+    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_CHAT",
   },
   full: {
-    id: "full",
-    name: "スタンプ＋プッシュ通知＋クーポンフルセット",
-    priceYenExTax: 3800,
-    priceLabel: "月額 3,800円（税別）",
-    priceEnv: "STRIPE_PRICE_ID_STAMP_FULL",
-    coupon: true,
+    id: "full", name: "フルセット（スタンプ＋プッシュ通知＋クーポン＋チャット）", comingSoon: true,
+    features: [...OPTION_FEATURES],
+    priceYenExTax: 3800, priceYenInTax: 4180,
+    priceLabel: "月額 3,800円（税別）", priceEnv: "STRIPE_PRICE_ID_FULL",
+    // 旧env名（STRIPE_PRICE_ID_STAMP_FULL）は互換で読むだけ。表示・新規設定はFULLに統一。
+    legacyPriceEnv: "STRIPE_PRICE_ID_STAMP_FULL",
   },
 };
-function stampOption(tier) { return STAMP_OPTIONS[tier] || null; }
-function stampOptionPriceId(tier) {
-  const o = stampOption(tier);
-  return o ? (process.env[o.priceEnv] || null) : null;
+const OPTION_IDS = Object.keys(STAMP_OPTIONS);
+// バラ合計（500+1,500+1,800+1,500=5,300円）とフルとの差（1,500円）。表示文の根拠。
+const OPTIONS_SUM_YEN_EX_TAX = OPTION_FEATURES.reduce((a, f) => a + STAMP_OPTIONS[f].priceYenExTax, 0);
+function stampOption(id) { return STAMP_OPTIONS[id] || null; }
+function stampOptionPriceId(id) {
+  const o = stampOption(id);
+  if (!o) return null;
+  return process.env[o.priceEnv] || (o.legacyPriceEnv ? process.env[o.legacyPriceEnv] : null) || null;
 }
 function stampTierForPrice(price) {
+  if (!price) return null;
   for (const o of Object.values(STAMP_OPTIONS)) {
-    if (process.env[o.priceEnv] && process.env[o.priceEnv] === price) return o.id;
+    if (process.env[o.priceEnv] === price) return o.id;
+    if (o.legacyPriceEnv && process.env[o.legacyPriceEnv] === price) return o.id;
   }
   return null;
 }
-// 利用できる段（null / "stamp" / "full"）。
-// settings.stampPlanStatus が active の時だけ段が効く。
+// 契約中オプション集合の解決。settings.options = { stamp: {status, subscriptionId}, ... }
+// （サーバーだけが書く）。旧形式 stampPlan / stampPlanStatus も読める:
+// 旧 stamp（スタンプ＋通知1,000円）= stamp＋push、旧 full = full。
+// 新形式に同じオプションがあれば新形式を優先する（移行後の二重判定を防ぐ）。
+const OPTION_STATUSES = ["active", "cancelled", "past_due"];
+function resolveOptions(settings) {
+  const s = settings || {};
+  const out = {};
+  const put = (id, entry) => {
+    if (!stampOption(id) || !entry || typeof entry !== "object") return;
+    const status = OPTION_STATUSES.includes(entry.status) ? entry.status : null;
+    if (!status) return;
+    out[id] = {
+      status,
+      subscriptionId: typeof entry.subscriptionId === "string" ? entry.subscriptionId : null,
+    };
+  };
+  // 旧形式を先に入れ、新形式で上書きする
+  if (s.stampPlan === "stamp" || s.stampPlan === "full") {
+    const legacyIds = s.stampPlan === "full" ? ["full"] : ["stamp", "push"];
+    for (const id of legacyIds) {
+      put(id, { status: s.stampPlanStatus, subscriptionId: s.stampSubscriptionId || null });
+    }
+  }
+  if (s.options && typeof s.options === "object" && !Array.isArray(s.options)) {
+    for (const id of OPTION_IDS) put(id, s.options[id]);
+  }
+  return out;
+}
+// 使える機能 { stamp, push, coupon, chat }（真偽）。active のオプションだけ効く。
 // 運営者自身など課金ゲート対象外（billingStatus が無い）アカウントは
 // ドッグフード用にフルセット相当（他のお店機能と同じ扱い）。
-function entitledTier(settings, ownerUser) {
-  const s = settings || {};
-  if (s.stampPlanStatus === "active" && stampOption(s.stampPlan)) return s.stampPlan;
-  if (ownerUser && !("billingStatus" in ownerUser)) return "full";
-  return null;
+function entitledFeatures(settings, ownerUser) {
+  const features = { stamp: false, push: false, coupon: false, chat: false };
+  const options = resolveOptions(settings);
+  for (const [id, entry] of Object.entries(options)) {
+    if (entry.status !== "active") continue;
+    for (const f of STAMP_OPTIONS[id].features) features[f] = true;
+  }
+  if (ownerUser && !("billingStatus" in ownerUser)) {
+    for (const f of OPTION_FEATURES) features[f] = true;
+  }
+  return features;
 }
-function tierAllowsCoupon(tier) { return !!(tier && STAMP_OPTIONS[tier] && STAMP_OPTIONS[tier].coupon); }
+function hasFeature(settings, ownerUser, feature) {
+  return entitledFeatures(settings, ownerUser)[feature] === true;
+}
+// features引数の正規化。旧コードの段文字列（"stamp" / "full"）も受け付ける。
+function normalizeFeatures(features) {
+  const out = { stamp: false, push: false, coupon: false, chat: false };
+  if (typeof features === "string") {
+    const o = stampOption(features);
+    if (o) for (const f of o.features) out[f] = true;
+    return out;
+  }
+  if (features && typeof features === "object") {
+    for (const f of OPTION_FEATURES) out[f] = features[f] === true;
+  }
+  return out;
+}
+
+// ---- クーポン11種類（クーポンオプション契約時のみ発行。フルセット含む）----
+// 組み合わせは couponRules（ルール配列）で持つ。AIに言葉で言えば組める形で、
+// コンソールは確認・微調整用。既存のスタンプ達成クーポンは achievement
+// （特別達成）に寄せ、ルール未設定でも従来どおり発行される（壊さない）。
+// ガチャ／商品クーポン（モバイルオーダーのお楽しみ）とは別物で併用可。
+const COUPON_KINDS = {
+  welcome: { id: "welcome", name: "ウェルカムクーポン", note: "初回登録・初来店時",
+    defaultText: "初回特典クーポン" },
+  stepup: { id: "stepup", name: "ステップアップクーポン", note: "スタンプが進むごとに段階的に（every個ごと）",
+    defaultText: "ステップアップ特典クーポン" },
+  streak: { id: "streak", name: "連続クーポン", note: "連続来店で（days日連続ごと）",
+    defaultText: "連続来店特典クーポン" },
+  achievement: { id: "achievement", name: "特別達成クーポン", note: "目標達成・制覇などの特別な達成で",
+    defaultText: null }, // 既定は stampRewardText
+  normal: { id: "normal", name: "通常クーポン", note: "店が自由に発行・配布",
+    defaultText: "特典クーポン" },
+  dormant: { id: "dormant", name: "休眠復活クーポン", note: "しばらく来ていない人へ（days日以上空いた人。通知と合わせて）",
+    defaultText: "お久しぶり特典クーポン" },
+  dailyLogin: { id: "dailyLogin", name: "毎日ログイン達成クーポン", note: "毎日スタンプ帳を開く達成で（days日連続ごと）",
+    defaultText: "毎日ログイン特典クーポン" },
+  birthday: { id: "birthday", name: "誕生日クーポン", note: "誕生月（自己申告・月だけ）に年1回",
+    defaultText: "誕生日特典クーポン" },
+  referral: { id: "referral", name: "紹介クーポン", note: "紹介した人・された人の両方へ",
+    defaultText: "紹介特典クーポン" },
+  reservation: { id: "reservation", name: "予約クーポン", note: "予約完了で仮発行→来店で確定、または来店で発行（timing）",
+    defaultText: "予約特典クーポン" },
+  rainy: { id: "rainy", name: "雨の日クーポン", note: "店の所在地が雨の日に、スタンプ帳を開いた人へ（1日1回）",
+    defaultText: "雨の日特典クーポン" },
+};
+const COUPON_RULE_MAX = 30;
+// ルール1件: { id, kind, enabled, text, validDays, every?(stepup), days?(streak/dormant/dailyLogin) }
+function validateCouponRules(input) {
+  if (!Array.isArray(input) || input.length > COUPON_RULE_MAX) {
+    return { ok: false, errors: [`クーポンのルール（couponRules）は0〜${COUPON_RULE_MAX}件の配列で送ってください。`] };
+  }
+  const rules = []; const ids = new Set(); const errors = [];
+  input.forEach((raw, i) => {
+    const kind = raw && COUPON_KINDS[raw.kind] ? raw.kind : null;
+    if (!kind) {
+      errors.push(`クーポンの種類（kind）は ${Object.keys(COUPON_KINDS).join(" / ")} のどれかで送ってください（${i + 1}件目）。`);
+      return;
+    }
+    let id = raw && typeof raw.id === "string" ? raw.id.trim() : "";
+    if (!id) id = `${kind}${i + 1}`;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { errors.push(`クーポンルールのID（id）は英数字・-・_ で40字までです（${i + 1}件目）。`); return; }
+    if (ids.has(id)) { errors.push(`クーポンルールのID「${id}」が重複しています。`); return; }
+    ids.add(id);
+    const rule = { id, kind, enabled: raw.enabled !== false };
+    if (raw.text !== undefined && raw.text !== null && raw.text !== "") {
+      if (typeof raw.text !== "string" || raw.text.trim().length > 100) {
+        errors.push(`クーポンの内容（text）は100字までです（${COUPON_KINDS[kind].name}）。`); return;
+      }
+      rule.text = raw.text.trim();
+    }
+    if (raw.validDays !== undefined && raw.validDays !== null) {
+      if (!Number.isInteger(raw.validDays) || raw.validDays < 1 || raw.validDays > 365) {
+        errors.push(`クーポンの有効日数（validDays）は1〜365の整数で送ってください（${COUPON_KINDS[kind].name}）。`); return;
+      }
+      rule.validDays = raw.validDays;
+    }
+    if (kind === "stepup") {
+      const every = raw.every === undefined ? 5 : raw.every;
+      if (!Number.isInteger(every) || every < 1 || every > 999) {
+        errors.push("ステップアップクーポンの間隔（every）は1〜999の整数（スタンプ何個ごと）で送ってください。"); return;
+      }
+      rule.every = every;
+    }
+    if (kind === "reservation") {
+      const timing = raw.timing === undefined ? "booked" : raw.timing;
+      if (!["booked", "arrived"].includes(timing)) {
+        errors.push("予約クーポンの発行タイミング（timing）は booked（予約完了で仮発行→来店で確定）/ arrived（来店で発行）で送ってください。"); return;
+      }
+      rule.timing = timing;
+    }
+    if (kind === "streak" || kind === "dormant" || kind === "dailyLogin") {
+      const def = kind === "dormant" ? 30 : 3;
+      const days = raw.days === undefined ? def : raw.days;
+      if (!Number.isInteger(days) || days < 1 || days > 365) {
+        errors.push(`${COUPON_KINDS[kind].name}の日数（days）は1〜365の整数で送ってください。`); return;
+      }
+      rule.days = days;
+    }
+    rules.push(rule);
+  });
+  return { ok: !errors.length, value: rules, errors };
+}
+function resolveCouponRules(settings) {
+  const s = settings || {};
+  const v = validateCouponRules(Array.isArray(s.couponRules) ? s.couponRules : []);
+  return v.ok ? v.value : [];
+}
+function couponRulesFor(settings, kind) {
+  return resolveCouponRules(settings).filter(r => r.kind === kind && r.enabled);
+}
+// 特別達成（既存の達成クーポン）の実効ルール。ルール未設定なら従来どおり有効で、
+// 内容は stampRewardText・有効日数は stampCouponValidDays。明示的に
+// { kind: "achievement", enabled: false } を置いた時だけ止まる。
+function achievementCouponRule(settings) {
+  const s = resolveStampSettings(settings);
+  const rule = resolveCouponRules(settings).find(r => r.kind === "achievement");
+  if (rule && !rule.enabled) return null;
+  return {
+    id: rule ? rule.id : "achievement",
+    kind: "achievement", enabled: true,
+    text: (rule && rule.text) || s.stampRewardText,
+    validDays: (rule && rule.validDays) || s.stampCouponValidDays,
+  };
+}
+function couponRuleTextValidDays(rule, settings) {
+  const s = resolveStampSettings(settings);
+  return {
+    text: rule.text || COUPON_KINDS[rule.kind].defaultText || s.stampRewardText,
+    validDays: rule.validDays || s.stampCouponValidDays,
+  };
+}
+// 連続日数の更新（来店・ログイン共通）。prev: { lastDate, days }。
+function nextStreak(prev, today, yesterday) {
+  const lastDate = prev && typeof prev.lastDate === "string" ? prev.lastDate : null;
+  const days = prev && Number.isInteger(prev.days) ? prev.days : 0;
+  if (lastDate === today) return { lastDate: today, days: Math.max(days, 1), advanced: false };
+  if (lastDate === yesterday) return { lastDate: today, days: days + 1, advanced: true };
+  return { lastDate: today, days: 1, advanced: true };
+}
+// ステップアップ: 通算が before→after で跨いだ every の倍数（到達点の通算数）。
+function stepupMilestones(before, after, every) {
+  const out = [];
+  if (!Number.isInteger(every) || every < 1) return out;
+  for (let m = Math.floor(before / every) + 1; m * every <= after; m++) out.push(m * every);
+  return out;
+}
+// 休眠判定: 最後に見えた日（lastSeenDate）から days 日以上空いているか。
+function isDormant(lastSeenDate, today, days) {
+  if (!lastSeenDate || typeof lastSeenDate !== "string") return false;
+  const diff = Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${lastSeenDate}T00:00:00Z`)) / 86400000);
+  return diff >= days;
+}
+
+// 雨の日判定（Open-Meteo の weather_code。無料・キー不要）。
+// 霧雨51/53/55、雨61/63/65、着氷性の雨66/67、にわか雨80/81/82、雷雨95/96/99。
+function isRainyWeatherCode(code) {
+  return [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(code);
+}
+function parseOpenMeteoRainy(json) {
+  const code = json && json.current && Number.isInteger(json.current.weather_code)
+    ? json.current.weather_code
+    : (json && json.daily && Array.isArray(json.daily.weather_code)
+      ? json.daily.weather_code[0] : null);
+  if (!Number.isInteger(code)) return null;
+  return { rainy: isRainyWeatherCode(code), weatherCode: code };
+}
 
 // ---- 設定 ----
 const STAMP_GOAL_MIN = 2;
@@ -66,7 +294,12 @@ const DEFAULT_STAMP_SETTINGS = {
   stampGoalMode: "count",
   stampKindUnit: "種類", // 種類の数え方（例: 餃子パスポートなら「か国」→「あと3か国」）
   stampRewardText: "好きな餃子1皿無料", // 特典（店が書き換える）
-  stampCouponValidDays: 60, // 達成クーポンの有効日数（フルセット）
+  stampCouponValidDays: 60, // 達成クーポンの有効日数（クーポン／フルセット契約時）
+  chatEnabled: false, // チャットのオン/オフ（チャット／フルセット契約時のみオンにできる）
+  couponRules: [], // クーポン11種類のルール配列（空でも特別達成は従来どおり発行）
+  weatherLat: null, // 雨の日判定の所在地（緯度。AIに言葉で設定できる）
+  weatherLng: null, // 雨の日判定の所在地（経度）
+  weatherPlaceLabel: "", // 所在地の表示名（例: 飯能市）
   stampDailyLimit: 1, // 1日に押せる上限（トリガーを組み合わせてもここまで）
   // 押印トリガー。店が選んで組み合わせられる（作り込みは自在）。
   stampTriggers: {
@@ -90,8 +323,9 @@ const DEFAULT_STAMP_SETTINGS = {
     title: "スタンプカード", // お客さん画面の見出し
     kinds: [], // 種類 [{id,label,color?,text?,imageUrl?}]。複数あると日替わりで回る
   },
-  stampPlan: null, // 契約中の段（サーバーだけが書く）
-  stampPlanStatus: null, // active / cancelled / past_due（サーバーだけが書く）
+  options: {}, // 契約中オプション集合 { stamp|push|coupon|chat|full: {status, subscriptionId} }（サーバーだけが書く）
+  stampPlan: null, // 旧形式の段（読み取り互換のみ。新規は options に書く）
+  stampPlanStatus: null, // 旧形式の状態（読み取り互換のみ）
 };
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -334,8 +568,14 @@ function resolveStampSettings(settings) {
     stampDailyLimit: Number.isInteger(s.stampDailyLimit)
       ? Math.min(STAMP_DAILY_LIMIT_MAX, Math.max(1, s.stampDailyLimit)) : DEFAULT_STAMP_SETTINGS.stampDailyLimit,
     stampTriggers: resolveStampTriggers(s.stampTriggers),
-    stampPlan: stampOption(s.stampPlan) ? s.stampPlan : null,
-    stampPlanStatus: ["active", "cancelled", "past_due"].includes(s.stampPlanStatus) ? s.stampPlanStatus : null,
+    chatEnabled: s.chatEnabled === true,
+    couponRules: resolveCouponRules(s),
+    weatherLat: typeof s.weatherLat === "number" && s.weatherLat >= -90 && s.weatherLat <= 90 ? s.weatherLat : null,
+    weatherLng: typeof s.weatherLng === "number" && s.weatherLng >= -180 && s.weatherLng <= 180 ? s.weatherLng : null,
+    weatherPlaceLabel: typeof s.weatherPlaceLabel === "string" ? s.weatherPlaceLabel.trim().slice(0, 50) : "",
+    options: resolveOptions(s),
+    stampPlan: s.stampPlan === "stamp" || s.stampPlan === "full" ? s.stampPlan : null,
+    stampPlanStatus: OPTION_STATUSES.includes(s.stampPlanStatus) ? s.stampPlanStatus : null,
   };
 }
 // validateSettings（lib/shop.js）から呼ぶ。送られた分だけ検証して out に入れる。
@@ -382,6 +622,26 @@ function validateStampSettingsPatch(body, currentSettings) {
   if (b.stampDesign !== undefined) {
     const v = validateStampDesign(b.stampDesign, currentSettings && currentSettings.stampDesign);
     if (!v.ok) errors.push(...v.errors); else out.stampDesign = v.value;
+  }
+  if (b.chatEnabled !== undefined) {
+    if (typeof b.chatEnabled !== "boolean") errors.push("chatEnabled は true / false で送ってください。");
+    else out.chatEnabled = b.chatEnabled;
+  }
+  if (b.couponRules !== undefined) {
+    const v = validateCouponRules(b.couponRules);
+    if (!v.ok) errors.push(...v.errors); else out.couponRules = v.value;
+  }
+  for (const [field, min, max, label] of [["weatherLat", -90, 90, "緯度"], ["weatherLng", -180, 180, "経度"]]) {
+    if (b[field] === undefined) continue;
+    if (b[field] === null) { out[field] = null; continue; }
+    if (typeof b[field] !== "number" || !Number.isFinite(b[field]) || b[field] < min || b[field] > max) {
+      errors.push(`雨の日判定の所在地（${field}・${label}）は${min}〜${max}の数値で送ってください（nullで未設定に戻ります）。`);
+    } else out[field] = b[field];
+  }
+  if (b.weatherPlaceLabel !== undefined) {
+    if (typeof b.weatherPlaceLabel !== "string" || b.weatherPlaceLabel.trim().length > 50) {
+      errors.push("雨の日判定の所在地名（weatherPlaceLabel）は50字までで送ってください（例: 飯能市）。");
+    } else out.weatherPlaceLabel = b.weatherPlaceLabel.trim();
   }
   return { ok: !errors.length, value: out, errors };
 }
@@ -453,6 +713,11 @@ function normalizeCouponCode(v) {
 function couponState(coupon, todayStr) {
   if (!coupon) return null;
   if (coupon.status === "used") return "used";
+  if (coupon.status === "expired") return "expired";
+  // 予約クーポンの仮発行（来店で確定。予約日を過ぎたら確定しない）
+  if (coupon.status === "provisional") {
+    return coupon.expiresDate && todayStr > coupon.expiresDate ? "expired" : "provisional";
+  }
   if (coupon.validUntil && todayStr > coupon.validUntil) return "expired";
   return "issued";
 }
@@ -486,6 +751,16 @@ function validatePushSubscription(body) {
 function subscriptionId(endpoint) {
   return crypto.createHash("sha256").update(String(endpoint)).digest("hex").slice(0, 40);
 }
+// ---- チャット（お客さんと店の1:1。匿名ID＋トークンはスタンプ帳と共通）----
+const CHAT_TEXT_MAX = 1000;
+function validateChatMessage(body) {
+  const b = body || {};
+  const text = typeof b.text === "string" ? b.text.trim() : "";
+  if (!text || text.length > CHAT_TEXT_MAX) {
+    return { ok: false, errors: [`メッセージ（text）は1〜${CHAT_TEXT_MAX}字で送ってください。`] };
+  }
+  return { ok: true, value: { text }, errors: [] };
+}
 // VAPID設定（env）。秘密鍵は functions/.env か Secret Manager に置く。コードに書かない。
 function vapidConfig() {
   const publicKey = process.env.VAPID_PUBLIC_KEY || null;
@@ -495,8 +770,9 @@ function vapidConfig() {
 }
 
 module.exports = {
-  STAMP_OPTIONS, stampOption, stampOptionPriceId, stampTierForPrice,
-  entitledTier, tierAllowsCoupon,
+  STAMP_OPTIONS, OPTION_IDS, OPTION_FEATURES, OPTIONS_SUM_YEN_EX_TAX,
+  stampOption, stampOptionPriceId, stampTierForPrice,
+  resolveOptions, entitledFeatures, hasFeature, normalizeFeatures,
   DEFAULT_STAMP_SETTINGS, STAMP_GOAL_MIN, STAMP_GOAL_MAX,
   validateStampKinds, validateStampDesign, resolveStampDesign,
   resolveStampSettings, validateStampSettingsPatch, kindForDate,
@@ -506,4 +782,8 @@ module.exports = {
   newCustomer, hashToken, tokenMatches, isCustomerId,
   newCouponCode, normalizeCouponCode, couponState,
   validatePushMessage, validatePushSubscription, subscriptionId, vapidConfig,
+  CHAT_TEXT_MAX, validateChatMessage,
+  COUPON_KINDS, COUPON_RULE_MAX, validateCouponRules, resolveCouponRules,
+  couponRulesFor, achievementCouponRule, couponRuleTextValidDays,
+  nextStreak, stepupMilestones, isDormant, isRainyWeatherCode, parseOpenMeteoRainy,
 };

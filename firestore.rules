@@ -169,6 +169,18 @@ service cloud.firestore {
       match /pushMessages/{docId} {
         allow read, write: if false;
       }
+      // チャット（お客さんと店の1:1。スレッドとその中のメッセージ）。
+      // すべて Functions 経由のみ。クライアント直接アクセスは不可。
+      // 雨の日判定の天気キャッシュ（1日1回）。Functions 経由のみ。
+      match /weatherCache/{docId} {
+        allow read, write: if false;
+      }
+      match /chatThreads/{docId} {
+        allow read, write: if false;
+        match /messages/{msgId} {
+          allow read, write: if false;
+        }
+      }
       // 連結アカウント用 Stripe webhook の受付記録（冪等処理用）。Functions 経由のみ。
       match /stripeConnectEvents/{docId} {
         allow read, write: if false;

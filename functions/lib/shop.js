@@ -263,8 +263,8 @@ const DEFAULT_SETTINGS = {
   atariEnabled: false, // 当たり（注文したその場で結果）
   gachaEnabled: false, // ガチャ（注文後に回して結果）
   couponEnabled: false, // クーポン（頼んだお客さんに付く）
-  // スタンプ＋プッシュ通知（別料金オプション。段は stampPlan / stampPlanStatus で
-  // サーバーだけが書く。デザイン・集める数・特典は店が好きに変えられる）
+  // サイト毎オプション（スタンプ・プッシュ通知・クーポン・チャット。別料金。
+  // 契約集合 options はサーバーだけが書く。デザイン・集める数・特典は店が好きに変えられる）
   stampEnabled: false,
   stampGoal: stampLib.DEFAULT_STAMP_SETTINGS.stampGoal,
   stampRewardText: stampLib.DEFAULT_STAMP_SETTINGS.stampRewardText,
@@ -272,7 +272,13 @@ const DEFAULT_SETTINGS = {
   stampDesign: stampLib.DEFAULT_STAMP_SETTINGS.stampDesign,
   stampDailyLimit: stampLib.DEFAULT_STAMP_SETTINGS.stampDailyLimit,
   stampTriggers: stampLib.DEFAULT_STAMP_SETTINGS.stampTriggers,
-  stampPlan: null,
+  chatEnabled: false,
+  couponRules: [],
+  weatherLat: null,
+  weatherLng: null,
+  weatherPlaceLabel: "",
+  options: {},
+  stampPlan: null, // 旧形式（読み取り互換のみ）
   stampPlanStatus: null,
   stampSubscriptionId: null,
   // 席QRカードのデザイン（大きさはmm。印刷の実寸に合わせる）
@@ -837,13 +843,13 @@ function validateSettings(body, currentSettings) {
     if (!CARD_QR_SIZES.some(t => t.id === b.cardQrSize)) errors.push(`cardQrSize は ${CARD_QR_SIZES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.cardQrSize = b.cardQrSize;
   }
-  // スタンプ＋プッシュ通知の設定（オン/オフ・集める数・特典・デザイン）
+  // サイト毎オプションの設定（スタンプのオン/オフ・集める数・特典・デザイン、チャットのオン/オフ）
   {
     const v = stampLib.validateStampSettingsPatch(b, currentSettings);
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 

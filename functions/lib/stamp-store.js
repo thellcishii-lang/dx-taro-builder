@@ -1,12 +1,14 @@
-// スタンプ＋プッシュ通知の Firestore 読み書き。
+// サイト毎オプション（スタンプ／プッシュ通知／クーポン／チャット）の Firestore 読み書き。
 // データ（すべてサイト単位。将来push-taroへくっつけられるよう独立に持つ）:
 //   sites/{siteId}/stampPrivate/current   店の秘密鍵（コード署名用。外に出さない）
 //   sites/{siteId}/stampCustomers/{id}    匿名のお客さん（トークンのハッシュのみ）
 //   sites/{siteId}/stamps/{id}            押されたスタンプ（trigger・種類・日付つき）
- //   sites/{siteId}/stampEvents/{id}       押印イベント（注文・予約・会計ごとの冪等キー）
-//   sites/{siteId}/stampCoupons/{id}      達成クーポン（フルセット。消し込み管理）
+//   sites/{siteId}/stampEvents/{id}       押印イベント（注文・予約・会計ごとの冪等キー）
+//   sites/{siteId}/stampCoupons/{id}      達成クーポン（クーポン契約時。消し込み管理）
 //   sites/{siteId}/pushSubscriptions/{id} プッシュ購読（endpointのハッシュがID）
 //   sites/{siteId}/pushMessages/{id}      送信履歴
+//   sites/{siteId}/chatThreads/{customerId} お客さん1人とのチャットスレッド（未読数つき）
+//   sites/{siteId}/chatThreads/{customerId}/messages/{id} チャットのメッセージ
 // お客さんの個人情報は持たない。AI窓口・店側画面には人数と履歴だけ出し、
 // 購読先（endpoint）やトークンは出さない。
 const admin = require("firebase-admin");
@@ -64,11 +66,23 @@ async function ensureCustomer(db, siteId, customerId, token) {
 }
 
 function couponShape(id, d, today) {
+  const kind = d.kind && stamp.COUPON_KINDS[d.kind] ? d.kind : "achievement";
   return {
     id, code: d.code, text: d.text,
+    kind, kindLabel: stamp.COUPON_KINDS[kind].name, ruleId: d.ruleId || null,
     status: stamp.couponState(d, today),
     issuedDate: d.issuedDate || null, validUntil: d.validUntil || null,
     usedAt: iso(d.usedAt), createdAt: iso(d.createdAt),
+  };
+}
+function couponDoc(customerId, rule, settings, today) {
+  const { text, validDays } = stamp.couponRuleTextValidDays(rule, settings);
+  return {
+    customerId, code: stamp.newCouponCode(), text,
+    kind: rule.kind, ruleId: rule.id, validDays,
+    status: "issued", issuedDate: today,
+    validUntil: shop.shiftDateStr(today, validDays),
+    usedAt: null, createdAt: now(), updatedAt: now(),
   };
 }
 // お客さん画面に出す状態（スタンプ帳・クーポン・進み具合）
@@ -128,34 +142,321 @@ function eventDocId(trigger, eventId) {
   const hash = crypto.createHash("sha256").update(`${trigger}:${eventId}`).digest("hex").slice(0, 32);
   return `${trigger}_${hash}`;
 }
-// 確定スタンプでクーポン判定（個数目標・制覇）。仮押印では呼ばない。
-function issueCouponsFor(tx, db, siteId, s, tier, customerId, today, before, awardedCount, conquered) {
+// 確定スタンプでクーポン判定。仮押印では呼ばない。
+// 特別達成（achievement: 個数目標・制覇。既存の達成クーポン）／
+// ステップアップ（stepup: every個ごと）／連続来店（streak: days日連続ごと）。
+// 発行はクーポン機能の契約時だけ（スタンプのみ契約では達成表示だけ）。
+// ドキュメントIDを到達点で決めるので、再処理・二重確定でも二重発行しない。
+async function issueCouponsFor(tx, db, siteId, settings, features, customerId, today,
+  before, awardedCount, conquered, completeAfter, visitStreak) {
   const issued = [];
-  if (!stamp.tierAllowsCoupon(tier) || !awardedCount) return issued;
-  let couponCount = 0;
-  if (s.stampGoalMode === "count" || s.stampGoalMode === "both") {
-    for (let total = before + 1; total <= before + awardedCount; total++) {
-      if (total % s.stampGoal === 0) couponCount += 1;
+  if (!stamp.normalizeFeatures(features).coupon || !awardedCount) return issued;
+  const s = stamp.resolveStampSettings(settings);
+  const put = async (docId, rule) => {
+    const ref = db.doc(`sites/${siteId}/stampCoupons/${docId}`);
+    const existing = await tx.get(ref);
+    if (existing.exists) return;
+    const coupon = couponDoc(customerId, rule, settings, today);
+    tx.set(ref, coupon);
+    issued.push(couponShape(docId, { ...coupon, createdAt: null }, today));
+  };
+  const achievement = stamp.achievementCouponRule(settings);
+  if (achievement) {
+    if (s.stampGoalMode === "count" || s.stampGoalMode === "both") {
+      for (let total = before + 1; total <= before + awardedCount; total++) {
+        if (total % s.stampGoal === 0) {
+          await put(`${customerId}_${achievement.id}_count_${total / s.stampGoal}`, achievement);
+        }
+      }
+    }
+    if ((s.stampGoalMode === "kinds" || s.stampGoalMode === "both") && conquered) {
+      for (let k = completeAfter - conquered + 1; k <= completeAfter; k++) {
+        await put(`${customerId}_${achievement.id}_kinds_${k}`, achievement);
+      }
     }
   }
-  if (s.stampGoalMode === "kinds" || s.stampGoalMode === "both") couponCount += conquered;
-  for (let i = 0; i < couponCount; i++) {
-    const couponRef = db.collection(`sites/${siteId}/stampCoupons`).doc();
-    const coupon = {
-      customerId, code: stamp.newCouponCode(), text: s.stampRewardText,
-      status: "issued", issuedDate: today,
-      validUntil: shop.shiftDateStr(today, s.stampCouponValidDays),
-      usedAt: null, createdAt: now(), updatedAt: now(),
-    };
-    tx.set(couponRef, coupon);
-    issued.push(couponShape(couponRef.id, { ...coupon, createdAt: null }, today));
+  for (const rule of stamp.couponRulesFor(settings, "stepup")) {
+    for (const milestone of stamp.stepupMilestones(before, before + awardedCount, rule.every)) {
+      await put(`${customerId}_${rule.id}_${milestone}`, rule);
+    }
+  }
+  if (visitStreak && visitStreak.advanced) {
+    for (const rule of stamp.couponRulesFor(settings, "streak")) {
+      if (visitStreak.days % rule.days === 0) {
+        await put(`${customerId}_${rule.id}_${today}`, rule);
+      }
+    }
   }
   return issued;
+}
+// ウェルカムクーポン（初回登録時）。既存のお客さんには遡って出さない。
+async function issueWelcomeCoupons(db, siteId, settings, features, customerId, today = shop.todayJst()) {
+  const issued = [];
+  if (!stamp.normalizeFeatures(features).coupon) return issued;
+  for (const rule of stamp.couponRulesFor(settings, "welcome")) {
+    const ref = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}`);
+    const existing = await ref.get();
+    if (existing.exists) continue;
+    const coupon = couponDoc(customerId, rule, settings, today);
+    await ref.set(coupon);
+    issued.push(couponShape(ref.id, { ...coupon, createdAt: null }, today));
+  }
+  return issued;
+}
+// スタンプ帳を開いた記録（毎日ログイン達成＋休眠判定の最終接触日）。
+// ログイン連続日数がルールの倍数に届いた日にクーポンを出す。
+async function touchCustomerActivity(db, siteId, settings, features, customerId,
+  today = shop.todayJst(), fetchWeather = fetchRainyToday) {
+  const ref = db.doc(`sites/${siteId}/stampCustomers/${customerId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return { issuedCoupons: [], loginStreakDays: 0 };
+  const cust = snap.data();
+  const loginStreak = stamp.nextStreak(cust.loginStreak, today, shop.shiftDateStr(today, -1));
+  await ref.set({
+    loginStreak: { lastDate: loginStreak.lastDate, days: loginStreak.days },
+    lastSeenDate: today, updatedAt: now(),
+  }, { merge: true });
+  const issued = [];
+  if (stamp.normalizeFeatures(features).coupon) {
+    // 誕生日クーポン（誕生月に開いたら年1回）
+    issued.push(...await issueBirthdayCoupons(db, siteId, settings, features, customerId, today, cust));
+    // 雨の日クーポン（店の所在地が雨の日だけ。判定は1日1回キャッシュ）
+    issued.push(...await issueRainyCoupons(db, siteId, settings, features, customerId, today, fetchWeather));
+  }
+  if (loginStreak.advanced && stamp.normalizeFeatures(features).coupon) {
+    for (const rule of stamp.couponRulesFor(settings, "dailyLogin")) {
+      if (loginStreak.days % rule.days !== 0) continue;
+      const couponRef = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_${today}`);
+      const existing = await couponRef.get();
+      if (existing.exists) continue;
+      const coupon = couponDoc(customerId, rule, settings, today);
+      await couponRef.set(coupon);
+      issued.push(couponShape(couponRef.id, { ...coupon, createdAt: null }, today));
+    }
+  }
+  return { issuedCoupons: issued, loginStreakDays: loginStreak.days };
+}
+
+// 誕生日クーポン。誕生月だけ自己申告で持つ（生年月日フルは持たない）。
+// 誕生月にスタンプ帳を開いたら年1回発行（IDに年を入れて二重発行防止）。
+async function issueBirthdayCoupons(db, siteId, settings, features, customerId,
+  today = shop.todayJst(), customerData = null) {
+  const issued = [];
+  if (!stamp.normalizeFeatures(features).coupon) return issued;
+  const rules = stamp.couponRulesFor(settings, "birthday");
+  if (!rules.length) return issued;
+  let cust = customerData;
+  if (!cust) {
+    const snap = await db.doc(`sites/${siteId}/stampCustomers/${customerId}`).get();
+    if (!snap.exists) return issued;
+    cust = snap.data();
+  }
+  const birthMonth = Number.isInteger(cust.birthMonth) ? cust.birthMonth : null;
+  const thisMonth = Number(today.slice(5, 7));
+  if (!birthMonth || birthMonth !== thisMonth) return issued;
+  for (const rule of rules) {
+    const ref = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_${today.slice(0, 4)}`);
+    const existing = await ref.get();
+    if (existing.exists) continue;
+    const coupon = couponDoc(customerId, rule, settings, today);
+    await ref.set(coupon);
+    issued.push(couponShape(ref.id, { ...coupon, createdAt: null }, today));
+  }
+  return issued;
+}
+async function setBirthMonth(db, siteId, customerId, birthMonth) {
+  await db.doc(`sites/${siteId}/stampCustomers/${customerId}`)
+    .set({ birthMonth, updatedAt: now() }, { merge: true });
+}
+// 紹介クーポン。紹介リンク（?ref=紹介した人の匿名ID）から初めて登録した時に、
+// 紹介した人・された人の両方へ発行する。紹介した人分は紹介のたびに1枚。
+async function issueReferralCoupons(db, siteId, settings, features, newCustomerId,
+  refCustomerId, today = shop.todayJst()) {
+  const issued = [];
+  if (!stamp.normalizeFeatures(features).coupon) return issued;
+  if (!stamp.isCustomerId(refCustomerId) || refCustomerId === newCustomerId) return issued;
+  const rules = stamp.couponRulesFor(settings, "referral");
+  if (!rules.length) return issued;
+  const refSnap = await db.doc(`sites/${siteId}/stampCustomers/${refCustomerId}`).get();
+  if (!refSnap.exists) return issued;
+  await db.doc(`sites/${siteId}/stampCustomers/${newCustomerId}`)
+    .set({ referredBy: refCustomerId, updatedAt: now() }, { merge: true });
+  for (const rule of rules) {
+    for (const [targetId, docId] of [
+      [newCustomerId, `${newCustomerId}_${rule.id}_referred`],
+      [refCustomerId, `${refCustomerId}_${rule.id}_ref_${newCustomerId}`],
+    ]) {
+      const ref = db.doc(`sites/${siteId}/stampCoupons/${docId}`);
+      const existing = await ref.get();
+      if (existing.exists) continue;
+      const coupon = couponDoc(targetId, rule, settings, today);
+      await ref.set(coupon);
+      if (targetId === newCustomerId) {
+        issued.push(couponShape(docId, { ...coupon, createdAt: null }, today));
+      }
+    }
+  }
+  return issued;
+}
+// 予約クーポン。timing=booked は予約完了で仮発行（来店で確定、キャンセル・
+// 予約日経過で確定しない。スタンプの仮押印と同じ作法）、arrived は来店で発行。
+async function issueReservationCoupons(db, siteId, settings, features,
+  { customerId, reservationId, timing, reservationDate, today = shop.todayJst() }) {
+  const issued = [];
+  if (!stamp.normalizeFeatures(features).coupon || !customerId || !reservationId) return issued;
+  for (const rule of stamp.couponRulesFor(settings, "reservation")) {
+    if ((rule.timing || "booked") !== timing) continue;
+    const ref = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_res_${reservationId}`);
+    const existing = await ref.get();
+    if (existing.exists) continue;
+    const coupon = couponDoc(customerId, rule, settings, today);
+    if (timing === "booked") {
+      coupon.status = "provisional";
+      coupon.reservationId = reservationId;
+      coupon.expiresDate = reservationDate || today;
+      coupon.validUntil = null;
+    } else {
+      coupon.reservationId = reservationId;
+    }
+    await ref.set(coupon);
+    issued.push(couponShape(ref.id, { ...coupon, createdAt: null }, today));
+  }
+  return issued;
+}
+// 仮発行の予約クーポンを来店で確定する（有効期限は来店日から数える）。
+async function confirmReservationCoupons(db, siteId, reservationId, today = shop.todayJst()) {
+  const snap = await db.collection(`sites/${siteId}/stampCoupons`)
+    .where("reservationId", "==", reservationId).where("status", "==", "provisional").get();
+  let confirmed = 0;
+  for (const d of snap.docs) {
+    const v = d.data();
+    if (v.expiresDate && v.expiresDate < today) continue; // 予約日を過ぎた分は確定しない
+    const validDays = v.validDays || 60;
+    await (d.ref || db.doc(`sites/${siteId}/stampCoupons/${d.id}`)).update({
+      status: "issued", issuedDate: today,
+      validUntil: shop.shiftDateStr(today, validDays), updatedAt: now(),
+    });
+    confirmed += 1;
+  }
+  return confirmed;
+}
+async function expireReservationCoupons(db, siteId, reservationId) {
+  const snap = await db.collection(`sites/${siteId}/stampCoupons`)
+    .where("reservationId", "==", reservationId).where("status", "==", "provisional").get();
+  let expired = 0;
+  for (const d of snap.docs) {
+    await (d.ref || db.doc(`sites/${siteId}/stampCoupons/${d.id}`))
+      .update({ status: "expired", updatedAt: now() });
+    expired += 1;
+  }
+  return expired;
+}
+// 雨の日判定。無料の天気API（Open-Meteo、キー不要）を店の所在地で1日1回だけ
+// 叩いてキャッシュする（常時ポーリングしない）。失敗時は発行しない
+// （失敗も1時間キャッシュして叩き続けない）。
+async function fetchRainyToday(db, siteId, settings, today = shop.todayJst(), fetchImpl = fetch) {
+  const s = stamp.resolveStampSettings(settings);
+  if (s.weatherLat === null || s.weatherLng === null) return null;
+  const cacheRef = db.doc(`sites/${siteId}/weatherCache/current`);
+  const snap = await cacheRef.get();
+  const cached = snap.exists ? snap.data() : null;
+  if (cached && cached.date === today && typeof cached.rainy === "boolean") {
+    return { rainy: cached.rainy, weatherCode: cached.weatherCode ?? null, cached: true };
+  }
+  if (cached && cached.failedAtMs && Date.now() - cached.failedAtMs < 3600 * 1000) return null;
+  try {
+    const url = "https://api.open-meteo.com/v1/forecast"
+      + `?latitude=${s.weatherLat}&longitude=${s.weatherLng}`
+      + "&current=weather_code&timezone=Asia%2FTokyo";
+    const res = await fetchImpl(url);
+    if (!res.ok) throw new Error(`weather api ${res.status}`);
+    const parsed = stamp.parseOpenMeteoRainy(await res.json());
+    if (!parsed) throw new Error("weather api parse failed");
+    await cacheRef.set({ date: today, rainy: parsed.rainy, weatherCode: parsed.weatherCode,
+      fetchedAt: now(), failedAtMs: null }, { merge: true });
+    return { ...parsed, cached: false };
+  } catch (e) {
+    console.error("weather fetch failed", e && e.message);
+    await cacheRef.set({ failedAtMs: Date.now(), updatedAt: now() }, { merge: true }).catch(() => {});
+    return null;
+  }
+}
+async function issueRainyCoupons(db, siteId, settings, features, customerId,
+  today = shop.todayJst(), fetchWeather = fetchRainyToday) {
+  const issued = [];
+  if (!stamp.normalizeFeatures(features).coupon) return issued;
+  const rules = stamp.couponRulesFor(settings, "rainy");
+  if (!rules.length) return issued;
+  const weather = await fetchWeather(db, siteId, settings, today).catch(() => null);
+  if (!weather || !weather.rainy) return issued;
+  for (const rule of rules) {
+    const ref = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_${today}`);
+    const existing = await ref.get();
+    if (existing.exists) continue;
+    const coupon = couponDoc(customerId, rule, settings, today);
+    await ref.set(coupon);
+    issued.push(couponShape(ref.id, { ...coupon, createdAt: null }, today));
+  }
+  return issued;
+}
+
+// 通常クーポン（店が自由に発行・配布）。全員か、指定したお客さん1人へ。
+async function issueNormalCoupons(db, siteId, settings, features,
+  { ruleId = "normal", text, validDays, customerId = null, today = shop.todayJst() } = {}) {
+  if (!stamp.normalizeFeatures(features).coupon) return { issuedCount: 0, coupons: [] };
+  const rule = { id: ruleId, kind: "normal", text, validDays };
+  let targetIds;
+  if (customerId) {
+    const snap = await db.doc(`sites/${siteId}/stampCustomers/${customerId}`).get();
+    targetIds = snap.exists ? [customerId] : [];
+  } else {
+    const snap = await db.collection(`sites/${siteId}/stampCustomers`).get();
+    targetIds = snap.docs.map(d => d.id);
+  }
+  const coupons = [];
+  for (const targetId of targetIds) {
+    const ref = db.collection(`sites/${siteId}/stampCoupons`).doc();
+    const coupon = couponDoc(targetId, rule, settings, today);
+    await ref.set(coupon);
+    if (coupons.length < 20) coupons.push(couponShape(ref.id, { ...coupon, createdAt: null }, today));
+  }
+  return { issuedCount: targetIds.length, coupons };
+}
+// 休眠復活クーポン。days日以上来ていない（開いていない）人へ出す。
+// 同じ休眠期間に何度スキャンしても二重発行しない（最終接触日でIDを決める）。
+// notify 時は通知契約者のみ、そのお客さんへプッシュでも知らせる。
+async function issueDormantCoupons(db, siteId, settings, features,
+  { ruleId = "dormant", days = 30, text, validDays, notify = false, sender, today = shop.todayJst() } = {}) {
+  if (!stamp.normalizeFeatures(features).coupon) return { issuedCount: 0, targetCount: 0, notifiedCount: 0 };
+  const rule = { id: ruleId, kind: "dormant", text, validDays };
+  const snap = await db.collection(`sites/${siteId}/stampCustomers`).get();
+  let targetCount = 0; let issuedCount = 0; let notifiedCount = 0;
+  for (const d of snap.docs) {
+    const cust = d.data();
+    const lastSeen = [cust.lastSeenDate, cust.lastStampDate].filter(Boolean).sort().pop()
+      || (iso(cust.createdAt) || "").slice(0, 10) || null;
+    if (!stamp.isDormant(lastSeen, today, days)) continue;
+    targetCount += 1;
+    const ref = db.doc(`sites/${siteId}/stampCoupons/${d.id}_${ruleId}_${lastSeen}`);
+    const existing = await ref.get();
+    if (existing.exists) continue;
+    await ref.set(couponDoc(d.id, rule, settings, today));
+    issuedCount += 1;
+    if (notify && stamp.normalizeFeatures(features).push) {
+      const { text: couponText } = stamp.couponRuleTextValidDays(rule, settings);
+      const r = await sendPushToCustomer(db, siteId, d.id, {
+        title: "お久しぶりです。クーポンが届いています",
+        body: couponText,
+      }, sender).catch(() => null);
+      if (r && r.successCount) notifiedCount += 1;
+    }
+  }
+  return { issuedCount, targetCount, notifiedCount };
 }
 // 仮押印（provisional）: 注文・予約（予約時）で押される分。会計（予約は来店）が
 // 済んだ時点で確定に変わる。確定するまで個数・種類・クーポンには数えない。
 // 会計されず日付が変わった分・キャンセル分は確定しない。
-async function awardStamps(db, siteId, settings, tier, { customerId, trigger, eventId, count = 1, kindId = null,
+async function awardStamps(db, siteId, settings, features, { customerId, trigger, eventId, count = 1, kindId = null,
   provisional = false, orderId = null, seatId = null, reservationId = null, expiresDate = null,
   today = shop.todayJst() }) {
   const s = stamp.resolveStampSettings(settings);
@@ -214,10 +515,14 @@ async function awardStamps(db, siteId, settings, tier, { customerId, trigger, ev
       if (kind) kindCounts[kind.id] = (kindCounts[kind.id] || 0) + awarded;
       const completeAfter = stamp.kindProgress(s.stampDesign, kindCounts).completeCount;
       conquered = Math.max(0, completeAfter - completeBefore);
+      const visitStreak = stamp.nextStreak(cust.visitStreak, today, shop.shiftDateStr(today, -1));
       tx.set(customerRef, {
-        stampCount: before + awarded, kindCounts, lastStampDate: today, updatedAt: now(),
+        stampCount: before + awarded, kindCounts, lastStampDate: today, lastSeenDate: today,
+        visitStreak: { lastDate: visitStreak.lastDate, days: visitStreak.days },
+        updatedAt: now(),
       }, { merge: true });
-      issuedCoupons.push(...issueCouponsFor(tx, db, siteId, s, tier, customerId, today, before, awarded, conquered));
+      issuedCoupons.push(...await issueCouponsFor(tx, db, siteId, settings, features,
+        customerId, today, before, awarded, conquered, completeAfter, visitStreak));
     }
     tx.set(eventRef, {
       customerId, trigger, eventId: String(eventId), date: today,
@@ -230,7 +535,7 @@ async function awardStamps(db, siteId, settings, tier, { customerId, trigger, ev
 }
 // 仮押印の確定（席の会計完了・予約の来店）。二重確定防止: 仮押印のものだけを
 // トランザクション内で読み直して確定に変える。日付が変わった分は確定しない。
-async function confirmProvisional(db, siteId, settings, tier, { customerId, orderIds = [], reservationId = null, today = shop.todayJst() }) {
+async function confirmProvisional(db, siteId, settings, features, { customerId, orderIds = [], reservationId = null, today = shop.todayJst() }) {
   const s = stamp.resolveStampSettings(settings);
   if (!customerId || (!orderIds.length && !reservationId)) {
     return { confirmed: 0, conquered: 0, issuedCoupons: [], details: [] };
@@ -267,10 +572,14 @@ async function confirmProvisional(db, siteId, settings, tier, { customerId, orde
     if (!confirmed) return;
     const completeAfter = stamp.kindProgress(s.stampDesign, kindCounts).completeCount;
     conquered = Math.max(0, completeAfter - completeBefore);
+    const visitStreak = stamp.nextStreak(cust.visitStreak, today, shop.shiftDateStr(today, -1));
     tx.set(customerRef, {
-      stampCount: before + confirmed, kindCounts, lastStampDate: today, updatedAt: now(),
+      stampCount: before + confirmed, kindCounts, lastStampDate: today, lastSeenDate: today,
+      visitStreak: { lastDate: visitStreak.lastDate, days: visitStreak.days },
+      updatedAt: now(),
     }, { merge: true });
-    issuedCoupons.push(...issueCouponsFor(tx, db, siteId, s, tier, customerId, today, before, confirmed, conquered));
+    issuedCoupons.push(...await issueCouponsFor(tx, db, siteId, settings, features,
+      customerId, today, before, confirmed, conquered, completeAfter, visitStreak));
   });
   return { confirmed, conquered, issuedCoupons, details };
 }
@@ -289,15 +598,15 @@ async function expireProvisional(db, siteId, { orderId = null, reservationId = n
   }
   return expired;
 }
-// 段（tier）の解決。注文・予約・会計のフロー側から使う。
-async function stampTierFor(db, siteId, settings) {
+// 使える機能 { stamp, push, coupon, chat } の解決。注文・予約・会計のフロー側から使う。
+async function featuresFor(db, siteId, settings) {
   const siteSnap = await db.doc(`sites/${siteId}`).get();
   let owner = null;
   if (siteSnap.exists && siteSnap.data().ownerId) {
     const userSnap = await db.doc(`users/${siteSnap.data().ownerId}`).get();
     owner = userSnap.exists ? userSnap.data() : {};
   }
-  return stamp.entitledTier(settings, owner);
+  return stamp.entitledFeatures(settings, owner);
 }
 // 注文・予約・会計に付いてきたお客さんの控え（匿名ID＋トークン）を検証する。
 // 有効なら customerId、無ければ null（スタンプは押さない。注文自体は止めない）。
@@ -311,12 +620,12 @@ async function customerIdFromCreds(db, siteId, body) {
 async function awardForEvents(db, siteId, settings, customerId, events, today = shop.todayJst()) {
   const s = stamp.resolveStampSettings(settings);
   if (!s.stampEnabled || !customerId || !events.length) return null;
-  const tier = await stampTierFor(db, siteId, settings);
-  if (!tier) return null;
+  const features = await featuresFor(db, siteId, settings);
+  if (!features.stamp) return null; // スタンプ未契約では押さない（他機能の契約では代用しない）
   let awarded = 0; let provisional = 0; let conquered = 0; const issuedCoupons = []; const details = [];
   for (const ev of events) {
     if (!ev.count) continue;
-    const r = await awardStamps(db, siteId, settings, tier, { customerId, today, ...ev });
+    const r = await awardStamps(db, siteId, settings, features, { customerId, today, ...ev });
     awarded += r.awarded;
     provisional += r.provisional || 0;
     conquered += r.conquered || 0;
@@ -336,7 +645,7 @@ async function awardForEvents(db, siteId, settings, customerId, events, today = 
 
 // 店頭QRでスタンプを押す。QRトリガーがオフの店では押せない。
 // QRは1日1回まで（写真の使い回しで上限まで一気に押せないように）。
-async function claimStamp(db, siteId, settings, tier, input, today = shop.todayJst()) {
+async function claimStamp(db, siteId, settings, features, input, today = shop.todayJst()) {
   const s = stamp.resolveStampSettings(settings);
   if (!s.stampTriggers.qr) {
     return { status: 409, body: { error: "stamp_qr_off", message: "このお店ではQRコードではスタンプを押していません。下の案内を見てください。" } };
@@ -348,7 +657,12 @@ async function claimStamp(db, siteId, settings, tier, input, today = shop.todayJ
     return { status: 403, body: { error: "stamp_code_invalid", message: "このQRコードは使えません。店頭のQRコードを読み取り直してください。" } };
   }
   const { customer, issued } = await ensureCustomer(db, siteId, input.customerId, input.token);
-  const result = await awardStamps(db, siteId, settings, tier, {
+  // 初回登録（初来店）ならウェルカムクーポン
+  const welcomeCoupons = issued
+    ? await issueWelcomeCoupons(db, siteId, settings, features, customer.id, today) : [];
+  const referralCoupons = issued && input && input.refCustomerId
+    ? await issueReferralCoupons(db, siteId, settings, features, customer.id, input.refCustomerId, today) : [];
+  const result = await awardStamps(db, siteId, settings, features, {
     customerId: customer.id, trigger: "qr", eventId: today, count: 1, today,
   });
   const state = await customerState(db, siteId, settings, customer.id, today);
@@ -358,7 +672,8 @@ async function claimStamp(db, siteId, settings, tier, input, today = shop.todayJ
       ok: true, already: result.already || result.awarded === 0, awarded: result.awarded, codeKind,
       conquered: result.conquered || 0,
       kind: result.kind,
-      issuedCoupon: result.issuedCoupons[0] || null,
+      issuedCoupon: result.issuedCoupons[0] || welcomeCoupons[0] || null,
+      issuedCoupons: [...welcomeCoupons, ...referralCoupons, ...result.issuedCoupons],
       ...(issued ? { customerId: issued.customerId, token: issued.token } : { customerId: customer.id }),
       state,
     },
@@ -379,6 +694,7 @@ async function redeemCoupon(db, siteId, rawCode, today = shop.todayJst()) {
     const state = stamp.couponState(d, today);
     if (state === "used") { result = { status: 409, body: { error: "coupon_used", message: "このクーポンは使用済みです。", coupon: couponShape(ref.id, d, today) } }; return; }
     if (state === "expired") { result = { status: 409, body: { error: "coupon_expired", message: "このクーポンは期限切れです。", coupon: couponShape(ref.id, d, today) } }; return; }
+    if (state === "provisional") { result = { status: 409, body: { error: "coupon_provisional", message: "このクーポンは仮発行です。ご来店で確定してから使えます。", coupon: couponShape(ref.id, d, today) } }; return; }
     tx.update(ref, { status: "used", usedAt: now(), updatedAt: now() });
     result = { status: 200, body: { ok: true, coupon: { ...couponShape(ref.id, d, today), status: "used" } } };
   });
@@ -489,24 +805,183 @@ async function ownerSummary(db, siteId, today = shop.todayJst()) {
 }
 
 // ---- オプション契約の反映（billing webhook から） ----
-async function activateOption(db, siteId, tier, subscriptionId) {
-  await db.doc(`sites/${siteId}/shopSettings/current`).set({
-    stampPlan: tier, stampPlanStatus: "active",
-    stampSubscriptionId: subscriptionId || null, updatedAt: now(),
+// オプション単位で有効化／停止する。他のオプションと本体契約は上書きしない。
+// 旧形式（stampPlan）で契約していたサイトは、書き込み時に新形式へ移して旧形式を消す
+// （移行分も options に入るので、旧 stamp=stamp+push の権利はそのまま残る）。
+async function writeOptions(db, siteId, mutate) {
+  const ref = db.doc(`sites/${siteId}/shopSettings/current`);
+  const snap = await ref.get();
+  const options = stamp.resolveOptions(snap.exists ? snap.data() : {});
+  mutate(options);
+  await ref.set({
+    options, stampPlan: null, stampPlanStatus: null, updatedAt: now(),
   }, { merge: true });
+  return options;
 }
-async function syncOptionStatus(db, siteId, status) {
-  await db.doc(`sites/${siteId}/shopSettings/current`).set({
-    stampPlanStatus: status, updatedAt: now(),
-  }, { merge: true });
+async function activateOption(db, siteId, optionId, subscriptionId) {
+  if (!stamp.stampOption(optionId)) return null;
+  return writeOptions(db, siteId, (options) => {
+    options[optionId] = { status: "active", subscriptionId: subscriptionId || null };
+  });
+}
+async function syncOptionStatus(db, siteId, optionId, status) {
+  if (!stamp.stampOption(optionId)) return null;
+  return writeOptions(db, siteId, (options) => {
+    const prev = options[optionId] || {};
+    options[optionId] = { status, subscriptionId: prev.subscriptionId || null };
+  });
+}
+
+
+// 通常／休眠復活クーポンの発行リクエスト（店側画面・AI窓口共通）。
+// body: { kind: "normal"|"dormant", ruleId?, text?, validDays?, days?(dormant), customerId?(normal), notify? }
+// ルールがあればその内容を既定にし、body の指定で上書きできる。
+async function issueCouponsByRequest(db, siteId, settings, features, body, today = shop.todayJst()) {
+  const b = body || {};
+  if (!stamp.normalizeFeatures(features).coupon) {
+    return { status: 403, body: { error: "coupon_option_required",
+      message: "クーポンの発行はクーポン11（月額1,800円・税別／フルセット月額3,800円・税別）の機能です。" } };
+  }
+  if (b.kind !== "normal" && b.kind !== "dormant") {
+    return { status: 422, body: { error: "validation",
+      messages: ["kind は normal（通常クーポンを発行・配布）/ dormant（休眠復活クーポン）で送ってください。他の種類はルール（couponRules）で自動発行されます。"] } };
+  }
+  const rules = stamp.couponRulesFor(settings, b.kind);
+  const rule = (b.ruleId && rules.find(r => r.id === b.ruleId)) || rules[0] || null;
+  if (b.ruleId && !rule) {
+    return { status: 422, body: { error: "validation",
+      messages: [`クーポンルール「${b.ruleId}」が見つかりません（couponRules を確認してください）。`] } };
+  }
+  const text = typeof b.text === "string" && b.text.trim() ? b.text.trim().slice(0, 100)
+    : (rule && rule.text) || undefined;
+  const validDays = Number.isInteger(b.validDays) && b.validDays >= 1 && b.validDays <= 365
+    ? b.validDays : (rule && rule.validDays) || undefined;
+  if (b.kind === "normal") {
+    const customerId = stamp.isCustomerId(b.customerId) ? b.customerId : null;
+    const result = await issueNormalCoupons(db, siteId, settings, features,
+      { ruleId: rule ? rule.id : "normal", text, validDays, customerId, today });
+    let notifiedCount = 0;
+    if (b.notify === true && result.issuedCount && stamp.normalizeFeatures(features).push
+        && stamp.vapidConfig().configured) {
+      const pushResult = customerId
+        ? await sendPushToCustomer(db, siteId, customerId,
+            { title: "クーポンが届いています", body: text || stamp.COUPON_KINDS.normal.defaultText }).catch(() => null)
+        : await sendPushToAll(db, siteId,
+            { title: "クーポンが届いています", body: text || stamp.COUPON_KINDS.normal.defaultText, url: null },
+            "owner").catch(() => null);
+      notifiedCount = pushResult ? pushResult.successCount : 0;
+    }
+    return { status: 200, body: { ok: true, kind: "normal", ...result, notifiedCount } };
+  }
+  const days = Number.isInteger(b.days) && b.days >= 1 && b.days <= 365
+    ? b.days : (rule && rule.days) || 30;
+  const notify = b.notify !== false && stamp.vapidConfig().configured;
+  const result = await issueDormantCoupons(db, siteId, settings, features,
+    { ruleId: rule ? rule.id : "dormant", days, text, validDays, notify, today });
+  return { status: 200, body: { ok: true, kind: "dormant", days, ...result } };
+}
+
+// ---- チャット（お客さんと店の1:1）----
+// スレッドはお客さん（匿名ID）ごとに1つ。個人情報は持たない。
+// 未読は店側（unreadForShop）とお客さん側（unreadForCustomer）を別々に数える。
+function chatThreadShape(id, d) {
+  return {
+    id, customerId: d.customerId || id,
+    lastMessageText: d.lastMessageText || "",
+    lastMessageFrom: d.lastMessageFrom || null, // customer / shop
+    lastMessageAt: iso(d.lastMessageAt),
+    unreadForShop: Number.isInteger(d.unreadForShop) ? d.unreadForShop : 0,
+    unreadForCustomer: Number.isInteger(d.unreadForCustomer) ? d.unreadForCustomer : 0,
+    createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt),
+  };
+}
+function chatMessageShape(id, d) {
+  return { id, from: d.from, text: d.text, createdAt: iso(d.createdAt) };
+}
+async function listChatMessages(db, siteId, customerId, limit = 100) {
+  const snap = await db.collection(`sites/${siteId}/chatThreads/${customerId}/messages`).get();
+  return snap.docs.map(d => chatMessageShape(d.id, d.data()))
+    .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))
+    .slice(-limit);
+}
+// from: "customer"（お客さん→店）/ "shop"（店→お客さん）。
+// 送った側の未読は0にし、受け取る側の未読を増やす。
+async function sendChatMessage(db, siteId, customerId, from, text) {
+  const threadRef = db.doc(`sites/${siteId}/chatThreads/${customerId}`);
+  const msgRef = db.collection(`sites/${siteId}/chatThreads/${customerId}/messages`).doc();
+  const message = { from, text, createdAt: now() };
+  await msgRef.set(message);
+  const snap = await threadRef.get();
+  const prev = snap.exists ? snap.data() : {};
+  const thread = {
+    customerId,
+    lastMessageText: text.slice(0, 100),
+    lastMessageFrom: from,
+    lastMessageAt: now(),
+    unreadForShop: from === "customer"
+      ? (Number.isInteger(prev.unreadForShop) ? prev.unreadForShop : 0) + 1 : 0,
+    unreadForCustomer: from === "shop"
+      ? (Number.isInteger(prev.unreadForCustomer) ? prev.unreadForCustomer : 0) + 1 : 0,
+    createdAt: prev.createdAt || now(),
+    updatedAt: now(),
+  };
+  await threadRef.set(thread, { merge: true });
+  return {
+    message: { id: msgRef.id, from, text, createdAt: new Date().toISOString() },
+    thread: chatThreadShape(customerId, { ...thread, lastMessageAt: null, createdAt: null, updatedAt: null }),
+  };
+}
+async function listChatThreads(db, siteId, limit = 100) {
+  const snap = await db.collection(`sites/${siteId}/chatThreads`).get();
+  const threads = snap.docs.map(d => chatThreadShape(d.id, d.data()))
+    .sort((a, b) => String(b.lastMessageAt || b.updatedAt || "")
+      .localeCompare(String(a.lastMessageAt || a.updatedAt || "")));
+  return {
+    threads: threads.slice(0, limit),
+    unreadCount: threads.reduce((a, t) => a + t.unreadForShop, 0),
+  };
+}
+// 既読にする（reader: "shop" / "customer"）。スレッドが無ければ何もしない。
+async function markChatRead(db, siteId, customerId, reader) {
+  const ref = db.doc(`sites/${siteId}/chatThreads/${customerId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return false;
+  const field = reader === "shop" ? "unreadForShop" : "unreadForCustomer";
+  if (snap.data()[field]) await ref.set({ [field]: 0, updatedAt: now() }, { merge: true });
+  return true;
+}
+// チャットの新着をプッシュで知らせる（通知オプション契約時のみ呼ぶ）。
+// そのお客さんの購読だけへ送る。送信履歴（pushMessages）には残さない
+// （一斉送信の履歴と混ぜない。件数は戻り値だけ）。
+async function sendPushToCustomer(db, siteId, customerId, message, sender = push.sendPush) {
+  const subs = (await listSubscriptions(db, siteId)).filter(s => s.customerId === customerId);
+  const payload = {
+    title: message.title, body: message.body,
+    url: message.url || `/stamp.html?site=${siteId}`,
+    siteId,
+  };
+  let success = 0;
+  for (const sub of subs) {
+    const r = await sender(sub, payload);
+    if (r.ok) success += 1;
+    else if (r.gone) {
+      await db.doc(`sites/${siteId}/pushSubscriptions/${sub.id}`).delete().catch(() => {});
+    }
+  }
+  return { targetCount: subs.length, successCount: success };
 }
 
 module.exports = {
   getOrCreateSecret, rotateSecret, stampCodes,
   findCustomer, ensureCustomer, customerState, claimStamp,
-  awardStamps, awardForEvents, confirmProvisional, expireProvisional, stampTierFor, customerIdFromCreds, eventDocId,
+  awardStamps, awardForEvents, confirmProvisional, expireProvisional, featuresFor, customerIdFromCreds, eventDocId,
   redeemCoupon, listCoupons,
   saveSubscription, removeSubscription, listSubscriptions,
-  sendPushToAll, listPushMessages, ownerSummary,
+  sendPushToAll, sendPushToCustomer, listPushMessages, ownerSummary,
   activateOption, syncOptionStatus, couponShape,
+  sendChatMessage, listChatThreads, listChatMessages, markChatRead, chatThreadShape,
+  issueWelcomeCoupons, touchCustomerActivity, issueNormalCoupons, issueDormantCoupons, issueCouponsByRequest,
+  issueBirthdayCoupons, setBirthMonth, issueReferralCoupons,
+  issueReservationCoupons, confirmReservationCoupons, expireReservationCoupons,
+  fetchRainyToday, issueRainyCoupons,
 };

@@ -41,7 +41,7 @@
   <h1 id="title">スタンプカード</h1>
   <p class="shop" id="shopName">読み込んでいます…</p>
 
-  <div class="card">
+  <div class="card" id="stampCard">
     <p class="msg" id="msg">読み込んでいます…</p>
     <p class="today hidden" id="todayKind"></p>
     <div class="grid" id="grid"></div>
@@ -50,12 +50,37 @@
     <div id="coupons"></div>
   </div>
 
-  <div class="card">
+  <div class="card hidden" id="couponCard">
+    <p class="reward">誕生日クーポン</p>
+    <p class="muted">誕生月だけ教えてください（日や年は要りません）。誕生月になるとクーポンが届きます。</p>
+    <div style="display:flex;gap:8px">
+      <select id="birthMonth" style="flex:1;padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit">
+        <option value="">誕生月を選ぶ</option>
+      </select>
+      <button id="birthMonthBtn" class="ghost" style="width:auto;padding:12px 18px">登録</button>
+    </div>
+    <p class="muted" id="birthMonthMsg"></p>
+    <p class="reward" style="margin-top:18px">友達に紹介</p>
+    <p class="muted">紹介リンクから友達が初めて登録すると、あなたと友達の両方にクーポンが届きます。</p>
+    <button id="referralBtn" class="ghost">紹介リンクをコピー</button>
+    <p class="muted" id="referralMsg"></p>
+  </div>
+
+  <div class="card hidden" id="chatCard">
+    <p class="reward">お店とチャット</p>
+    <p class="muted">予約の相談や質問を、お店に直接送れます。返信はこの画面に出ます（お知らせを受け取る設定にしておくと、返信をプッシュ通知でも知らせます）。</p>
+    <div id="chatMessages" style="display:grid;gap:6px;max-height:320px;overflow:auto;margin:10px 0"></div>
+    <textarea id="chatText" rows="2" maxlength="1000" placeholder="メッセージを書いてください" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit"></textarea>
+    <button id="chatSendBtn" style="margin-top:8px">送る</button>
+    <p class="muted" id="chatMsg"></p>
+  </div>
+
+  <div class="card" id="homeCard">
     <p class="reward">無くさないように、ホーム画面にしまってね</p>
     <p class="muted" id="homeHowto">
       iPhoneは下の共有ボタン（□に↑）→「ホーム画面に追加」。<br>
       Androidはメニュー（⋮）→「ホーム画面に追加」または「アプリをインストール」。<br>
-      ホーム画面から開くと、スタンプ帳がそのまま出ます。お知らせ（プッシュ通知）も、ホーム画面に追加してから受け取れます。
+      ホーム画面から開くと、この画面がそのまま出ます。お知らせ（プッシュ通知）も、ホーム画面に追加してから受け取れます。
     </p>
     <button id="pushBtn" class="ghost">お知らせを受け取る</button>
     <p class="muted" id="pushMsg"></p>
@@ -70,12 +95,13 @@
     <p class="reward">集めたスタンプ</p>
     <div class="dates" id="dates"></div>
   </div>
-  <p class="muted">スタンプはこのスマホの中の控えで数えています。機種変更やブラウザのデータ削除で消えることがあるので、ホーム画面に追加して使ってください。</p>
+  <p class="muted">この画面は、このスマホの中の控えであなたを覚えています。機種変更やブラウザのデータ削除で消えることがあるので、ホーム画面に追加して使ってください。</p>
 </div>
 <script>
 const params = new URLSearchParams(location.search);
 const siteId = params.get("site") || localStorage.getItem("stampSite") || "";
 const code = params.get("code") || "";
+const refCustomerId = params.get("ref") || "";
 if (siteId) localStorage.setItem("stampSite", siteId);
 const credKey = "stampCred:" + siteId;
 let cred = null;
@@ -98,6 +124,14 @@ async function api(path, body) {
 
 function render(shopData, state) {
   shop = shopData;
+  const features = shop.features || {};
+  // クーポンだけ契約中でも、発行済みクーポンは見せられるようにする
+  $("stampCard").classList.toggle("hidden",
+    !features.stamp && !(state && state.coupons && state.coupons.length));
+  $("pushBtn").classList.toggle("hidden", !features.push);
+  $("chatCard").classList.toggle("hidden", !shop.chatEnabled);
+  $("couponCard").classList.toggle("hidden", !features.coupon);
+  if (shop.chatEnabled) loadChat();
   document.title = `${shop.siteName || "お店"} スタンプカード`;
   document.documentElement.style.setProperty("--stamp", shop.design.color);
   $("title").textContent = shop.design.title;
@@ -191,11 +225,17 @@ function render(shopData, state) {
       + (state.provisionalCount ? `　仮押印 ${state.provisionalCount}個（お会計で確定します）` : "");
   }
   const coupons = state ? state.coupons : [];
+  if (state && state.achievedCount && !(shop.features || {}).coupon) {
+    $("progress").textContent += "　達成しています。特典はお店で声をかけてください。";
+  }
   $("coupons").innerHTML = coupons.map(c => `
     <div class="coupon ${esc(c.status)}">
+      <div class="muted">${esc(c.kindLabel || "")}</div>
       <div>${esc(c.text)}</div>
       <div class="code">${esc(c.code)}</div>
-      <div class="muted">${c.status === "used" ? "使用済み" : c.status === "expired" ? "期限切れ" : `お店でこの画面かコードを見せてください（${esc(c.validUntil || "")}まで）`}</div>
+      <div class="muted">${c.status === "used" ? "使用済み" : c.status === "expired" ? "期限切れ"
+        : c.status === "provisional" ? "仮発行です。ご来店で確定します"
+        : `お店でこの画面かコードを見せてください（${esc(c.validUntil || "")}まで）`}</div>
     </div>`).join("");
   if (stamps.length) {
     $("historyCard").classList.remove("hidden");
@@ -212,6 +252,7 @@ async function main() {
         code,
         customerId: cred && cred.customerId,
         token: cred && cred.token,
+        refCustomerId: refCustomerId || undefined,
       });
       if (data.customerId && data.token) {
         cred = { customerId: data.customerId, token: data.token };
@@ -233,6 +274,7 @@ async function main() {
         token: cred && cred.token,
       });
       render(data.shop, data.state);
+      if (data.birthMonth) $("birthMonth").value = String(data.birthMonth);
       $("msg").textContent = data.shop.enabled
         ? (data.state && data.state.stampedToday
             ? "今日のスタンプは押してあります。また明日どうぞ。"
@@ -280,6 +322,13 @@ async function setupPush() {
       if (!shop || !shop.pushConfigured || !shop.vapidPublicKey) {
         throw new Error("お知らせの準備がまだできていません。もう少しお待ちください。");
       }
+      if (!cred) {
+        const issued = await api("stamp/customer", { refCustomerId: refCustomerId || undefined });
+        if (issued.customerId && issued.token) {
+          cred = { customerId: issued.customerId, token: issued.token };
+          localStorage.setItem(credKey, JSON.stringify(cred));
+        }
+      }
       const permission = await Notification.requestPermission();
       if (permission !== "granted") throw new Error("通知が許可されませんでした。ブラウザの設定で通知を許可してください。");
       const reg = await navigator.serviceWorker.ready;
@@ -300,6 +349,84 @@ async function setupPush() {
     }
   };
 }
+
+for (let m = 1; m <= 12; m++) {
+  const opt = document.createElement("option");
+  opt.value = String(m); opt.textContent = `${m}月`;
+  $("birthMonth").appendChild(opt);
+}
+async function ensureCred() {
+  if (cred) return cred;
+  const issued = await api("stamp/customer", { refCustomerId: refCustomerId || undefined });
+  if (issued.customerId && issued.token) {
+    cred = { customerId: issued.customerId, token: issued.token };
+    localStorage.setItem(credKey, JSON.stringify(cred));
+  }
+  return cred;
+}
+$("birthMonthBtn").onclick = async () => {
+  const birthMonth = parseInt($("birthMonth").value, 10);
+  if (!birthMonth) { $("birthMonthMsg").textContent = "誕生月を選んでください。"; return; }
+  try {
+    await ensureCred();
+    const data = await api("stamp/birth-month", {
+      birthMonth, customerId: cred.customerId, token: cred.token,
+    });
+    $("birthMonthMsg").textContent = (data.issuedCoupons || []).length
+      ? "登録しました。誕生日クーポンが届いています。下のクーポンを見てください。"
+      : "登録しました。誕生月になるとクーポンが届きます。";
+    if ((data.issuedCoupons || []).length) main();
+  } catch (e) { $("birthMonthMsg").textContent = e.message; }
+};
+$("referralBtn").onclick = async () => {
+  try {
+    await ensureCred();
+    const link = `${location.origin}/stamp.html?site=${encodeURIComponent(siteId)}&ref=${encodeURIComponent(cred.customerId)}`;
+    await navigator.clipboard.writeText(link);
+    $("referralMsg").textContent = "紹介リンクをコピーしました。友達に送ってください。";
+  } catch (_) {
+    $("referralMsg").textContent = "コピーできませんでした。時間をおいて試してください。";
+  }
+};
+function chatTimeLabel(iso) {
+  return iso ? new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
+}
+function renderChat(messages) {
+  $("chatMessages").innerHTML = (messages || []).map(m => `
+    <div style="justify-self:${m.from === "customer" ? "end" : "start"};max-width:85%;padding:8px 12px;border-radius:14px;background:${m.from === "customer" ? "var(--stamp)" : "#f1ece4"};color:${m.from === "customer" ? "#fff" : "inherit"}">
+      ${esc(m.text)}<div style="font-size:11px;opacity:.75">${m.from === "customer" ? "あなた" : "お店"}・${esc(chatTimeLabel(m.createdAt))}</div>
+    </div>`).join("") || `<p class="muted">まだメッセージはありません。下から送ってください。</p>`;
+  $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+}
+async function loadChat() {
+  if (!cred) { renderChat([]); return; }
+  try {
+    const data = await api("stamp/chat", { customerId: cred.customerId, token: cred.token });
+    renderChat(data.messages);
+  } catch (_) {}
+}
+$("chatSendBtn").onclick = async () => {
+  const text = $("chatText").value.trim();
+  if (!text) return;
+  const btn = $("chatSendBtn"); btn.disabled = true;
+  try {
+    const data = await api("stamp/chat/send", {
+      text, customerId: cred && cred.customerId, token: cred && cred.token,
+      refCustomerId: refCustomerId || undefined,
+    });
+    if (data.customerId && data.token) {
+      cred = { customerId: data.customerId, token: data.token };
+      localStorage.setItem(credKey, JSON.stringify(cred));
+    }
+    $("chatText").value = "";
+    renderChat(data.messages);
+    $("chatMsg").textContent = "送りました。返信はこの画面に出ます。";
+  } catch (e) {
+    $("chatMsg").textContent = e.message;
+  }
+  btn.disabled = false;
+};
+
 main();
 </script>
 </body>

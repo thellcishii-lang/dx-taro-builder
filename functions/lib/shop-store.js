@@ -33,7 +33,7 @@ function settingsShape(d) {
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) merged[f] = merged[f] === true;
   merged.smsDepositBalance = smsAuth.smsBalance(merged);
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
-  // スタンプ＋プッシュ通知（未設定・不正値は既定に寄せる）
+  // サイト毎オプション（スタンプ・通知・クーポン・チャット。未設定・不正値は既定に寄せる）
   Object.assign(merged, stampLib.resolveStampSettings(merged));
   merged.stampSubscriptionId = typeof merged.stampSubscriptionId === "string" ? merged.stampSubscriptionId : null;
   // 席QRカードのデザイン（未設定・不正値は既定に寄せる）
@@ -170,8 +170,8 @@ async function confirmStampForOrders(db, siteId, settings, orders) {
   try {
     const s = stampLib.resolveStampSettings(settings);
     if (!s.stampEnabled) return null;
-    const tier = await stampStore.stampTierFor(db, siteId, settings);
-    if (!tier) return null;
+    const features = await stampStore.featuresFor(db, siteId, settings);
+    if (!features.stamp) return null;
     const byCustomer = new Map();
     for (const o of orders) {
       if (!o.stampCustomerId) continue;
@@ -180,7 +180,7 @@ async function confirmStampForOrders(db, siteId, settings, orders) {
     }
     let confirmed = 0; let conquered = 0; const issuedCoupons = []; const details = [];
     for (const [customerId, orderIds] of byCustomer) {
-      const r = await stampStore.confirmProvisional(db, siteId, settings, tier, { customerId, orderIds });
+      const r = await stampStore.confirmProvisional(db, siteId, settings, features, { customerId, orderIds });
       confirmed += r.confirmed; conquered += r.conquered;
       issuedCoupons.push(...r.issuedCoupons); details.push(...r.details);
     }
@@ -676,6 +676,16 @@ async function createReservation(db, siteId, settings, body, { smsAuthRequired =
     return { status: 201, body: { id: ref.id, ...v.value, status: "booked", smsVerified: !!verificationRef } };
   });
   if (result.status === 201) {
+    // 予約クーポン（timing=booked は仮発行。来店で確定）
+    if (stampCustomerId) {
+      try {
+        const features = await stampStore.featuresFor(db, siteId, settings);
+        const issuedCoupons = await stampStore.issueReservationCoupons(db, siteId, settings, features,
+          { customerId: stampCustomerId, reservationId: result.body.id,
+            timing: "booked", reservationDate: result.body.date });
+        if (issuedCoupons.length) result.body.issuedCoupons = issuedCoupons;
+      } catch (e) { console.error("reservation coupon failed", e && e.message); }
+    }
     const t = stampLib.resolveStampTriggers(settings && settings.stampTriggers);
     if (t.reservation && t.reservationTiming === "booked") {
       if (stampCustomerId) {
@@ -718,6 +728,21 @@ async function updateReservation(db, siteId, reservationId, body) {
   const shaped = reservationShape(reservationId, after.data());
   if (to === "cancelled") {
     await stampStore.expireProvisional(db, siteId, { reservationId }).catch(() => {});
+    await stampStore.expireReservationCoupons(db, siteId, reservationId).catch(() => {});
+  }
+  if (to === "arrived" && after.data().stampCustomerId) {
+    // 予約クーポン: 仮発行分の確定＋来店発行分（timing=arrived）
+    try {
+      const settings = await getSettings(db, siteId);
+      const features = await stampStore.featuresFor(db, siteId, settings);
+      const confirmedCoupons = await stampStore.confirmReservationCoupons(db, siteId, reservationId);
+      const issuedCoupons = await stampStore.issueReservationCoupons(db, siteId, settings, features,
+        { customerId: after.data().stampCustomerId, reservationId,
+          timing: "arrived", reservationDate: after.data().date });
+      if (confirmedCoupons || issuedCoupons.length) {
+        shaped.coupons = { confirmed: confirmedCoupons, issued: issuedCoupons };
+      }
+    } catch (e) { console.error("reservation coupon failed", e && e.message); }
   }
   if (to === "arrived" && after.data().stampCustomerId) {
     const settings = await getSettings(db, siteId);
@@ -730,9 +755,9 @@ async function updateReservation(db, siteId, reservationId, body) {
     } else if (t.reservation && t.reservationTiming === "booked") {
       // 予約時の仮押印を来店で確定する
       try {
-        const tier = await stampStore.stampTierFor(db, siteId, settings);
-        if (tier) {
-          const confirmed = await stampStore.confirmProvisional(db, siteId, settings, tier,
+        const features = await stampStore.featuresFor(db, siteId, settings);
+        if (features.stamp) {
+          const confirmed = await stampStore.confirmProvisional(db, siteId, settings, features,
             { customerId: after.data().stampCustomerId, reservationId });
           if (confirmed.confirmed) shaped.stamp = confirmed;
         }

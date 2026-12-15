@@ -25,8 +25,8 @@ const FEATURES = {
   pos: { id: "pos", name: "POSレジ", status: "available" },
   mobileOrder: { id: "mobileOrder", name: "モバイルオーダー", status: "available" },
   analytics: { id: "analytics", name: "分析", status: "available" },
-  // スタンプ＋プッシュ通知は別料金オプション（飲食型・予約会計型で使える）
-  stampPush: { id: "stampPush", name: "スタンプ・プッシュ通知", status: "available" },
+  // スタンプ・通知・クーポン・チャットはサイト毎の別料金オプション（飲食型・予約会計型で使える）
+  stampPush: { id: "stampPush", name: "スタンプ・通知・クーポン・チャット", status: "available" },
   retail: { id: "retail", name: "物販", status: "coming" },
   subscription: { id: "subscription", name: "サブスク", status: "coming" },
   course: { id: "course", name: "コース契約", status: "coming" },
