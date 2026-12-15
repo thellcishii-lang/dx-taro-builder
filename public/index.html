@@ -1363,7 +1363,7 @@
         <h1>Base<span class="o">一覧</span>｜見本を選んで、あなたのサイトへ</h1>
         <p class="bl-lead">
           ここは編集中の画面です。並んでいるのは<strong>見本サイト（Base）の書庫</strong>で、気に入ったものを<strong>あなたのサイトに入れて</strong>、そこから手直しして作ります。
-          カードをクリックするとそのBaseが開きます。開いた先の<strong>「このサイトで作り始める」</strong>を押すと、Baseの全ページがあなたのサイトに入ります（今のページがある場合は、MY書庫に入れるか確認が出ます）。
+          カードをクリックするとそのBaseが開きます。開いた先の<strong>「このサイトで作り始める」</strong>を押すと、Baseの全ページがあなたのサイトに入ります（今のページがある場合は、MY書庫に入れるか確認が出ます。ページがまだ無い場合は、そのまま立ち上がります）。
           ページ編集から来た場合は<strong>「このページで作成する」</strong>になり、見ているページだけが編集中のページに入ります。他のページは変わりません。
         </p>
       </div>
@@ -1381,7 +1381,7 @@
         <div class="bl-flow-step">
           <div class="n bl-latin">02</div>
           <h3>あなたのサイトに入れる</h3>
-          <p>「このサイトで作り始める」で全ページを置き換えます。今のページがある場合は、先にMY書庫へ入れてから切り替わります。ページ編集からなら「このページで作成する」でそのページだけ。入れた時点ではまだ下書きで、公開はされません。</p>
+          <p>「このサイトで作り始める」で全ページを置き換えます。今のページがある場合は「はい」でMY書庫へ入れて切り替え、「保存しない」で保存せずに切り替え、「キャンセル」で元の編集サイトに戻ります。ページがまだ無い場合は、そのまま立ち上がります。ページ編集からなら「このページで作成する」でそのページだけ。入れた時点ではまだ下書きで、公開はされません。</p>
         </div>
         <div class="bl-flow-step">
           <div class="n bl-latin">03</div>
@@ -1616,6 +1616,7 @@
     <div class="err" id="baseConfirmErr"></div>
     <div class="row" style="margin-top:18px; justify-content:flex-end">
       <button class="ghost" id="baseConfirmCancelBtn">キャンセル</button>
+      <button class="ghost hidden" id="baseConfirmDiscardBtn">保存しない</button>
       <button class="orange" id="baseConfirmOkBtn">作り始める</button>
     </div>
   </div>
@@ -7609,7 +7610,7 @@ async function openBaseList(context){
   const site = sites.find(x => x.id === context.siteId) || currentSite;
   $("baseAdoptBtn").textContent = context.mode === "whole" ? "このサイトで作り始める" : "このページで作成する";
   $("baseAdoptNote").textContent = context.mode === "whole"
-    ? `「${site ? site.name : ""}」にこのBaseの全ページが反映されます。今のページがある場合は、MY書庫に入れるか確認が出ます。`
+    ? `「${site ? site.name : ""}」にこのBaseの全ページが反映されます。今のページがある場合は、MY書庫に入れるか確認が出ます。ページがまだ無い場合は、そのまま立ち上がります。`
     : "見ているページだけが、編集中のページに反映されます。他のページは変わりません。";
   baseFilter = "all";
   document.querySelectorAll("[data-base-filter]").forEach(c =>
@@ -7728,23 +7729,23 @@ function confirmWholeAdoption(){
   const site = sites.find(x => x.id === baseContext.siteId);
   const currentCount = site ? (site.pageCount || 0) : 0;
   $("baseConfirmErr").textContent = "";
-  if(currentCount > 0){
-    // 今までページがあった場合: 現在のページをMY書庫に入れるか聞く。
-    // 「はい」でMY書庫に入れてから選択したBaseに切り替わり、
-    // 「キャンセル」で切り替え自体を取りやめる。
-    $("baseConfirmText").innerHTML =
-      `現在のサイトのページが全て書き換わりますが、現在のページはMY書庫に入れますか？` +
-      `<br><br>サイト「<strong>${escapeHtml(site ? site.name : "")}</strong>」の今のページ <strong>${currentCount} 件</strong>をMY書庫に入れてから、` +
-      `Base「<strong>${escapeHtml(selectedBase.name)}</strong>」${baseScrubOn && selectedBase.scrubHtml ? "（動画スクラブ版）" : ""}の <strong>${selectedBase.pages.length} ページ</strong>に切り替わります。` +
-      `<br>キャンセルすると、切り替えません。公開済みのバージョン履歴は残ります。`;
-    $("baseConfirmOkBtn").textContent = "はい";
-  }else{
-    $("baseConfirmText").innerHTML =
-      `サイト「<strong>${escapeHtml(site ? site.name : "")}</strong>」に、` +
-      `Base「<strong>${escapeHtml(selectedBase.name)}</strong>」${baseScrubOn && selectedBase.scrubHtml ? "（動画スクラブ版）" : ""}の <strong>${selectedBase.pages.length} ページ</strong>が入ります。` +
-      `<br>入れた時点では下書きです。公開済みのバージョン履歴は残ります。`;
-    $("baseConfirmOkBtn").textContent = "作り始める";
+  if(currentCount <= 0){
+    // 新たに作る場合（ページがまだ無い）: 確認を挟まず、そのまま立ち上げる。
+    void performWholeAdoption(false, { allowDiscardExisting: false });
+    return;
   }
+  // 今までページがあった場合: 現在のページをMY書庫に入れるか聞く（3択）。
+  // 「はい」でMY書庫に入れてから選択したBaseに切り替わり、
+  // 「保存しない」で保存されずに選択したBaseに切り替わり、
+  // 「キャンセル」で切り替えを取りやめて元の編集サイトに戻る。
+  $("baseConfirmText").innerHTML =
+    `現在のサイトのページが全て書き換わりますが、現在のページはMY書庫に入れますか？` +
+    `<br><br>サイト「<strong>${escapeHtml(site ? site.name : "")}</strong>」の今のページ <strong>${currentCount} 件</strong>について選んでください。` +
+    `<br>「はい」でMY書庫に入れてから、Base「<strong>${escapeHtml(selectedBase.name)}</strong>」${baseScrubOn && selectedBase.scrubHtml ? "（動画スクラブ版）" : ""}の <strong>${selectedBase.pages.length} ページ</strong>に切り替わります。` +
+    `<br>「保存しない」で、保存されずに選択したBaseに切り替わります。` +
+    `<br>「キャンセル」で、切り替えを取りやめて元の編集サイトに戻ります。公開済みのバージョン履歴は残ります。`;
+  $("baseConfirmOkBtn").textContent = "はい";
+  $("baseConfirmDiscardBtn").classList.remove("hidden");
   $("baseConfirmModal").classList.remove("hidden");
 }
 
@@ -7783,28 +7784,54 @@ async function archiveCurrentPagesBeforeAdoption(site, pageCount){
   }
   return archiveRef;
 }
-$("baseConfirmCancelBtn").onclick = () => $("baseConfirmModal").classList.add("hidden");
+// キャンセル: 切り替えを取りやめ、元の編集サイトに戻る。
+$("baseConfirmCancelBtn").onclick = async () => {
+  $("baseConfirmModal").classList.add("hidden");
+  if(baseContext && baseContext.siteId) await openSite(baseContext.siteId);
+  else show("sitesView");
+};
 
-$("baseConfirmOkBtn").onclick = async () => {
-  if(!selectedBase || !baseContext) return;
+let baseAdoptionInProgress = false;
+
+// Baseの全ページで置き換える。
+// saveCurrent=true（「はい」）: 今のページをMY書庫に入れてから切り替える。
+// saveCurrent=false＋allowDiscardExisting=true（「保存しない」）: 保存せずに切り替える。
+// saveCurrent=false＋allowDiscardExisting=false（ページが無い想定）:
+//   実際にはページがあったら消さずに、3択の確認を出す。
+async function performWholeAdoption(saveCurrent, { allowDiscardExisting } = {}){
+  if(!selectedBase || !baseContext || baseAdoptionInProgress) return;
   const siteId = baseContext.siteId;
+  const modalOpen = !$("baseConfirmModal").classList.contains("hidden");
+  const errEl = modalOpen ? $("baseConfirmErr") : $("baseErr");
   // 全ページ上限を超える採用は、途中で切らずに止める
   if(totalPagesExcept(siteId) + selectedBase.pages.length > MAX_PAGES){
-    $("baseConfirmErr").textContent =
+    errEl.textContent =
       `全ページの上限（${MAX_PAGES}ページ）を超えるため、このBaseは反映できません。他のサイトのページを減らしてからお試しください。`;
     return;
   }
+  baseAdoptionInProgress = true;
   $("baseConfirmOkBtn").disabled = true;
+  $("baseConfirmDiscardBtn").disabled = true;
+  $("baseConfirmCancelBtn").disabled = true;
+  $("baseAdoptBtn").disabled = true;
   let archivedCurrent = false;
   try{
     const pagesSnap = await getDocs(collection(db, "sites", siteId, "pages"));
-    if(pagesSnap.size > 0){
+    if(pagesSnap.size > 0 && !saveCurrent && !allowDiscardExisting){
+      // ページが無い想定だったのに実際はあった: 勝手に消さず3択を出す
+      const site = sites.find(x => x.id === siteId);
+      if(site) site.pageCount = pagesSnap.size;
+      confirmWholeAdoption();
+      return;
+    }
+    if(pagesSnap.size > 0 && saveCurrent){
       // 「はい」の形: 今のページをMY書庫に入れてから、選択したページに切り替える。
       // 保管に失敗したら、ページを消さずに止める。
       const site = sites.find(x => x.id === siteId);
       await archiveCurrentPagesBeforeAdoption(site, pagesSnap.size);
       archivedCurrent = true;
     }
+    // 「保存しない」の形はここでそのまま置き換わる（今のページは保存されない）
     for(const d of pagesSnap.docs) await deleteDoc(d.ref);
     const base = Date.now();
     const adoptPages = adoptedBasePages();
@@ -7821,13 +7848,20 @@ $("baseConfirmOkBtn").onclick = async () => {
     if(archivedCurrent) await loadStorage();
     await openSite(siteId);
   }catch(e){
-    $("baseConfirmErr").textContent = archivedCurrent
+    errEl.textContent = archivedCurrent
       ? "切り替えの途中で止まりました。今のページはMY書庫に入っています。サイト一覧とMY書庫を確認してください: " + e.message
       : "反映できませんでした: " + e.message;
   }finally{
+    baseAdoptionInProgress = false;
     $("baseConfirmOkBtn").disabled = false;
+    $("baseConfirmDiscardBtn").disabled = false;
+    $("baseConfirmCancelBtn").disabled = false;
+    $("baseAdoptBtn").disabled = false;
   }
-};
+}
+
+$("baseConfirmOkBtn").onclick = () => performWholeAdoption(true, { allowDiscardExisting: true });
+$("baseConfirmDiscardBtn").onclick = () => performWholeAdoption(false, { allowDiscardExisting: true });
 
 async function adoptSinglePage(){
   const basePage = selectedBase.pages[selectedBasePage];
