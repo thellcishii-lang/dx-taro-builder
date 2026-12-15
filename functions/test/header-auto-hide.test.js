@@ -35,8 +35,9 @@ test("判定は一番上で表示・下スクロールで非表示・上スク�
 test("本体スクロールと大きいプレビュー内スクロールの両方で判定する", () => {
   // コンソール本体（大きいプレビュー中は本体が固定なので除く）
   assert.ok(index.includes('if(!largePreviewOpen) headerAutoHideOnScroll("window", window.scrollY, 80);'));
-  // 大きいプレビュー内はiframeのスクロール通知（ガードのpostMessage）で判定
-  assert.ok(index.includes('if(fromLarge && largePreviewOpen) headerAutoHideOnScroll("large", e.data.y, 120);'));
+  // 大きいプレビュー内はiframeのスクロール通知（ガードのpostMessage）で判定。
+  // スマホ・タブレット枠ではヘッダーを固定する（枠が伸び縮みしてガチャガチャしない）ためPCだけ。
+  assert.ok(index.includes('if(fromLarge && largePreviewOpen && previewDevice === "pc") headerAutoHideOnScroll("large", e.data.y, 120);'));
   assert.ok(index.includes('type: "dx-taro-preview-scroll"'));
   // 小さいプレビュー内のスクロールでは仕舞わない（編集画面のヘッダーは残す）
   assert.ok(!index.includes('headerAutoHideOnScroll("small"'));

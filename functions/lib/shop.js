@@ -2,6 +2,8 @@
 // Firestore に触れない検証・計算だけをここに置き、テストできるようにする。
 // 金額はすべて税込・円の整数。支払いは会計時（注文時は決済しない）。
 
+const stampLib = require("./stamp");
+
 const ORDER_STATUSES = ["new", "preparing", "served", "paid", "cancelled"];
 const RESERVATION_STATUSES = ["booked", "arrived", "cancelled"];
 const PAYMENT_METHODS = ["cash", "card", "qr", "other"];
@@ -215,6 +217,16 @@ const DEFAULT_SETTINGS = {
   atariEnabled: false, // 当たり（注文したその場で結果）
   gachaEnabled: false, // ガチャ（注文後に回して結果）
   couponEnabled: false, // クーポン（頼んだお客さんに付く）
+  // スタンプ＋プッシュ通知（別料金オプション。段は stampPlan / stampPlanStatus で
+  // サーバーだけが書く。デザイン・集める数・特典は店が好きに変えられる）
+  stampEnabled: false,
+  stampGoal: stampLib.DEFAULT_STAMP_SETTINGS.stampGoal,
+  stampRewardText: stampLib.DEFAULT_STAMP_SETTINGS.stampRewardText,
+  stampCouponValidDays: stampLib.DEFAULT_STAMP_SETTINGS.stampCouponValidDays,
+  stampDesign: stampLib.DEFAULT_STAMP_SETTINGS.stampDesign,
+  stampPlan: null,
+  stampPlanStatus: null,
+  stampSubscriptionId: null,
   // 席QRカードのデザイン（大きさはmm。印刷の実寸に合わせる）
   cardWidthMm: DEFAULT_CARD.cardWidthMm,
   cardHeightMm: DEFAULT_CARD.cardHeightMm,
@@ -668,7 +680,7 @@ function validateItem(body, { partial = false } = {}) {
 }
 
 // 設定の検証（部分更新）。connect 系はサーバーだけが書くので受け付けない。
-function validateSettings(body) {
+function validateSettings(body, currentSettings) {
   const b = body || {};
   const out = {};
   const errors = [];
@@ -765,7 +777,13 @@ function validateSettings(body) {
     if (!CARD_QR_SIZES.some(t => t.id === b.cardQrSize)) errors.push(`cardQrSize は ${CARD_QR_SIZES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.cardQrSize = b.cardQrSize;
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize のどれかを送ってください。");
+  // スタンプ＋プッシュ通知の設定（オン/オフ・集める数・特典・デザイン）
+  {
+    const v = stampLib.validateStampSettingsPatch(b, currentSettings);
+    if (!v.ok) errors.push(...v.errors);
+    else Object.assign(out, v.value);
+  }
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / stampGoal / stampRewardText / stampCouponValidDays / stampDesign のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 

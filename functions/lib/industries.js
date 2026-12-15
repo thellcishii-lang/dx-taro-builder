@@ -25,6 +25,8 @@ const FEATURES = {
   pos: { id: "pos", name: "POSレジ", status: "available" },
   mobileOrder: { id: "mobileOrder", name: "モバイルオーダー", status: "available" },
   analytics: { id: "analytics", name: "分析", status: "available" },
+  // スタンプ＋プッシュ通知は別料金オプション（飲食型・予約会計型で使える）
+  stampPush: { id: "stampPush", name: "スタンプ・プッシュ通知", status: "available" },
   retail: { id: "retail", name: "物販", status: "coming" },
   subscription: { id: "subscription", name: "サブスク", status: "coming" },
   course: { id: "course", name: "コース契約", status: "coming" },
@@ -38,19 +40,19 @@ const INDUSTRIES = [
     id: "restaurant",
     name: "飲食型",
     note: "レストラン・カフェ・居酒屋など。予約・席・モバイルオーダー・店員用オーダー・POSレジ全部入り",
-    features: ["reservation", "pos", "mobileOrder", "analytics"],
+    features: ["reservation", "pos", "mobileOrder", "analytics", "stampPush"],
   },
   {
     id: "reservePay",
     name: "予約会計型・指名なし",
     note: "整体・鍼灸、動物病院、その他の予約業。予約・メニュー・POS会計・分析（席・モバイルオーダー・ガチャは出ません）",
-    features: ["reservation", "pos", "analytics"],
+    features: ["reservation", "pos", "analytics", "stampPush"],
   },
   {
     id: "reservePayNomination",
     name: "予約会計型・指名あり",
     note: "美容室・理容室、ネイル、マツエクなど。予約・担当指名・メニュー・POS会計・分析（席・モバイルオーダー・ガチャは出ません）",
-    features: ["reservation", "staffNomination", "pos", "analytics"],
+    features: ["reservation", "staffNomination", "pos", "analytics", "stampPush"],
   },
   {
     id: "reservation",

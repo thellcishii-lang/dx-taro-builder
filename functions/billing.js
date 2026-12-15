@@ -21,6 +21,8 @@ const errorlog = require("./lib/errorlog");
 const shopStore = require("./lib/shop-store");
 const smsAuth = require("./lib/sms-auth");
 const cancelLib = require("./lib/cancel");
+const stampLib = require("./lib/stamp");
+const stampStore = require("./lib/stamp-store");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -197,6 +199,17 @@ async function findUserByCustomer(customerId) {
 }
 
 async function handleCheckoutCompleted(session) {
+  // スタンプ＋プッシュ通知オプションの申込。決済完了でそのサイトの段を有効化する。
+  if (session.metadata && session.metadata.kind === "stamp_option") {
+    const { siteId, tier } = session.metadata;
+    if (!siteId || !stampLib.stampOption(tier)) {
+      console.error(`[billing] stamp option checkout invalid: session=${session.id}`);
+      return;
+    }
+    await stampStore.activateOption(db(), siteId, tier, session.subscription || null);
+    console.log(`[billing] stamp option activated: site=${siteId} tier=${tier}`);
+    return;
+  }
   // SMS認証デポジットの入金（お店機能）。決済完了で残高へ入れる（再送に対して冪等）。
   if (session.metadata && session.metadata.kind === "sms_deposit") {
     const siteId = session.metadata.siteId;
@@ -292,6 +305,18 @@ function billingStatusForSubscription(status) {
 }
 
 async function handleSubscriptionUpdated(subscription) {
+  // オプション契約は本体契約（users）を上書きしない。サイト側の段だけ同期する。
+  if (subscription.metadata && subscription.metadata.kind === "stamp_option") {
+    const { siteId, tier } = subscription.metadata;
+    if (siteId && stampLib.stampOption(tier)) {
+      const status = subscription.status === "active" || subscription.status === "trialing" ? "active"
+        : subscription.status === "past_due" || subscription.status === "unpaid" ? "past_due"
+        : "cancelled";
+      if (status === "active") await stampStore.activateOption(db(), siteId, tier, subscription.id);
+      else await stampStore.syncOptionStatus(db(), siteId, status);
+    }
+    return;
+  }
   const userDoc = await findUserByCustomer(subscription.customer);
   if (!userDoc) return;
   const patch = { stripeSubscriptionId: subscription.id };
@@ -314,6 +339,12 @@ async function handleSubscriptionUpdated(subscription) {
 }
 
 async function handleSubscriptionDeleted(subscription) {
+  if (subscription.metadata && subscription.metadata.kind === "stamp_option") {
+    if (subscription.metadata.siteId) {
+      await stampStore.syncOptionStatus(db(), subscription.metadata.siteId, "cancelled");
+    }
+    return;
+  }
   const userDoc = await findUserByCustomer(subscription.customer);
   if (!userDoc) return;
   const patch = { billingStatus: "cancelled", cancelAtPeriodEnd: false };
@@ -322,6 +353,10 @@ async function handleSubscriptionDeleted(subscription) {
 }
 
 async function handleInvoice(invoice, failed) {
+  // オプション分の請求で本体契約を停止・回復させない（価格IDで見分ける）。
+  const linePrices = ((invoice.lines && invoice.lines.data) || [])
+    .map(l => l.price && l.price.id).filter(Boolean);
+  if (linePrices.length && linePrices.every(id => stampLib.stampTierForPrice(id))) return;
   const userDoc = await findUserByCustomer(invoice.customer);
   if (!userDoc) return;
   const current = userDoc.data().billingStatus;

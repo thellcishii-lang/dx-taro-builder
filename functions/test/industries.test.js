@@ -20,9 +20,9 @@ test("業種リスト: 5タイプ、idは英字スラッグ、表示は日本語
 });
 
 test("機能プリセット: タイプごとに必要な物だけ", () => {
-  assert.strictEqual(industries.industryPresetLabel("restaurant"), "予約・POSレジ・モバイルオーダー・分析");
-  assert.strictEqual(industries.industryPresetLabel("reservePay"), "予約・POSレジ・分析");
-  assert.strictEqual(industries.industryPresetLabel("reservePayNomination"), "予約・担当指名・POSレジ・分析");
+  assert.strictEqual(industries.industryPresetLabel("restaurant"), "予約・POSレジ・モバイルオーダー・分析・スタンプ・プッシュ通知");
+  assert.strictEqual(industries.industryPresetLabel("reservePay"), "予約・POSレジ・分析・スタンプ・プッシュ通知");
+  assert.strictEqual(industries.industryPresetLabel("reservePayNomination"), "予約・担当指名・POSレジ・分析・スタンプ・プッシュ通知");
   assert.strictEqual(industries.industryPresetLabel("reservation"), "予約");
   assert.strictEqual(industries.industryPresetLabel("siteonly"), "サイトのみ");
   assert.deepStrictEqual(industries.industryPreset("siteonly"), []);

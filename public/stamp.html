@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>スタンプカード</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="スタンプ">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon-32.png">
+<style>
+  :root{--stamp:#c0392b;--ink:#222;--muted:#777;--line:#e5e0d8;--bg:#fffaf3}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink)}
+  .wrap{max-width:520px;margin:0 auto;padding:20px 16px 48px}
+  h1{font-size:22px;margin:8px 0 2px}
+  .shop{color:var(--muted);font-size:14px;margin:0 0 16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 4px 18px rgba(0,0,0,.05)}
+  .today{font-weight:800;color:var(--stamp)}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
+  .slot{aspect-ratio:1;border:2px dashed var(--line);border-radius:50%;display:flex;align-items:center;justify-content:center;color:#cbb;font-size:13px;position:relative;overflow:hidden;background:#fff}
+  .slot.on{border:2px solid var(--stamp);color:var(--stamp);font-weight:900;font-size:20px;transform:rotate(-8deg)}
+  .slot img{width:100%;height:100%;object-fit:cover}
+  .slot .kind{position:absolute;bottom:4px;left:0;right:0;font-size:9px;font-weight:700;text-align:center;color:var(--stamp)}
+  .reward{font-size:17px;font-weight:800}
+  .muted{color:var(--muted);font-size:13px;line-height:1.7}
+  button{width:100%;padding:15px;border:0;border-radius:14px;background:var(--stamp);color:#fff;font-size:16px;font-weight:800;cursor:pointer}
+  button.ghost{background:#fff;color:var(--stamp);border:2px solid var(--stamp)}
+  button:disabled{opacity:.45}
+  .msg{white-space:pre-wrap;line-height:1.7;font-size:15px}
+  .coupon{border:2px dashed var(--stamp);border-radius:14px;padding:14px;margin:10px 0;background:#fff7f5}
+  .coupon .code{font-size:24px;font-weight:900;letter-spacing:2px}
+  .coupon.used,.coupon.expired{opacity:.45;border-color:#bbb}
+  .dates{font-size:12px;color:var(--muted);line-height:1.9}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">スタンプカード</h1>
+  <p class="shop" id="shopName">読み込んでいます…</p>
+
+  <div class="card">
+    <p class="msg" id="msg">読み込んでいます…</p>
+    <p class="today hidden" id="todayKind"></p>
+    <div class="grid" id="grid"></div>
+    <p class="reward" id="reward"></p>
+    <p class="muted" id="progress"></p>
+    <div id="coupons"></div>
+  </div>
+
+  <div class="card">
+    <p class="reward">無くさないように、ホーム画面にしまってね</p>
+    <p class="muted" id="homeHowto">
+      iPhoneは下の共有ボタン（□に↑）→「ホーム画面に追加」。<br>
+      Androidはメニュー（⋮）→「ホーム画面に追加」または「アプリをインストール」。<br>
+      ホーム画面から開くと、スタンプ帳がそのまま出ます。お知らせ（プッシュ通知）も、ホーム画面に追加してから受け取れます。
+    </p>
+    <button id="pushBtn" class="ghost">お知らせを受け取る</button>
+    <p class="muted" id="pushMsg"></p>
+  </div>
+
+  <div class="card hidden" id="historyCard">
+    <p class="reward">集めたスタンプ</p>
+    <div class="dates" id="dates"></div>
+  </div>
+  <p class="muted">スタンプはこのスマホの中の控えで数えています。機種変更やブラウザのデータ削除で消えることがあるので、ホーム画面に追加して使ってください。</p>
+</div>
+<script>
+const params = new URLSearchParams(location.search);
+const siteId = params.get("site") || localStorage.getItem("stampSite") || "";
+const code = params.get("code") || "";
+if (siteId) localStorage.setItem("stampSite", siteId);
+const credKey = "stampCred:" + siteId;
+let cred = null;
+try { cred = JSON.parse(localStorage.getItem(credKey) || "null"); } catch (_) {}
+let shop = null;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(path, body) {
+  const res = await fetch(`/shop-api/public/${encodeURIComponent(siteId)}/${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "読み込めませんでした。時間をおいて開き直してください。");
+  return data;
+}
+
+function render(shopData, state) {
+  shop = shopData;
+  document.title = `${shop.siteName || "お店"} スタンプカード`;
+  document.documentElement.style.setProperty("--stamp", shop.design.color);
+  $("title").textContent = shop.design.title;
+  $("shopName").textContent = shop.siteName || "";
+  const manifest = document.createElement("link");
+  manifest.rel = "manifest";
+  manifest.href = `/shop-api/public/${encodeURIComponent(siteId)}/stamp-manifest`;
+  document.head.appendChild(manifest);
+  if (shop.todayKind) {
+    $("todayKind").textContent = `今日のスタンプ: ${shop.todayKind.label}`;
+    $("todayKind").classList.remove("hidden");
+  }
+  const goal = shop.goal;
+  const progress = state ? state.progress : 0;
+  const stamps = state ? state.stamps : [];
+  // 今の周回分（最後の goal 個のうち、進んだ分）を枠に出す
+  const cycleStamps = progress === 0 && stamps.length ? [] : stamps.slice(-progress || undefined).slice(-goal);
+  let html = "";
+  for (let i = 0; i < goal; i++) {
+    const st = cycleStamps[i];
+    if (st) {
+      const kind = (shop.design.kinds || []).find(k => k.id === st.kindId) || {};
+      const color = kind.color || shop.design.color;
+      const img = kind.imageUrl || shop.design.imageUrl;
+      const text = kind.text || shop.design.text;
+      html += `<div class="slot on" style="border-color:${esc(color)};color:${esc(color)}">`
+        + (img ? `<img src="${esc(img)}" alt="">` : esc(text))
+        + (st.kindLabel ? `<span class="kind" style="color:${esc(color)}">${esc(st.kindLabel)}</span>` : "")
+        + `</div>`;
+    } else {
+      html += `<div class="slot">${i + 1}</div>`;
+    }
+  }
+  $("grid").innerHTML = html;
+  $("reward").textContent = `${goal}個集めると「${shop.rewardText}」`;
+  $("progress").textContent = state
+    ? `いま ${progress} / ${goal} 個（通算 ${state.total} 個${state.achievedCount ? `・達成 ${state.achievedCount} 回` : ""}）`
+    : `店頭のQRコードを読み取ると、スタンプが押されます。`;
+  const coupons = state ? state.coupons : [];
+  $("coupons").innerHTML = coupons.map(c => `
+    <div class="coupon ${esc(c.status)}">
+      <div>${esc(c.text)}</div>
+      <div class="code">${esc(c.code)}</div>
+      <div class="muted">${c.status === "used" ? "使用済み" : c.status === "expired" ? "期限切れ" : `お店でこの画面かコードを見せてください（${esc(c.validUntil || "")}まで）`}</div>
+    </div>`).join("");
+  if (stamps.length) {
+    $("historyCard").classList.remove("hidden");
+    $("dates").innerHTML = stamps.map(s => `${esc(s.date)}${s.kindLabel ? `　${esc(s.kindLabel)}` : ""}`).join("<br>");
+  }
+}
+
+async function main() {
+  if (!siteId) { $("msg").textContent = "お店のQRコードから開いてください。"; return; }
+  try {
+    if (code) {
+      const data = await api("stamp/claim", {
+        code,
+        customerId: cred && cred.customerId,
+        token: cred && cred.token,
+      });
+      if (data.customerId && data.token) {
+        cred = { customerId: data.customerId, token: data.token };
+        localStorage.setItem(credKey, JSON.stringify(cred));
+      }
+      render(data.shop, data.state);
+      $("msg").textContent = data.already
+        ? "今日のスタンプは、もう押してあります。また明日どうぞ。"
+        : data.issuedCoupon
+          ? `スタンプが押されました。${data.shop.goal}個達成です！クーポンが出ました。`
+          : "スタンプが押されました！";
+      // コードをURLに残さない（共有・再読み込みでの使い回し防止）
+      history.replaceState(null, "", `/stamp.html?site=${encodeURIComponent(siteId)}`);
+    } else {
+      const data = await api("stamp/state", {
+        customerId: cred && cred.customerId,
+        token: cred && cred.token,
+      });
+      render(data.shop, data.state);
+      $("msg").textContent = data.shop.enabled
+        ? (data.state && data.state.stampedToday
+            ? "今日のスタンプは押してあります。また明日どうぞ。"
+            : "店頭のQRコードを読み取ると、スタンプが押されます。")
+        : "このお店では今スタンプを押していません。";
+    }
+  } catch (e) {
+    $("msg").textContent = e.message;
+  }
+  setupPush();
+}
+
+function urlBase64ToUint8Array(base64) {
+  const padding = "=".repeat((4 - base64.length % 4) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+async function setupPush() {
+  const btn = $("pushBtn");
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    btn.disabled = true;
+    $("pushMsg").textContent = isIos && !standalone
+      ? "iPhoneでは、先にホーム画面に追加してから、ホーム画面のアイコンで開いてください。そこでお知らせを受け取れるようになります。"
+      : "このブラウザではお知らせを受け取れません。";
+    return;
+  }
+  try {
+    const reg = await navigator.serviceWorker.register("/stamp-sw.js");
+    const existing = await reg.pushManager.getSubscription();
+    if (existing) {
+      btn.textContent = "お知らせを受け取っています（止める）";
+      btn.onclick = async () => {
+        await api("stamp/subscribe", { unsubscribe: true, endpoint: existing.endpoint }).catch(() => {});
+        await existing.unsubscribe();
+        location.reload();
+      };
+      return;
+    }
+  } catch (_) {}
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      if (!shop || !shop.pushConfigured || !shop.vapidPublicKey) {
+        throw new Error("お知らせの準備がまだできていません。もう少しお待ちください。");
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") throw new Error("通知が許可されませんでした。ブラウザの設定で通知を許可してください。");
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(shop.vapidPublicKey),
+      });
+      await api("stamp/subscribe", {
+        subscription: sub.toJSON(),
+        customerId: cred && cred.customerId,
+        token: cred && cred.token,
+      });
+      $("pushMsg").textContent = "お知らせを受け取れるようになりました。今日のおすすめやお得な日をお送りします。";
+      btn.textContent = "お知らせを受け取っています";
+    } catch (e) {
+      $("pushMsg").textContent = e.message;
+      btn.disabled = false;
+    }
+  };
+}
+main();
+</script>
+</body>
+</html>

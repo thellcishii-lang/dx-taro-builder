@@ -1,0 +1,297 @@
+// スタンプ＋プッシュ通知の Firestore 読み書き。
+// データ（すべてサイト単位。将来push-taroへくっつけられるよう独立に持つ）:
+//   sites/{siteId}/stampPrivate/current   店の秘密鍵（コード署名用。外に出さない）
+//   sites/{siteId}/stampCustomers/{id}    匿名のお客さん（トークンのハッシュのみ）
+//   sites/{siteId}/stamps/{customerId_日付} 押されたスタンプ（1日1個をIDで保証）
+//   sites/{siteId}/stampCoupons/{id}      達成クーポン（フルセット。消し込み管理）
+//   sites/{siteId}/pushSubscriptions/{id} プッシュ購読（endpointのハッシュがID）
+//   sites/{siteId}/pushMessages/{id}      送信履歴
+// お客さんの個人情報は持たない。AI窓口・店側画面には人数と履歴だけ出し、
+// 購読先（endpoint）やトークンは出さない。
+const admin = require("firebase-admin");
+const stamp = require("./stamp");
+const shop = require("./shop");
+const push = require("./push");
+
+function iso(v) { return v && v.toDate ? v.toDate().toISOString() : null; }
+function now() { return admin.firestore.FieldValue.serverTimestamp(); }
+
+// ---- 店の秘密鍵とQRコード ----
+async function getOrCreateSecret(db, siteId) {
+  const ref = db.doc(`sites/${siteId}/stampPrivate/current`);
+  const snap = await ref.get();
+  if (snap.exists && snap.data().secret) return snap.data().secret;
+  const secret = stamp.newSecret();
+  await ref.set({ secret, createdAt: now(), updatedAt: now() }, { merge: true });
+  return secret;
+}
+async function rotateSecret(db, siteId) {
+  const secret = stamp.newSecret();
+  await db.doc(`sites/${siteId}/stampPrivate/current`)
+    .set({ secret, rotatedAt: now(), updatedAt: now() }, { merge: true });
+  return secret;
+}
+// 店側画面・印刷用に出すコード（印刷用と、その日だけのその場用）
+async function stampCodes(db, siteId, today = shop.todayJst()) {
+  const secret = await getOrCreateSecret(db, siteId);
+  return {
+    printCode: stamp.signCode(secret, siteId, "print"),
+    dailyCode: stamp.signCode(secret, siteId, "daily", today),
+    dailyDate: today,
+  };
+}
+
+// ---- お客さん（匿名） ----
+async function findCustomer(db, siteId, customerId, token) {
+  if (!stamp.isCustomerId(customerId) || !token) return null;
+  const snap = await db.doc(`sites/${siteId}/stampCustomers/${customerId}`).get();
+  if (!snap.exists) return null;
+  if (!stamp.tokenMatches(token, snap.data().tokenHash)) return null;
+  return { id: customerId, ...snap.data() };
+}
+// 有効な控えがあればそれを、無ければ新規発行する（新規の時だけ token を返す）
+async function ensureCustomer(db, siteId, customerId, token) {
+  const found = await findCustomer(db, siteId, customerId, token);
+  if (found) return { customer: found, issued: null };
+  const creds = stamp.newCustomer();
+  await db.doc(`sites/${siteId}/stampCustomers/${creds.customerId}`).set({
+    tokenHash: stamp.hashToken(creds.token),
+    stampCount: 0,
+    createdAt: now(), updatedAt: now(),
+  });
+  return { customer: { id: creds.customerId, stampCount: 0 }, issued: creds };
+}
+
+function couponShape(id, d, today) {
+  return {
+    id, code: d.code, text: d.text,
+    status: stamp.couponState(d, today),
+    issuedDate: d.issuedDate || null, validUntil: d.validUntil || null,
+    usedAt: iso(d.usedAt), createdAt: iso(d.createdAt),
+  };
+}
+// お客さん画面に出す状態（スタンプ帳・クーポン・進み具合）
+async function customerState(db, siteId, settings, customerId, today = shop.todayJst()) {
+  const s = stamp.resolveStampSettings(settings);
+  const [stampsSnap, couponsSnap] = await Promise.all([
+    db.collection(`sites/${siteId}/stamps`).where("customerId", "==", customerId).get(),
+    db.collection(`sites/${siteId}/stampCoupons`).where("customerId", "==", customerId).get(),
+  ]);
+  const stamps = stampsSnap.docs.map(d => {
+    const v = d.data();
+    return { date: v.date, kindId: v.kindId || null, kindLabel: v.kindLabel || null, createdAt: iso(v.createdAt) };
+  }).sort((a, b) => a.date.localeCompare(b.date));
+  const coupons = couponsSnap.docs.map(d => couponShape(d.id, d.data(), today))
+    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  const total = stamps.length;
+  return {
+    total,
+    goal: s.stampGoal,
+    progress: total % s.stampGoal,
+    achievedCount: Math.floor(total / s.stampGoal),
+    rewardText: s.stampRewardText,
+    stampedToday: stamps.some(x => x.date === today),
+    stamps,
+    coupons,
+  };
+}
+
+// スタンプを押す。コード検証 → お客さん特定（無ければ発行）→ 1日1個を
+// トランザクションで保証。目標に届いたらフルセットではクーポンを発行する。
+async function claimStamp(db, siteId, settings, tier, input, today = shop.todayJst()) {
+  const secret = await getOrCreateSecret(db, siteId);
+  const yesterday = shop.shiftDateStr(today, -1);
+  const codeKind = stamp.verifyCode(secret, siteId, input && input.code, today, yesterday);
+  if (!codeKind) {
+    return { status: 403, body: { error: "stamp_code_invalid", message: "このQRコードは使えません。店頭のQRコードを読み取り直してください。" } };
+  }
+  const { customer, issued } = await ensureCustomer(db, siteId, input.customerId, input.token);
+  const s = stamp.resolveStampSettings(settings);
+  const kind = stamp.kindForDate(s.stampDesign, today);
+  const stampRef = db.doc(`sites/${siteId}/stamps/${customer.id}_${today}`);
+  const customerRef = db.doc(`sites/${siteId}/stampCustomers/${customer.id}`);
+  let already = false;
+  let issuedCoupon = null;
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(stampRef);
+    if (existing.exists) { already = true; return; }
+    const custSnap = await tx.get(customerRef);
+    const before = custSnap.exists && Number.isInteger(custSnap.data().stampCount)
+      ? custSnap.data().stampCount : 0;
+    const after = before + 1;
+    tx.set(stampRef, {
+      customerId: customer.id, date: today, codeKind,
+      kindId: kind ? kind.id : null, kindLabel: kind ? kind.label : null,
+      createdAt: now(),
+    });
+    tx.set(customerRef, { stampCount: after, lastStampDate: today, updatedAt: now() }, { merge: true });
+    if (after % s.stampGoal === 0 && stamp.tierAllowsCoupon(tier)) {
+      const couponRef = db.collection(`sites/${siteId}/stampCoupons`).doc();
+      const coupon = {
+        customerId: customer.id,
+        code: stamp.newCouponCode(),
+        text: s.stampRewardText,
+        status: "issued",
+        issuedDate: today,
+        validUntil: shop.shiftDateStr(today, s.stampCouponValidDays),
+        usedAt: null,
+        createdAt: now(), updatedAt: now(),
+      };
+      tx.set(couponRef, coupon);
+      issuedCoupon = couponShape(couponRef.id, { ...coupon, createdAt: null }, today);
+    }
+  });
+  const state = await customerState(db, siteId, settings, customer.id, today);
+  return {
+    status: 200,
+    body: {
+      ok: true, already, codeKind,
+      kind: kind ? { id: kind.id, label: kind.label } : null,
+      issuedCoupon,
+      ...(issued ? { customerId: issued.customerId, token: issued.token } : { customerId: customer.id }),
+      state,
+    },
+  };
+}
+
+// ---- クーポンの消し込み（店側） ----
+async function redeemCoupon(db, siteId, rawCode, today = shop.todayJst()) {
+  const code = stamp.normalizeCouponCode(rawCode);
+  if (!code) return { status: 422, body: { error: "validation", messages: ["クーポンコードを正しく入れてください（例: ABCD-2345）。"] } };
+  const snap = await db.collection(`sites/${siteId}/stampCoupons`).where("code", "==", code).limit(1).get();
+  if (snap.empty) return { status: 404, body: { error: "coupon_not_found", message: "そのクーポンは見つかりません。" } };
+  const ref = snap.docs[0].ref;
+  let result = null;
+  await db.runTransaction(async (tx) => {
+    const cur = await tx.get(ref);
+    const d = cur.data();
+    const state = stamp.couponState(d, today);
+    if (state === "used") { result = { status: 409, body: { error: "coupon_used", message: "このクーポンは使用済みです。", coupon: couponShape(ref.id, d, today) } }; return; }
+    if (state === "expired") { result = { status: 409, body: { error: "coupon_expired", message: "このクーポンは期限切れです。", coupon: couponShape(ref.id, d, today) } }; return; }
+    tx.update(ref, { status: "used", usedAt: now(), updatedAt: now() });
+    result = { status: 200, body: { ok: true, coupon: { ...couponShape(ref.id, d, today), status: "used" } } };
+  });
+  return result;
+}
+async function listCoupons(db, siteId, today = shop.todayJst(), limit = 100) {
+  const snap = await db.collection(`sites/${siteId}/stampCoupons`).get();
+  return snap.docs.map(d => couponShape(d.id, d.data(), today))
+    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+    .slice(0, limit);
+}
+
+// ---- プッシュ購読 ----
+async function saveSubscription(db, siteId, customerId, subscription) {
+  const id = stamp.subscriptionId(subscription.endpoint);
+  await db.doc(`sites/${siteId}/pushSubscriptions/${id}`).set({
+    customerId: customerId || null,
+    endpoint: subscription.endpoint,
+    keys: subscription.keys,
+    updatedAt: now(),
+  }, { merge: true });
+  const ref = db.doc(`sites/${siteId}/pushSubscriptions/${id}`);
+  const snap = await ref.get();
+  if (snap.exists && !snap.data().createdAt) await ref.update({ createdAt: now() });
+  return { id };
+}
+async function removeSubscription(db, siteId, endpoint) {
+  if (typeof endpoint !== "string" || !endpoint) return false;
+  await db.doc(`sites/${siteId}/pushSubscriptions/${stamp.subscriptionId(endpoint)}`).delete();
+  return true;
+}
+async function listSubscriptions(db, siteId) {
+  const snap = await db.collection(`sites/${siteId}/pushSubscriptions`).get();
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
+// ---- プッシュ送信（店側・AI窓口） ----
+async function sendPushToAll(db, siteId, message, sentBy, sender = push.sendPush) {
+  const subs = await listSubscriptions(db, siteId);
+  const payload = {
+    title: message.title, body: message.body,
+    url: message.url || `/stamp.html?site=${siteId}`,
+    siteId,
+  };
+  let success = 0; let failure = 0; let removed = 0;
+  const chunkSize = 50;
+  for (let i = 0; i < subs.length; i += chunkSize) {
+    const chunk = subs.slice(i, i + chunkSize);
+    const results = await Promise.all(chunk.map(async (sub) => {
+      const r = await sender(sub, payload);
+      if (r.ok) return "ok";
+      if (r.gone) {
+        await db.doc(`sites/${siteId}/pushSubscriptions/${sub.id}`).delete().catch(() => {});
+        return "gone";
+      }
+      return "fail";
+    }));
+    for (const r of results) {
+      if (r === "ok") success += 1;
+      else if (r === "gone") { failure += 1; removed += 1; }
+      else failure += 1;
+    }
+  }
+  const ref = db.collection(`sites/${siteId}/pushMessages`).doc();
+  const record = {
+    title: message.title, body: message.body, url: message.url || null,
+    sentBy: sentBy || "owner",
+    targetCount: subs.length, successCount: success, failureCount: failure, removedCount: removed,
+    createdAt: now(),
+  };
+  await ref.set(record);
+  return { id: ref.id, ...record, createdAt: new Date().toISOString() };
+}
+async function listPushMessages(db, siteId, limit = 50) {
+  const snap = await db.collection(`sites/${siteId}/pushMessages`).get();
+  return snap.docs.map(d => {
+    const v = d.data();
+    return {
+      id: d.id, title: v.title, body: v.body, url: v.url || null, sentBy: v.sentBy || "owner",
+      targetCount: v.targetCount || 0, successCount: v.successCount || 0,
+      failureCount: v.failureCount || 0, removedCount: v.removedCount || 0,
+      createdAt: iso(v.createdAt),
+    };
+  }).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).slice(0, limit);
+}
+
+// ---- 店側の概況（人数だけ。個人は出さない） ----
+async function ownerSummary(db, siteId, today = shop.todayJst()) {
+  const [customers, stamps, subs, coupons] = await Promise.all([
+    db.collection(`sites/${siteId}/stampCustomers`).get(),
+    db.collection(`sites/${siteId}/stamps`).get(),
+    db.collection(`sites/${siteId}/pushSubscriptions`).get(),
+    db.collection(`sites/${siteId}/stampCoupons`).get(),
+  ]);
+  const couponDocs = coupons.docs.map(d => d.data());
+  return {
+    customerCount: customers.size,
+    stampTotal: stamps.size,
+    stampToday: stamps.docs.filter(d => d.data().date === today).length,
+    subscriberCount: subs.size,
+    couponIssued: couponDocs.length,
+    couponUsed: couponDocs.filter(d => d.status === "used").length,
+    couponOpen: couponDocs.filter(d => stamp.couponState(d, today) === "issued").length,
+  };
+}
+
+// ---- オプション契約の反映（billing webhook から） ----
+async function activateOption(db, siteId, tier, subscriptionId) {
+  await db.doc(`sites/${siteId}/shopSettings/current`).set({
+    stampPlan: tier, stampPlanStatus: "active",
+    stampSubscriptionId: subscriptionId || null, updatedAt: now(),
+  }, { merge: true });
+}
+async function syncOptionStatus(db, siteId, status) {
+  await db.doc(`sites/${siteId}/shopSettings/current`).set({
+    stampPlanStatus: status, updatedAt: now(),
+  }, { merge: true });
+}
+
+module.exports = {
+  getOrCreateSecret, rotateSecret, stampCodes,
+  findCustomer, ensureCustomer, customerState, claimStamp,
+  redeemCoupon, listCoupons,
+  saveSubscription, removeSubscription, listSubscriptions,
+  sendPushToAll, listPushMessages, ownerSummary,
+  activateOption, syncOptionStatus, couponShape,
+};

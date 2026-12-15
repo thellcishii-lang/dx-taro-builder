@@ -3,6 +3,7 @@
 const admin = require("firebase-admin");
 const shop = require("./shop");
 const smsAuth = require("./sms-auth");
+const stampLib = require("./stamp");
 
 function iso(v) { return v && v.toDate ? v.toDate().toISOString() : null; }
 function now() { return admin.firestore.FieldValue.serverTimestamp(); }
@@ -31,6 +32,9 @@ function settingsShape(d) {
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) merged[f] = merged[f] === true;
   merged.smsDepositBalance = smsAuth.smsBalance(merged);
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
+  // スタンプ＋プッシュ通知（未設定・不正値は既定に寄せる）
+  Object.assign(merged, stampLib.resolveStampSettings(merged));
+  merged.stampSubscriptionId = typeof merged.stampSubscriptionId === "string" ? merged.stampSubscriptionId : null;
   // 席QRカードのデザイン（未設定・不正値は既定に寄せる）
   Object.assign(merged, shop.resolveCardSettings(merged));
   return merged;

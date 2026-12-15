@@ -1292,6 +1292,65 @@
         </div>
       </div>
 
+
+      <div class="shop-section" id="shopStampSection">
+        <h3>スタンプ・プッシュ通知</h3>
+        <p class="muted">店頭のQRコードをお客さんがスマホで読み取ると、スタンプが押されます（1日1個まで）。集めると特典、フルセットではクーポンが発行されて店側で消し込めます。お客さんはホーム画面にスタンプ帳をしまえて、お知らせ（プッシュ通知）も受け取れます。デザイン・集める数・特典は好きに変えられます（AIに「スタンプは赤で『餃』の文字、12個で餃子1皿無料にして」「種類は12か国の名前で日替わりにして」と頼んでも変えられます）。</p>
+        <p class="muted" id="stampPlanState">読み込んでいます…</p>
+        <div class="row" id="stampOptionBtns"></div>
+        <div id="stampBody" class="hidden">
+          <div class="shop-fun-btns">
+            <button type="button" class="shop-fun-btn" id="stampToggle" aria-pressed="false">🥟 スタンプ機能をつける<span class="state">オフ</span></button>
+          </div>
+          <div class="terminal-grid" style="margin-top:12px">
+            <div><label for="stampGoal">集める数</label><input id="stampGoal" type="number" min="2" max="60" step="1"></div>
+            <div><label for="stampRewardText">特典</label><input id="stampRewardText" type="text" maxlength="100" placeholder="例: 好きな餃子1皿無料"></div>
+            <div><label for="stampColor">スタンプの色</label><input id="stampColor" type="color"></div>
+            <div><label for="stampText">スタンプの中の文字</label><input id="stampText" type="text" maxlength="6" placeholder="例: 済"></div>
+            <div><label for="stampTitle">お客さん画面の見出し</label><input id="stampTitle" type="text" maxlength="40" placeholder="例: 餃子パスポート"></div>
+            <div><label for="stampImageUrl">スタンプ画像URL（任意）</label><input id="stampImageUrl" type="text" placeholder="https://…（空で文字スタンプ）"></div>
+            <div><label for="stampCouponValidDays">クーポンの有効日数（フルセット）</label><input id="stampCouponValidDays" type="number" min="1" max="365" step="1"></div>
+          </div>
+          <div style="margin-top:10px">
+            <label for="stampKinds">スタンプの種類（任意・1行に1種類。複数入れると日替わりで回ります）</label>
+            <textarea id="stampKinds" rows="4" placeholder="例:&#10;ネパール モモ&#10;モンゴル ボーズ&#10;コロンビア エンパナーダ" style="width:100%"></textarea>
+            <p class="muted">種類ごとに色や文字を変えたい時はAIに頼んでください。</p>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="orange" id="stampSaveBtn">スタンプ設定を保存</button>
+            <span class="muted" id="stampMsg"></span>
+          </div>
+          <h4 style="margin:20px 0 4px">店頭QRコード</h4>
+          <p class="muted">印刷して店頭・レジ横に貼ってください。お客さんが読み取るとスタンプが押されます。写真で使い回されても1日1個までしか押せません。心配な時はコードを作り直してください（古い印刷QRは使えなくなります）。その場用QRは今日だけ有効で、画面に表示して読み取らせる用です。</p>
+          <div class="row" id="stampQrRow" style="align-items:flex-start;gap:24px"></div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="small" id="stampPrintBtn">店頭QRを印刷</button>
+            <button type="button" class="small ghost" id="stampRotateBtn">コードを作り直す</button>
+          </div>
+          <h4 style="margin:20px 0 4px">プッシュ通知を送る</h4>
+          <p class="muted" id="stampPushState"></p>
+          <div class="terminal-grid">
+            <div><label for="pushTitle">タイトル</label><input id="pushTitle" type="text" maxlength="60" placeholder="例: 今日の国はモンゴルです"></div>
+            <div><label for="pushUrl">リンク（任意）</label><input id="pushUrl" type="text" placeholder="https://…（空でスタンプ画面）"></div>
+          </div>
+          <div style="margin-top:8px"><label for="pushBody">本文</label><textarea id="pushBody" rows="2" maxlength="200" placeholder="例: ボーズが蒸し上がりました。スタンプも押せます。" style="width:100%"></textarea></div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="orange" id="pushSendBtn">通知を送る</button>
+            <span class="muted" id="pushMsg"></span>
+          </div>
+          <div id="stampSummary" style="margin-top:14px"></div>
+          <div id="stampMessages"></div>
+          <h4 style="margin:20px 0 4px">クーポンの消し込み（フルセット）</h4>
+          <p class="muted">お客さん画面のクーポンコードを入れて消し込んでください。使用済み・期限切れはその場で分かります。</p>
+          <div class="row">
+            <input id="redeemCode" type="text" placeholder="例: ABCD-2345" style="width:200px;text-transform:uppercase">
+            <button type="button" id="redeemBtn">消し込む</button>
+            <span class="muted" id="redeemMsg"></span>
+          </div>
+          <div id="stampCoupons" style="margin-top:10px"></div>
+        </div>
+      </div>
+
       <div class="shop-section" id="shopPosSection">
         <h3>POSレジ</h3>
         <p class="muted">お店用のレジ画面です。下のQRを読み込んでホーム画面に貼ると、レジとして立ち上がります。モバイルオーダーの注文はここに席ごとにまとまって出て、会計もここでします。</p>
@@ -1942,11 +2001,12 @@ const INDUSTRY_FEATURES = {
   pos: { name: "POSレジ", status: "available" },
   mobileOrder: { name: "モバイルオーダー", status: "available" },
   analytics: { name: "分析", status: "available" },
+  stampPush: { name: "スタンプ・プッシュ通知", status: "available" },
 };
 const INDUSTRIES = [
-  { id: "restaurant", name: "飲食型", note: "レストラン・カフェ・居酒屋など。予約・席・モバイルオーダー・店員用オーダー・POSレジ全部入り", features: ["reservation", "pos", "mobileOrder", "analytics"] },
-  { id: "reservePay", name: "予約会計型・指名なし", note: "整体・鍼灸、動物病院、その他の予約業。予約・メニュー・POS会計・分析", features: ["reservation", "pos", "analytics"] },
-  { id: "reservePayNomination", name: "予約会計型・指名あり", note: "美容室・理容室、ネイル、マツエクなど。予約・担当指名・メニュー・POS会計・分析", features: ["reservation", "staffNomination", "pos", "analytics"] },
+  { id: "restaurant", name: "飲食型", note: "レストラン・カフェ・居酒屋など。予約・席・モバイルオーダー・店員用オーダー・POSレジ全部入り", features: ["reservation", "pos", "mobileOrder", "analytics", "stampPush"] },
+  { id: "reservePay", name: "予約会計型・指名なし", note: "整体・鍼灸、動物病院、その他の予約業。予約・メニュー・POS会計・分析", features: ["reservation", "pos", "analytics", "stampPush"] },
+  { id: "reservePayNomination", name: "予約会計型・指名あり", note: "美容室・理容室、ネイル、マツエクなど。予約・担当指名・メニュー・POS会計・分析", features: ["reservation", "staffNomination", "pos", "analytics", "stampPush"] },
   { id: "reservation", name: "予約だけ型", note: "歯科・クリニック・士業・事務所など。予約だけ（商品・POSレジは出ません）", features: ["reservation"] },
   { id: "siteonly", name: "サイトだけ型", note: "建設・工事・その他。お店機能は出さず、サイトのみ", features: [] },
 ];
@@ -3116,6 +3176,7 @@ function applyShopTypeVisibility(){
   show("shopSeatSection", allows("mobileOrder"));
   show("shopItemsSection", allows("pos"));
   show("shopPosSection", allows("pos"));
+  show("shopStampSection", allows("stampPush"));
   show("shopConnectSection", allows("pos"));
   show("shopScreenEditSection", allows("pos") || allows("mobileOrder"));
   show("shopOrderEditBtn", allows("mobileOrder"));
@@ -4986,6 +5047,7 @@ async function loadShopSettings(){
       if(st) $("connectStatus").textContent = CONNECT_LABELS[st.connectStatus] || st.connectStatus;
     }
     loadTerminalReaders();
+    loadStampSection();
   }catch(e){ $("shopErr").textContent = e.message; }
 }
 $("shopStaffAddBtn").onclick = () => {
@@ -5037,6 +5099,164 @@ async function saveShopSettings(){
     alert("お店機能の設定を保存しました。");
   }catch(e){ $("shopErr").textContent = e.message; }
 }
+
+// スタンプ＋プッシュ通知（別料金オプション: 月1,000円／フルセット月3,800円・税別）
+let stampData = null;
+function stampQrHtml(label, url, note){
+  return `<div style="text-align:center">
+    <img src="/shop-api/qr?text=${encodeURIComponent(url)}" alt="${escapeHtml(label)}" width="160" height="160">
+    <div style="font-weight:800;margin-top:6px">${escapeHtml(label)}</div>
+    <div class="muted" style="max-width:220px">${escapeHtml(note)}</div>
+    <div class="muted" style="word-break:break-all;max-width:220px;font-size:11px">${escapeHtml(url)}</div>
+  </div>`;
+}
+function renderStampSection(){
+  if(!stampData) return;
+  const d = stampData, st = d.settings;
+  const tierName = d.tier === "full" ? "フルセット（月額3,800円・税別）"
+    : d.tier === "stamp" ? "スタンプ＋プッシュ通知（月額1,000円・税別）" : null;
+  $("stampPlanState").innerHTML = tierName
+    ? `契約中: <strong>${tierName}</strong>。下で設定して使えます。`
+    : `別料金オプションです。<strong>スタンプ＋プッシュ通知 月額1,000円（税別）</strong>／<strong>クーポン機能満載フルセット 月額3,800円（税別）</strong>。ライトプラン等に足して使えます。`;
+  $("stampOptionBtns").innerHTML = (d.options || []).map(o => {
+    const current = d.tier === o.id;
+    const label = current ? `${o.name}（契約中）`
+      : `${o.name} ${o.priceLabel}で申し込む`;
+    return `<button type="button" class="${current ? "ghost" : "orange"}" data-stamp-option="${o.id}" ${current || !o.checkoutConfigured ? "disabled" : ""}>${escapeHtml(label)}</button>`;
+  }).join("") + ((d.options || []).some(o => !o.checkoutConfigured)
+    ? `<span class="muted">申込の準備中です（価格設定後に申し込めます）。</span>` : "");
+  document.querySelectorAll("[data-stamp-option]").forEach(btn => btn.onclick = async () => {
+    btn.disabled = true;
+    try{
+      const data = await shopApi("stamp/option-checkout", { method: "POST", body: { tier: btn.dataset.stampOption } });
+      if(data.url) location.href = data.url;
+    }catch(e){ $("stampPlanState").textContent = e.message; btn.disabled = false; }
+  });
+  $("stampBody").classList.toggle("hidden", !d.tier);
+  if(!d.tier) return;
+  const on = st.stampEnabled === true;
+  const toggle = $("stampToggle");
+  toggle.classList.toggle("active", on);
+  toggle.setAttribute("aria-pressed", String(on));
+  toggle.querySelector(".state").textContent = on ? "オン" : "オフ";
+  $("stampGoal").value = st.stampGoal;
+  $("stampRewardText").value = st.stampRewardText;
+  $("stampColor").value = st.stampDesign.color;
+  $("stampText").value = st.stampDesign.text;
+  $("stampTitle").value = st.stampDesign.title;
+  $("stampImageUrl").value = st.stampDesign.imageUrl || "";
+  $("stampCouponValidDays").value = st.stampCouponValidDays;
+  $("stampKinds").value = (st.stampDesign.kinds || []).map(k => k.label).join("\n");
+  $("stampQrRow").innerHTML =
+    stampQrHtml("店頭QR（印刷用）", d.codes.printUrl, "貼っておく用。作り直すまで使えます。")
+    + stampQrHtml("その場用QR（今日だけ）", d.codes.dailyUrl, `${d.codes.dailyDate} だけ有効。画面表示用。`);
+  $("stampPushState").textContent = d.pushConfigured
+    ? `通知を受け取っているお客さん: ${d.summary.subscriberCount}人。AIに「今日の国を通知して」と頼んでも送れます。`
+    : "プッシュ通知の鍵（VAPID）がまだ設定されていません。運営側の設定後に送れるようになります。";
+  $("pushSendBtn").disabled = !d.pushConfigured;
+  const sm = d.summary;
+  $("stampSummary").innerHTML = `<p class="muted">お客さん ${sm.customerCount}人／スタンプ通算 ${sm.stampTotal}個（今日 ${sm.stampToday}個）／通知の購読 ${sm.subscriberCount}人／クーポン 発行 ${sm.couponIssued}枚・使用済み ${sm.couponUsed}枚・未使用 ${sm.couponOpen}枚</p>`;
+  $("stampMessages").innerHTML = (d.messages || []).length
+    ? `<p class="muted" style="margin:10px 0 4px">送信履歴</p>` + d.messages.slice(0, 10).map(m =>
+      `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
+        <span class="grow"><strong>${escapeHtml(m.title)}</strong> ${escapeHtml(m.body)}</span>
+        <span class="muted">${m.successCount}/${m.targetCount}件・${escapeHtml(String(m.createdAt || "").slice(0, 16).replace("T", " "))}</span></div>`).join("")
+    : "";
+  $("stampCoupons").innerHTML = (d.coupons || []).length
+    ? `<p class="muted" style="margin:4px 0">最近のクーポン</p>` + d.coupons.slice(0, 10).map(c =>
+      `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
+        <span class="grow">${escapeHtml(c.code)}　${escapeHtml(c.text)}</span>
+        <span class="muted">${c.status === "used" ? "使用済み" : c.status === "expired" ? "期限切れ" : `未使用（${escapeHtml(c.validUntil || "")}まで）`}</span></div>`).join("")
+    : "";
+}
+async function loadStampSection(){
+  if(!currentSite || !$("shopStampSection")) return;
+  try{
+    stampData = await shopApi("stamp");
+    renderStampSection();
+  }catch(e){ $("stampPlanState").textContent = e.message; }
+}
+$("stampToggle").onclick = async () => {
+  if(!currentSite || !stampData) return;
+  const next = !(stampData.settings.stampEnabled === true);
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { stampEnabled: next } });
+    shopLastSettings = settings;
+    await loadStampSection();
+    $("stampMsg").textContent = next ? "オンにしました。店頭QRを貼ってください。" : "オフにしました。新しいスタンプは押せません（集めた分は残ります）。";
+  }catch(e){ $("stampMsg").textContent = e.message; }
+};
+$("stampSaveBtn").onclick = async () => {
+  if(!currentSite) return;
+  const kinds = $("stampKinds").value.split("\n").map(x => x.trim()).filter(Boolean)
+    .map((label, i) => {
+      const old = ((stampData && stampData.settings.stampDesign.kinds) || []).find(k => k.label === label);
+      return old ? { ...old } : { id: "k" + (i + 1), label };
+    });
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: {
+      stampGoal: parseInt($("stampGoal").value, 10),
+      stampRewardText: $("stampRewardText").value,
+      stampCouponValidDays: parseInt($("stampCouponValidDays").value, 10),
+      stampDesign: {
+        color: $("stampColor").value,
+        text: $("stampText").value,
+        title: $("stampTitle").value,
+        imageUrl: $("stampImageUrl").value.trim(),
+        kinds,
+      },
+    }});
+    shopLastSettings = settings;
+    await loadStampSection();
+    $("stampMsg").textContent = "保存しました。お客さん画面にそのまま出ます。";
+  }catch(e){ $("stampMsg").textContent = e.message; }
+};
+$("stampRotateBtn").onclick = async () => {
+  if(!currentSite) return;
+  if(!confirm("店頭QRコードを作り直しますか？今貼ってある印刷QRは使えなくなります。")) return;
+  try{
+    await shopApi("stamp/rotate-code", { method: "POST", body: {} });
+    await loadStampSection();
+    $("stampMsg").textContent = "作り直しました。新しい店頭QRを印刷して貼り替えてください。";
+  }catch(e){ $("stampMsg").textContent = e.message; }
+};
+$("stampPrintBtn").onclick = () => {
+  if(!stampData) return;
+  const w = window.open("", "_blank");
+  const url = stampData.codes.printUrl;
+  const st = stampData.settings;
+  w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>店頭QR</title>
+    <style>body{font-family:sans-serif;text-align:center;padding:40px}h1{font-size:34px}p{font-size:18px;line-height:1.8}</style></head>
+    <body><h1>${escapeHtml(st.stampDesign.title)}</h1>
+    <p>${st.stampGoal}個集めると「${escapeHtml(st.stampRewardText)}」</p>
+    <img src="${location.origin}/shop-api/qr?text=${encodeURIComponent(url)}" width="420" height="420">
+    <p>スマホで読み取るとスタンプが押されます（1日1個まで）。<br>無くさないように、ホーム画面にしまってね。</p>
+    <script>window.onload = () => window.print()<\/script></body></html>`);
+  w.document.close();
+};
+$("pushSendBtn").onclick = async () => {
+  if(!currentSite) return;
+  const btn = $("pushSendBtn"); btn.disabled = true;
+  $("pushMsg").textContent = "送っています…";
+  try{
+    const data = await shopApi("stamp/push", { method: "POST", body: {
+      title: $("pushTitle").value, body: $("pushBody").value, url: $("pushUrl").value.trim() || undefined,
+    }});
+    $("pushMsg").textContent = `送りました（${data.message.successCount}/${data.message.targetCount}件）。`;
+    await loadStampSection();
+  }catch(e){ $("pushMsg").textContent = e.message; }
+  btn.disabled = false;
+};
+$("redeemBtn").onclick = async () => {
+  if(!currentSite) return;
+  try{
+    const data = await shopApi("stamp/redeem", { method: "POST", body: { code: $("redeemCode").value } });
+    $("redeemMsg").textContent = `消し込みました。「${data.coupon.text}」を出してください。`;
+    $("redeemCode").value = "";
+    await loadStampSection();
+  }catch(e){ $("redeemMsg").textContent = e.message; }
+};
+
 document.querySelectorAll(".shop-save-btn").forEach(b => b.onclick = saveShopSettings);
 $("connectStartBtn").onclick = async () => {
   if(!currentSite) return;

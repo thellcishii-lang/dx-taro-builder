@@ -149,6 +149,26 @@ service cloud.firestore {
       match /funVisits/{docId} {
         allow read, write: if false;
       }
+      // スタンプ＋プッシュ通知（秘密鍵・匿名のお客さん・スタンプ・クーポン・
+      // 購読・送信履歴）。すべて Functions 経由のみ。クライアント直接アクセスは不可。
+      match /stampPrivate/{docId} {
+        allow read, write: if false;
+      }
+      match /stampCustomers/{docId} {
+        allow read, write: if false;
+      }
+      match /stamps/{docId} {
+        allow read, write: if false;
+      }
+      match /stampCoupons/{docId} {
+        allow read, write: if false;
+      }
+      match /pushSubscriptions/{docId} {
+        allow read, write: if false;
+      }
+      match /pushMessages/{docId} {
+        allow read, write: if false;
+      }
       // 連結アカウント用 Stripe webhook の受付記録（冪等処理用）。Functions 経由のみ。
       match /stripeConnectEvents/{docId} {
         allow read, write: if false;
