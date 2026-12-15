@@ -80,12 +80,17 @@ test("経路・画面・説明書・ルールの存在", () => {
   assert.match(consoleHtml, /loadContactSettings/);
   // コンソールに受信一覧は置かない（案内文でPOSレジにあることだけ伝える）
   assert.doesNotMatch(consoleHtml, /id="contactList"|id="contactUnreadBadge"|contactReloadBtn/);
-  assert.match(consoleHtml, /受信一覧はPOSレジ画面にあります/);
+  assert.match(consoleHtml, /POSレジ画面のお問い合わせ受信一覧にも入ります/);
+  // 受信先（IMAPの受信箱）の設定欄があり、フォームはその場で送信（mailtoにしない）
+  assert.match(consoleHtml, /受信先メールアドレス（IMAPの受信箱/);
+  assert.match(consoleHtml, /メールアプリは立ち上がりません/);
   const manual = read("public/ai-manual.html");
   assert.match(manual, /お問い合わせフォーム/);
   assert.match(manual, /POSレジ画面のお問い合わせ受信一覧/);
   assert.match(manual, /\/api\/v1\/public\/sites\/\{siteId\}\/contact/);
   assert.match(manual, /contact\/inquiries/);
+  assert.match(manual, /mailto（メールアプリが立ち上がる形）には絶対にしない/);
+  assert.match(manual, /問い合わせする/);
   const rules = read("firestore.rules");
   assert.match(rules, /match \/contactSettings\/\{docId\}/);
   assert.match(rules, /match \/inquiries\/\{docId\}/);

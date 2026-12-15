@@ -1081,9 +1081,9 @@
 
     <div class="card" id="contactCard">
       <h2>お問い合わせ</h2>
-      <p class="muted">サイトにお問い合わせフォームを付けると、送信された内容が送信先メールアドレスにメールで届きます（返信はそのメールからそのままできます）。受信一覧はPOSレジ画面にあります。フォームはAIに「お問い合わせフォームを付けて」と頼んでください。送信先が未設定の間は、ログイン中のメールアドレスに届きます。</p>
+      <p class="muted">サイトのお問い合わせフォームは、その場で送信されます（メールアプリは立ち上がりません）。送信された内容は、下の受信先メールアドレス（IMAPの受信箱）にメールで届き、POSレジ画面のお問い合わせ受信一覧にも入ります。返信は届いたメールからそのままできます。フォームはAIに「お問い合わせフォームを付けて」と頼んでください。受信先が未設定の間は、ログイン中のメールアドレスに届きます。</p>
       <label class="row" style="gap:8px"><input type="checkbox" id="contactEnabled" style="width:auto"> お問い合わせを受け付ける</label>
-      <label>送信先メールアドレス（空欄ならログイン中のメールアドレス）</label>
+      <label>受信先メールアドレス（IMAPの受信箱。空欄ならログイン中のメールアドレス）</label>
       <input type="email" id="contactNotifyEmail" placeholder="例: info@example.com">
       <div class="row" style="margin-top:14px">
         <button class="orange" id="contactSaveBtn">設定を保存</button>
