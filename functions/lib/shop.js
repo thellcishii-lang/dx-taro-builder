@@ -224,6 +224,8 @@ const DEFAULT_SETTINGS = {
   stampRewardText: stampLib.DEFAULT_STAMP_SETTINGS.stampRewardText,
   stampCouponValidDays: stampLib.DEFAULT_STAMP_SETTINGS.stampCouponValidDays,
   stampDesign: stampLib.DEFAULT_STAMP_SETTINGS.stampDesign,
+  stampDailyLimit: stampLib.DEFAULT_STAMP_SETTINGS.stampDailyLimit,
+  stampTriggers: stampLib.DEFAULT_STAMP_SETTINGS.stampTriggers,
   stampPlan: null,
   stampPlanStatus: null,
   stampSubscriptionId: null,
@@ -670,12 +672,16 @@ function validateItem(body, { partial = false } = {}) {
     if (!v.ok) errors.push(...v.errors);
     else out.lottery = v.value;
   } else if (!partial) out.lottery = null;
+  if (b.stampTarget !== undefined) {
+    if (typeof b.stampTarget !== "boolean") errors.push("stampTarget（スタンプ対象の商品か）は true / false で送ってください。");
+    else out.stampTarget = b.stampTarget;
+  } else if (!partial) out.stampTarget = false;
   if (b.coupon !== undefined) {
     const v = validateCoupon(b.coupon);
     if (!v.ok) errors.push(...v.errors);
     else out.coupon = v.value;
   } else if (!partial) out.coupon = null;
-  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery / coupon のどれかを送ってください。");
+  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery / coupon / stampTarget のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -783,7 +789,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / stampGoal / stampRewardText / stampCouponValidDays / stampDesign のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 

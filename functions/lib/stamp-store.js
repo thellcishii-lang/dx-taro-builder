@@ -2,7 +2,8 @@
 // データ（すべてサイト単位。将来push-taroへくっつけられるよう独立に持つ）:
 //   sites/{siteId}/stampPrivate/current   店の秘密鍵（コード署名用。外に出さない）
 //   sites/{siteId}/stampCustomers/{id}    匿名のお客さん（トークンのハッシュのみ）
-//   sites/{siteId}/stamps/{customerId_日付} 押されたスタンプ（1日1個をIDで保証）
+//   sites/{siteId}/stamps/{id}            押されたスタンプ（trigger・種類・日付つき）
+ //   sites/{siteId}/stampEvents/{id}       押印イベント（注文・予約・会計ごとの冪等キー）
 //   sites/{siteId}/stampCoupons/{id}      達成クーポン（フルセット。消し込み管理）
 //   sites/{siteId}/pushSubscriptions/{id} プッシュ購読（endpointのハッシュがID）
 //   sites/{siteId}/pushMessages/{id}      送信履歴
@@ -79,8 +80,8 @@ async function customerState(db, siteId, settings, customerId, today = shop.toda
   ]);
   const stamps = stampsSnap.docs.map(d => {
     const v = d.data();
-    return { date: v.date, kindId: v.kindId || null, kindLabel: v.kindLabel || null, createdAt: iso(v.createdAt) };
-  }).sort((a, b) => a.date.localeCompare(b.date));
+    return { date: v.date, trigger: v.trigger || "qr", kindId: v.kindId || null, kindLabel: v.kindLabel || null, createdAt: iso(v.createdAt) };
+  }).sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   const coupons = couponsSnap.docs.map(d => couponShape(d.id, d.data(), today))
     .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
   const total = stamps.length;
@@ -96,9 +97,113 @@ async function customerState(db, siteId, settings, customerId, today = shop.toda
   };
 }
 
-// スタンプを押す。コード検証 → お客さん特定（無ければ発行）→ 1日1個を
-// トランザクションで保証。目標に届いたらフルセットではクーポンを発行する。
+// ---- 押印エンジン（トリガー共通）----
+// どのトリガーでもここを通る。冪等性: stampEvents/{trigger}_{eventId} が
+// 既にあれば二重に押さない（同じ注文・予約・会計で2回押されない）。
+// 1日上限（stampDailyLimit）を超えた分は押さず、イベントだけ記録する
+// （翌日に同じ注文を再処理しても押されないように）。
+const crypto = require("node:crypto");
+function eventDocId(trigger, eventId) {
+  const hash = crypto.createHash("sha256").update(`${trigger}:${eventId}`).digest("hex").slice(0, 32);
+  return `${trigger}_${hash}`;
+}
+async function awardStamps(db, siteId, settings, tier, { customerId, trigger, eventId, count = 1, today = shop.todayJst() }) {
+  const s = stamp.resolveStampSettings(settings);
+  const wanted = Math.max(0, Math.floor(count) || 0);
+  if (!customerId || !wanted) return { awarded: 0, already: false, capped: false, issuedCoupons: [] };
+  const kind = stamp.kindForTrigger(s.stampDesign, s.stampTriggers, trigger, today);
+  const eventRef = db.doc(`sites/${siteId}/stampEvents/${eventDocId(trigger, eventId)}`);
+  const customerRef = db.doc(`sites/${siteId}/stampCustomers/${customerId}`);
+  let awarded = 0; let already = false; const issuedCoupons = [];
+  await db.runTransaction(async (tx) => {
+    const [eventSnap, custSnap, todaySnap] = await Promise.all([
+      tx.get(eventRef), tx.get(customerRef),
+      tx.get(db.collection(`sites/${siteId}/stamps`)
+        .where("customerId", "==", customerId).where("date", "==", today)),
+    ]);
+    if (eventSnap.exists) { already = true; return; }
+    // 旧形式（{customerId}_{日付}）で今日もうQR押印済みなら二重に押さない
+    if (trigger === "qr" && todaySnap.docs.some(d => d.id === `${customerId}_${today}`)) { already = true; return; }
+    if (!custSnap.exists) { already = true; return; }
+    const room = Math.max(0, s.stampDailyLimit - todaySnap.size);
+    awarded = Math.min(wanted, room);
+    const before = Number.isInteger(custSnap.data().stampCount) ? custSnap.data().stampCount : 0;
+    for (let i = 0; i < awarded; i++) {
+      const ref = db.doc(`sites/${siteId}/stamps/${customerId}_${today}_${eventDocId(trigger, eventId)}_${i}`);
+      tx.set(ref, {
+        customerId, date: today, trigger, eventId: String(eventId),
+        kindId: kind ? kind.id : null, kindLabel: kind ? kind.label : null,
+        createdAt: now(),
+      });
+    }
+    if (awarded) {
+      tx.set(customerRef, { stampCount: before + awarded, lastStampDate: today, updatedAt: now() }, { merge: true });
+      if (stamp.tierAllowsCoupon(tier)) {
+        for (let total = before + 1; total <= before + awarded; total++) {
+          if (total % s.stampGoal !== 0) continue;
+          const couponRef = db.collection(`sites/${siteId}/stampCoupons`).doc();
+          const coupon = {
+            customerId, code: stamp.newCouponCode(), text: s.stampRewardText,
+            status: "issued", issuedDate: today,
+            validUntil: shop.shiftDateStr(today, s.stampCouponValidDays),
+            usedAt: null, createdAt: now(), updatedAt: now(),
+          };
+          tx.set(couponRef, coupon);
+          issuedCoupons.push(couponShape(couponRef.id, { ...coupon, createdAt: null }, today));
+        }
+      }
+    }
+    tx.set(eventRef, {
+      customerId, trigger, eventId: String(eventId), date: today,
+      wanted, awarded, createdAt: now(),
+    });
+  });
+  return { awarded, already, capped: awarded < wanted, issuedCoupons,
+    kind: kind ? { id: kind.id, label: kind.label } : null };
+}
+// 段（tier）の解決。注文・予約・会計のフロー側から使う。
+async function stampTierFor(db, siteId, settings) {
+  const siteSnap = await db.doc(`sites/${siteId}`).get();
+  let owner = null;
+  if (siteSnap.exists && siteSnap.data().ownerId) {
+    const userSnap = await db.doc(`users/${siteSnap.data().ownerId}`).get();
+    owner = userSnap.exists ? userSnap.data() : {};
+  }
+  return stamp.entitledTier(settings, owner);
+}
+// 注文・予約・会計に付いてきたお客さんの控え（匿名ID＋トークン）を検証する。
+// 有効なら customerId、無ければ null（スタンプは押さない。注文自体は止めない）。
+async function customerIdFromCreds(db, siteId, body) {
+  if (!body) return null;
+  const customer = await findCustomer(db, siteId, body.stampCustomerId, body.stampToken);
+  return customer ? customer.id : null;
+}
+// トリガー判定の入口。設定でオンのトリガーだけ、条件を満たした分を押す。
+// events: [{ trigger, eventId, count }]（count は金額・対象商品数などで決まる）
+async function awardForEvents(db, siteId, settings, customerId, events, today = shop.todayJst()) {
+  const s = stamp.resolveStampSettings(settings);
+  if (!s.stampEnabled || !customerId || !events.length) return null;
+  const tier = await stampTierFor(db, siteId, settings);
+  if (!tier) return null;
+  let awarded = 0; const issuedCoupons = []; const details = [];
+  for (const ev of events) {
+    if (!ev.count) continue;
+    const r = await awardStamps(db, siteId, settings, tier, { customerId, today, ...ev });
+    awarded += r.awarded;
+    issuedCoupons.push(...r.issuedCoupons);
+    details.push({ trigger: ev.trigger, awarded: r.awarded, capped: r.capped });
+  }
+  if (!details.length) return null;
+  return { awarded, issuedCoupons, details, dailyLimit: s.stampDailyLimit };
+}
+
+// 店頭QRでスタンプを押す。QRトリガーがオフの店では押せない。
+// QRは1日1回まで（写真の使い回しで上限まで一気に押せないように）。
 async function claimStamp(db, siteId, settings, tier, input, today = shop.todayJst()) {
+  const s = stamp.resolveStampSettings(settings);
+  if (!s.stampTriggers.qr) {
+    return { status: 409, body: { error: "stamp_qr_off", message: "このお店ではQRコードではスタンプを押していません。下の案内を見てください。" } };
+  }
   const secret = await getOrCreateSecret(db, siteId);
   const yesterday = shop.shiftDateStr(today, -1);
   const codeKind = stamp.verifyCode(secret, siteId, input && input.code, today, yesterday);
@@ -106,48 +211,16 @@ async function claimStamp(db, siteId, settings, tier, input, today = shop.todayJ
     return { status: 403, body: { error: "stamp_code_invalid", message: "このQRコードは使えません。店頭のQRコードを読み取り直してください。" } };
   }
   const { customer, issued } = await ensureCustomer(db, siteId, input.customerId, input.token);
-  const s = stamp.resolveStampSettings(settings);
-  const kind = stamp.kindForDate(s.stampDesign, today);
-  const stampRef = db.doc(`sites/${siteId}/stamps/${customer.id}_${today}`);
-  const customerRef = db.doc(`sites/${siteId}/stampCustomers/${customer.id}`);
-  let already = false;
-  let issuedCoupon = null;
-  await db.runTransaction(async (tx) => {
-    const existing = await tx.get(stampRef);
-    if (existing.exists) { already = true; return; }
-    const custSnap = await tx.get(customerRef);
-    const before = custSnap.exists && Number.isInteger(custSnap.data().stampCount)
-      ? custSnap.data().stampCount : 0;
-    const after = before + 1;
-    tx.set(stampRef, {
-      customerId: customer.id, date: today, codeKind,
-      kindId: kind ? kind.id : null, kindLabel: kind ? kind.label : null,
-      createdAt: now(),
-    });
-    tx.set(customerRef, { stampCount: after, lastStampDate: today, updatedAt: now() }, { merge: true });
-    if (after % s.stampGoal === 0 && stamp.tierAllowsCoupon(tier)) {
-      const couponRef = db.collection(`sites/${siteId}/stampCoupons`).doc();
-      const coupon = {
-        customerId: customer.id,
-        code: stamp.newCouponCode(),
-        text: s.stampRewardText,
-        status: "issued",
-        issuedDate: today,
-        validUntil: shop.shiftDateStr(today, s.stampCouponValidDays),
-        usedAt: null,
-        createdAt: now(), updatedAt: now(),
-      };
-      tx.set(couponRef, coupon);
-      issuedCoupon = couponShape(couponRef.id, { ...coupon, createdAt: null }, today);
-    }
+  const result = await awardStamps(db, siteId, settings, tier, {
+    customerId: customer.id, trigger: "qr", eventId: today, count: 1, today,
   });
   const state = await customerState(db, siteId, settings, customer.id, today);
   return {
     status: 200,
     body: {
-      ok: true, already, codeKind,
-      kind: kind ? { id: kind.id, label: kind.label } : null,
-      issuedCoupon,
+      ok: true, already: result.already || result.awarded === 0, awarded: result.awarded, codeKind,
+      kind: result.kind,
+      issuedCoupon: result.issuedCoupons[0] || null,
       ...(issued ? { customerId: issued.customerId, token: issued.token } : { customerId: customer.id }),
       state,
     },
@@ -290,6 +363,7 @@ async function syncOptionStatus(db, siteId, status) {
 module.exports = {
   getOrCreateSecret, rotateSecret, stampCodes,
   findCustomer, ensureCustomer, customerState, claimStamp,
+  awardStamps, awardForEvents, stampTierFor, customerIdFromCreds, eventDocId,
   redeemCoupon, listCoupons,
   saveSubscription, removeSubscription, listSubscriptions,
   sendPushToAll, listPushMessages, ownerSummary,

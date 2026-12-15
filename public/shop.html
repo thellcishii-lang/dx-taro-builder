@@ -352,10 +352,25 @@ function periodSuffix(setting) {
   return "";
 }
 // お楽しみ機能のオン/オフ（コンソールのボタン／AI窓口で切替）。オフの間はバッジを出さない。
-let funFeatures = { atari: false, gacha: false, coupon: false };
+let funFeatures = { atari: false, gacha: false, coupon: false, stampOrderItem: false, stampOrder: false };
 function setFunFeatures(src) {
   const f = src || {};
-  funFeatures = { atari: f.atariEnabled === true, gacha: f.gachaEnabled === true, coupon: f.couponEnabled === true };
+  funFeatures = { atari: f.atariEnabled === true, gacha: f.gachaEnabled === true, coupon: f.couponEnabled === true,
+    stampOrderItem: f.stampOrderItem === true, stampOrder: f.stampOrder === true };
+}
+// スタンプ帳の控え（店頭QRを読み取った時にこのスマホへ保存される）。
+// 注文・予約に付けて送ると、店の設定次第でスタンプが押される。
+function stampCreds() {
+  try {
+    const cred = JSON.parse(localStorage.getItem("stampCred:" + siteId) || "null");
+    return cred && cred.customerId && cred.token
+      ? { stampCustomerId: cred.customerId, stampToken: cred.token } : {};
+  } catch (_) { return {}; }
+}
+function stampAwardedHtml(stamp) {
+  if (!stamp || !stamp.awarded) return "";
+  const coupon = (stamp.issuedCoupons || []).length ? "達成クーポンが出ました！スタンプ帳を見てください。" : "";
+  return `<div class="coupon-win">🥟 スタンプが${stamp.awarded}個押されました！${coupon}</div>`;
 }
 // 出るタイミング（trigger）: order=頼んだ時 / visit=来店時（QR読み込み）/ both=両方
 function triggerLabel(setting) {
@@ -376,7 +391,11 @@ function couponBadge(item) {
   if (!funFeatures.coupon || !item.coupon || !periodActive(item.coupon)) return "";
   return `<div><span class="coupon-badge">🎟 ${triggerLabel(item.coupon)}クーポン付き ${esc(item.coupon.text)}${periodSuffix(item.coupon)}</span></div>`;
 }
-function funBadges(item, items) { return lotteryBadge(item, items) + couponBadge(item); }
+function stampBadge(item) {
+  if (!funFeatures.stampOrderItem || !item.stampTarget) return "";
+  return `<div><span class="coupon-badge">🥟 頼むとスタンプが押されます</span></div>`;
+}
+function funBadges(item, items) { return lotteryBadge(item, items) + couponBadge(item) + stampBadge(item); }
 // 発行済みクーポンの表示。お客さん画面は店に見せられる大きなカード、POSは発行が分かる行。
 function couponsHtml(order, { customer = false } = {}) {
   const coupons = order.coupons || [];
@@ -1050,7 +1069,7 @@ async function renderOrder() {
       if (!cart.size) return showErr(new Error("商品を選んでください。"));
       $("submitOrder").disabled = true;
       try {
-        const placed = await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+        const placed = await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })), ...stampCreds() } });
         cart.clear(); data.items.forEach(i => { const el = $("qty-" + i.id); if (el) el.textContent = "0"; }); refresh();
         if (!sessionStorage.getItem(orderedKey)) sessionStorage.setItem(orderedKey, String(Date.now()));
         $("orderDone").textContent = "ご注文を受け付けました。現在の合計は上に出ています。詳しくは「注文履歴」で見られます。お会計はレジでお願いします。";
@@ -1060,7 +1079,8 @@ async function renderOrder() {
             `<div class="lottery-win">🎯 当たり！ ${esc(d.itemName)}で${esc(lotteryPrizeLabel(d, data.items))}をサービスします</div>`)
           .concat((placed.coupons || []).map(c =>
             `<div class="coupon-win">🎟 クーポンが付きました！ ${esc(c.text)}<br><span style="font-size:13px;font-weight:700">注文履歴に残っています。お店で見せてください</span></div>`));
-        if (banners.length) $("orderDone").innerHTML = banners.join("");
+        const stampHtml = stampAwardedHtml(placed.stamp);
+        if (banners.length || stampHtml) $("orderDone").innerHTML = banners.join("") + stampHtml;
         loadSeatStatus();
         // ガチャ: 注文後に1回ずつ回してもらう。結果はサーバーで決まっていて回すまで伏せてある。
         for (const draw of (placed.lottery || []).filter(d => !d.revealed)) {
@@ -1151,8 +1171,9 @@ async function renderReserve() {
           date: $("rDate").value, time: $("rTime").value, endTime: $("rTime").selectedOptions[0]?.dataset.to || undefined, partySize: parseInt($("rParty").value, 10),
           staffId: $("rStaff") ? ($("rStaff").value || null) : null,
           name: $("rName").value, phone: $("rPhone").value, note: $("rNote").value,
-          smsVerificationId, smsCode: $("rSmsCode") ? $("rSmsCode").value.trim() : undefined } });
-        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様${r.staffName ? "・担当 " + r.staffName : ""}）。`;
+          smsVerificationId, smsCode: $("rSmsCode") ? $("rSmsCode").value.trim() : undefined, ...stampCreds() } });
+        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様${r.staffName ? "・担当 " + r.staffName : ""}）。`
+          + (r.stamp && r.stamp.awarded ? `スタンプが${r.stamp.awarded}個押されました！` : "");
         reloadStaffAvailability();
       } catch (e) { showErr(e); }
       $("submitReserve").disabled = false;
@@ -1637,6 +1658,7 @@ async function renderPos() {
           } });
           // 現金でも同じ流れ: レジで印刷して渡せるし、お客さん画面にもレシートが出る
           if (result.receiptData) showReceipt(result.receiptData);
+          if (result.stamp && result.stamp.awarded) alert(`🥟 スタンプが${result.stamp.awarded}個押されました。`);
           loadOrders();
         } catch (e) { showErr(e); }
       });

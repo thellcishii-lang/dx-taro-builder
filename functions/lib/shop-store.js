@@ -4,6 +4,7 @@ const admin = require("firebase-admin");
 const shop = require("./shop");
 const smsAuth = require("./sms-auth");
 const stampLib = require("./stamp");
+const stampStore = require("./stamp-store");
 
 function iso(v) { return v && v.toDate ? v.toDate().toISOString() : null; }
 function now() { return admin.firestore.FieldValue.serverTimestamp(); }
@@ -40,7 +41,7 @@ function settingsShape(d) {
   return merged;
 }
 function itemShape(id, d) {
-  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), coupon: shop.resolveCoupon(d.coupon), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), coupon: shop.resolveCoupon(d.coupon), stampTarget: d.stampTarget === true, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function orderShape(id, d) {
   // 当たり・ガチャの抽選。回していないガチャの結果は、どの画面・APIにも出さない。
@@ -48,7 +49,7 @@ function orderShape(id, d) {
   // 発行済みクーポン（お客さん画面で店に見せる形。POSにも発行が分かるよう同じ形で出す）
   const coupons = Array.isArray(d.coupons) ? d.coupons.filter(c => c && typeof c.text === "string")
     .map(c => ({ id: c.id || null, itemId: c.itemId || null, itemName: c.itemName || "", text: c.text, trigger: shop.resolveTrigger(c), issuedDate: c.issuedDate || null, validFrom: c.validFrom || null, validUntil: c.validUntil || null })) : [];
-  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
+  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, stampCustomerId: d.stampCustomerId || null, receipt: d.receipt || null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt) };
 }
 // 来店お楽しみ（QR読み込み時に出る当たり・ガチャ・クーポン）の表示形。
 // 回していないガチャの結果は注文分と同じく伏せる。
@@ -127,6 +128,44 @@ async function deleteItem(db, siteId, itemId) {
   return true;
 }
 
+// スタンプ押印トリガーの判定（注文・予約・会計から呼ぶ）。
+// 失敗しても注文・予約・会計は止めない（スタンプはおまけ）。
+async function awardStampTriggers(db, siteId, settings, customerId, events) {
+  try {
+    return await stampStore.awardForEvents(db, siteId, settings, customerId, events);
+  } catch (e) {
+    console.error("stamp award failed", e && e.message);
+    return null;
+  }
+}
+function orderStampEvents(settings, orderId, lines, itemsById, total) {
+  const t = stampLib.resolveStampTriggers(settings && settings.stampTriggers);
+  const events = [];
+  if (t.order) events.push({ trigger: "order", eventId: orderId, count: 1 });
+  if (t.orderItem) {
+    const qty = lines.reduce((sum, l) => {
+      const item = itemsById.get(l.itemId);
+      return sum + (item && item.stampTarget ? (l.qty || 0) : 0);
+    }, 0);
+    if (qty) events.push({ trigger: "orderItem", eventId: orderId, count: qty });
+  }
+  if (t.amount && (t.amountSource === "order" || t.amountSource === "both")) {
+    const count = stampLib.amountStampCount(t, total);
+    if (count) events.push({ trigger: "amount", eventId: `order_${orderId}`, count });
+  }
+  return events;
+}
+function checkoutStampEvents(settings, checkoutId, total) {
+  const t = stampLib.resolveStampTriggers(settings && settings.stampTriggers);
+  const events = [];
+  if (t.checkout) events.push({ trigger: "checkout", eventId: checkoutId, count: 1 });
+  if (t.amount && (t.amountSource === "checkout" || t.amountSource === "both")) {
+    const count = stampLib.amountStampCount(t, total);
+    if (count) events.push({ trigger: "amount", eventId: `checkout_${checkoutId}`, count });
+  }
+  return events;
+}
+
 // 注文作成。価格はメニューから取り直す（クライアント申告を信じない）。
 // 連投ガード: 同じ卓から30秒以内のモバイル注文は止める。
 async function createOrder(db, siteId, settings, body, source, siteName) {
@@ -160,8 +199,12 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
   for (const draw of draws) {
     if (draw.style === "instant" && draw.result === "win") lines.push(shop.lotteryPrizeLine(draw, itemsById));
   }
+  // スタンプ: モバイルオーダーのお客さんの控え（匿名ID＋トークン）が合えば注文に紐付ける
+  const stampCustomerId = source === "mobile"
+    ? await stampStore.customerIdFromCreds(db, siteId, body).catch(() => null) : null;
   const ref = await db.collection(`sites/${siteId}/orders`).add({
     table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: lines, total: built.total, lottery: draws, coupons,
+    stampCustomerId,
     status: source === "pos" && body.paid === true ? "paid" : "new",
     source, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
     orderDate: shop.todayJst(), paidDate: source === "pos" && body.paid === true ? shop.todayJst() : null,
@@ -183,6 +226,11 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
       paymentMethod: shaped.paymentMethod, paidAt: shaped.paidAt || new Date().toISOString(),
       checkoutId: checkout.id, receipt: receiptV.value,
     });
+  }
+  if (stampCustomerId) {
+    const stampResult = await awardStampTriggers(db, siteId, settings, stampCustomerId,
+      orderStampEvents(settings, ref.id, built.lines, itemsById, built.total));
+    if (stampResult) shaped.stamp = stampResult;
   }
   return { status: 201, body: shaped };
 }
@@ -371,7 +419,14 @@ async function updateOrder(db, siteId, orderId, body) {
   }
   await ref.update(patch);
   const after = await ref.get();
-  return { status: 200, body: orderShape(orderId, after.data()) };
+  const shapedAfter = orderShape(orderId, after.data());
+  if (to === "paid" && shapedAfter.stampCustomerId) {
+    const settings = await getSettings(db, siteId);
+    const stampResult = await awardStampTriggers(db, siteId, settings, shapedAfter.stampCustomerId,
+      checkoutStampEvents(settings, patch.checkoutId, shapedAfter.total));
+    if (stampResult) shapedAfter.stamp = stampResult;
+  }
+  return { status: 200, body: shapedAfter };
 }
 
 // 席単位の会計: その席の未会計注文（追加注文含む）をまとめて paid にする。
@@ -414,10 +469,21 @@ async function paySeatOrders(db, siteId, body, siteName) {
   await batch.commit();
   // 会計でその来店は終わり。来店お楽しみを閉じて、次のお客さんがまた引けるようにする。
   await closeVisitFunForSeat(db, siteId, seatId);
+  // スタンプ: 会計トリガー。お客さんはモバイル注文に紐付いた控えから拾う
+  // （POS直接会計で控えが無い場合は押せない。店頭QR等で押してもらう）。
+  let stampResult = null;
+  const stampCustomerId = (targets.find(o => o.stampCustomerId) || {}).stampCustomerId
+    || await stampStore.customerIdFromCreds(db, siteId, b).catch(() => null);
+  if (stampCustomerId) {
+    const settings = await getSettings(db, siteId);
+    stampResult = await awardStampTriggers(db, siteId, settings, stampCustomerId,
+      checkoutStampEvents(settings, checkout.id, checkout.total));
+  }
   const paidAt = new Date().toISOString();
   return { status: 200, body: {
     ok: true, seatId, seatName, paidOrders: targets.length, total: checkout.total, paymentMethod,
     checkoutId: checkout.id, receiptNo: checkout.receiptNo,
+    ...(stampResult ? { stamp: stampResult } : {}),
     receiptData: shop.buildReceipt({ siteName, seatName, orders, paymentMethod, paidAt, checkoutId: checkout.id, receipt: receiptV.value }),
   } };
 }
@@ -470,6 +536,8 @@ async function createReservation(db, siteId, settings, body, { smsAuthRequired =
     if (!checked.ok) return { status: checked.status, body: { error: checked.error, message: checked.message } };
     verificationRef = checked.ref;
   }
+  // スタンプの控えが合う時だけ予約に紐付ける（来店時トリガー用）
+  const stampCustomerId = await stampStore.customerIdFromCreds(db, siteId, body).catch(() => null);
   const col = db.collection(`sites/${siteId}/reservations`);
   const result = await db.runTransaction(async (tx) => {
     const snap = await tx.get(col.where("date", "==", v.value.date));
@@ -507,10 +575,20 @@ async function createReservation(db, siteId, settings, body, { smsAuthRequired =
       return { status: 409, body: { error: "slot_full", message: "その時間帯は満席です。別の時間をお選びください。" } };
     }
     const ref = col.doc();
-    tx.set(ref, { ...v.value, status: "booked", smsVerified: !!verificationRef, createdAt: now(), updatedAt: now() });
+    tx.set(ref, { ...v.value, status: "booked", smsVerified: !!verificationRef, stampCustomerId, createdAt: now(), updatedAt: now() });
     if (verificationRef) tx.update(verificationRef, { status: "used", usedAt: now(), reservationId: ref.id });
     return { status: 201, body: { id: ref.id, ...v.value, status: "booked", smsVerified: !!verificationRef } };
   });
+  if (result.status === 201) {
+    const t = stampLib.resolveStampTriggers(settings && settings.stampTriggers);
+    if (t.reservation && t.reservationTiming === "booked") {
+      if (stampCustomerId) {
+        const stampResult = await awardStampTriggers(db, siteId, settings, stampCustomerId,
+          [{ trigger: "reservation", eventId: result.body.id, count: 1 }]);
+        if (stampResult) result.body.stamp = stampResult;
+      }
+    }
+  }
   return result;
 }
 
@@ -539,7 +617,17 @@ async function updateReservation(db, siteId, reservationId, body) {
   }
   await ref.update({ status: to, updatedAt: now() });
   const after = await ref.get();
-  return { status: 200, body: reservationShape(reservationId, after.data()) };
+  const shaped = reservationShape(reservationId, after.data());
+  if (to === "arrived" && after.data().stampCustomerId) {
+    const settings = await getSettings(db, siteId);
+    const t = stampLib.resolveStampTriggers(settings.stampTriggers);
+    if (t.reservation && t.reservationTiming === "arrived") {
+      const stampResult = await awardStampTriggers(db, siteId, settings, after.data().stampCustomerId,
+        [{ trigger: "reservation", eventId: reservationId, count: 1 }]);
+      if (stampResult) shaped.stamp = stampResult;
+    }
+  }
+  return { status: 200, body: shaped };
 }
 
 // ---- 予約のSMS認証（一通8円・デポジット式）----

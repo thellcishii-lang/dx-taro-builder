@@ -1295,7 +1295,7 @@
 
       <div class="shop-section" id="shopStampSection">
         <h3>スタンプ・プッシュ通知</h3>
-        <p class="muted">店頭のQRコードをお客さんがスマホで読み取ると、スタンプが押されます（1日1個まで）。集めると特典、フルセットではクーポンが発行されて店側で消し込めます。お客さんはホーム画面にスタンプ帳をしまえて、お知らせ（プッシュ通知）も受け取れます。デザイン・集める数・特典は好きに変えられます（AIに「スタンプは赤で『餃』の文字、12個で餃子1皿無料にして」「種類は12か国の名前で日替わりにして」と頼んでも変えられます）。</p>
+        <p class="muted">スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」）。集めると特典、フルセットではクーポンが発行されて店側で消し込めます。お客さんはホーム画面にスタンプ帳をしまえて、お知らせ（プッシュ通知）も受け取れます。</p>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="row" id="stampOptionBtns"></div>
         <div id="stampBody" class="hidden">
@@ -1311,6 +1311,37 @@
             <div><label for="stampImageUrl">スタンプ画像URL（任意）</label><input id="stampImageUrl" type="text" placeholder="https://…（空で文字スタンプ）"></div>
             <div><label for="stampCouponValidDays">クーポンの有効日数（フルセット）</label><input id="stampCouponValidDays" type="number" min="1" max="365" step="1"></div>
           </div>
+          <h4 style="margin:16px 0 4px">押されるきっかけ（組み合わせ自由）</h4>
+          <p class="muted">AIに言葉で頼んでも組み合わせられます。ここは確認・微調整用です。注文・予約・会計で押すには、お客さんが先にスタンプ帳を持っていること（店頭QRを1回読み取っていること）が要ります。</p>
+          <div style="display:grid;gap:8px;margin-top:8px">
+            <label><input type="checkbox" id="stampTrigQr"> 店頭QRを読み取る（1日1回まで）</label>
+            <label><input type="checkbox" id="stampTrigOrder"> モバイルオーダーで注文する（1注文で1個）</label>
+            <label><input type="checkbox" id="stampTrigOrderItem"> スタンプ対象の商品を頼む（頼んだ数だけ。対象は商品一覧で指定）</label>
+            <label><input type="checkbox" id="stampTrigReservation"> 予約・来店で押す
+              <select id="stampTrigReservationTiming" style="margin-left:8px">
+                <option value="booked">予約が入った時</option>
+                <option value="arrived">来店した時</option>
+              </select></label>
+            <label><input type="checkbox" id="stampTrigCheckout"> お会計で押す（1会計で1個）</label>
+            <label><input type="checkbox" id="stampTrigAmount"> 金額条件で押す</label>
+          </div>
+          <div class="terminal-grid" style="margin-top:8px">
+            <div><label for="stampTrigAmountYen">金額（円）</label><input id="stampTrigAmountYen" type="number" min="1" max="1000000" step="1"></div>
+            <div><label for="stampTrigAmountMode">数え方</label>
+              <select id="stampTrigAmountMode" style="width:100%">
+                <option value="threshold">◯円以上で◯個</option>
+                <option value="per">◯円ごとに1個</option>
+              </select></div>
+            <div><label for="stampTrigAmountCount">以上で押す数</label><input id="stampTrigAmountCount" type="number" min="1" max="30" step="1"></div>
+            <div><label for="stampTrigAmountSource">金額を見る時</label>
+              <select id="stampTrigAmountSource" style="width:100%">
+                <option value="both">注文と会計の両方</option>
+                <option value="order">注文の時だけ</option>
+                <option value="checkout">会計の時だけ</option>
+              </select></div>
+            <div><label for="stampDailyLimit">1日の上限（個）</label><input id="stampDailyLimit" type="number" min="1" max="30" step="1"></div>
+          </div>
+          <div id="stampTrigKinds" style="margin-top:10px"></div>
           <div style="margin-top:10px">
             <label for="stampKinds">スタンプの種類（任意・1行に1種類。複数入れると日替わりで回ります）</label>
             <textarea id="stampKinds" rows="4" placeholder="例:&#10;ネパール モモ&#10;モンゴル ボーズ&#10;コロンビア エンパナーダ" style="width:100%"></textarea>
@@ -4854,6 +4885,7 @@ async function loadShopItems(){
           <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
           <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
           <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div>
+          <label style="display:block;margin-top:6px;font-size:13px"><input type="checkbox" data-stamp-target="${escapeHtml(i.id)}"${i.stampTarget ? " checked" : ""}> 🥟 スタンプ対象（頼むと押される）</label>
           <div style="margin-top:8px">
             <label class="small ghost" style="display:inline-block;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:700" for="shopItemImageFile-${escapeHtml(i.id)}">📷 写真をアップロード</label>
             <input type="file" id="shopItemImageFile-${escapeHtml(i.id)}" accept="image/*" class="hidden" data-item-image-file="${escapeHtml(i.id)}">
@@ -4875,6 +4907,13 @@ async function loadShopItems(){
         loadShopItems();
         loadSiteImages();
       }catch(e){ if(msg) msg.textContent = e.message; }
+    });
+    host.querySelectorAll("[data-stamp-target]").forEach(cb => cb.onchange = async () => {
+      try {
+        await shopApi(`items/${cb.dataset.stampTarget}`, { method: "PATCH", body: { stampTarget: cb.checked } });
+        const item = shopItemsCache.find(x => x.id === cb.dataset.stampTarget);
+        if (item) item.stampTarget = cb.checked;
+      } catch (e) { alert(e.message); cb.checked = !cb.checked; }
     });
     host.querySelectorAll("[data-lottery-save]").forEach(btn => btn.onclick = async () => {
       const id = btn.dataset.lotterySave;
@@ -5147,6 +5186,28 @@ function renderStampSection(){
   $("stampImageUrl").value = st.stampDesign.imageUrl || "";
   $("stampCouponValidDays").value = st.stampCouponValidDays;
   $("stampKinds").value = (st.stampDesign.kinds || []).map(k => k.label).join("\n");
+  const trg = st.stampTriggers || {};
+  $("stampTrigQr").checked = trg.qr !== false;
+  $("stampTrigOrder").checked = trg.order === true;
+  $("stampTrigOrderItem").checked = trg.orderItem === true;
+  $("stampTrigReservation").checked = trg.reservation === true;
+  $("stampTrigReservationTiming").value = trg.reservationTiming === "arrived" ? "arrived" : "booked";
+  $("stampTrigCheckout").checked = trg.checkout === true;
+  $("stampTrigAmount").checked = trg.amount === true;
+  $("stampTrigAmountYen").value = trg.amountYen || 1000;
+  $("stampTrigAmountMode").value = trg.amountMode === "per" ? "per" : "threshold";
+  $("stampTrigAmountCount").value = trg.amountCount || 1;
+  $("stampTrigAmountSource").value = trg.amountSource || "both";
+  $("stampDailyLimit").value = st.stampDailyLimit || 1;
+  const kindOpts = sel => `<option value="">日替わりの種類</option>` + (st.stampDesign.kinds || [])
+    .map(k => `<option value="${escapeHtml(k.id)}"${sel === k.id ? " selected" : ""}>${escapeHtml(k.label)}</option>`).join("");
+  const trigLabels = { qr: "店頭QR", order: "注文", orderItem: "対象商品", reservation: "予約・来店", checkout: "会計", amount: "金額条件" };
+  $("stampTrigKinds").innerHTML = (st.stampDesign.kinds || []).length
+    ? `<p class="muted" style="margin:0 0 6px">きっかけごとに押す種類（空欄は日替わり）</p><div class="terminal-grid">`
+      + Object.entries(trigLabels).map(([key, label]) =>
+        `<div><label>${label}</label><select data-stamp-trig-kind="${key}" style="width:100%">${kindOpts((trg.kinds || {})[key] || "")}</select></div>`).join("")
+      + `</div>`
+    : "";
   $("stampQrRow").innerHTML =
     stampQrHtml("店頭QR（印刷用）", d.codes.printUrl, "貼っておく用。作り直すまで使えます。")
     + stampQrHtml("その場用QR（今日だけ）", d.codes.dailyUrl, `${d.codes.dailyDate} だけ有効。画面表示用。`);
@@ -5198,6 +5259,22 @@ $("stampSaveBtn").onclick = async () => {
       stampGoal: parseInt($("stampGoal").value, 10),
       stampRewardText: $("stampRewardText").value,
       stampCouponValidDays: parseInt($("stampCouponValidDays").value, 10),
+      stampDailyLimit: parseInt($("stampDailyLimit").value, 10),
+      stampTriggers: {
+        qr: $("stampTrigQr").checked,
+        order: $("stampTrigOrder").checked,
+        orderItem: $("stampTrigOrderItem").checked,
+        reservation: $("stampTrigReservation").checked,
+        reservationTiming: $("stampTrigReservationTiming").value,
+        checkout: $("stampTrigCheckout").checked,
+        amount: $("stampTrigAmount").checked,
+        amountYen: parseInt($("stampTrigAmountYen").value, 10),
+        amountMode: $("stampTrigAmountMode").value,
+        amountCount: parseInt($("stampTrigAmountCount").value, 10),
+        amountSource: $("stampTrigAmountSource").value,
+        kinds: Object.fromEntries([...document.querySelectorAll("[data-stamp-trig-kind]")]
+          .map(el => [el.dataset.stampTrigKind, el.value]).filter(([, v]) => v)),
+      },
       stampDesign: {
         color: $("stampColor").value,
         text: $("stampText").value,

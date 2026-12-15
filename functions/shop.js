@@ -64,7 +64,7 @@ async function stampTierFor(site, settings) {
   }
   return stampLib.entitledTier(settings, owner);
 }
-function stampPublicShape(site, settings, tier) {
+function stampPublicShape(site, settings, tier, targetItemNames = []) {
   const s = stampLib.resolveStampSettings(settings);
   return {
     siteName: site.name || "",
@@ -73,10 +73,19 @@ function stampPublicShape(site, settings, tier) {
     goal: s.stampGoal,
     rewardText: s.stampRewardText,
     design: s.stampDesign,
+    dailyLimit: s.stampDailyLimit,
+    triggers: s.stampTriggers,
+    guide: s.stampEnabled && tier ? stampLib.stampTriggerGuide(settings, targetItemNames) : [],
     todayKind: stampLib.kindForDate(s.stampDesign, shop.todayJst()),
     vapidPublicKey: stampLib.vapidConfig().publicKey,
     pushConfigured: stampLib.vapidConfig().configured,
   };
+}
+async function stampTargetItemNames(siteId, settings) {
+  const t = stampLib.resolveStampTriggers(settings && settings.stampTriggers);
+  if (!t.orderItem) return [];
+  const items = await store.listItems(db(), siteId).catch(() => []);
+  return items.filter(i => i.stampTarget && i.available !== false).map(i => i.name);
 }
 
 // ---- 予約のSMS認証（一通8円・デポジット式）----
@@ -281,6 +290,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       if (!found) return send(404, { error: "shop_not_available", message: "このお店のスタンプは現在受け付けていません。" });
       const { site, settings } = found;
       const tier = await stampTierFor(site, settings);
+      const targetNames = await stampTargetItemNames(siteId, settings);
       if (r[2] === "stamp-manifest" && r.length === 3 && req.method === "GET") {
         const name = `${site.name || "お店"} スタンプ`;
         res.set("Content-Type", "application/manifest+json");
@@ -297,20 +307,20 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         }));
       }
       if (r.length === 3 && req.method === "GET") {
-        return send(200, stampPublicShape(site, settings, tier));
+        return send(200, stampPublicShape(site, settings, tier, targetNames));
       }
       if (r.length === 4 && r[3] === "claim" && req.method === "POST") {
         if (!settings.stampEnabled || !tier) {
           return send(409, { error: "stamp_not_active", message: "このお店では今スタンプを押していません。" });
         }
         const result = await stampStore.claimStamp(db(), siteId, settings, tier, body);
-        return send(result.status, { ...result.body, shop: stampPublicShape(site, settings, tier) });
+        return send(result.status, { ...result.body, shop: stampPublicShape(site, settings, tier, targetNames) });
       }
       if (r.length === 4 && r[3] === "state" && req.method === "POST") {
         const customer = await stampStore.findCustomer(db(), siteId, body.customerId, body.token);
-        if (!customer) return send(200, { shop: stampPublicShape(site, settings, tier), state: null });
+        if (!customer) return send(200, { shop: stampPublicShape(site, settings, tier, targetNames), state: null });
         const state = await stampStore.customerState(db(), siteId, settings, customer.id);
-        return send(200, { shop: stampPublicShape(site, settings, tier), state });
+        return send(200, { shop: stampPublicShape(site, settings, tier, targetNames), state });
       }
       if (r.length === 4 && r[3] === "subscribe" && req.method === "POST") {
         if (!tier) return send(409, { error: "stamp_not_active", message: "このお店では今プッシュ通知を使っていません。" });
@@ -343,8 +353,12 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         // オフの機能の設定はお客さん向けメニューに出さない（バッジも出ない）
         const items = (await store.listItems(db(), siteId)).filter(i => i.available)
           .map(i => shop.publicMenuItem(i, funFeatures));
+        const stampOn = settings.stampEnabled && !!(await stampTierFor(site, settings));
+        const stampTrg = stampLib.resolveStampTriggers(settings.stampTriggers);
         return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items,
-          funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon }, theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
+          funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon,
+            stampOrderItem: !!(stampOn && stampTrg.orderItem), stampOrder: !!(stampOn && stampTrg.order) },
+          theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
         // 指名あり: 担当一覧と、date 指定時はその日の枠ごとの指名の空き
