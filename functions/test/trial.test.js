@@ -69,21 +69,25 @@ test("コンソール: 本番/試作の使用状況・作成時の選択・切�
   assert.match(consoleHtml, /name="createSiteKind" value="trial"/);
   assert.match(consoleHtml, /試作サイト（公開できません。MY書庫に貯められます）/);
   assert.match(consoleHtml, /data-promote-site=/);
-  assert.match(consoleHtml, /data-demote-site=/);
+  // 一覧の本番行に「試作に戻す」は出さない（試作は行として並ぶ）。切り替えはサイト設定側。
+  assert.doesNotMatch(consoleHtml, /data-demote-site=/);
+  assert.match(consoleHtml, /id="siteKindBtn"/);
   assert.match(consoleHtml, /async function changeSiteKind\(siteId, toKind\)/);
   assert.match(consoleHtml, /const PLAN_LIMITS = \{ light: \[1, 30, 1\], standard: \[3, 120, 1\], pro: \[5, 200, 3\], promax: \[20, 1000, 5\]/);
 });
 
-test("コンソール: 試作は本番と同じ一覧に並び、空き行から直接作れる", () => {
+test("コンソール: 試作は本番の他に、空き枠も含めてプランの数だけ並ぶ", () => {
   // 試作サイト自体が本番と同じ一覧（siteList）に試作バッジ付きで並ぶ
   assert.match(consoleHtml, /badge trial">試作（公開できません）/);
-  // 試作枠に空きがある間は空き行も同じ一覧に並ぶ
-  assert.match(consoleHtml, /const trialRemaining = MAX_TRIAL - trialSites\(\)\.length;/);
+  // 空き枠も含めて試作枠の数だけ常時並べる（プロプランなら試作が3つ並ぶ）
+  assert.match(consoleHtml, /const trialEmptyCount = Math\.max\(0, MAX_TRIAL - trials\.length\);/);
+  assert.match(consoleHtml, /Array\.from\(\{ length: trialEmptyCount \}/);
   assert.match(consoleHtml, /site-item trial-slot/);
   assert.match(consoleHtml, /試作枠・空き/);
-  assert.match(consoleHtml, /\.join\(""\) \+ trialSlotRow;/);
-  // 空き行のボタンから試作を初期選択にして作成モーダルを開く
-  assert.match(consoleHtml, /data-create-trial/);
+  assert.match(consoleHtml, /production\.map\(siteRow\)\.join\(""\) \+ trials\.map\(siteRow\)\.join\(""\) \+ trialSlotRows;/);
+  assert.match(consoleHtml, /空き枠も含めて全部この一覧に並びます（プロプランなら試作が3つ並びます）/);
+  // 空き行のボタン（複数）から試作を初期選択にして作成モーダルを開く
+  assert.match(consoleHtml, /querySelectorAll\("\[data-create-trial\]"\)/);
   assert.match(consoleHtml, /openCreateSiteModal\("trial"\)/);
   assert.match(consoleHtml, /function openCreateSiteModal\(preferredKind\)/);
   // 本番1サイトの契約でも試作が作れることが画面文言で分かる

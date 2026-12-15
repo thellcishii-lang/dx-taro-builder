@@ -62,6 +62,7 @@
   /* 試作枠の空き行。本番サイトと同じ一覧に並べ、ここから直接試作を作れるようにする。
      本番1サイトの契約でも、本番枠とは別に試作が作れることが一覧で分かる形。 */
   .site-item.trial-slot{ border:1.5px dashed var(--orange); border-radius:12px; padding:12px; margin-top:10px; background:#fff7ef; }
+  .site-item.trial-site{ border:1.5px dashed var(--orange); border-radius:12px; padding:12px; margin-top:10px; background:#fffaf4; }
   .meter{ height:8px; background:#e8edf5; border-radius:99px; overflow:hidden; }
   .meter > div{ height:100%; background:var(--orange); }
   iframe.preview{ width:100%; height:520px; border:1px solid var(--line); border-radius:12px; background:#fff; display:block; }
@@ -864,7 +865,7 @@
         <div class="grow">
           <h1>あなたのサイト</h1>
           <div class="muted">本番 <span id="siteCount">0</span> / <span id="siteLimit">5</span> サイト ・ 試作 <span id="trialCount">0</span> / <span id="trialLimit">3</span> ・ 全ページ <span id="pageCount">0</span> / <span id="pageLimit">200</span> ページ</div>
-          <div class="muted">試作は公開できないサイトで、本番と同じこの一覧に並びます。本番1サイトの契約でも、本番とは別に試作を作れます。試作を作ってMY書庫に入れれば、何個でも貯められます（書庫の中は枠に数えません）。気に入ったら本番にできます。</div>
+          <div class="muted">試作は公開できないサイトで、空き枠も含めて全部この一覧に並びます（プロプランなら試作が3つ並びます）。本番1サイトの契約でも、本番とは別に試作を作れます。試作を作ってMY書庫に入れれば、何個でも貯められます（書庫の中は枠に数えません）。気に入ったら本番にできます。</div>
         </div>
         <button class="orange" id="addSiteBtn">＋ サイトを作る</button>
       </div>
@@ -1089,6 +1090,12 @@
         <span id="siteIndustry"></span>
       </div>
       <p class="muted" style="margin-top:8px">業種タイプに合わせて、必要な機能だけが出ます（要らない設定は出ません）。</p>
+    </div>
+
+    <div class="card" id="siteKindCard">
+      <h2>本番・試作</h2>
+      <p class="muted" id="siteKindText"></p>
+      <button class="ghost" id="siteKindBtn">試作に戻す</button>
     </div>
 
     <div class="card" id="deleteSiteCard">
@@ -2220,40 +2227,40 @@ async function loadSites(){
   $("pageMeter").style.width = Math.min(100, totalPages / MAX_PAGES * 100) + "%";
   $("addSiteBtn").disabled = (productionSites().length >= MAX_SITES && trialSites().length >= MAX_TRIAL) || billingRestricted;
   $("noSites").classList.toggle("hidden", sites.length > 0);
-  // 試作も本番と同じ一覧に並べる。試作枠に空きがある間は、空き行もこの一覧に並べて
-  // ここから直接作れるようにする（本番1サイトの契約で本番枠が埋まっていても、
-  // 試作枠は別なので作れることが一覧で分かる）。
-  const trialRemaining = MAX_TRIAL - trialSites().length;
-  const trialSlotRow = trialRemaining > 0 ? `
+  // 試作は「試作に戻す」ボタンではなく、本番サイトの他に並ぶ行として出す。
+  // 空き枠も含めてプランの試作枠の数だけ常時並べる（プロプランなら試作が3つ並ぶ）。
+  // 本番1サイトの契約で本番枠が埋まっていても、試作枠は別なので作れることが分かる。
+  const production = productionSites();
+  const trials = trialSites();
+  const trialEmptyCount = Math.max(0, MAX_TRIAL - trials.length);
+  const trialSlotRows = Array.from({ length: trialEmptyCount }, (_, i) => `
     <div class="site-item trial-slot">
       <div class="grow">
-        <span class="name">試作サイト</span>
-        <span class="badge trial">試作枠・空き${trialRemaining > 1 ? ` あと${trialRemaining}つ` : ""}</span>
-        <div class="muted">公開できません。本番サイトの枠とは別なので、本番が上限でも作れます。作った試作はこの一覧に並びます。</div>
+        <span class="name">試作サイト ${trials.length + i + 1}</span>
+        <span class="badge trial">試作枠・空き</span>
+        <div class="muted">公開できません。本番サイトの枠とは別なので、本番が上限でも作れます。</div>
       </div>
       <button class="small orange" data-create-trial ${billingRestricted ? "disabled" : ""}>＋ 試作を作る</button>
-    </div>` : "";
-  $("siteList").innerHTML = sites.map(s => `
-    <div class="site-item" data-site-item="${s.id}">
+    </div>`).join("");
+  const siteRow = s => `
+    <div class="site-item${siteKind(s) === "trial" ? " trial-site" : ""}" data-site-item="${s.id}">
       <div class="grow">
         <span class="name">${escapeHtml(s.name)}</span>
         ${siteKind(s) === "trial" ? `<span class="badge trial">試作（公開できません）</span>` : `<span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>`}
         ${industryName(s.industry || (userPlan === "light" ? userIndustry : null)) ? `<span class="badge">${escapeHtml(industryName(s.industry || userIndustry))}</span>` : ""}
         <div class="muted">${s.pageCount} ページ</div>
       </div>
-      ${siteKind(s) === "trial"
-        ? `<button class="small ghost" data-promote-site="${s.id}" ${billingRestricted ? "disabled" : ""}>本番にする</button>`
-        : `<button class="small ghost" data-demote-site="${s.id}" ${billingRestricted ? "disabled" : ""}>試作に戻す</button>`}
+      ${siteKind(s) === "trial" ? `<button class="small ghost" data-promote-site="${s.id}" ${billingRestricted ? "disabled" : ""}>本番にする</button>` : ""}
       <button class="small ghost" data-archive-site="${s.id}">書庫に入れる</button>
       <button class="small ghost" data-base-for="${s.id}" ${billingRestricted ? "disabled" : ""}>Base一覧</button>
       <button class="small" data-open="${s.id}">開く</button>
-    </div>`).join("") + trialSlotRow;
-  document.querySelector("[data-create-trial]")?.addEventListener("click", () => openCreateSiteModal("trial"));
+    </div>`;
+  $("siteList").innerHTML = production.map(siteRow).join("") + trials.map(siteRow).join("") + trialSlotRows;
+  document.querySelectorAll("[data-create-trial]").forEach(b => b.onclick = () => openCreateSiteModal("trial"));
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSite(b.dataset.open));
   document.querySelectorAll("[data-base-for]").forEach(b => b.onclick = () => openBaseList({ mode: "whole", siteId: b.dataset.baseFor }));
   document.querySelectorAll("[data-archive-site]").forEach(b => b.onclick = () => archiveSite(b.dataset.archiveSite));
   document.querySelectorAll("[data-promote-site]").forEach(b => b.onclick = () => changeSiteKind(b.dataset.promoteSite, "production"));
-  document.querySelectorAll("[data-demote-site]").forEach(b => b.onclick = () => changeSiteKind(b.dataset.demoteSite, "trial"));
   await loadStorage();
 }
 
@@ -2261,26 +2268,28 @@ async function loadSites(){
 // 本番→試作は試作枠に空きが要り、公開中なら公開が止まって下書きに戻る。
 async function changeSiteKind(siteId, toKind){
   const site = sites.find(s => s.id === siteId);
-  if(!site || siteKind(site) === toKind) return;
+  if(!site || siteKind(site) === toKind) return false;
   if(toKind === "production" && productionSites().length >= MAX_SITES){
     alert(`本番サイト枠が上限の${MAX_SITES}件に達しているため、本番にできません。今の本番サイトを試作に戻すか、MY書庫に入れるか削除してください。`);
-    return;
+    return false;
   }
   if(toKind === "trial" && trialSites().length >= MAX_TRIAL){
     alert(`試作枠が上限の${MAX_TRIAL}件に達しているため、試作に戻せません。今の試作をMY書庫に入れるか削除してください。書庫に入れた試作は何個でも貯められます。`);
-    return;
+    return false;
   }
   const message = toKind === "production"
     ? `試作「${site.name}」を本番サイトにしますか？\n\n・本番枠を1つ使います\n・公開できるようになります（公開は改めて「公開する」が必要です）`
     : `本番サイト「${site.name}」を試作に戻しますか？\n\n・試作枠を1つ使います${site.status === "published" ? "\n・公開中のため、公開URLは止まり下書きに戻ります" : ""}`;
-  if(!confirm(message)) return;
+  if(!confirm(message)) return false;
   try{
     const patch = { kind: toKind, updatedAt: serverTimestamp() };
     if(toKind === "trial") patch.status = "draft";
     await updateDoc(doc(db, "sites", siteId), patch);
     await loadSites();
+    return true;
   }catch(e){
     alert("切り替えできませんでした: " + e.message);
+    return false;
   }
 }
 
@@ -5179,6 +5188,29 @@ function setSiteTab(tab){
 $("siteEditTabBtn").onclick = () => setSiteTab("edit");
 $("siteSettingsTabBtn").onclick = () => setSiteTab("settings");
 
+function renderSiteKind(){
+  if(!currentSite) return;
+  const trial = siteKind(currentSite) === "trial";
+  $("siteKindText").textContent = trial
+    ? "このサイトは試作です。公開はできません。本番にすると公開できるようになります（本番枠に空きが要ります）。"
+    : "このサイトは本番です。試作に戻すと公開は止まり、試作枠を1つ使います（試作枠に空きが要ります）。";
+  $("siteKindBtn").textContent = trial ? "本番にする" : "試作に戻す";
+  $("siteKindBtn").disabled = billingRestricted;
+}
+$("siteKindBtn").onclick = async () => {
+  if(!currentSite) return;
+  const toKind = siteKind(currentSite) === "trial" ? "production" : "trial";
+  if(await changeSiteKind(currentSite.id, toKind)){
+    const updated = sites.find(x => x.id === currentSite.id);
+    if(updated) currentSite = updated;
+    $("publishBtn").disabled = billingRestricted || siteKind(currentSite) === "trial";
+    $("publishBtn").textContent = siteKind(currentSite) === "trial" ? "試作は公開できません" : "公開する";
+    $("siteStatus").textContent = siteKind(currentSite) === "trial" ? "試作（公開できません）" : (currentSite.status === "published" ? "公開中" : "下書き");
+    renderSiteKind();
+    updatePublicUrl();
+  }
+};
+
 async function openSite(siteId){
   const s = sites.find(x => x.id === siteId);
   if(!s) return;
@@ -5199,6 +5231,7 @@ async function openSite(siteId){
   $("addPageBtn").disabled = billingRestricted;
   $("siteName").textContent = s.name;
   $("siteStatus").textContent = siteKind(s) === "trial" ? "試作（公開できません）" : (s.status === "published" ? "公開中" : "下書き");
+  renderSiteKind();
   renderSiteIndustry();
   shopLastSettings = null;
   renderShopPreset();
