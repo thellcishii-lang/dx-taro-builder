@@ -49,8 +49,30 @@ else {
         if(!page){ msg.textContent = "ページが見つかりません。"; }
         else {
           const fix = `<script>document.querySelectorAll('a[href^="\\\/"]').forEach(a=>{const h=a.getAttribute('href');if(!h.startsWith('\\\/s\\\/'))a.href='\/s\/${siteId}'+h;});<\/script>`;
+          // 公開ページ全てに、配信時だけ小さな案内帯を入れる（保存HTMLは変えないので
+          // 既存公開サイトも再公開なしで出る。プレビューには出ない）。
+          const credit = `<script>(function(){try{
+            if(document.getElementById('dx-taro-made-with'))return;
+            var text='このサイトはじぶんでサイト作成で作ったサイトとなります。じぶんでサイト作成では、今までのノーコードツールで作れなかったようなこんなサイトまで自在に作る事が可能です。';
+            if(document.body&&document.body.innerText&&document.body.innerText.replace(/\\s+/g,'').indexOf(text)!==-1)return;
+            var d=document.createElement('div');
+            d.id='dx-taro-made-with';
+            d.setAttribute('data-dx-taro-credit','1');
+            d.style.cssText='display:block!important;box-sizing:border-box!important;width:100%!important;max-width:none!important;margin:0!important;padding:14px 16px!important;background:#f6f6f4!important;color:#555!important;border-top:1px solid #e3e3de!important;font:400 12px/1.7 -apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif!important;text-align:center!important;letter-spacing:.02em!important;clear:both!important;position:relative!important;z-index:1!important;';
+            var a=document.createElement('a');
+            a.href='https://dx-taro.com/builder/';
+            a.textContent=text;
+            a.style.cssText='color:inherit!important;text-decoration:underline!important;text-underline-offset:3px!important;font:inherit!important;';
+            d.appendChild(a);
+            var footers=document.querySelectorAll('footer');
+            var f=footers.length?footers[footers.length-1]:null;
+            if(f&&f.parentNode)f.parentNode.insertBefore(d,f);
+            else if(document.body)document.body.appendChild(d);
+          }catch(e){}})();<\/script>`;
           const html = page.html || "";
-          const out = html.includes("</body>") ? html.replace("</body>", fix + "</body>") : html + fix;
+          const inject = fix + credit;
+          const bodyEnd = html.toLowerCase().lastIndexOf("</body");
+          const out = bodyEnd >= 0 ? html.slice(0, bodyEnd) + inject + html.slice(bodyEnd) : html + inject;
           document.open(); document.write(out); document.close();
         }
       }
