@@ -23,6 +23,7 @@ const SITE_CONTACT_SOURCES = {
   "dx-taro": "DX-taro",
   builder: "じぶんでサイト作成",
   curry: "お母さんのライスカレー",
+  gyoza: "世界の餃子",
 };
 
 function siteContactSourceLabel(source) {

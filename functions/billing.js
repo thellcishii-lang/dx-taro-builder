@@ -53,7 +53,7 @@ function validateSignup(body) {
     claimUrl: String(body.claimUrl || "").trim().slice(0, 300) || null,
     agreedToTerms: body.agreedToTerms === true || body.agreedToTerms === "true",
   };
-  if (data.claimUrl && !/^https:\/\/dx-taro\.com\//.test(data.claimUrl) && !data.claimUrl.startsWith("お母さんのライスカレー")) {
+  if (data.claimUrl && !/^https:\/\/dx-taro\.com\//.test(data.claimUrl) && !data.claimUrl.startsWith("お母さんのライスカレー") && !data.claimUrl.startsWith("世界の餃子")) {
     errors.push("引き継ぎ希望には、引き継ぎたいページのURL（https://dx-taro.com/…）を書いてください。");
   }
   if (!data.companyName) errors.push("会社名（屋号）を入力してください。");
