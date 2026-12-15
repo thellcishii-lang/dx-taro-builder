@@ -86,3 +86,26 @@ test("切り替え状態はpreview-stateでAIが読める", () => {
   assert.ok(manual.includes("<code>orientation</code>（向き。portrait = 縦向き / landscape = 横向き。"));
   assert.ok(manual.includes("<code>device</code>（端末プレビューの切り替え。pc / tablet / phone。"));
 });
+
+test("向きクラスが無くても枠が潰れない（既定寸法＋明示的な高さ）", () => {
+  // iframeは高さautoだと既定の150pxに潰れるため、大きいプレビューは高さを明示する
+  assert.ok(!/\.large-stage\.device-(phone|tablet)[^{]*\{[^}]*height:auto;/.test(index));
+  // 向きクラスが付く前でも既定の向き（スマホ縦・タブレット横長）の寸法が効く
+  assert.ok(/\.large-stage\.device-phone iframe\.large-frame, \.large-stage\.device-phone \.range-layer,/.test(index));
+  assert.ok(/\.large-stage\.device-tablet iframe\.large-frame, \.large-stage\.device-tablet \.range-layer,/.test(index));
+  assert.ok(/\.preview-wrap\.device-phone iframe\.preview\{[^}]*width:min\(390px,100%\);[^}]*height:640px;/.test(index));
+  assert.ok(/\.preview-wrap\.device-tablet iframe\.preview\{[^}]*width:min\(960px,100%\);[^}]*aspect-ratio:3\/2;/.test(index));
+  // コンテナ単位が使えない環境向けのvw/vh指定も先に書いてある
+  assert.ok(index.includes("calc((100vh - 124px) * 3 / 2)"));
+  assert.ok(index.includes("calc((100cqh - 24px) * 3 / 2)"));
+});
+
+test("コンソール本体はキャッシュさせない（deployがすぐ反映される）", () => {
+  const firebaseJson = fs.readFileSync(path.join(__dirname, "../../firebase.json"), "utf8");
+  const config = JSON.parse(firebaseJson);
+  const noCache = config.hosting.headers
+    .filter(h => h.headers.some(x => x.key === "Cache-Control" && x.value === "no-cache"))
+    .map(h => h.source);
+  assert.ok(noCache.includes("/"));
+  assert.ok(noCache.includes("/index.html"));
+});

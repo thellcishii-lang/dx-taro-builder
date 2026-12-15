@@ -74,24 +74,46 @@
   .preview-wrap.device-phone, .preview-wrap.device-tablet{ background:#e9edf3; border-radius:16px; padding:18px 10px 10px; }
   /* 向き切り替え（スマホ・タブレットのみ。タブレットは横長が既定、スマホは縦向きが既定）。
      枠は実寸感の縦横比を保ち、画面が狭い時はその比のまま縮む。スクロールは枠の中だけ。 */
-  .preview-wrap.device-phone iframe.preview{ margin:0 auto; border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  /* 向きクラスが付いていない間も潰れないよう、既定の向き（スマホ縦・タブレット横長）の
+     寸法を端末クラス側にも持たせる。向きクラス側が後から上書きする。 */
+  .preview-wrap.device-phone iframe.preview{ margin:0 auto; width:min(390px,100%); height:640px; border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
   .preview-wrap.device-phone.orient-portrait iframe.preview{ width:min(390px,100%); height:640px; }
   .preview-wrap.device-phone.orient-landscape iframe.preview{ width:min(760px,100%); height:auto; aspect-ratio:760/390; border-radius:32px; }
-  .preview-wrap.device-tablet iframe.preview{ margin:0 auto; border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  .preview-wrap.device-tablet iframe.preview{ margin:0 auto; width:min(960px,100%); height:auto; aspect-ratio:3/2; border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
   .preview-wrap.device-tablet.orient-landscape iframe.preview{ width:min(960px,100%); height:auto; aspect-ratio:3/2; }
   .preview-wrap.device-tablet.orient-portrait iframe.preview{ width:min(620px,100%); height:auto; aspect-ratio:620/860; }
   .large-stage.device-phone, .large-stage.device-tablet{ background:#e9edf3; }
   .large-stage.device-phone iframe.large-frame, .large-stage.device-phone .range-layer,
   .large-stage.device-tablet iframe.large-frame, .large-stage.device-tablet .range-layer{
-    left:50%; top:50%; right:auto; bottom:auto; transform:translate(-50%,-50%); height:auto; }
+    left:50%; top:50%; right:auto; bottom:auto; transform:translate(-50%,-50%); }
+  /* 高さはaspect-ratioだけに頼らず明示する（iframeは高さautoだと既定の150pxに潰れる）。
+     コンテナ単位（cqw/cqh）が使えない環境向けに、vw/vhの指定を先に書いて上書きする。 */
+  .large-stage.device-phone iframe.large-frame, .large-stage.device-phone .range-layer,
   .large-stage.device-phone.orient-portrait iframe.large-frame, .large-stage.device-phone.orient-portrait .range-layer{
-    width:min(390px, calc(100cqw - 24px), calc((100cqh - 24px) * 390 / 700)); aspect-ratio:390/700; }
+    width:min(390px, calc(100vw - 24px), calc((100vh - 124px) * 390 / 700));
+    height:min(700px, calc((100vw - 24px) * 700 / 390), calc(100vh - 124px));
+    width:min(390px, calc(100cqw - 24px), calc((100cqh - 24px) * 390 / 700));
+    height:min(700px, calc((100cqw - 24px) * 700 / 390), calc(100cqh - 24px));
+    aspect-ratio:390/700; }
   .large-stage.device-phone.orient-landscape iframe.large-frame, .large-stage.device-phone.orient-landscape .range-layer{
-    width:min(760px, calc(100cqw - 24px), calc((100cqh - 24px) * 760 / 390)); aspect-ratio:760/390; }
+    width:min(760px, calc(100vw - 24px), calc((100vh - 124px) * 760 / 390));
+    height:min(390px, calc((100vw - 24px) * 390 / 760), calc(100vh - 124px));
+    width:min(760px, calc(100cqw - 24px), calc((100cqh - 24px) * 760 / 390));
+    height:min(390px, calc((100cqw - 24px) * 390 / 760), calc(100cqh - 24px));
+    aspect-ratio:760/390; }
+  .large-stage.device-tablet iframe.large-frame, .large-stage.device-tablet .range-layer,
   .large-stage.device-tablet.orient-landscape iframe.large-frame, .large-stage.device-tablet.orient-landscape .range-layer{
-    width:min(1080px, calc(100cqw - 24px), calc((100cqh - 24px) * 3 / 2)); aspect-ratio:3/2; }
+    width:min(1080px, calc(100vw - 24px), calc((100vh - 124px) * 3 / 2));
+    height:min(720px, calc((100vw - 24px) * 2 / 3), calc(100vh - 124px));
+    width:min(1080px, calc(100cqw - 24px), calc((100cqh - 24px) * 3 / 2));
+    height:min(720px, calc((100cqw - 24px) * 2 / 3), calc(100cqh - 24px));
+    aspect-ratio:3/2; }
   .large-stage.device-tablet.orient-portrait iframe.large-frame, .large-stage.device-tablet.orient-portrait .range-layer{
-    width:min(700px, calc(100cqw - 24px), calc((100cqh - 24px) * 620 / 860)); aspect-ratio:620/860; }
+    width:min(700px, calc(100vw - 24px), calc((100vh - 124px) * 620 / 860));
+    height:min(971px, calc((100vw - 24px) * 860 / 620), calc(100vh - 124px));
+    width:min(700px, calc(100cqw - 24px), calc((100cqh - 24px) * 620 / 860));
+    height:min(971px, calc((100cqw - 24px) * 860 / 620), calc(100cqh - 24px));
+    aspect-ratio:620/860; }
   .large-stage.device-phone iframe.large-frame{ border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
   .large-stage.device-phone.orient-landscape iframe.large-frame{ border-radius:32px; }
   .large-stage.device-tablet iframe.large-frame{ border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
