@@ -596,6 +596,17 @@
   .shop-section > h3{ font-size:16px; margin:0 0 4px; }
   .shop-section > p.muted{ margin:0 0 10px; }
   .shop-window-row select{ width:110px; }
+  /* タッチ決済端末の登録窓口 */
+  .terminal-box{ border:1px dashed #94a3b8; border-radius:12px; padding:14px; margin-top:16px; background:#fbfdff; }
+  .terminal-box h4{ font-size:15px; margin:0 0 6px; }
+  .terminal-grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 12px; }
+  .terminal-grid label{ margin-top:10px; }
+  .terminal-reader{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-top:10px; background:#fff; }
+  .terminal-reader .grow{ min-width:180px; }
+  .terminal-status{ font-size:12px; font-weight:900; padding:2px 8px; border-radius:99px; background:#e8edf5; color:var(--navy); }
+  .terminal-status.online{ background:#dcfce7; color:#166534; }
+  .terminal-status.offline{ background:#fee2e2; color:#991b1b; }
+  @media (max-width:640px){ .terminal-grid{ grid-template-columns:1fr; } }
   /* 分析のベース表示: 数字カード＋軽い棒（グラフライブラリなし） */
   .shop-analytics-btns{ display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 12px; }
   .shop-analytics-btns button{ min-height:40px; padding:8px 18px; border-radius:999px; border:2px solid #94a3b8; background:#fff; color:#14213d; font-size:14px; font-weight:800; cursor:pointer; }
@@ -1284,6 +1295,39 @@
         <h3>カード決済（Stripe連携）</h3>
         <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。カード決済は連携が有効になってから、POSレジの席会計で使えます。</p>
         <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
+        <div class="terminal-box" id="terminalBox">
+          <h4>タッチ決済端末（対応予定）</h4>
+          <p class="muted" style="margin:0;line-height:1.8">推奨端末は <strong>Stripe Reader S700</strong>（端末価格46,480円、端末はお店でご用意ください）。対面決済の手数料は3.24%です。iD・QUICPay・交通系は使えず、国際ブランドの非接触決済のみ対応予定です。現在のオンラインのカード決済（決済画面へ進む形）は手数料3.6%です。ここでは端末の登録と状態確認ができます。POSレジでのタッチ決済は対応予定です。</p>
+          <div class="terminal-grid">
+            <div>
+              <label for="terminalRegistrationCode">登録コード（ペアリングコード）</label>
+              <input id="terminalRegistrationCode" type="text" autocomplete="off" placeholder="端末の設定画面で表示されたコード">
+            </div>
+            <div>
+              <label for="terminalReaderLabel">端末の名前（任意）</label>
+              <input id="terminalReaderLabel" type="text" autocomplete="off" placeholder="例: レジ横">
+            </div>
+          </div>
+          <details id="terminalAddressDetails" style="margin-top:12px">
+            <summary style="font-size:14px;font-weight:700;cursor:pointer">初回登録に必要な店舗住所</summary>
+            <p class="muted" style="margin:8px 0 0;line-height:1.8">端末を初めて登録するときだけ必要です。登録後は同じ店舗住所に端末を追加できます。</p>
+            <div class="terminal-grid">
+              <div><label for="terminalPostalCode">郵便番号</label><input id="terminalPostalCode" type="text" inputmode="numeric" autocomplete="postal-code" placeholder="100-0001"></div>
+              <div><label for="terminalState">都道府県</label><input id="terminalState" type="text" autocomplete="address-level1" placeholder="東京都"></div>
+              <div><label for="terminalCity">市区町村</label><input id="terminalCity" type="text" autocomplete="address-level2" placeholder="千代田区"></div>
+              <div><label for="terminalTown">町名（任意）</label><input id="terminalTown" type="text" autocomplete="address-level3" placeholder="丸の内"></div>
+              <div><label for="terminalLine1">番地・建物名</label><input id="terminalLine1" type="text" autocomplete="address-line1" placeholder="1-1"></div>
+              <div><label for="terminalLine2">建物名・部屋番号（任意）</label><input id="terminalLine2" type="text" autocomplete="address-line2"></div>
+              <div><label for="terminalPhone">電話番号（任意）</label><input id="terminalPhone" type="tel" autocomplete="tel"></div>
+            </div>
+          </details>
+          <div class="row" style="margin-top:14px">
+            <button type="button" class="orange" id="terminalRegisterBtn">端末を登録する</button>
+            <button type="button" class="ghost" id="terminalReloadBtn">登録済み端末を読み直す</button>
+            <span class="muted" id="terminalMsg"></span>
+          </div>
+          <div id="terminalReadersList"><p class="muted" style="margin:12px 0 0">登録済み端末を読み込んでいます…</p></div>
+        </div>
         <details style="margin-top:16px">
           <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
           <div class="muted" style="margin-top:8px;line-height:1.8">
@@ -2900,6 +2944,55 @@ async function shopApi(rest, { method = "GET", body } = {}){
 }
 let shopCurrentSeats = [];
 let shopLastSettings = null;
+let terminalLocationId = null;
+const TERMINAL_STATUS_LABELS = { online: "接続中", offline: "未接続", unknown: "状態不明" };
+const TERMINAL_DEVICE_LABELS = {
+  stripe_reader_s700: "Stripe Reader S700",
+  stripe_reader_s710: "Stripe Reader S710",
+  simulated_stripe_reader_s700: "Stripe Reader S700（テスト用）",
+};
+function renderTerminalReaders(data){
+  const host = $("terminalReadersList");
+  if(!host) return;
+  terminalLocationId = data && data.locationId ? data.locationId : null;
+  const details = $("terminalAddressDetails");
+  if(details) details.open = !terminalLocationId;
+  const registerBtn = $("terminalRegisterBtn");
+  if(registerBtn) registerBtn.disabled = !(data && data.connected);
+  if(!data || !data.connected){
+    host.innerHTML = `<p class="muted" style="margin:12px 0 0">Stripe連携が済むと、ここからタッチ決済端末を登録できます。</p>`;
+    return;
+  }
+  const readers = Array.isArray(data.readers) ? data.readers : [];
+  if(!readers.length){
+    host.innerHTML = `<p class="muted" style="margin:12px 0 0">登録済みの端末はまだありません。推奨端末 Stripe Reader S700 の設定画面で登録コードを表示して、上の欄に入れてください。</p>`;
+    return;
+  }
+  host.innerHTML = readers.map(r => {
+    const status = TERMINAL_STATUS_LABELS[r.status] || TERMINAL_STATUS_LABELS.unknown;
+    const device = TERMINAL_DEVICE_LABELS[r.deviceType] || r.deviceType || "タッチ決済端末";
+    return `<div class="terminal-reader">
+      <div class="grow">
+        <div class="name">${escapeHtml(r.label || device)} ${r.selected ? `<span class="badge pub">使う端末</span>` : ""}</div>
+        <div class="muted">${escapeHtml(device)}${r.serialNumber ? ` ／ シリアル ${escapeHtml(r.serialNumber)}` : ""}</div>
+      </div>
+      <span class="terminal-status ${escapeHtml(r.status || "unknown")}">${escapeHtml(status)}</span>
+      ${r.selected ? "" : `<button type="button" class="ghost small" data-terminal-select="${escapeHtml(r.id)}">使う端末にする</button>`}
+      <button type="button" class="ghost small" data-terminal-delete="${escapeHtml(r.id)}">登録を解除</button>
+    </div>`;
+  }).join("");
+}
+async function loadTerminalReaders(){
+  const host = $("terminalReadersList");
+  if(!host || !currentSite) return;
+  $("terminalMsg").textContent = "";
+  try{
+    const data = await shopApi("connect/terminal-readers");
+    renderTerminalReaders(data);
+  }catch(e){
+    host.innerHTML = `<p class="err" style="margin:12px 0 0">${escapeHtml(e.message)}</p>`;
+  }
+}
 // 当たり・ガチャ・クーポンのオン/オフ。ボタンで切り替え、オンの機能だけ
 // 下に付け方（AIへの頼み方）が出て、商品一覧の設定欄も出る。
 function shopFunFeatures(){
@@ -4874,6 +4967,7 @@ async function loadShopSettings(){
       const st = await shopApi("connect/status").catch(() => null);
       if(st) $("connectStatus").textContent = CONNECT_LABELS[st.connectStatus] || st.connectStatus;
     }
+    loadTerminalReaders();
   }catch(e){ $("shopErr").textContent = e.message; }
 }
 $("shopStaffAddBtn").onclick = () => {
@@ -4936,6 +5030,57 @@ $("connectStartBtn").onclick = async () => {
   }catch(e){
     $("shopErr").textContent = e.message;
     $("connectStatus").textContent = CONNECT_LABELS.error;
+    btn.disabled = false;
+  }
+};
+$("terminalReloadBtn").onclick = loadTerminalReaders;
+$("terminalRegisterBtn").onclick = async () => {
+  if(!currentSite) return;
+  const btn = $("terminalRegisterBtn");
+  btn.disabled = true;
+  $("terminalMsg").textContent = "端末を登録しています…";
+  try{
+    const data = await shopApi("connect/terminal-readers", { method: "POST", body: {
+      registrationCode: $("terminalRegistrationCode").value,
+      label: $("terminalReaderLabel").value,
+      address: {
+        postalCode: $("terminalPostalCode").value,
+        state: $("terminalState").value,
+        city: $("terminalCity").value,
+        town: $("terminalTown").value,
+        line1: $("terminalLine1").value,
+        line2: $("terminalLine2").value,
+        phone: $("terminalPhone").value,
+      },
+    }});
+    $("terminalRegistrationCode").value = "";
+    renderTerminalReaders({ connected: true, locationId: data.locationId, selectedReaderId: data.selectedReaderId, readers: data.readers });
+    $("terminalMsg").textContent = "端末を登録しました。POSレジでのタッチ決済は対応予定です。";
+  }catch(e){
+    $("terminalMsg").textContent = e.message;
+  }finally{
+    btn.disabled = false;
+  }
+};
+$("terminalReadersList").onclick = async (ev) => {
+  const selectBtn = ev.target.closest("[data-terminal-select]");
+  const deleteBtn = ev.target.closest("[data-terminal-delete]");
+  if(!selectBtn && !deleteBtn) return;
+  const btn = selectBtn || deleteBtn;
+  btn.disabled = true;
+  $("terminalMsg").textContent = "";
+  try{
+    if(selectBtn){
+      await shopApi("connect/terminal-reader-select", { method: "POST", body: { readerId: selectBtn.dataset.terminalSelect } });
+      $("terminalMsg").textContent = "使う端末を変更しました。";
+    }else{
+      if(!confirm("この端末の登録を解除しますか？")) { btn.disabled = false; return; }
+      await shopApi(`connect/terminal-readers/${encodeURIComponent(deleteBtn.dataset.terminalDelete)}`, { method: "DELETE" });
+      $("terminalMsg").textContent = "端末の登録を解除しました。";
+    }
+    await loadTerminalReaders();
+  }catch(e){
+    $("terminalMsg").textContent = e.message;
     btn.disabled = false;
   }
 };

@@ -504,6 +504,111 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         }
       }
 
+      // ---- タッチ決済端末（Stripe Terminal）の登録窓口 ----
+      // 推奨端末 Stripe Reader S700 を、お店自身の連携アカウントへ登録する。
+      // ここでは登録・一覧・状態・使う端末の選択まで。POSでの対面決済実行は未実装。
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "terminal-readers" && req.method === "GET") {
+        if (!settings.connectAccountId) {
+          return send(200, { connected: false, locationId: settings.terminalLocationId || null, selectedReaderId: settings.terminalReaderId || null, readers: [] });
+        }
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        try {
+          const list = await stripe.terminal.readers.list(
+            { limit: 100 },
+            { stripeAccount: settings.connectAccountId }
+          );
+          const readers = (list.data || []).map(r => shop.terminalReaderShape(r, settings.terminalReaderId));
+          return send(200, {
+            connected: true,
+            locationId: settings.terminalLocationId || null,
+            selectedReaderId: settings.terminalReaderId || null,
+            readers,
+          });
+        } catch (e) {
+          console.error("terminal readers list failed", e && e.message);
+          return send(502, { error: "terminal_readers_failed", message: "登録済み端末を読み取れませんでした。Stripe連携の状態を確認してください。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "terminal-readers" && req.method === "POST") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        if (!settings.connectAccountId) {
+          return send(409, { error: "connect_not_active", message: "先にStripe連携を完了してください。" });
+        }
+        const v = shop.validateTerminalReaderRegistration(body, { hasLocation: !!settings.terminalLocationId });
+        if (!v.ok) return send(422, { error: "validation", messages: v.errors });
+        try {
+          let locationId = settings.terminalLocationId || null;
+          if (!locationId) {
+            const location = await stripe.terminal.locations.create(
+              shop.buildTerminalLocationParams({ siteName: site.name || "お店", address: v.value.address }),
+              { stripeAccount: settings.connectAccountId }
+            );
+            locationId = location.id;
+            await store.updateSettings(db(), siteId, { terminalLocationId: locationId });
+          }
+          const reader = await stripe.terminal.readers.create(
+            shop.buildTerminalReaderParams({
+              registrationCode: v.value.registrationCode,
+              label: v.value.label,
+              locationId,
+            }),
+            { stripeAccount: settings.connectAccountId }
+          );
+          const updated = await store.updateSettings(db(), siteId, {
+            terminalLocationId: locationId,
+            terminalReaderId: reader.id,
+          });
+          const list = await stripe.terminal.readers.list(
+            { limit: 100 },
+            { stripeAccount: settings.connectAccountId }
+          );
+          return send(201, {
+            reader: shop.terminalReaderShape(reader, updated.terminalReaderId),
+            locationId,
+            selectedReaderId: updated.terminalReaderId,
+            readers: (list.data || []).map(r => shop.terminalReaderShape(r, updated.terminalReaderId)),
+          });
+        } catch (e) {
+          console.error("terminal reader register failed", e && e.message);
+          return send(502, { error: "terminal_reader_register_failed", message: "端末を登録できませんでした。登録コードと店舗住所、Stripe連携の状態を確認してください。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "terminal-reader-select" && req.method === "POST") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        if (!settings.connectAccountId) return send(409, { error: "connect_not_active", message: "先にStripe連携を完了してください。" });
+        const readerId = typeof body.readerId === "string" ? body.readerId.trim() : "";
+        if (!readerId) return send(422, { error: "validation", messages: ["使う端末を選んでください。"] });
+        try {
+          const reader = await stripe.terminal.readers.retrieve(readerId, { stripeAccount: settings.connectAccountId });
+          const updated = await store.updateSettings(db(), siteId, { terminalReaderId: reader.id });
+          return send(200, {
+            reader: shop.terminalReaderShape(reader, updated.terminalReaderId),
+            selectedReaderId: updated.terminalReaderId,
+          });
+        } catch (e) {
+          console.error("terminal reader select failed", e && e.message);
+          return send(502, { error: "terminal_reader_select_failed", message: "その端末を選べませんでした。登録済み端末かどうか確認してください。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+      if (rest[0] === "connect" && rest.length === 3 && rest[1] === "terminal-readers" && req.method === "DELETE") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        if (!settings.connectAccountId) return send(409, { error: "connect_not_active", message: "先にStripe連携を完了してください。" });
+        const readerId = decodeURIComponent(rest[2] || "");
+        try {
+          await stripe.terminal.readers.del(readerId, { stripeAccount: settings.connectAccountId });
+          const patch = settings.terminalReaderId === readerId ? { terminalReaderId: null } : {};
+          if (Object.keys(patch).length) await store.updateSettings(db(), siteId, patch);
+          return send(200, { ok: true, selectedReaderId: patch.terminalReaderId === null ? null : settings.terminalReaderId || null });
+        } catch (e) {
+          console.error("terminal reader delete failed", e && e.message);
+          return send(502, { error: "terminal_reader_delete_failed", message: "端末の登録を解除できませんでした。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+
       // ---- 席会計のカード決済（Stripe Checkout / direct charge）----
       // 連携が有効な場合のみ。application_fee は付けない（運営は手数料を取らない）。
       if (rest[0] === "connect" && rest.length === 2 && rest[1] === "checkout-seat" && req.method === "POST") {

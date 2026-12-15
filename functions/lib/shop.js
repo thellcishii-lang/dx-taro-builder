@@ -200,6 +200,8 @@ const DEFAULT_SETTINGS = {
   connectStatus: "not_started", // not_started / pending / active / restricted / error
   connectError: null,
   tapToPayEnabled: false,
+  terminalLocationId: null, // Stripe Terminal の店舗Location（タッチ決済端末の登録先）
+  terminalReaderId: null, // POSで使うタッチ決済端末（登録済みReaderのID）
   orderTheme: "simple", // モバイルオーダー・予約フォームの色テーマ
   posTheme: "simple", // POSレジ・予約管理の色テーマ
   orderLayout: "grid", // モバイルオーダー・予約フォームの配置スタイル
@@ -1158,6 +1160,87 @@ function buildSeatCheckoutParams({ siteName, seatName, total, base, siteId, seat
   };
 }
 
+// ---- タッチ決済端末（Stripe Terminal）の登録窓口 ----
+// 推奨端末は Stripe Reader S700。ここでは端末登録・一覧・選択までを持ち、
+// POSでの対面決済実行は別途実装する（登録できても、まだPOS会計には出ない）。
+const TERMINAL_RECOMMENDED_READER = "Stripe Reader S700";
+const TERMINAL_READER_PRICE_YEN = 46480;
+const TERMINAL_FEE_PERCENT = 3.24;
+
+function terminalText(v, max) {
+  return typeof v === "string" ? v.trim().slice(0, max) : "";
+}
+
+// 端末登録の入力検証。Locationがまだ無い店は、日本住所の入力も必須にする
+// （Stripe Terminalの日本Locationは address_kanji / address_kana が必要）。
+function validateTerminalReaderRegistration(body, { hasLocation = false } = {}) {
+  const b = body && typeof body === "object" ? body : {};
+  const errors = [];
+  const registrationCode = terminalText(b.registrationCode, 100);
+  const label = terminalText(b.label, 100);
+  if (!registrationCode) errors.push("端末に表示された登録コード（ペアリングコード）を入れてください。");
+  const rawAddress = b.address && typeof b.address === "object" ? b.address : {};
+  const address = {
+    postalCode: terminalText(rawAddress.postalCode, 16).replace(/[^\d-]/g, ""),
+    state: terminalText(rawAddress.state, 50),
+    city: terminalText(rawAddress.city, 100),
+    town: terminalText(rawAddress.town, 100),
+    line1: terminalText(rawAddress.line1, 200),
+    line2: terminalText(rawAddress.line2, 200),
+    phone: terminalText(rawAddress.phone, 32),
+  };
+  if (!hasLocation) {
+    if (!/^\d{3}-?\d{4}$/.test(address.postalCode)) errors.push("店舗の郵便番号を7桁で入れてください。");
+    if (!address.state) errors.push("店舗の都道府県を入れてください。");
+    if (!address.city) errors.push("店舗の市区町村を入れてください。");
+    if (!address.line1) errors.push("店舗の番地・建物名を入れてください。");
+  }
+  return {
+    ok: errors.length === 0,
+    errors,
+    value: { registrationCode, label: label || null, address },
+  };
+}
+
+function buildTerminalLocationParams({ siteName, address }) {
+  const a = address || {};
+  const addressKanji = {
+    country: "JP",
+    postal_code: a.postalCode || undefined,
+    state: a.state || undefined,
+    city: a.city || undefined,
+    town: a.town || undefined,
+    line1: a.line1 || undefined,
+    line2: a.line2 || undefined,
+  };
+  const params = {
+    display_name_kanji: terminalText(siteName, 200) || "お店",
+    address_kanji: addressKanji,
+  };
+  if (a.phone) params.phone = a.phone;
+  return params;
+}
+
+function buildTerminalReaderParams({ registrationCode, label, locationId }) {
+  const params = { registration_code: registrationCode, location: locationId };
+  if (label) params.label = label;
+  return params;
+}
+
+// 管理画面へ返す端末の形。必要な状態だけに絞る。
+function terminalReaderShape(reader, selectedReaderId) {
+  const r = reader || {};
+  return {
+    id: r.id || null,
+    label: r.label || "",
+    deviceType: r.device_type || "",
+    serialNumber: r.serial_number || "",
+    status: r.status || "unknown", // online / offline
+    locationId: typeof r.location === "string" ? r.location : (r.location && r.location.id) || null,
+    selected: !!r.id && r.id === selectedReaderId,
+  };
+}
+
 module.exports = {
   ORDER_STATUSES, RESERVATION_STATUSES, PAYMENT_METHODS,
   canTransitionOrder, canTransitionReservation,
@@ -1165,6 +1248,8 @@ module.exports = {
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
   validateReservation, seatsRemaining, summarizeOrders, shiftDateStr, expandDateRange, normalizeSelectedDates, sortReservationsNewestFirst, RESERVATION_SELECT_MAX_DAYS, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,
   buildConnectAccountParams, buildAccountLinkParams, buildSeatCheckoutParams,
+  TERMINAL_RECOMMENDED_READER, TERMINAL_READER_PRICE_YEN, TERMINAL_FEE_PERCENT,
+  validateTerminalReaderRegistration, buildTerminalLocationParams, buildTerminalReaderParams, terminalReaderShape,
   validateReservationWindows, resolveReservationWindows, reservationWindowLabel, reservationInWindow,
   validateStaffMembers, resolveStaffMembers, findStaffMember, staffAvailability,
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
