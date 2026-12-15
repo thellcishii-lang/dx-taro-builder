@@ -16,12 +16,13 @@ const RATE_MAX_PER_SITE = 30;
 
 const DEFAULT_SETTINGS = { enabled: true, notifyEmail: "" };
 
-// 自社サイト（DX-taroトップ／じぶんでサイト作成）のお問い合わせ受付。
+// 自社サイト（DX-taroトップ／じぶんでサイト作成／お母さんのライスカレー全国版）のお問い合わせ受付。
 // 宛先は info@dx-taro.com 固定。source はこの2つだけ受ける。
 const SITE_CONTACT_TO = "info@dx-taro.com";
 const SITE_CONTACT_SOURCES = {
   "dx-taro": "DX-taro",
   builder: "じぶんでサイト作成",
+  curry: "お母さんのライスカレー",
 };
 
 function siteContactSourceLabel(source) {

@@ -152,6 +152,7 @@ test("自社サイトのお問い合わせ: 送信元は2つだけ、宛先はin
   assert.equal(contact.SITE_CONTACT_TO, "info@dx-taro.com");
   assert.equal(contact.siteContactSourceLabel("dx-taro"), "DX-taro");
   assert.equal(contact.siteContactSourceLabel("builder"), "じぶんでサイト作成");
+  assert.equal(contact.siteContactSourceLabel("curry"), "お母さんのライスカレー");
   assert.equal(contact.siteContactSourceLabel("other"), null);
   assert.equal(contact.siteContactSourceLabel(""), null);
   const msg = mail.siteContactMail({
