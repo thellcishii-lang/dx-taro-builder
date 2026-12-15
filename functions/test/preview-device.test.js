@@ -100,6 +100,12 @@ test("向きクラスが無くても枠が潰れない（既定寸法＋明示�
   assert.ok(index.includes("calc((100cqh - 24px) * 3 / 2)"));
 });
 
+test("スマホ・タブレット枠ではヘッダーを固定し、枠が伸び縮みしない", () => {
+  // ヘッダー自動開閉はPC表示の時だけ。端末枠ではステージ高さの変化で枠が動くため止める
+  assert.ok(index.includes('if(fromLarge && largePreviewOpen && previewDevice === "pc") headerAutoHideOnScroll("large", e.data.y, 120);'));
+  assert.ok(index.includes('if(previewDevice !== "pc") showHeader();'));
+});
+
 test("コンソール本体はキャッシュさせない（deployがすぐ反映される）", () => {
   const firebaseJson = fs.readFileSync(path.join(__dirname, "../../firebase.json"), "utf8");
   const config = JSON.parse(firebaseJson);

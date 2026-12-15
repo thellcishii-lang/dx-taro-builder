@@ -6025,8 +6025,10 @@ window.addEventListener("message", e => {
   if(e.data.type === "dx-taro-preview-scroll"){
     const id = fromLarge ? "largePreviewFrame" : fromSmall ? "previewFrame" : null;
     if(id) frameScroll[id] = { x: Number(e.data.x) || 0, y: Number(e.data.y) || 0 };
-    // 大きいプレビュー内を下へ行くと上部ヘッダーが仕舞われ、一番上／上スクロールで戻る
-    if(fromLarge && largePreviewOpen) headerAutoHideOnScroll("large", e.data.y, 120);
+    // 大きいプレビュー内を下へ行くと上部ヘッダーが仕舞われ、一番上／上スクロールで戻る。
+    // スマホ・タブレット枠では、ヘッダーの開閉でステージの高さが変わり枠自体が
+    // 伸び縮みしてガチャガチャ動くため、端末枠の間はヘッダーを固定する。
+    if(fromLarge && largePreviewOpen && previewDevice === "pc") headerAutoHideOnScroll("large", e.data.y, 120);
     // 書庫ポップアップ内を下へ行くと詳細バーが仕舞われ、一番上／上スクロールで戻る
     if(fromLibrary && libraryDetail) libraryBarAutoHideOnScroll(e.data.y);
     return;
@@ -6313,6 +6315,8 @@ function currentPreviewOrientation(){
 }
 function applyPreviewDevice(){
   const orient = currentPreviewOrientation();
+  // 端末枠へ切り替えたらヘッダーを戻して固定する（枠の大きさを安定させる）
+  if(previewDevice !== "pc") showHeader();
   for(const id of ["previewWrap", "largeStage"]){
     const el = $(id);
     el.classList.toggle("device-phone", previewDevice === "phone");
