@@ -74,6 +74,23 @@ test("コンソール: 本番/試作の使用状況・作成時の選択・切�
   assert.match(consoleHtml, /const PLAN_LIMITS = \{ light: \[1, 30, 1\], standard: \[3, 120, 1\], pro: \[5, 200, 3\], promax: \[20, 1000, 5\]/);
 });
 
+test("コンソール: 試作は本番と同じ一覧に並び、空き行から直接作れる", () => {
+  // 試作サイト自体が本番と同じ一覧（siteList）に試作バッジ付きで並ぶ
+  assert.match(consoleHtml, /badge trial">試作（公開できません）/);
+  // 試作枠に空きがある間は空き行も同じ一覧に並ぶ
+  assert.match(consoleHtml, /const trialRemaining = MAX_TRIAL - trialSites\(\)\.length;/);
+  assert.match(consoleHtml, /site-item trial-slot/);
+  assert.match(consoleHtml, /試作枠・空き/);
+  assert.match(consoleHtml, /\.join\(""\) \+ trialSlotRow;/);
+  // 空き行のボタンから試作を初期選択にして作成モーダルを開く
+  assert.match(consoleHtml, /data-create-trial/);
+  assert.match(consoleHtml, /openCreateSiteModal\("trial"\)/);
+  assert.match(consoleHtml, /function openCreateSiteModal\(preferredKind\)/);
+  // 本番1サイトの契約でも試作が作れることが画面文言で分かる
+  assert.match(consoleHtml, /本番1サイトの契約でも、本番とは別に試作を作れます/);
+  assert.match(consoleHtml, /本番サイトの枠とは別なので、本番が上限でも作れます/);
+});
+
 test("コンソール: 試作は公開できず、書庫は種類を覚えて取り出す", () => {
   assert.match(consoleHtml, /試作は公開できません/);
   assert.match(consoleHtml, /\$\("publishBtn"\)\.disabled = billingRestricted \|\| siteKind\(s\) === "trial"/);

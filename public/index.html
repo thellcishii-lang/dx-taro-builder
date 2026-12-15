@@ -58,6 +58,10 @@
   .name{ font-weight:800; }
   .badge{ font-size:11px; font-weight:800; padding:2px 8px; border-radius:99px; background:#e8edf5; color:var(--navy); }
   .badge.pub{ background:var(--orange); color:#fff; }
+  .badge.trial{ background:#fff; color:#d95d00; border:1.5px dashed var(--orange); }
+  /* 試作枠の空き行。本番サイトと同じ一覧に並べ、ここから直接試作を作れるようにする。
+     本番1サイトの契約でも、本番枠とは別に試作が作れることが一覧で分かる形。 */
+  .site-item.trial-slot{ border:1.5px dashed var(--orange); border-radius:12px; padding:12px; margin-top:10px; background:#fff7ef; }
   .meter{ height:8px; background:#e8edf5; border-radius:99px; overflow:hidden; }
   .meter > div{ height:100%; background:var(--orange); }
   iframe.preview{ width:100%; height:520px; border:1px solid var(--line); border-radius:12px; background:#fff; display:block; }
@@ -813,7 +817,7 @@
         <div class="grow">
           <h1>あなたのサイト</h1>
           <div class="muted">本番 <span id="siteCount">0</span> / <span id="siteLimit">5</span> サイト ・ 試作 <span id="trialCount">0</span> / <span id="trialLimit">3</span> ・ 全ページ <span id="pageCount">0</span> / <span id="pageLimit">200</span> ページ</div>
-          <div class="muted">試作は公開できないサイトです。試作を作ってMY書庫に入れれば、何個でも貯められます（書庫の中は枠に数えません）。気に入ったら本番にできます。</div>
+          <div class="muted">試作は公開できないサイトで、本番と同じこの一覧に並びます。本番1サイトの契約でも、本番とは別に試作を作れます。試作を作ってMY書庫に入れれば、何個でも貯められます（書庫の中は枠に数えません）。気に入ったら本番にできます。</div>
         </div>
         <button class="orange" id="addSiteBtn">＋ サイトを作る</button>
       </div>
@@ -2127,11 +2131,24 @@ async function loadSites(){
   $("pageMeter").style.width = Math.min(100, totalPages / MAX_PAGES * 100) + "%";
   $("addSiteBtn").disabled = (productionSites().length >= MAX_SITES && trialSites().length >= MAX_TRIAL) || billingRestricted;
   $("noSites").classList.toggle("hidden", sites.length > 0);
+  // 試作も本番と同じ一覧に並べる。試作枠に空きがある間は、空き行もこの一覧に並べて
+  // ここから直接作れるようにする（本番1サイトの契約で本番枠が埋まっていても、
+  // 試作枠は別なので作れることが一覧で分かる）。
+  const trialRemaining = MAX_TRIAL - trialSites().length;
+  const trialSlotRow = trialRemaining > 0 ? `
+    <div class="site-item trial-slot">
+      <div class="grow">
+        <span class="name">試作サイト</span>
+        <span class="badge trial">試作枠・空き${trialRemaining > 1 ? ` あと${trialRemaining}つ` : ""}</span>
+        <div class="muted">公開できません。本番サイトの枠とは別なので、本番が上限でも作れます。作った試作はこの一覧に並びます。</div>
+      </div>
+      <button class="small orange" data-create-trial ${billingRestricted ? "disabled" : ""}>＋ 試作を作る</button>
+    </div>` : "";
   $("siteList").innerHTML = sites.map(s => `
     <div class="site-item" data-site-item="${s.id}">
       <div class="grow">
         <span class="name">${escapeHtml(s.name)}</span>
-        ${siteKind(s) === "trial" ? `<span class="badge">試作（公開できません）</span>` : `<span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>`}
+        ${siteKind(s) === "trial" ? `<span class="badge trial">試作（公開できません）</span>` : `<span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>`}
         ${industryName(s.industry || (userPlan === "light" ? userIndustry : null)) ? `<span class="badge">${escapeHtml(industryName(s.industry || userIndustry))}</span>` : ""}
         <div class="muted">${s.pageCount} ページ</div>
       </div>
@@ -2141,7 +2158,8 @@ async function loadSites(){
       <button class="small ghost" data-archive-site="${s.id}">書庫に入れる</button>
       <button class="small ghost" data-base-for="${s.id}" ${billingRestricted ? "disabled" : ""}>Base一覧</button>
       <button class="small" data-open="${s.id}">開く</button>
-    </div>`).join("");
+    </div>`).join("") + trialSlotRow;
+  document.querySelector("[data-create-trial]")?.addEventListener("click", () => openCreateSiteModal("trial"));
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSite(b.dataset.open));
   document.querySelectorAll("[data-base-for]").forEach(b => b.onclick = () => openBaseList({ mode: "whole", siteId: b.dataset.baseFor }));
   document.querySelectorAll("[data-archive-site]").forEach(b => b.onclick = () => archiveSite(b.dataset.archiveSite));
@@ -4880,22 +4898,26 @@ $("connectStartBtn").onclick = async () => {
 // サイト作成モーダルは名前だけ。業種はサイト詳細（編集画面）で選ぶ。
 // ライトは契約時の業種が自動で付き、スタンダード以上は未設定で作成して詳細で選ぶ。
 function closeCreateSiteModal(){ $("createSiteModal").classList.add("hidden"); }
-$("addSiteBtn").onclick = () => {
+// preferredKind: 一覧の試作枠の空き行から開いたときは "trial"（試作を初期選択）。
+// 本番枠が埋まっていて試作枠が空いているときも試作を初期選択にする。
+// 本番1サイトの契約でも試作枠は別なので、ここで試作を作れる。
+function openCreateSiteModal(preferredKind){
   $("createSiteName").value = "";
   $("createSiteErr").textContent = "";
-  // 本番枠が埋まっていて試作枠が空いていれば試作を初期選択にする
   const prodFull = productionSites().length >= MAX_SITES;
   const trialFull = trialSites().length >= MAX_TRIAL;
+  const initialKind = (preferredKind === "trial" && !trialFull) || (prodFull && !trialFull) ? "trial" : "production";
   document.querySelectorAll('input[name="createSiteKind"]').forEach(r => {
-    r.checked = r.value === (prodFull && !trialFull ? "trial" : "production");
+    r.checked = r.value === initialKind;
     r.disabled = r.value === "production" ? prodFull : trialFull;
   });
   $("createSiteKindNote").textContent =
     `本番 ${productionSites().length} / ${MAX_SITES} ・ 試作 ${trialSites().length} / ${MAX_TRIAL}` +
-    (prodFull ? "（本番枠は上限です。試作として作って書庫に貯められます）" : "");
+    (prodFull && !trialFull ? "（本番枠は上限です。試作は本番とは別の枠なので作れます）" : "");
   $("createSiteModal").classList.remove("hidden");
   $("createSiteName").focus();
-};
+}
+$("addSiteBtn").onclick = () => openCreateSiteModal();
 $("createSiteCancelBtn").onclick = closeCreateSiteModal;
 $("createSiteModal").addEventListener("click", (e) => { if(e.target === $("createSiteModal")) closeCreateSiteModal(); });
 $("createSiteName").addEventListener("keydown", (e) => { if(e.key === "Enter") $("createSiteOkBtn").click(); });
