@@ -72,14 +72,28 @@
   .device-switch button{ background:transparent; color:var(--navy); border:none; border-radius:99px; padding:4px 12px; font-size:13px; white-space:nowrap; }
   .device-switch button.selected{ background:var(--orange); color:#fff; box-shadow:0 2px 8px rgba(255,122,26,.4); }
   .preview-wrap.device-phone, .preview-wrap.device-tablet{ background:#e9edf3; border-radius:16px; padding:18px 10px 10px; }
-  .preview-wrap.device-phone iframe.preview{ width:min(390px,100%); height:640px; margin:0 auto; border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
-  .preview-wrap.device-tablet iframe.preview{ width:min(820px,100%); height:600px; margin:0 auto; border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  /* 向き切り替え（スマホ・タブレットのみ。タブレットは横長が既定、スマホは縦向きが既定）。
+     枠は実寸感の縦横比を保ち、画面が狭い時はその比のまま縮む。スクロールは枠の中だけ。 */
+  .preview-wrap.device-phone iframe.preview{ margin:0 auto; border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  .preview-wrap.device-phone.orient-portrait iframe.preview{ width:min(390px,100%); height:640px; }
+  .preview-wrap.device-phone.orient-landscape iframe.preview{ width:min(760px,100%); height:auto; aspect-ratio:760/390; border-radius:32px; }
+  .preview-wrap.device-tablet iframe.preview{ margin:0 auto; border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  .preview-wrap.device-tablet.orient-landscape iframe.preview{ width:min(960px,100%); height:auto; aspect-ratio:3/2; }
+  .preview-wrap.device-tablet.orient-portrait iframe.preview{ width:min(620px,100%); height:auto; aspect-ratio:620/860; }
   .large-stage.device-phone, .large-stage.device-tablet{ background:#e9edf3; }
-  .large-stage.device-phone iframe.large-frame, .large-stage.device-phone .range-layer{
-    left:50%; right:auto; transform:translateX(-50%); width:min(390px,100%); top:12px; bottom:12px; height:auto; }
+  .large-stage.device-phone iframe.large-frame, .large-stage.device-phone .range-layer,
   .large-stage.device-tablet iframe.large-frame, .large-stage.device-tablet .range-layer{
-    left:50%; right:auto; transform:translateX(-50%); width:min(820px,100%); top:12px; bottom:12px; height:auto; }
+    left:50%; top:50%; right:auto; bottom:auto; transform:translate(-50%,-50%); height:auto; }
+  .large-stage.device-phone.orient-portrait iframe.large-frame, .large-stage.device-phone.orient-portrait .range-layer{
+    width:min(390px, calc(100cqw - 24px), calc((100cqh - 24px) * 390 / 700)); aspect-ratio:390/700; }
+  .large-stage.device-phone.orient-landscape iframe.large-frame, .large-stage.device-phone.orient-landscape .range-layer{
+    width:min(760px, calc(100cqw - 24px), calc((100cqh - 24px) * 760 / 390)); aspect-ratio:760/390; }
+  .large-stage.device-tablet.orient-landscape iframe.large-frame, .large-stage.device-tablet.orient-landscape .range-layer{
+    width:min(1080px, calc(100cqw - 24px), calc((100cqh - 24px) * 3 / 2)); aspect-ratio:3/2; }
+  .large-stage.device-tablet.orient-portrait iframe.large-frame, .large-stage.device-tablet.orient-portrait .range-layer{
+    width:min(700px, calc(100cqw - 24px), calc((100cqh - 24px) * 620 / 860)); aspect-ratio:620/860; }
   .large-stage.device-phone iframe.large-frame{ border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  .large-stage.device-phone.orient-landscape iframe.large-frame{ border-radius:32px; }
   .large-stage.device-tablet iframe.large-frame{ border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
   /* 大きいプレビュー（ヘッダー下の全画面） */
   .large-preview{ position:fixed; left:0; right:0; top:var(--header-offset); bottom:0; z-index:40; background:var(--bg); display:flex; flex-direction:column; transition:top .28s ease; }
@@ -112,10 +126,10 @@
   .lp-tree .tree-page{ flex:0 1 auto; }
   @media (max-width:900px){ #pickHint{ display:none; } }
   @media (max-width:640px){
-    .large-bar-row{ gap:5px; padding:5px 8px; }
+    .large-bar-row{ gap:5px; padding:5px 8px; flex-wrap:wrap; }
     .large-bar h2{ display:none; }
     #largePreviewTitle{ display:none; }
-    .large-tools{ gap:4px; }
+    .large-tools{ gap:4px; flex-wrap:wrap; justify-content:flex-end; margin-left:auto; }
     .large-tools button, #largePageToggle{ padding:4px 6px; font-size:12px; }
     .device-switch button{ padding:4px 7px; font-size:12px; }
   }
@@ -123,7 +137,7 @@
   .preview-updated.show{ display:inline-block; opacity:1; }
   .preview-tabs-row{ display:flex; align-items:center; gap:10px; margin:10px 0; min-width:0; }
   .preview-tabs-row > .muted{ flex:none; white-space:nowrap; }
-  .large-stage{ position:relative; flex:1; min-height:0; }
+  .large-stage{ position:relative; flex:1; min-height:0; container-type:size; }
   iframe.large-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
   .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; }
   .range-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }
@@ -975,6 +989,10 @@
           <button type="button" data-preview-device="tablet" aria-pressed="false">タブレット</button>
           <button type="button" data-preview-device="phone" aria-pressed="false">スマホ</button>
         </span>
+        <span class="device-switch orientation-switch hidden" role="group" aria-label="向き切り替え">
+          <button type="button" data-preview-orientation="portrait" aria-pressed="false">縦向き</button>
+          <button type="button" data-preview-orientation="landscape" aria-pressed="false">横向き</button>
+        </span>
         <button class="orange" id="openLargePreviewBtn">大きいプレビューを見る</button>
       </div>
       <div class="preview-tabs-row">
@@ -1729,6 +1747,10 @@
           <button type="button" data-preview-device="tablet" aria-pressed="false">タブレット</button>
           <button type="button" data-preview-device="phone" aria-pressed="false">スマホ</button>
         </span>
+        <span class="device-switch orientation-switch hidden" role="group" aria-label="向き切り替え">
+          <button type="button" data-preview-orientation="portrait" aria-pressed="false">縦向き</button>
+          <button type="button" data-preview-orientation="landscape" aria-pressed="false">横向き</button>
+        </span>
         <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
         <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
         <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
@@ -1892,6 +1914,7 @@ let previewRestoreTimes = [];
 let largePreviewOpen = false;
 let pickMode = false, rangeMode = false;
 let previewDevice = "pc"; // 端末プレビュー切り替え（pc / tablet / phone）
+let previewOrientation = { phone: "portrait", tablet: "landscape" }; // 向き（端末ごとに覚える。タブレットは横長が既定）
 let elementSelection = [], rangeSelection = null;
 let colorMode = "whole", currentColor = "#ff7a1a", colorHue = 24, colorSat = 100, colorLight = 55, exactColor = null;
 // 試しの色（プレビューだけの表示。ページには一切保存しない）と、AIが読む共有状態
@@ -6005,6 +6028,7 @@ async function writePreviewState(){
     themeColor,
     colorMode,
     device: previewDevice,
+    orientation: currentPreviewOrientation(),
     selectedPart,
     imageEdit: imageEditSelectionShare,
     reference: reference ? {
@@ -6070,20 +6094,34 @@ function updateRangeLayers(){
 $("pickModeBtn").onclick = () => setPickMode(!pickMode);
 $("rangeModeBtn").onclick = () => setRangeMode(!rangeMode);
 
-// 端末プレビュー切り替え（PC／タブレット／スマホ）。
+// 端末プレビュー切り替え（PC／タブレット／スマホ）と向き切り替え（縦向き／横向き）。
 // 小さいプレビューと大きいプレビューで同じ切り替えを共有し、
 // スマホ・タブレットは実寸枠を中央に置く（背景固定・スクロールは枠の中だけ）。
+// タブレットは横長が既定、スマホは縦向きが既定で、向きは端末ごとに覚える。
 // 自由範囲指定のレイヤーも枠に合わせるので、％座標は端末の表示範囲に対するものになる。
-function setPreviewDevice(kind){
-  if(!["pc", "tablet", "phone"].includes(kind)) return;
-  previewDevice = kind;
+function currentPreviewOrientation(){
+  return previewDevice === "pc" ? null : previewOrientation[previewDevice];
+}
+function applyPreviewDevice(){
+  const orient = currentPreviewOrientation();
   for(const id of ["previewWrap", "largeStage"]){
     const el = $(id);
-    el.classList.toggle("device-phone", kind === "phone");
-    el.classList.toggle("device-tablet", kind === "tablet");
+    el.classList.toggle("device-phone", previewDevice === "phone");
+    el.classList.toggle("device-tablet", previewDevice === "tablet");
+    el.classList.toggle("orient-portrait", orient === "portrait");
+    el.classList.toggle("orient-landscape", orient === "landscape");
   }
   document.querySelectorAll("[data-preview-device]").forEach(b => {
-    const on = b.dataset.previewDevice === kind;
+    const on = b.dataset.previewDevice === previewDevice;
+    b.classList.toggle("selected", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  // 向きボタンはスマホ・タブレットの時だけ出す（PCでは出さない）
+  document.querySelectorAll(".orientation-switch").forEach(el => {
+    el.classList.toggle("hidden", previewDevice === "pc");
+  });
+  document.querySelectorAll("[data-preview-orientation]").forEach(b => {
+    const on = b.dataset.previewOrientation === orient;
     b.classList.toggle("selected", on);
     b.setAttribute("aria-pressed", String(on));
   });
@@ -6100,8 +6138,22 @@ function setPreviewDevice(kind){
   });
   schedulePreviewStateWrite();
 }
+function setPreviewDevice(kind){
+  if(!["pc", "tablet", "phone"].includes(kind)) return;
+  previewDevice = kind;
+  applyPreviewDevice();
+}
+function setPreviewOrientation(orient){
+  if(previewDevice === "pc") return;
+  if(!["portrait", "landscape"].includes(orient)) return;
+  previewOrientation[previewDevice] = orient;
+  applyPreviewDevice();
+}
 document.querySelectorAll("[data-preview-device]").forEach(b => {
   b.onclick = () => setPreviewDevice(b.dataset.previewDevice);
+});
+document.querySelectorAll("[data-preview-orientation]").forEach(b => {
+  b.onclick = () => setPreviewOrientation(b.dataset.previewOrientation);
 });
 
 function openLargePreview(){
