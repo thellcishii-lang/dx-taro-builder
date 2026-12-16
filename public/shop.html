@@ -328,7 +328,49 @@ const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
 // iPhoneのSafariはWebの振動API（navigator.vibrate）に対応していないので効かない。Androidは効く。
 // プッシュ通知（準備中）が始まれば、iPhoneでも通知で知らせられる形は既にある。
 const canVibrate = typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
-const VIBRATE_NOTE = "バイブは画面を開いている間だけ効きます。iPhoneのSafariはWebの振動に対応していないので効きません（Androidは効きます）。プッシュ通知（準備中）が始まれば、iPhoneでも通知で知らせられます。";
+const VIBRATE_NOTE = "バイブは画面を開いている間だけ効きます。画面がスリープすると音もバイブも止まるので、「画面を消さない」をONにしてポケットへ入れてください（画面を付けたままなので電池はその分減ります）。iPhoneのSafariはWebの振動に対応していないので効きません（Androidは効きます）。プッシュ通知（準備中）が始まれば、iPhoneでも通知で知らせられます。";
+// 画面を消さない（Wake Lock）: 配膳・厨房画面を開いたままポケットへ入れても、
+// スリープで音・バイブ・新着表示が止まらないようにする。音/バイブONと同じ作法で、
+// 画面で「画面を消さない」を押した間だけ効く。対応していない端末ではその旨を表示する。
+// 画面を付けたままなので電池はその分減る。タブを離れる・画面を隠すと一度切れるので、
+// 戻ってきた時に自動で取り直す。
+const canWakeLock = typeof navigator !== "undefined" && "wakeLock" in navigator;
+const WAKE_LOCK_NOTE = "画面がスリープすると音もバイブも止まるので、「画面を消さない」をONにしてポケットへ入れてください。画面を付けたままなので電池はその分減ります。";
+function wakeLockButtonHtml(id) {
+  return canWakeLock
+    ? `<button class="small ghost" type="button" id="${id}">画面を消さない</button>`
+    : `<button class="small ghost" type="button" id="${id}" disabled title="${WAKE_LOCK_NOTE}">画面を消さない（非対応の端末です）</button>`;
+}
+// ボタンを繋いで、ONの間だけ画面を消えなくする係を返す。
+function makeWakeLocker(btnId) {
+  const w = { on: false, sentinel: null };
+  const btn = $(btnId);
+  if (!btn || !canWakeLock) return w;
+  const show = () => { btn.textContent = w.on ? "画面を消さない: ON" : "画面を消さない"; };
+  async function acquire() {
+    if (!w.on || w.sentinel || document.visibilityState !== "visible") return;
+    try {
+      w.sentinel = await navigator.wakeLock.request("screen");
+      w.sentinel.addEventListener("release", () => { w.sentinel = null; });
+    } catch (_) {
+      // 省電力モード等で取れない時は、正直にOFFへ戻して表示する
+      w.on = false; w.sentinel = null;
+      btn.textContent = "画面を消さない（この端末では効きませんでした）";
+    }
+  }
+  btn.onclick = async () => {
+    w.on = !w.on;
+    show();
+    if (w.on) await acquire();
+    else if (w.sentinel) { try { await w.sentinel.release(); } catch (_) {} w.sentinel = null; }
+  };
+  // 画面を隠すとWake Lockは自動で切れるので、戻ってきた時に取り直す
+  document.addEventListener("visibilitychange", () => {
+    if (!btn.isConnected) { w.on = false; if (w.sentinel) w.sentinel.release().catch(() => {}); return; }
+    if (w.on && document.visibilityState === "visible") acquire();
+  });
+  return w;
+}
 const VIBRATE_NEW_ORDER = [200, 100, 200];        // 新着注文: ブブッ、ブブッ
 const VIBRATE_READY = [150, 80, 150, 80, 350];   // 提供可: 少し長めに
 function buzz(pattern) {
@@ -829,7 +871,7 @@ async function renderPreview() {
     $("app").innerHTML = previewBanner(sampleNote) + `
       <div id="menuView">
         <div class="row staff-topbar"><button type="button" class="orange" id="staffSeatBtn">${esc((pvSeats[0] || {}).name || "席番号を選ぶ")} ▾</button>
-          <span class="grow"></span>${vibrateButtonHtml("staffVibrateBtn")}<span class="muted">電話・口頭の注文を代わりに入れる画面です。提供可になるとバイブで知らせます</span></div>
+          <span class="grow"></span>${vibrateButtonHtml("staffVibrateBtn")}${wakeLockButtonHtml("staffWakeLockBtn")}<span class="muted">電話・口頭の注文を代わりに入れる画面です。提供可になるとバイブで知らせます</span></div>
         <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount">${yen(sampleTotal)}</span>
           <span class="grow"></span><button class="ghost" id="historyBtn">注文履歴</button>
@@ -861,6 +903,7 @@ async function renderPreview() {
         </div>
       </div>`;
     makeVibrator("staffVibrateBtn");
+    makeWakeLocker("staffWakeLockBtn");
     bindPreviewCart(items, "pvs", "pvStaffTotal");
     const pvShow = view => {
       $("menuView").classList.toggle("hidden", view !== "menu");
@@ -915,8 +958,8 @@ async function renderPreview() {
       <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文きたよ（厨房）</h2>
         <span class="kitchen-counts"><span class="kitchen-count hot">注文入ったよ 1件</span>
         <span class="kitchen-count">準備中 1件</span><span class="kitchen-count ready">提供可 1件</span></span>
-        <button class="small ghost" data-pv-act>注文の音をONにする</button>${vibrateButtonHtml("kitchenVibrateBtn")}</div>
-        <p class="muted">注文は古い順に並びます。明細が作り終わったらタップして「提供可」に。配膳が持って行って置いたら提供済みになり、ここから消えます。作成時間の長い品は色で分かります。新着・提供可はバイブでも知らせます。（サンプル注文）</p>
+        <button class="small ghost" data-pv-act>注文の音をONにする</button>${vibrateButtonHtml("kitchenVibrateBtn")}${wakeLockButtonHtml("kitchenWakeLockBtn")}</div>
+        <p class="muted">注文は古い順に並びます。明細が作り終わったらタップして「提供可」に。配膳が持って行って置いたら提供済みになり、ここから消えます。作成時間の長い品は色で分かります。新着・提供可はバイブでも知らせます。画面がスリープすると音もバイブも止まるので、「画面を消さない」をONにしてポケットへ入れてください（電池はその分減ります）。（サンプル注文）</p>
         <div class="kitchen-grid">
           ${pvCard("テーブル3", "提供可", false, 12,
             [[items[1].name, 2, true]],
@@ -931,6 +974,7 @@ async function renderPreview() {
         <p class="muted" id="pvDone"></p>
       </div>`;
     makeVibrator("kitchenVibrateBtn");
+    makeWakeLocker("kitchenWakeLockBtn");
     document.querySelectorAll("[data-pv-act]").forEach(b => b.onclick = () => pvMsg("pvDone"));
     return;
   }
@@ -1389,6 +1433,7 @@ async function renderStaffOrder() {
           <button type="button" class="orange" id="staffSeatBtn">席番号を選ぶ ▾</button>
           <span class="grow"></span>
           ${vibrateButtonHtml("staffVibrateBtn")}
+          ${wakeLockButtonHtml("staffWakeLockBtn")}
           <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=pos" target="_blank" rel="noopener"><button class="small ghost" type="button">POSレジを開く</button></a>
         </div>
         <div class="card staff-ready-card" id="staffReadyCard">
@@ -1427,6 +1472,7 @@ async function renderStaffOrder() {
         </div>
       </div>`;
     vibrator = makeVibrator("staffVibrateBtn");
+    makeWakeLocker("staffWakeLockBtn");
     const showStaffToast = (title, sub) => {
       const old = $("staffToast"); if (old) old.remove();
       const toast = document.createElement("button");
@@ -2056,6 +2102,7 @@ async function renderKitchen() {
       <span class="kitchen-counts" id="kitchenCounts"></span>
       <button class="small ghost" id="kitchenSoundBtn">注文の音をONにする</button>
       ${vibrateButtonHtml("kitchenVibrateBtn")}
+      ${wakeLockButtonHtml("kitchenWakeLockBtn")}
       <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=staff" target="_blank" rel="noopener"><button class="small" type="button">配膳・店員画面を開く</button></a>
       <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=pos" target="_blank" rel="noopener"><button class="small" type="button">POSレジを開く</button></a>
     </div>
@@ -2068,6 +2115,7 @@ async function renderKitchen() {
     if (soundOn) beep();
   };
   vibrator = makeVibrator("kitchenVibrateBtn");
+  makeWakeLocker("kitchenWakeLockBtn");
   function beep() {
     if (!audioCtx) return;
     [880, 1174].forEach((freq, i) => {

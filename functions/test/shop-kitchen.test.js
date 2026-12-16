@@ -183,6 +183,36 @@ test("バイブ: 配膳・厨房画面で新着と提供可を振動で知らせ
   assert.ok(manual.includes("プッシュ通知（現在準備中）が始まれば"));
 });
 
+test("画面を消さない: 配膳・厨房画面にWake Lockがあり、スリープと電池を正直に表示", () => {
+  // 共通部品: navigator.wakeLock、ON/OFFボタン、非対応端末の表示
+  assert.ok(shopHtml.includes('navigator.wakeLock.request("screen")'));
+  assert.ok(shopHtml.includes("画面を消さない"));
+  assert.ok(shopHtml.includes("画面を消さない: ON"));
+  assert.ok(shopHtml.includes("画面を消さない（非対応の端末です）"));
+  // スリープで音・バイブが止まること、ポケットへの使い方、電池の減り
+  assert.ok(shopHtml.includes("画面がスリープすると音もバイブも止まるので、「画面を消さない」をONにしてポケットへ入れてください"));
+  assert.ok(shopHtml.includes("電池はその分減ります"));
+  // 画面を隠すと切れるので、戻ってきた時に取り直す
+  assert.ok(shopHtml.includes("visibilitychange"));
+  // 配膳画面・厨房画面の両方にボタンと配線
+  const staffFn = shopHtml.slice(shopHtml.indexOf("async function renderStaffOrder()"),
+    shopHtml.indexOf("/* ---------- お店: POSレジ"));
+  assert.ok(staffFn.includes('wakeLockButtonHtml("staffWakeLockBtn")'));
+  assert.ok(staffFn.includes('makeWakeLocker("staffWakeLockBtn")'));
+  const kitchenFn = shopHtml.slice(shopHtml.indexOf("async function renderKitchen()"),
+    shopHtml.indexOf("/* ---------- お店: 予約管理"));
+  assert.ok(kitchenFn.includes('wakeLockButtonHtml("kitchenWakeLockBtn")'));
+  assert.ok(kitchenFn.includes('makeWakeLocker("kitchenWakeLockBtn")'));
+  // プレビューにもボタンが出る
+  assert.ok(shopHtml.includes('makeWakeLocker("staffWakeLockBtn")'));
+  assert.ok(shopHtml.includes('makeWakeLocker("kitchenWakeLockBtn")'));
+  // 説明書: スリープ・画面を消さない・電池・非対応端末の案内
+  assert.ok(manual.includes("画面がスリープすると音もバイブも止まってしまう"));
+  assert.ok(manual.includes("「画面を消さない」ボタン（Wake Lock）"));
+  assert.ok(manual.includes("電池はその分減る"));
+  assert.ok(manual.includes("画面を消さない（非対応の端末です）"));
+});
+
 test("作成時間: コンソール商品一覧に欄があり、説明書にも書いてある", () => {
   assert.ok(indexHtml.includes("data-prep-minutes"));
   assert.ok(indexHtml.includes("作成時間の目安"));
