@@ -41,7 +41,7 @@ function settingsShape(d) {
   return merged;
 }
 function itemShape(id, d) {
-  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), coupon: shop.resolveCoupon(d.coupon), stampTarget: d.stampTarget === true, stampKindId: typeof d.stampKindId === "string" && d.stampKindId ? d.stampKindId : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), coupon: shop.resolveCoupon(d.coupon), stampTarget: d.stampTarget === true, prepMinutes: Number.isInteger(d.prepMinutes) && d.prepMinutes > 0 ? d.prepMinutes : null, stampKindId: typeof d.stampKindId === "string" && d.stampKindId ? d.stampKindId : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function orderShape(id, d) {
   // 当たり・ガチャの抽選。回していないガチャの結果は、どの画面・APIにも出さない。
@@ -49,7 +49,7 @@ function orderShape(id, d) {
   // 発行済みクーポン（お客さん画面で店に見せる形。POSにも発行が分かるよう同じ形で出す）
   const coupons = Array.isArray(d.coupons) ? d.coupons.filter(c => c && typeof c.text === "string")
     .map(c => ({ id: c.id || null, itemId: c.itemId || null, itemName: c.itemName || "", text: c.text, trigger: shop.resolveTrigger(c), issuedDate: c.issuedDate || null, validFrom: c.validFrom || null, validUntil: c.validUntil || null })) : [];
-  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, stampCustomerId: d.stampCustomerId || null, receipt: d.receipt || null, servedLineIndexes: shop.resolveServedLineIndexes(d), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt), preparingAt: iso(d.preparingAt), servedAt: iso(d.servedAt) };
+  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, stampCustomerId: d.stampCustomerId || null, receipt: d.receipt || null, readyLineIndexes: shop.resolveReadyLineIndexes(d), servedLineIndexes: shop.resolveServedLineIndexes(d), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt), preparingAt: iso(d.preparingAt), readyAt: iso(d.readyAt), servedAt: iso(d.servedAt) };
 }
 // 来店お楽しみ（QR読み込み時に出る当たり・ガチャ・クーポン）の表示形。
 // 回していないガチャの結果は注文分と同じく伏せる。
@@ -255,7 +255,8 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
     table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: lines, total: built.total, lottery: draws, coupons,
     stampCustomerId,
     status: source === "pos" && body.paid === true ? "paid" : "new",
-    // 「注文きたよ」画面の明細ごとの「出した」。レジ即会計は渡し済みとして全部入れる
+    // 厨房画面の明細ごとの提供可・提供済み。レジ即会計は渡し済みとして全部入れる
+    readyLineIndexes: source === "pos" && body.paid === true ? lines.map((_, i) => i) : [],
     servedLineIndexes: source === "pos" && body.paid === true ? lines.map((_, i) => i) : [],
     source, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
     orderDate: shop.todayJst(), paidDate: source === "pos" && body.paid === true ? shop.todayJst() : null,
@@ -310,8 +311,8 @@ async function revealGacha(db, siteId, orderId, drawId, seatId) {
     const items = await listItems(db, siteId);
     prizeLine = shop.lotteryPrizeLine(draw, new Map(items.map(i => [i.id, i])));
     patch.items = [...(order.items || []), prizeLine];
-    // サービス品が増えたら、出し終わっていた注文も「作ってる」に戻す（出し忘れ防止）
-    if (order.status === "served") patch.status = "preparing";
+    // サービス品が増えたら、提供可・提供済みだった注文も「準備中」に戻す（出し忘れ防止）
+    if (order.status === "ready" || order.status === "served") patch.status = "preparing";
   }
   await ref.update(patch);
   return { status: 200, body: { draw: shop.publicLotteryDraw(draw), prizeLine } };
@@ -450,26 +451,35 @@ async function updateOrder(db, siteId, orderId, body) {
   const snap = await ref.get();
   if (!snap.exists) return { status: 404, body: { error: "order_not_found", message: "注文が見つかりません。" } };
   const current = snap.data();
-  // 明細ごとの「出した」付け外し（「注文きたよ」画面・AI窓口）。
-  // { lineIndex, served: true|false }。全部出したら served、一部なら preparing に寄る。
-  if (body && (body.lineIndex !== undefined || body.servedLineIndexes !== undefined)) {
+  // 明細ごとの段階付け（厨房画面・配膳・AI窓口）。
+  // { lineIndex, stage: "ready"|"served"|"none" }。旧形 { lineIndex, served: true|false } と
+  // { readyLineIndexes: [...] } / { servedLineIndexes: [...] } も受ける。
+  // 注文全体の status は明細から寄る（全部提供可で ready、全部提供済みで served）。
+  if (body && (body.lineIndex !== undefined || body.readyLineIndexes !== undefined || body.servedLineIndexes !== undefined)) {
+    if (![...shop.KITCHEN_OPEN_STATUSES, "served"].includes(current.status)) {
+      return { status: 409, body: { error: "order_closed", message: "会計済み・取消の注文は変更できません。" } };
+    }
     let result;
-    if (Array.isArray(body.servedLineIndexes)) {
-      const wanted = new Set(body.servedLineIndexes);
-      result = { ok: true, servedLineIndexes: shop.resolveServedLineIndexes({ ...current, status: "preparing", servedLineIndexes: [...wanted] }) };
+    if (Array.isArray(body.readyLineIndexes) || Array.isArray(body.servedLineIndexes)) {
       const items = Array.isArray(current.items) ? current.items : [];
-      if (!shop.KITCHEN_OPEN_STATUSES.includes(current.status)) {
-        return { status: 409, body: { error: "order_closed", message: "会計済み・取消の注文は変更できません。" } };
-      }
-      result.status = items.length && result.servedLineIndexes.length >= items.length ? "served"
-        : result.servedLineIndexes.length ? "preparing"
-        : current.status === "served" ? "preparing" : current.status;
+      const servedLineIndexes = Array.isArray(body.servedLineIndexes)
+        ? shop.resolveServedLineIndexes({ ...current, status: "preparing", servedLineIndexes: body.servedLineIndexes })
+        : shop.resolveServedLineIndexes(current);
+      const readyLineIndexes = shop.resolveReadyLineIndexes({ ...current, status: "preparing",
+        readyLineIndexes: Array.isArray(body.readyLineIndexes) ? body.readyLineIndexes : shop.resolveReadyLineIndexes(current),
+        servedLineIndexes });
+      result = { ok: true, readyLineIndexes, servedLineIndexes,
+        status: shop.deriveOrderStatus(current, readyLineIndexes, servedLineIndexes) };
+      void items;
     } else {
-      result = shop.applyServedLine(current, body.lineIndex, body.served !== false);
+      const stage = body.stage !== undefined ? body.stage : (body.served === false ? "ready" : "served");
+      result = shop.applyLineStage(current, body.lineIndex, stage);
       if (!result.ok) return { status: result.error === "order_closed" ? 409 : 422, body: { error: result.error, message: result.message } };
     }
-    const patch = { status: result.status, servedLineIndexes: result.servedLineIndexes, updatedAt: now() };
+    const patch = { status: result.status, readyLineIndexes: result.readyLineIndexes,
+      servedLineIndexes: result.servedLineIndexes, updatedAt: now() };
     if (result.status === "preparing" && !current.preparingAt) patch.preparingAt = now();
+    if (result.status === "ready") patch.readyAt = now();
     if (result.status === "served") patch.servedAt = now();
     await ref.update(patch);
     const after = await ref.get();
@@ -484,8 +494,13 @@ async function updateOrder(db, siteId, orderId, body) {
   if (!receiptV.ok) return { status: 422, body: { error: "validation", messages: receiptV.errors } };
   const patch = { status: to, updatedAt: now() };
   if (to === "preparing" && !current.preparingAt) patch.preparingAt = now();
+  if (to === "ready") {
+    patch.readyAt = now();
+    patch.readyLineIndexes = (Array.isArray(current.items) ? current.items : []).map((_, i) => i);
+  }
   if (to === "served") {
     patch.servedAt = now();
+    patch.readyLineIndexes = (Array.isArray(current.items) ? current.items : []).map((_, i) => i);
     patch.servedLineIndexes = (Array.isArray(current.items) ? current.items : []).map((_, i) => i);
   }
   if (to === "paid") {
@@ -528,7 +543,7 @@ async function openSeatOrders(db, siteId, seatId) {
   const legacyTable = seatId && /^t(\d+)$/.test(seatId) ? parseInt(seatId.slice(1), 10) : null;
   return snap.docs.filter(d => {
     const o = d.data();
-    if (!["new", "preparing", "served"].includes(o.status)) return false;
+    if (!shop.OPEN_ORDER_STATUSES.includes(o.status)) return false;
     if (seatId) return o.seatId === seatId || (!o.seatId && legacyTable !== null && o.table === legacyTable);
     return !o.seatId && !o.table;
   }).map(d => orderShape(d.id, d.data()));
@@ -591,7 +606,7 @@ async function seatStatus(db, siteId, settings, seatId, siteName) {
   if (!seat) return { status: 422, body: { error: "validation", messages: ["その席は登録されていません。席のQRコードから開き直してください。"] } };
   const snap = await db.collection(`sites/${siteId}/orders`).where("seatId", "==", seat.id).get();
   const orders = snap.docs.map(d => orderShape(d.id, d.data()));
-  const open = orders.filter(o => ["new", "preparing", "served"].includes(o.status))
+  const open = orders.filter(o => shop.OPEN_ORDER_STATUSES.includes(o.status))
     .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   const cutoff = Date.now() - 3 * 3600 * 1000;
   const recentPaid = orders.filter(o => o.status === "paid" && o.paidAt && Date.parse(o.paidAt) > cutoff)
@@ -613,7 +628,7 @@ async function seatStatus(db, siteId, settings, seatId, siteName) {
   const visitFun = await activeVisitFun(db, siteId, seat.id);
   return { status: 200, body: {
     seatId: seat.id, seatName: seat.name, visitFun,
-    openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, createdAt: o.createdAt })),
+    openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, readyLineIndexes: o.readyLineIndexes, servedLineIndexes: o.servedLineIndexes, createdAt: o.createdAt })),
     openTotal: open.reduce((sum, o) => sum + (o.total || 0), 0),
     paidOrders: paid.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, createdAt: o.createdAt, paidAt: o.paidAt, paymentMethod: o.paymentMethod })),
     paidTotal: paid.reduce((sum, o) => sum + (o.total || 0), 0),

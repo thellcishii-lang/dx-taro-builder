@@ -4,18 +4,21 @@
 
 const stampLib = require("./stamp");
 
-const ORDER_STATUSES = ["new", "preparing", "served", "paid", "cancelled"];
+const ORDER_STATUSES = ["new", "preparing", "ready", "served", "paid", "cancelled"];
 const RESERVATION_STATUSES = ["booked", "arrived", "cancelled"];
 const PAYMENT_METHODS = ["cash", "card", "qr", "other"];
 
 // 状態遷移: 逆戻りと、確定済み（paid/cancelled）からの変更を止める。
 const ORDER_TRANSITIONS = {
-  new: ["preparing", "served", "paid", "cancelled"],
-  preparing: ["served", "paid", "cancelled"],
-  served: ["preparing", "paid", "cancelled"], // preparing へは「出した」の押し間違いを戻す時だけ
+  new: ["preparing", "ready", "served", "paid", "cancelled"],
+  preparing: ["ready", "served", "paid", "cancelled"],
+  ready: ["preparing", "served", "paid", "cancelled"], // preparing へは押し間違いを戻す時だけ
+  served: ["ready", "preparing", "paid", "cancelled"], // ready/preparing へは押し間違いを戻す時だけ
   paid: [],
   cancelled: [],
 };
+// 未会計（席の合計・会計対象）。提供済みでも会計まではここに残る。
+const OPEN_ORDER_STATUSES = ["new", "preparing", "ready", "served"];
 const RESERVATION_TRANSITIONS = {
   booked: ["arrived", "cancelled"],
   arrived: ["cancelled"],
@@ -29,49 +32,78 @@ function canTransitionReservation(from, to) {
   return (RESERVATION_TRANSITIONS[from] || []).includes(to);
 }
 
-// ---- 「注文きたよ」画面（キッチン／提供管理）の提供状態 ----
-// 注文の状態は既存の status（new=未対応 / preparing=作ってる / served=出したよ /
-// paid=会計済み / cancelled=取消）を使い、明細ごとの「出した」は
-// servedLineIndexes（明細の番号の配列）だけを足す。全部出したら served、
-// 一部出したら preparing に寄せるので、状態と明細チェックがずれない。
-const KITCHEN_OPEN_STATUSES = ["new", "preparing", "served"];
+// ---- 「注文きたよ」画面（厨房／提供管理）の提供状態 ----
+// 流れ: new=注文入ったよ → preparing=準備中だよ → ready=提供可（作り終わり・配膳待ち）
+//       → served=提供済み（配膳が持って行って置いた）→ paid=会計済み。
+// 明細ごとに readyLineIndexes（提供可）と servedLineIndexes（提供済み）を持ち、
+// 注文全体の status は明細から寄せるので、状態と明細チェックがずれない。
+// 厨房画面に出るのは new/preparing/ready だけ。提供済みになったら厨房から消える。
+const KITCHEN_OPEN_STATUSES = ["new", "preparing", "ready"];
+function cleanLineIndexes(raw, items) {
+  return [...new Set((Array.isArray(raw) ? raw : [])
+    .filter(i => Number.isInteger(i) && i >= 0 && i < items.length))].sort((a, b) => a - b);
+}
 function resolveServedLineIndexes(order) {
   const items = Array.isArray(order && order.items) ? order.items : [];
   if (order && order.status === "served") return items.map((_, i) => i);
-  const raw = Array.isArray(order && order.servedLineIndexes) ? order.servedLineIndexes : [];
-  return [...new Set(raw.filter(i => Number.isInteger(i) && i >= 0 && i < items.length))].sort((a, b) => a - b);
+  return cleanLineIndexes(order && order.servedLineIndexes, items);
 }
-// 明細1行の「出した」付け外し。戻り値 { ok, servedLineIndexes, status }。
-function applyServedLine(order, lineIndex, served) {
+function resolveReadyLineIndexes(order) {
   const items = Array.isArray(order && order.items) ? order.items : [];
-  if (!order || !KITCHEN_OPEN_STATUSES.includes(order.status)) {
+  if (order && (order.status === "ready" || order.status === "served")) return items.map((_, i) => i);
+  // 提供済みの明細は提供可も兼ねる
+  return cleanLineIndexes([...(Array.isArray(order && order.readyLineIndexes) ? order.readyLineIndexes : []),
+    ...resolveServedLineIndexes(order)], items);
+}
+// 明細の状態から注文全体の status を決める。
+function deriveOrderStatus(order, readyLineIndexes, servedLineIndexes) {
+  const items = Array.isArray(order && order.items) ? order.items : [];
+  if (items.length && servedLineIndexes.length >= items.length) return "served";
+  if (items.length && readyLineIndexes.length >= items.length) return "ready";
+  if (readyLineIndexes.length || servedLineIndexes.length) return "preparing";
+  // 全部外したら準備中に戻す（注文入ったよのまま明細を触っていない分は new のまま）
+  return order && order.status === "new" ? "new" : "preparing";
+}
+// 明細1行の段階付け。stage: "ready"（提供可）/ "served"（提供済み）/ "none"（まだ）。
+// 厨房では作り終わったら ready、配膳は持って行ったら served。押し間違いは戻せる。
+function applyLineStage(order, lineIndex, stage) {
+  const items = Array.isArray(order && order.items) ? order.items : [];
+  if (!order || ![...KITCHEN_OPEN_STATUSES, "served"].includes(order.status)) {
     return { ok: false, error: "order_closed", message: "会計済み・取消の注文は変更できません。" };
   }
   if (!Number.isInteger(lineIndex) || lineIndex < 0 || lineIndex >= items.length) {
     return { ok: false, error: "validation", message: "明細の番号（lineIndex）が正しくありません。" };
   }
-  const set = new Set(resolveServedLineIndexes(order));
-  if (served) set.add(lineIndex); else set.delete(lineIndex);
-  const servedLineIndexes = [...set].sort((a, b) => a - b);
-  const status = items.length && servedLineIndexes.length >= items.length ? "served"
-    : servedLineIndexes.length ? "preparing"
-    : order.status === "served" ? "preparing" : order.status;
-  return { ok: true, servedLineIndexes, status };
+  if (!["ready", "served", "none"].includes(stage)) {
+    return { ok: false, error: "validation", message: "stage は ready（提供可）/ served（提供済み）/ none（まだ）のどれかで送ってください。" };
+  }
+  const ready = new Set(resolveReadyLineIndexes(order));
+  const served = new Set(resolveServedLineIndexes(order));
+  if (stage === "served") { served.add(lineIndex); ready.add(lineIndex); }
+  else if (stage === "ready") { ready.add(lineIndex); served.delete(lineIndex); }
+  else { ready.delete(lineIndex); served.delete(lineIndex); }
+  const readyLineIndexes = [...ready].sort((a, b) => a - b);
+  const servedLineIndexes = [...served].sort((a, b) => a - b);
+  return { ok: true, readyLineIndexes, servedLineIndexes,
+    status: deriveOrderStatus(order, readyLineIndexes, servedLineIndexes) };
 }
-// 「注文きたよ」に出す注文: 今日の未会計（未対応・作ってる・出したよ）だけ。
-// 会計済み・取消は出さないので溜まらない。古い順（先に来た注文が上）。
-// 昨日の未会計が残っていたら今日分と一緒に出す（出し忘れを埋もれさせない）。
+// 旧API互換: 明細の「出した」付け外し。外したら提供可に戻る。
+function applyServedLine(order, lineIndex, served) {
+  return applyLineStage(order, lineIndex, served ? "served" : "ready");
+}
+// 厨房画面に出す注文: 未会計のうち提供済みでない分だけ。古い順（先に来た注文が上）。
+// 昨日の分が残っていたら今日分と一緒に出す（出し忘れを埋もれさせない）。
 function kitchenOrders(orders, today) {
   return (orders || [])
     .filter(o => KITCHEN_OPEN_STATUSES.includes(o.status) && (!o.orderDate || o.orderDate <= today))
     .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
 }
 function kitchenCounts(orders) {
-  const counts = { new: 0, preparing: 0, served: 0, open: 0 };
+  const counts = { new: 0, preparing: 0, ready: 0, open: 0 };
   for (const o of orders || []) {
     if (counts[o.status] !== undefined) counts[o.status] += 1;
   }
-  counts.open = counts.new + counts.preparing + counts.served;
+  counts.open = counts.new + counts.preparing + counts.ready;
   return counts;
 }
 
@@ -739,12 +771,19 @@ function validateItem(body, { partial = false } = {}) {
       errors.push("stampKindId（この商品を頼むと押されるスタンプの種類）は stampDesign.kinds の id で送ってください（空文字で指定なし）。");
     } else out.stampKindId = b.stampKindId;
   } else if (!partial) out.stampKindId = null;
+  // 作成時間の目安（分）。厨房画面で長い品・時間を超えた品が色で分かる。空欄・0は指定なし。
+  if (b.prepMinutes !== undefined) {
+    if (b.prepMinutes === null || b.prepMinutes === "" || b.prepMinutes === 0) out.prepMinutes = null;
+    else if (!isInt(b.prepMinutes) || b.prepMinutes < 1 || b.prepMinutes > 180) {
+      errors.push("作成時間（prepMinutes）は1〜180の整数（分）で送ってください（空欄で指定なし）。");
+    } else out.prepMinutes = b.prepMinutes;
+  } else if (!partial) out.prepMinutes = null;
   if (b.coupon !== undefined) {
     const v = validateCoupon(b.coupon);
     if (!v.ok) errors.push(...v.errors);
     else out.coupon = v.value;
   } else if (!partial) out.coupon = null;
-  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery / coupon / stampTarget / stampKindId のどれかを送ってください。");
+  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery / coupon / stampTarget / stampKindId / prepMinutes のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -869,7 +908,8 @@ function buildOrderLines(requested, itemsById) {
     if (!item) { errors.push("メニューにない商品が含まれています。"); continue; }
     if (item.available === false) { errors.push(`「${item.name}」は現在注文できません。`); continue; }
     if (!isInt(r.qty) || r.qty < 1 || r.qty > 50) { errors.push(`「${item.name}」の数量は1〜50で送ってください。`); continue; }
-    const line = { itemId: item.id, name: item.name, price: item.price, qty: r.qty, subtotal: item.price * r.qty };
+    const line = { itemId: item.id, name: item.name, price: item.price, qty: r.qty, subtotal: item.price * r.qty,
+      ...(item.prepMinutes ? { prepMinutes: item.prepMinutes } : {}) };
     lines.push(line);
     total += line.subtotal;
   }
@@ -1081,7 +1121,7 @@ function summarizeAnalytics({ paidOrders = [], orders = [], reservations = [], f
     averageCheck: checkouts ? Math.round(sales / checkouts) : 0,
     orders: orders.length,
     cancelledOrders: orders.filter(o => o.status === "cancelled").length,
-    openOrders: orders.filter(o => ["new", "preparing", "served"].includes(o.status)).length,
+    openOrders: orders.filter(o => OPEN_ORDER_STATUSES.includes(o.status)).length,
     reservations: activeReservations.length,
     reservationGuests: activeReservations.reduce((s, r) => s + (r.partySize || 0), 0),
     cancelledReservations: reservations.filter(r => r.status === "cancelled").length,
@@ -1331,7 +1371,8 @@ function terminalReaderShape(reader, selectedReaderId) {
 module.exports = {
   ORDER_STATUSES, RESERVATION_STATUSES, PAYMENT_METHODS,
   canTransitionOrder, canTransitionReservation,
-  KITCHEN_OPEN_STATUSES, resolveServedLineIndexes, applyServedLine, kitchenOrders, kitchenCounts,
+  KITCHEN_OPEN_STATUSES, OPEN_ORDER_STATUSES, resolveServedLineIndexes, resolveReadyLineIndexes,
+  deriveOrderStatus, applyLineStage, applyServedLine, kitchenOrders, kitchenCounts,
   DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
   validateReservation, seatsRemaining, summarizeOrders, shiftDateStr, expandDateRange, normalizeSelectedDates, sortReservationsNewestFirst, RESERVATION_SELECT_MAX_DAYS, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,

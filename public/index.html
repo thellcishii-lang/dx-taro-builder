@@ -4941,6 +4941,8 @@ async function loadShopItems(){
           <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
           <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
           <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div>
+          <label style="display:block;margin-top:6px;font-size:13px">🍳 作成時間の目安（分・空欄は指定なし）
+            <input type="number" min="1" max="180" data-prep-minutes="${escapeHtml(i.id)}" value="${i.prepMinutes ? escapeHtml(String(i.prepMinutes)) : ""}" placeholder="例: 15" style="width:90px"></label>
           <label style="display:block;margin-top:6px;font-size:13px"><input type="checkbox" data-stamp-target="${escapeHtml(i.id)}"${i.stampTarget ? " checked" : ""}> 🥟 スタンプ対象（頼むと押される）</label>
           ${(() => { const kinds = ((shopLastSettings && shopLastSettings.stampDesign && shopLastSettings.stampDesign.kinds)
               || (typeof stampData !== "undefined" && stampData && stampData.settings.stampDesign.kinds) || []);
@@ -4970,6 +4972,14 @@ async function loadShopItems(){
         loadShopItems();
         loadSiteImages();
       }catch(e){ if(msg) msg.textContent = e.message; }
+    });
+    host.querySelectorAll("[data-prep-minutes]").forEach(inp => inp.onchange = async () => {
+      const v = inp.value.trim() === "" ? null : Number(inp.value);
+      try {
+        await shopApi(`items/${inp.dataset.prepMinutes}`, { method: "PATCH", body: { prepMinutes: v } });
+        const item = shopItemsCache.find(x => x.id === inp.dataset.prepMinutes);
+        if (item) item.prepMinutes = v;
+      } catch (e) { alert(e.message); }
     });
     host.querySelectorAll("[data-stamp-target]").forEach(cb => cb.onchange = async () => {
       try {

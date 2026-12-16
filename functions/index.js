@@ -1202,8 +1202,8 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         }
         if (r[3] === "orders" && r.length === 4 && req.method === "GET") {
           // AI分析・「未対応の注文ある？」用。備考と領収書の宛名は渡さない。
-          // status: new=未対応 / preparing=作ってる / served=出したよ / paid=会計済み / cancelled=取消。
-          // kitchenCounts は今日の未会計（未対応・作ってる・出したよ）の件数。
+          // status: new=注文入ったよ / preparing=準備中だよ / ready=提供可 / served=提供済み / paid=会計済み / cancelled=取消。
+          // kitchenCounts は厨房に出ている分（注文入ったよ・準備中・提供可）の件数。
           const all = await shopStore.listOrders(db, siteId, { date: req.query.date, status: req.query.status });
           const orders = all.map(({ note, receipt, ...rest }) => rest);
           const kitchenSource = req.query.date || req.query.status
@@ -1212,13 +1212,13 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           return send(200, { orders, kitchenCounts: shopLib.kitchenCounts(kitchen) });
         }
         if (r[3] === "orders" && r.length === 5 && req.method === "PATCH") {
-          // 提供状態の変更: { status: "preparing"|"served" } か
-          // 明細ごとの「出した」 { lineIndex, served: true|false }。
+          // 提供状態の変更: { status: "preparing"|"ready"|"served" } か
+          // 明細ごとの段階 { lineIndex, stage: "ready"|"served"|"none" }（旧形 served: true|false も可）。
           // 会計・取消はお店の画面（POSレジ）の仕事なので、AI窓口では受け付けない。
           const blocked = await billingBlockedStatus(uid);
           if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、注文の状態を変更できません。" });
-          if (body && body.status !== undefined && !["preparing", "served"].includes(body.status)) {
-            return send(422, { error: "validation", messages: ["AI窓口で変えられるのは status: preparing（作ってる）/ served（出したよ）だけです。会計・取消はPOSレジ画面でお願いします。"] });
+          if (body && body.status !== undefined && !["preparing", "ready", "served"].includes(body.status)) {
+            return send(422, { error: "validation", messages: ["AI窓口で変えられるのは status: preparing（準備中）/ ready（提供可）/ served（提供済み）だけです。会計・取消はPOSレジ画面でお願いします。"] });
           }
           const result = await shopStore.updateOrder(db, siteId, r[4], body);
           if (result.status === 200) { const { note, receipt, ...rest } = result.body; return send(200, rest); }
