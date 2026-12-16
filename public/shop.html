@@ -196,7 +196,8 @@
   #inquiryNotifyBtn, #inquiryToast, #staffSeatBtn, #seatListBackBtn, #staffSeatNumberBtn{
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
-  [data-kitchen-line], [data-kitchen-act], #kitchenSoundBtn, #kitchenToast{
+  [data-kitchen-line], [data-kitchen-act], #kitchenSoundBtn, #kitchenToast, #staffToast,
+  #kitchenVibrateBtn, #staffVibrateBtn{
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
   .kitchen-line{ display:flex !important; }
@@ -261,11 +262,12 @@
   .kitchen-line.done .nm{ text-decoration:line-through; }
   .kitchen-line.done .check{ background:#16a34a; border-color:#16a34a; }
   .kitchen-line .qty-n{ margin-left:auto; font-size:20px; white-space:nowrap; }
-  #kitchenToast{ position:fixed; top:64px; right:14px; z-index:60; max-width:min(360px,calc(100vw - 28px));
+  #kitchenToast, #staffToast{ position:fixed; top:64px; right:14px; z-index:60; max-width:min(360px,calc(100vw - 28px));
     background:var(--orange); color:#fff; border:none; border-radius:14px; padding:14px 18px;
     text-align:left; font-weight:900; font-size:17px; box-shadow:0 12px 32px rgba(0,0,0,.3);
     animation:inquiry-toast-in .3s ease; }
-  #kitchenToast .toast-sub{ font-size:13px; font-weight:700; opacity:.92; margin-top:2px; }
+  #staffToast{ background:#16a34a; }
+  #kitchenToast .toast-sub, #staffToast .toast-sub{ font-size:13px; font-weight:700; opacity:.92; margin-top:2px; }
   @media print{
     body *{ visibility:hidden; }
     #printArea, #printArea *{ visibility:visible; }
@@ -321,6 +323,45 @@ const isPreview = params.get("preview") === "1";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
+// バイブ（振動）で知らせる: 配膳・厨房画面で新着注文・提供可を携帯の振動で知らせる。
+// 音ON/OFFと同じ作法で、画面で「バイブをONにする」を押した間だけ効く（画面を開いている間だけ）。
+// iPhoneのSafariはWebの振動API（navigator.vibrate）に対応していないので効かない。Androidは効く。
+// プッシュ通知（準備中）が始まれば、iPhoneでも通知で知らせられる形は既にある。
+const canVibrate = typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
+const VIBRATE_NOTE = "バイブは画面を開いている間だけ効きます。iPhoneのSafariはWebの振動に対応していないので効きません（Androidは効きます）。プッシュ通知（準備中）が始まれば、iPhoneでも通知で知らせられます。";
+const VIBRATE_NEW_ORDER = [200, 100, 200];        // 新着注文: ブブッ、ブブッ
+const VIBRATE_READY = [150, 80, 150, 80, 350];   // 提供可: 少し長めに
+function buzz(pattern) {
+  if (!canVibrate) return false;
+  try { return navigator.vibrate(pattern); } catch (_) { return false; }
+}
+function vibrateButtonHtml(id) {
+  return canVibrate
+    ? `<button class="small ghost" type="button" id="${id}">バイブをONにする</button>`
+    : `<button class="small ghost" type="button" id="${id}" disabled title="${VIBRATE_NOTE}">バイブ非対応の端末です</button>`;
+}
+// ボタンを繋いで、ONの間だけ振動させる係を返す。ONにした時に試しに1回振動する。
+function makeVibrator(btnId) {
+  const v = { on: false, buzz(pattern) { if (v.on) buzz(pattern); } };
+  const btn = $(btnId);
+  if (btn && canVibrate) btn.onclick = () => {
+    v.on = !v.on;
+    btn.textContent = v.on ? "バイブ: ON" : "バイブをONにする";
+    if (v.on) buzz([120, 60, 120]);
+  };
+  return v;
+}
+// 注文一覧から「提供可の明細キー（注文ID:明細番号）」の集合を作る。新しく提供可になった分の検出用。
+function readyLineKeys(orders) {
+  const keys = new Set();
+  for (const o of orders || []) {
+    const served = new Set(o.servedLineIndexes || []);
+    (o.items || []).forEach((_, idx) => {
+      if ((o.readyLineIndexes || []).includes(idx) && !served.has(idx)) keys.add(o.id + ":" + idx);
+    });
+  }
+  return keys;
+}
 const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", staff: "店員用オーダー", reserve: "ご予約", kitchen: "注文きたよ" };
 $("headTitle").textContent = TITLES[mode] || "お店機能";
 document.body.dataset.mode = mode;
@@ -788,7 +829,7 @@ async function renderPreview() {
     $("app").innerHTML = previewBanner(sampleNote) + `
       <div id="menuView">
         <div class="row staff-topbar"><button type="button" class="orange" id="staffSeatBtn">${esc((pvSeats[0] || {}).name || "席番号を選ぶ")} ▾</button>
-          <span class="grow"></span><span class="muted">電話・口頭の注文を代わりに入れる画面です</span></div>
+          <span class="grow"></span>${vibrateButtonHtml("staffVibrateBtn")}<span class="muted">電話・口頭の注文を代わりに入れる画面です。提供可になるとバイブで知らせます</span></div>
         <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount">${yen(sampleTotal)}</span>
           <span class="grow"></span><button class="ghost" id="historyBtn">注文履歴</button>
@@ -819,6 +860,7 @@ async function renderPreview() {
           <p class="muted">プレビューではサンプル注文を表示しています。選んだ席の現在の金額と頼んだものが出ます。</p></div>
         </div>
       </div>`;
+    makeVibrator("staffVibrateBtn");
     bindPreviewCart(items, "pvs", "pvStaffTotal");
     const pvShow = view => {
       $("menuView").classList.toggle("hidden", view !== "menu");
@@ -873,8 +915,8 @@ async function renderPreview() {
       <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文きたよ（厨房）</h2>
         <span class="kitchen-counts"><span class="kitchen-count hot">注文入ったよ 1件</span>
         <span class="kitchen-count">準備中 1件</span><span class="kitchen-count ready">提供可 1件</span></span>
-        <button class="small ghost" data-pv-act>注文の音をONにする</button></div>
-        <p class="muted">注文は古い順に並びます。明細が作り終わったらタップして「提供可」に。配膳が持って行って置いたら提供済みになり、ここから消えます。作成時間の長い品は色で分かります。（サンプル注文）</p>
+        <button class="small ghost" data-pv-act>注文の音をONにする</button>${vibrateButtonHtml("kitchenVibrateBtn")}</div>
+        <p class="muted">注文は古い順に並びます。明細が作り終わったらタップして「提供可」に。配膳が持って行って置いたら提供済みになり、ここから消えます。作成時間の長い品は色で分かります。新着・提供可はバイブでも知らせます。（サンプル注文）</p>
         <div class="kitchen-grid">
           ${pvCard("テーブル3", "提供可", false, 12,
             [[items[1].name, 2, true]],
@@ -888,6 +930,7 @@ async function renderPreview() {
         </div>
         <p class="muted" id="pvDone"></p>
       </div>`;
+    makeVibrator("kitchenVibrateBtn");
     document.querySelectorAll("[data-pv-act]").forEach(b => b.onclick = () => pvMsg("pvDone"));
     return;
   }
@@ -1338,15 +1381,19 @@ async function renderStaffOrder() {
     let selectedSeatId = null; // null=未選択、""=テイクアウト等、それ以外=席ID（番号席は n12 形式）
     let openOrders = []; // 今日の未会計注文（全席分。席ごとの現在の金額・頼んだものに使う）
     const cart = new Map();
+    let knownOrderIds = null, knownReadyKeys = null, staffToastTimer = null; // バイブ用: 新着・提供可の検出
+    let vibrator = { on: false, buzz() {} };
     $("app").innerHTML = `
       <div id="menuView">
         <div class="row staff-topbar">
           <button type="button" class="orange" id="staffSeatBtn">席番号を選ぶ ▾</button>
           <span class="grow"></span>
+          ${vibrateButtonHtml("staffVibrateBtn")}
           <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=pos" target="_blank" rel="noopener"><button class="small ghost" type="button">POSレジを開く</button></a>
         </div>
         <div class="card staff-ready-card" id="staffReadyCard">
           <div class="row"><h2 class="grow" style="margin:0">提供可（配膳待ち）</h2><span class="muted">持って行って置いたらタップ</span></div>
+          <p class="muted" style="margin:6px 0 0">提供可になると、バイブONの携帯が振動して知らせます。${VIBRATE_NOTE}</p>
           <div id="staffReadyList" style="margin-top:10px"><p class="muted">提供可の品はありません。</p></div>
         </div>
         <div class="card order-summary">
@@ -1379,6 +1426,17 @@ async function renderStaffOrder() {
           <div id="staffSeatStatus" style="margin-top:10px"><p class="muted">席を選ぶと、その席の現在の金額と頼んだものが出ます。</p></div>
         </div>
       </div>`;
+    vibrator = makeVibrator("staffVibrateBtn");
+    const showStaffToast = (title, sub) => {
+      const old = $("staffToast"); if (old) old.remove();
+      const toast = document.createElement("button");
+      toast.type = "button"; toast.id = "staffToast";
+      toast.innerHTML = `${esc(title)}<div class="toast-sub">${esc(sub)}</div>`;
+      toast.onclick = () => toast.remove();
+      document.body.appendChild(toast);
+      clearTimeout(staffToastTimer);
+      staffToastTimer = setTimeout(() => toast.remove(), 10000);
+    };
     const showView = view => {
       $("menuView").classList.toggle("hidden", view !== "menu");
       $("seatListView").classList.toggle("hidden", view !== "seats");
@@ -1468,6 +1526,24 @@ async function renderStaffOrder() {
         const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
         const { orders } = await ownerApi(`orders?date=${today}`);
         openOrders = orders.filter(o => ["new", "preparing", "ready", "served"].includes(o.status));
+        // バイブ: 新着注文と、新しく提供可になった品を知らせる（初回読み込みでは鳴らさない）
+        const readyKeys = readyLineKeys(openOrders);
+        if (knownOrderIds) {
+          const freshReady = [...readyKeys].filter(k => !knownReadyKeys.has(k));
+          const freshNew = openOrders.filter(o => o.status === "new" && !knownOrderIds.has(o.id));
+          if (freshReady.length) {
+            vibrator.buzz(VIBRATE_READY);
+            const [oid, idx] = freshReady[0].split(":");
+            const o = openOrders.find(x => x.id === oid);
+            const item = o && (o.items || [])[Number(idx)];
+            showStaffToast("できました（提供可）" + (freshReady.length > 1 ? ` ${freshReady.length}品` : ""),
+              o ? `${o.seatName || (o.table ? o.table + "卓" : "テイクアウト等")}・${item ? item.name : ""}` : "");
+          } else if (freshNew.length) {
+            vibrator.buzz(VIBRATE_NEW_ORDER);
+          }
+        }
+        knownOrderIds = new Set(openOrders.map(o => o.id));
+        knownReadyKeys = readyKeys;
         renderReadyList();
         updateSeatDisplay();
         if (!$("seatListView").classList.contains("hidden")) renderSeatList();
@@ -1505,6 +1581,7 @@ async function renderStaffOrder() {
         const placed = await ownerApi("orders", { method: "POST", body: {
           source: "staff", seatId: selectedSeatId || undefined, note: $("staffOrderNote").value,
           items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+        if (knownOrderIds && placed.id) knownOrderIds.add(placed.id); // 自分で入れた注文で自分の携帯を振動させない
         const lines = (placed.items || []).map(i => `${i.name}×${i.qty}`).join("、");
         $("staffOrderDone").textContent =
           `${seatNameOf(selectedSeatId)}に注文を入れました（${lines}／${yen(placed.total)}）。POSレジに出ています。現在の合計は上に出ています。頼んだものは「注文履歴」で見られます。`;
@@ -1970,17 +2047,19 @@ async function renderKitchen() {
   const { settings, siteName } = await ownerApi("settings");
   applyTheme(settings.posTheme, settings.customCss, settings.posLayout);
   $("headSub").textContent = siteName;
-  let knownIds = null, soundOn = false, audioCtx = null, cache = [], toastTimer = null;
+  let knownIds = null, knownReadyKeys = null, soundOn = false, audioCtx = null, cache = [], toastTimer = null;
+  let vibrator = { on: false, buzz() {} };
   const flashIds = new Set();
   $("app").innerHTML = `
     <div class="card"><div class="row">
       <h2 class="grow" style="margin:0">注文きたよ（厨房）</h2>
       <span class="kitchen-counts" id="kitchenCounts"></span>
       <button class="small ghost" id="kitchenSoundBtn">注文の音をONにする</button>
+      ${vibrateButtonHtml("kitchenVibrateBtn")}
       <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=staff" target="_blank" rel="noopener"><button class="small" type="button">配膳・店員画面を開く</button></a>
       <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=pos" target="_blank" rel="noopener"><button class="small" type="button">POSレジを開く</button></a>
     </div>
-    <p class="muted">注文は古い順に並びます。作り始めたら「準備中にする」、明細が作り終わったら明細をタップして「提供可」にしてください。配膳が持って行って置いたら、配膳・店員画面でタップして提供済みになると、ここから消えます。作成時間の長い品は黄色、作成時間を過ぎた品は赤くなります。</p>
+    <p class="muted">注文は古い順に並びます。作り始めたら「準備中にする」、明細が作り終わったら明細をタップして「提供可」にしてください。配膳が持って行って置いたら、配膳・店員画面でタップして提供済みになると、ここから消えます。作成時間の長い品は黄色、作成時間を過ぎた品は赤くなります。新着注文・提供可は、バイブONの携帯が振動して知らせます。${VIBRATE_NOTE}</p>
     <div id="kitchenList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>`;
   $("kitchenSoundBtn").onclick = () => {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
@@ -1988,6 +2067,7 @@ async function renderKitchen() {
     $("kitchenSoundBtn").textContent = soundOn ? "注文の音: ON" : "注文の音をONにする";
     if (soundOn) beep();
   };
+  vibrator = makeVibrator("kitchenVibrateBtn");
   function beep() {
     if (!audioCtx) return;
     [880, 1174].forEach((freq, i) => {
@@ -2076,6 +2156,8 @@ async function renderKitchen() {
         await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: {
           lineIndex: Number(b.dataset.kitchenLine),
           stage: b.dataset.stage === "ready" ? "none" : "ready" } });
+        // 自分で提供可にした分で自分の携帯を振動させない
+        if (knownReadyKeys && b.dataset.stage !== "ready") knownReadyKeys.add(b.dataset.id + ":" + b.dataset.kitchenLine);
         loadOrders();
       } catch (e) { showErr(e); }
     });
@@ -2083,6 +2165,10 @@ async function renderKitchen() {
       if (b.dataset.kitchenAct === "cancelled" && !confirm("この注文を取り消しますか？")) return;
       try {
         await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.kitchenAct } });
+        if (knownReadyKeys && b.dataset.kitchenAct === "ready") {
+          const o = cache.find(x => x.id === b.dataset.id);
+          (o && o.items || []).forEach((_, idx) => knownReadyKeys.add(b.dataset.id + ":" + idx));
+        }
         loadOrders();
       } catch (e) { showErr(e); }
     });
@@ -2098,13 +2184,20 @@ async function renderKitchen() {
       const open = [...(b.orders || []), ...(a.orders || [])]
         .filter(o => ["new", "preparing", "ready"].includes(o.status));
       const fresh = knownIds ? open.filter(o => o.status === "new" && !knownIds.has(o.id)) : [];
+      const readyKeys = readyLineKeys(open);
+      const freshReady = knownReadyKeys ? [...readyKeys].filter(k => !knownReadyKeys.has(k)) : [];
       knownIds = new Set(open.map(o => o.id));
+      knownReadyKeys = readyKeys;
       cache = open;
       if (fresh.length) {
         fresh.forEach(o => flashIds.add(o.id));
         showToast(fresh);
         if (soundOn) beep();
+        vibrator.buzz(VIBRATE_NEW_ORDER);
         setTimeout(() => { fresh.forEach(o => flashIds.delete(o.id)); render(); }, 2000);
+      } else if (freshReady.length) {
+        // 別の端末（厨房のもう1台・AI窓口など）で提供可になった分
+        vibrator.buzz(VIBRATE_READY);
       }
       render();
     } catch (e) { showErr(e); }

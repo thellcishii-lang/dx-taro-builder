@@ -148,6 +148,41 @@ test("お客さん画面: 注文履歴に注文入ったよ・準備中だよ・
   assert.ok(shopHtml.includes("readyLineIndexes"));
 });
 
+test("バイブ: 配膳・厨房画面で新着と提供可を振動で知らせる（iPhone非対応を正直に表示）", () => {
+  // 共通部品: navigator.vibrate、ON/OFFボタン、非対応端末の表示
+  assert.ok(shopHtml.includes("navigator.vibrate"));
+  assert.ok(shopHtml.includes("バイブをONにする"));
+  assert.ok(shopHtml.includes("バイブ非対応の端末です"));
+  assert.ok(shopHtml.includes("iPhoneのSafariはWebの振動に対応していない"));
+  assert.ok(shopHtml.includes("画面を開いている間だけ効きます"));
+  assert.ok(shopHtml.includes("VIBRATE_NEW_ORDER"));
+  assert.ok(shopHtml.includes("VIBRATE_READY"));
+  // 配膳画面: ボタン、提供可の検出、通知表示
+  const staffFn = shopHtml.slice(shopHtml.indexOf("async function renderStaffOrder()"),
+    shopHtml.indexOf("/* ---------- お店: POSレジ"));
+  assert.ok(staffFn.includes('vibrateButtonHtml("staffVibrateBtn")'));
+  assert.ok(staffFn.includes('makeVibrator("staffVibrateBtn")'));
+  assert.ok(staffFn.includes("readyLineKeys(openOrders)"));
+  assert.ok(staffFn.includes("vibrator.buzz(VIBRATE_READY)"));
+  assert.ok(staffFn.includes("vibrator.buzz(VIBRATE_NEW_ORDER)"));
+  assert.ok(staffFn.includes("できました（提供可）"));
+  // 自分で入れた注文では自分の携帯を振動させない
+  assert.ok(staffFn.includes("knownOrderIds.add(placed.id)"));
+  // 厨房画面: ボタン、新着と提供可の振動、自分で提供可にした分は除く
+  const kitchenFn = shopHtml.slice(shopHtml.indexOf("async function renderKitchen()"),
+    shopHtml.indexOf("/* ---------- お店: 予約管理"));
+  assert.ok(kitchenFn.includes('vibrateButtonHtml("kitchenVibrateBtn")'));
+  assert.ok(kitchenFn.includes('makeVibrator("kitchenVibrateBtn")'));
+  assert.ok(kitchenFn.includes("vibrator.buzz(VIBRATE_NEW_ORDER)"));
+  assert.ok(kitchenFn.includes("vibrator.buzz(VIBRATE_READY)"));
+  assert.ok(kitchenFn.includes("knownReadyKeys.add(b.dataset.id"));
+  // 説明書: バイブの作法とiPhoneの制約、プッシュ通知（準備中）との整理
+  assert.ok(manual.includes("バイブをONにする"));
+  assert.ok(manual.includes("iPhoneのSafariはWebの振動（navigator.vibrate）に対応していない"));
+  assert.ok(manual.includes("Androidの携帯なら効きます"));
+  assert.ok(manual.includes("プッシュ通知（現在準備中）が始まれば"));
+});
+
 test("作成時間: コンソール商品一覧に欄があり、説明書にも書いてある", () => {
   assert.ok(indexHtml.includes("data-prep-minutes"));
   assert.ok(indexHtml.includes("作成時間の目安"));
