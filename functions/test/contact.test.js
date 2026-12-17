@@ -257,10 +257,11 @@ test("サイト設定の構成: ドメイン→お問い合わせ→お店機能
     assert.ok(basicPane.includes(`id="${id}"`), id);
   }
   const posPane = consoleHtml.slice(at("shopPanePos"), at("shopPaneOptions"));
-  for (const id of ["shopScreenEditSection", "shopQrSection", "shopSeatSection", "shopItemsSection", "shopPosSection"]) {
+  for (const id of ["shopScreenEditSection", "shopQrSection", "shopSeatSection", "shopItemsSection"]) {
     assert.ok(posPane.includes(`id="${id}"`), id);
   }
   assert.equal(posPane.includes('id="shopStampSection"'), false);
+  assert.equal(posPane.includes('id="shopPosSection"'), false); // 一番下のPOSレジ欄はQRまとめと重複するので置かない
   const optionsPane = consoleHtml.slice(at("shopPaneOptions"));
   assert.ok(optionsPane.includes('id="shopStampSection"'));
   assert.match(optionsPane, /クーポン11/);

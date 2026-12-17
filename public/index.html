@@ -592,7 +592,7 @@
 
   .modal-overlay{ position:fixed; inset:0; z-index:80; background:rgba(11,30,58,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
   /* お店画面プレビュー: 右からページ半分くらいの幅でドンと出す */
-  /* お店機能カードのセクション分け: 予約／席とモバイルオーダー／POSレジ／連携。色・配置は画面編集で選ぶ */
+  /* お店機能カードのセクション分け: 予約／席とモバイルオーダー／QRコード（まとめて）／連携。色・配置は画面編集で選ぶ */
   .shop-section{ border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
   .shop-section > h3{ font-size:16px; margin:0 0 4px; }
   .shop-section > p.muted{ margin:0 0 10px; }
@@ -1201,7 +1201,7 @@
       <button type="button" data-shop-pane="pos" aria-selected="false">POSモバイルオーダー</button>
       <button type="button" data-shop-pane="options" aria-selected="false">オプション</button>
     </div>
-    <p class="muted" id="shopIntro">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POSモバイルオーダー」のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
+    <p class="muted" id="shopIntro">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POSモバイルオーダー」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
     <div id="shopPaneBasic">
       <div class="shop-section" id="shopReserveSection">
         <h3>予約</h3>
@@ -1441,11 +1441,6 @@
         <div class="row">
           <button type="button" class="orange" id="shopItemsPrintBtn">メニュー表を作る（印刷）</button>
         </div>
-      </div>
-      <div class="shop-section" id="shopPosSection">
-        <h3>POSレジ</h3>
-        <p class="muted">お店用のレジ画面です。下のQRを読み込んでホーム画面に貼ると、レジとして立ち上がります。モバイルオーダーの注文はここに席ごとにまとまって出て、会計もここでします。</p>
-        <div id="shopPosUrls"></div>
       </div>
     </div>
     <div id="shopPaneOptions" class="hidden">
@@ -3502,7 +3497,6 @@ function applyShopTypeVisibility(){
   show("shopStaffSection", !id || allows("staffNomination"));
   show("shopSeatSection", allows("mobileOrder"));
   show("shopItemsSection", allows("pos"));
-  show("shopPosSection", allows("pos"));
   show("shopStampSection", allows("stampPush"));
   show("shopConnectSection", allows("pos"));
   show("shopScreenEditSection", allows("pos") || allows("mobileOrder"));
@@ -3524,7 +3518,7 @@ function applyShopTypeVisibility(){
       ? "ここは予約の設定とQRの発行だけ。日々の運用は予約管理画面をスマホ・タブレットのホーム画面に貼って使います。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。"
       : (id === "reservePay" || id === "reservePayNomination")
         ? "ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「カット5,000円で登録して」）。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。"
-        : "ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POSモバイルオーダー」のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。";
+        : "ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POSモバイルオーダー」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。";
   }
 }
 function renderShopPreset(){
@@ -4356,7 +4350,6 @@ function renderShopUrls(settings){
         + shopUrlRowHtml("予約フォーム（お客さん用）", shopUrl("reserve"), "予約フォーム プレビュー")
       : "");
   $("shopReserveUrls").innerHTML = `<p class="muted">予約管理・予約フォームのQRは、上の「QRコード（まとめて）」にあります。</p>`;
-  $("shopPosUrls").innerHTML = `<p class="muted">レジ・キッチンディスプレイ・配膳のQRは、上の「QRコード（まとめて）」にあります。</p>`;
   // 席とモバイルオーダーのところ: 席ごとのQRだけ（種類ごとに分かれて番号が振られる）。
   const seatQrGroups = [];
   for(const seat of (settings.seats || [])){
