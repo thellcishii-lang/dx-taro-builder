@@ -49,7 +49,7 @@ function orderShape(id, d) {
   // 発行済みクーポン（お客さん画面で店に見せる形。POSにも発行が分かるよう同じ形で出す）
   const coupons = Array.isArray(d.coupons) ? d.coupons.filter(c => c && typeof c.text === "string")
     .map(c => ({ id: c.id || null, itemId: c.itemId || null, itemName: c.itemName || "", text: c.text, trigger: shop.resolveTrigger(c), issuedDate: c.issuedDate || null, validFrom: c.validFrom || null, validUntil: c.validUntil || null })) : [];
-  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, stampCustomerId: d.stampCustomerId || null, receipt: d.receipt || null, readyLineIndexes: shop.resolveReadyLineIndexes(d), servedLineIndexes: shop.resolveServedLineIndexes(d), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt), preparingAt: iso(d.preparingAt), readyAt: iso(d.readyAt), servedAt: iso(d.servedAt) };
+  return { id, table: d.table, seatId: d.seatId || null, seatName: d.seatName || null, items: d.items || [], total: d.total || 0, status: d.status, source: d.source, test: d.test === true, note: d.note || "", lottery, coupons, paymentMethod: d.paymentMethod || null, orderDate: d.orderDate || null, paidDate: d.paidDate || null, checkoutId: d.checkoutId || null, receiptNo: d.receiptNo || null, stampCustomerId: d.stampCustomerId || null, receipt: d.receipt || null, readyLineIndexes: shop.resolveReadyLineIndexes(d), servedLineIndexes: shop.resolveServedLineIndexes(d), createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), paidAt: iso(d.paidAt), preparingAt: iso(d.preparingAt), readyAt: iso(d.readyAt), servedAt: iso(d.servedAt) };
 }
 // 来店お楽しみ（QR読み込み時に出る当たり・ガチャ・クーポン）の表示形。
 // 回していないガチャの結果は注文分と同じく伏せる。
@@ -217,7 +217,9 @@ function checkoutStampEvents(settings, checkoutId, total) {
 
 // 注文作成。価格はメニューから取り直す（クライアント申告を信じない）。
 // 連投ガード: 同じ卓から30秒以内のモバイル注文は止める。
-async function createOrder(db, siteId, settings, body, source, siteName) {
+async function createOrder(db, siteId, settings, body, source, siteName, opts = {}) {
+  // テスト注文: サイト未公開・お店機能OFFでも設計保存後に試せる分。売上集計に入れない。
+  const test = opts.test === true;
   const v = shop.validateOrderRequest(body, settings, { source });
   if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
   const receiptV = shop.validateReceiptRequest(body);
@@ -241,15 +243,15 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
   // お客さんが回した時（revealGacha）に当たっていればサービス品を足す。
   const itemsById = new Map(items.map(i => [i.id, i]));
   const funFeatures = shop.resolveFunFeatures(settings);
-  const draws = source === "mobile" ? shop.drawLotteries(built.lines, itemsById, Math.random, shop.todayJst(), funFeatures) : [];
+  const draws = source === "mobile" && !test ? shop.drawLotteries(built.lines, itemsById, Math.random, shop.todayJst(), funFeatures) : [];
   // クーポン: モバイルオーダーで対象商品を頼むと付く（期間内のみ。POS入力は対象外）。
-  const coupons = source === "mobile" ? shop.issueCoupons(built.lines, itemsById, shop.todayJst(), funFeatures) : [];
+  const coupons = source === "mobile" && !test ? shop.issueCoupons(built.lines, itemsById, shop.todayJst(), funFeatures) : [];
   const lines = [...built.lines];
   for (const draw of draws) {
     if (draw.style === "instant" && draw.result === "win") lines.push(shop.lotteryPrizeLine(draw, itemsById));
   }
   // スタンプ: モバイルオーダーのお客さんの控え（匿名ID＋トークン）が合えば注文に紐付ける
-  const stampCustomerId = source === "mobile"
+  const stampCustomerId = source === "mobile" && !test
     ? await stampStore.customerIdFromCreds(db, siteId, body).catch(() => null) : null;
   const ref = await db.collection(`sites/${siteId}/orders`).add({
     table: v.value.table, seatId: v.value.seatId, seatName: v.value.seatName, note: v.value.note, items: lines, total: built.total, lottery: draws, coupons,
@@ -258,7 +260,7 @@ async function createOrder(db, siteId, settings, body, source, siteName) {
     // 厨房画面の明細ごとの提供可・提供済み。レジ即会計は渡し済みとして全部入れる
     readyLineIndexes: source === "pos" && body.paid === true ? lines.map((_, i) => i) : [],
     servedLineIndexes: source === "pos" && body.paid === true ? lines.map((_, i) => i) : [],
-    source, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
+    source, test, paymentMethod: source === "pos" && body.paid === true ? (shop.PAYMENT_METHODS.includes(body.paymentMethod) ? body.paymentMethod : "cash") : null,
     orderDate: shop.todayJst(), paidDate: source === "pos" && body.paid === true ? shop.todayJst() : null,
     paidAt: source === "pos" && body.paid === true ? now() : null,
     createdAt: now(), updatedAt: now(),
@@ -430,7 +432,7 @@ async function recordCheckout(db, siteId, { seatId, seatName, orders, paymentMet
   await ref.set({
     seatId: seatId || null, seatName: seatName || null,
     orderIds: orders.map(o => o.id), total, paymentMethod,
-    receiptNo, receipt: receipt || null,
+    receiptNo, receipt: receipt || null, test: orders.length > 0 && orders.every(o => o.test === true),
     paidDate: shop.todayJst(), createdAt: now(),
   });
   return { id: ref.id, receiptNo, total };
@@ -562,12 +564,13 @@ async function paySeatOrders(db, siteId, body, siteName) {
     const ids = new Set(b.orderIds);
     orders = orders.filter(o => ids.has(o.id));
   }
-  const targets = orders;
+  const realOrders = orders.filter(o => !o.test);
+  const targets = realOrders.length ? realOrders : orders;
   if (!targets.length) return { status: 409, body: { error: "no_open_orders", message: "その席に未会計の注文はありません。" } };
   const seatName = orders.find(o => o.seatName)?.seatName || null;
   // 会計記録を先に作り、注文に会計ID・レシート番号・領収書希望を刻む。
   // 現金でもカードでも流れは同じ: お客さん画面にレシート表示＋レジ側でも印刷できる。
-  const checkout = await recordCheckout(db, siteId, { seatId, seatName, orders, paymentMethod, receipt: receiptV.value });
+  const checkout = await recordCheckout(db, siteId, { seatId, seatName, orders: targets, paymentMethod, receipt: receiptV.value });
   const batch = db.batch();
   for (const d of targets) {
     batch.update(db.doc(`sites/${siteId}/orders/${d.id}`), { status: "paid", paymentMethod, paidAt: now(), paidDate: shop.todayJst(), updatedAt: now(), checkoutId: checkout.id, receiptNo: checkout.receiptNo, receipt: receiptV.value });
@@ -578,7 +581,7 @@ async function paySeatOrders(db, siteId, body, siteName) {
   // スタンプ: 会計トリガー。お客さんはモバイル注文に紐付いた控えから拾う
   // （POS直接会計で控えが無い場合は押せない。店頭QR等で押してもらう）。
   let stampResult = null;
-  const stampCustomerId = (targets.find(o => o.stampCustomerId) || {}).stampCustomerId
+  const stampCustomerId = targets.every(o => o.test) ? null : (targets.find(o => o.stampCustomerId) || {}).stampCustomerId
     || await stampStore.customerIdFromCreds(db, siteId, b).catch(() => null);
   {
     const settings = await getSettings(db, siteId);
@@ -595,7 +598,7 @@ async function paySeatOrders(db, siteId, body, siteName) {
     ok: true, seatId, seatName, paidOrders: targets.length, total: checkout.total, paymentMethod,
     checkoutId: checkout.id, receiptNo: checkout.receiptNo,
     ...(stampResult ? { stamp: stampResult } : {}),
-    receiptData: shop.buildReceipt({ siteName, seatName, orders, paymentMethod, paidAt, checkoutId: checkout.id, receipt: receiptV.value }),
+    receiptData: shop.buildReceipt({ siteName, seatName, orders: targets, paymentMethod, paidAt, checkoutId: checkout.id, receipt: receiptV.value }),
   } };
 }
 
@@ -887,8 +890,9 @@ async function summary(db, siteId, query) {
     db.collection(`sites/${siteId}/reservations`).where("date", ">=", period.from).where("date", "<=", period.to).get(),
   ]);
   const a = shop.summarizeAnalytics({
-    paidOrders: paidSnap.docs.map(x => orderShape(x.id, x.data())),
-    orders: orderSnap.docs.map(x => orderShape(x.id, x.data())),
+    // テスト注文は売上・注文件数に入れない
+    paidOrders: paidSnap.docs.map(x => orderShape(x.id, x.data())).filter(o => !o.test),
+    orders: orderSnap.docs.map(x => orderShape(x.id, x.data())).filter(o => !o.test),
     reservations: reservationSnap.docs.map(x => reservationShape(x.id, x.data())),
     from: period.from, to: period.to,
   });

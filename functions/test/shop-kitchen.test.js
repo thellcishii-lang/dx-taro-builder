@@ -116,7 +116,7 @@ test("注文きたよ: POSから開けて未対応件数が出る。飲食型以
   assert.ok(shopHtml.includes("注文きたよ画面を開く"));
   assert.ok(shopHtml.includes("kitchenNewBadge"));
   assert.ok(shopHtml.includes('industry === "restaurant"'));
-  assert.ok(indexHtml.includes("注文きたよ画面（キッチン用・ホーム画面に貼る）"));
+  assert.ok(indexHtml.includes("厨房用（注文きたよ画面・ホーム画面に貼る）"));
   assert.ok(indexHtml.includes('shopUrl("kitchen")'));
 });
 

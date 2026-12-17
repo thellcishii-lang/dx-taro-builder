@@ -32,7 +32,7 @@ test("店員用オーダー: ログイン必須の別モードで、色・配置
   assert.ok(shopHtml.includes('"staff": ["店員用オーダー", "/shop-pos-icon.png"]'));
   assert.ok(shopHtml.includes('staff: "店員用オーダー"'));
   // order/reserve の公開経路には入らず、ログイン後の分岐で描画される
-  assert.ok(shopHtml.includes('mode === "staff" ? renderStaffOrder()'));
+  assert.ok(shopHtml.includes('(mode === "staff" || mode === "serve") ? renderStaffOrder()'));
   assert.ok(!shopHtml.includes('else if (mode === "staff") renderStaffOrder();'));
   const fn = shopHtml.slice(shopHtml.indexOf("async function renderStaffOrder()"));
   assert.ok(fn.includes("applyTheme(settings.orderTheme, settings.customCss, settings.orderLayout)"));
@@ -46,7 +46,7 @@ test("店員用オーダー: ログイン必須の別モードで、色・配置
 });
 
 test("店員用オーダー: 注文はPOSに出て「店員」と分かる。会計済み即売上にはならない", () => {
-  assert.ok(shopApi.includes('const source = body.source === "staff" ? "staff" : "pos";'));
+  assert.ok(shopApi.includes('body.source === "staff" ? "staff"'));
   assert.ok(shopHtml.includes('o.source === "staff" ? "店員"'));
   // 当たり・ガチャ・クーポンは mobile のみ（店員入力は対象外のまま）
   const store = fs.readFileSync(path.join(__dirname, "../lib/shop-store.js"), "utf8");

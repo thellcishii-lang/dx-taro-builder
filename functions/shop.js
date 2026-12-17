@@ -533,8 +533,11 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         if (req.method === "POST") {
           // POSレジ／店員用オーダーからの注文（会計済み即売上はPOSの paid: true のみ。
           // 店員用は席を選んで注文を入れるだけで、会計はPOSで席ごとにまとめて行う）
-          const source = body.source === "staff" ? "staff" : "pos";
-          const result = await store.createOrder(db(), siteId, settings, body, source, site.name || "");
+          const source = body.source === "staff" ? "staff" : body.source === "mobile" ? "mobile" : "pos";
+          // テスト注文: 明示指定、またはサイト未公開・お店機能OFFの間の注文は自動でテスト扱い
+          // （設計を保存すれば公開前でも試せて、売上には混ざらない）。
+          const test = body.test === true || site.status !== "published" || !settings.enabled;
+          const result = await store.createOrder(db(), siteId, settings, body, source, site.name || "", { test });
           return send(result.status, result.body);
         }
       }
@@ -803,7 +806,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           return send(409, { error: "connect_not_active", message: "Stripe連携が有効になっていません。サイト設定で連携を完了してください。" });
         }
         const seatId = typeof body.seatId === "string" && body.seatId ? body.seatId : null;
-        const orders = await store.openSeatOrders(db(), siteId, seatId);
+        const orders = (await store.openSeatOrders(db(), siteId, seatId)).filter(o => !o.test);
         if (!orders.length) return send(409, { error: "no_open_orders", message: "その席に未会計の注文はありません。" });
         const total = orders.reduce((sum, o) => sum + (o.total || 0), 0);
         if (!(total > 0)) return send(422, { error: "validation", messages: ["合計金額が0円のためカード決済できません。"] });
