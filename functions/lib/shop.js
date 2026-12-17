@@ -125,6 +125,30 @@ const ORDER_LAYOUTS = [
   { id: "grid", name: "カード格子型", note: "カードを格子に並べる標準の配置" },
   { id: "big", name: "大きなボタン型", note: "大きなカードと数量ボタンで押しやすい" },
 ];
+const KITCHEN_THEMES = [
+  { id: "simple", name: "シンプル白", note: "白地で注文が見やすい標準" },
+  { id: "dark", name: "集中ダーク", note: "黒地で新着が目立つ。夜の厨房向け" },
+  { id: "colorful", name: "見やすいカラフル", note: "状態の色分けがはっきりする" },
+];
+const KITCHEN_LAYOUTS = [
+  { id: "list", name: "一覧型", note: "注文を縦に並べる標準" },
+  { id: "grid", name: "カード格子型", note: "注文カードを格子に並べて全体を見渡す" },
+  { id: "big", name: "大きな文字型", note: "席名と明細が大きく、離れていても読める" },
+];
+// モバイルオーダー側Base書庫の見本。採用しても替わるのは見た目（色・配置）だけで、
+// 商品・値段・売り切れ・注文データは上書きしない。モバイルオーダーは
+// スマホ用とタブレット用の2画面を別々に持つ。
+const SCREEN_BASES = [
+  { id: "standard", name: "標準セット", note: "白地で迷わない標準。スマホはカード格子、タブレットは大きなボタン",
+    design: { orderPhoneTheme: "simple", orderPhoneLayout: "grid", orderTabletTheme: "simple", orderTabletLayout: "big",
+      kitchenTheme: "simple", kitchenLayout: "grid", posTheme: "simple", posLayout: "list" } },
+  { id: "night", name: "夜の店セット", note: "黒地で落ち着いた夜の店。厨房は新着が目立つダーク",
+    design: { orderPhoneTheme: "dark", orderPhoneLayout: "list", orderTabletTheme: "dark", orderTabletLayout: "grid",
+      kitchenTheme: "dark", kitchenLayout: "grid", posTheme: "dark", posLayout: "grid" } },
+  { id: "colorful", name: "元気カラフルセット", note: "明るい色と大きなボタン。カフェ・ファミリー向け",
+    design: { orderPhoneTheme: "colorful", orderPhoneLayout: "big", orderTabletTheme: "colorful", orderTabletLayout: "big",
+      kitchenTheme: "colorful", kitchenLayout: "big", posTheme: "colorful", posLayout: "big" } },
+];
 const POS_LAYOUTS = [
   { id: "list", name: "一覧型", note: "席ごとの注文を縦に並べる標準の配置" },
   { id: "grid", name: "席グリッド型", note: "席の注文を格子に並べて全体を見渡す" },
@@ -284,8 +308,14 @@ const DEFAULT_SETTINGS = {
   terminalReaderId: null, // POSで使うタッチ決済端末（登録済みReaderのID）
   orderTheme: "simple", // モバイルオーダー・予約フォームの色テーマ
   posTheme: "simple", // POSレジ・予約管理の色テーマ
-  orderLayout: "grid", // モバイルオーダー・予約フォームの配置スタイル
+  orderLayout: "grid", // モバイルオーダー・予約フォームの配置スタイル（旧・スマホ用と共通）
   posLayout: "list", // POSレジ・予約管理の配置スタイル
+  // 店舗画面の見た目。サイトのページとは別に持ち、試作一覧には混ぜない。
+  // モバイルオーダーはスマホ用・タブレット用の2画面、厨房・POSは各1画面。
+  screenBaseId: "", // モバイルオーダー側Base書庫で採用した見本（空=未採用）
+  orderPhoneTheme: null, orderPhoneLayout: null, // 未設定は orderTheme/orderLayout を使う
+  orderTabletTheme: null, orderTabletLayout: null,
+  kitchenTheme: "simple", kitchenLayout: "grid",
   customCss: "", // AIが自由変形するための追加CSS（全お店画面に適用）
   // お楽しみ機能のオン/オフ。コンソールの「当たり機能をつける」等のボタンで切り替える。
   // オフの間は設定欄・メニューバッジを出さず、抽選・クーポン発行もしない（商品側の設定は残る）。
@@ -851,6 +881,21 @@ function validateSettings(body, currentSettings) {
     if (!POS_LAYOUTS.some(t => t.id === b.posLayout)) errors.push(`posLayout は ${POS_LAYOUTS.map(t => t.id).join(" / ")} のどれかで送ってください。`);
     else out.posLayout = b.posLayout;
   }
+  for (const [f, list] of [["orderPhoneTheme", ORDER_THEMES], ["orderTabletTheme", ORDER_THEMES], ["kitchenTheme", KITCHEN_THEMES]]) {
+    if (b[f] === undefined) continue;
+    if (!list.some(t => t.id === b[f])) errors.push(`${f} は ${list.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out[f] = b[f];
+  }
+  for (const [f, list] of [["orderPhoneLayout", ORDER_LAYOUTS], ["orderTabletLayout", ORDER_LAYOUTS], ["kitchenLayout", KITCHEN_LAYOUTS]]) {
+    if (b[f] === undefined) continue;
+    if (!list.some(t => t.id === b[f])) errors.push(`${f} は ${list.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out[f] = b[f];
+  }
+  if (b.screenBaseId !== undefined) {
+    if (b.screenBaseId !== "" && !SCREEN_BASES.some(x => x.id === b.screenBaseId)) {
+      errors.push(`screenBaseId は ${SCREEN_BASES.map(x => x.id).join(" / ")} のどれか（空文字で未採用）で送ってください。`);
+    } else out.screenBaseId = b.screenBaseId;
+  }
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) {
     if (b[f] === undefined) continue;
     if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
@@ -1389,6 +1434,6 @@ module.exports = {
   resolveFunFeatures, publicMenuItem,
   FUN_TRIGGERS, validateTrigger, resolveTrigger, triggerMatches,
   VISIT_FUN_TTL_MS, visitFunOffers, buildVisitFun, isVisitFunActive,
-  ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
+  ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, KITCHEN_THEMES, KITCHEN_LAYOUTS, SCREEN_BASES, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
   CARD_THEMES, CARD_PRESETS, CARD_QR_SIZES, PAPER_SIZES, DEFAULT_CARD, resolveCardSettings, cardPrintLayout,
 };

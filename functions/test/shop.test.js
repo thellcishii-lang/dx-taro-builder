@@ -342,7 +342,7 @@ test("画面の色・配置: shop.htmlのテーマとガード、選択は画面
   const shopHtml = fs.readFileSync(path.join(__dirname, "../../public/shop.html"), "utf8");
   assert.match(shopHtml, /body\[data-theme="dark"\]/);
   assert.match(shopHtml, /body\[data-theme="colorful"\]/);
-  assert.match(shopHtml, /applyTheme\(data\.theme\.orderTheme/);
+  assert.match(shopHtml, /applyScreenDesignTracked\(data\.theme\)/);
   assert.match(shopHtml, /applyTheme\(settings\.posTheme/);
   assert.match(shopHtml, /#submitOrder.*pointer-events:auto !important/s);
   const indexHtml = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
@@ -353,13 +353,13 @@ test("画面の色・配置: shop.htmlのテーマとガード、選択は画面
   assert.doesNotMatch(indexHtml, /id="shopPosTheme"/);
   assert.match(shopHtml, /body\[data-layout="list"\]/);
   assert.match(shopHtml, /body\[data-layout="big"\]/);
-  assert.match(shopHtml, /data\.theme\.orderLayout/);
+  assert.match(shopHtml, /orderTabletLayout/);
   assert.match(shopHtml, /settings\.posLayout/);
   assert.doesNotMatch(indexHtml, /id="shopOrderLayout"/);
   assert.doesNotMatch(indexHtml, /id="shopPosLayout"/);
   // 画面編集は保存済み設定の色・配置から開き、保存も画面編集側で行う。
   assert.match(indexHtml, /saved\.orderTheme/);
-  assert.match(indexHtml, /saved\.posLayout/);
+  assert.match(indexHtml, /saved\[t\.layoutField\]/);
   assert.match(indexHtml, /id="shopPreviewSaveBtn"/);
   const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
   assert.match(manual, /customCss/);

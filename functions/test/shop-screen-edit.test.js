@@ -17,10 +17,10 @@ test("画面編集: 予約の下にモバイルオーダー画面編集とPOSレ
   assert.ok(index.includes('openShopPreview("POSレジ画面編集", shopUrl("pos")'));
 });
 
-test("画面編集: 入口は2ボタン。QR欄の各行プレビューは未公開確認用に置く", () => {
+test("画面編集: 入口はモバイルオーダー・厨房・POS。QR欄の各行プレビューは未公開確認用に置く", () => {
   assert.ok(!index.includes("モバイルオーダーをプレビュー"));
   assert.ok(!index.includes('id="shopOrderPreviewBtn"'));
-  assert.ok(!index.includes('id="shopItemsPreviewBtn"'));
+  assert.ok(index.includes('id="shopItemsPreviewBtn">一覧プレビュー</button>')); // 一覧印刷とは別に画面で見る
   assert.ok(index.includes('"POSレジ プレビュー"')); // QRまとめ欄から未公開でも見られる
   // 席欄・商品一覧・POS欄に重複入口が残っていない
   assert.equal((index.match(/モバイルオーダー画面編集/g) || []).length >= 2, true);

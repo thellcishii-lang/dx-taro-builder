@@ -433,7 +433,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
             // 商品バッジ用: 押される種類の名前（id→label）
             stampKinds: stampOn ? stampLib.resolveStampSettings(settings).stampDesign.kinds
               .map(k => ({ id: k.id, label: k.label })) : [] },
-          theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
+          theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, orderPhoneTheme: settings.orderPhoneTheme, orderPhoneLayout: settings.orderPhoneLayout, orderTabletTheme: settings.orderTabletTheme, orderTabletLayout: settings.orderTabletLayout, kitchenTheme: settings.kitchenTheme, kitchenLayout: settings.kitchenLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
         // 指名あり: 担当一覧と、date 指定時はその日の枠ごとの指名の空き
@@ -447,7 +447,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           staffAvailability = shop.staffAvailability(settings, reservations)
             .map(a => ({ from: a.from, to: a.to, label: a.label, bookedStaffIds: a.bookedStaffIds, remaining: a.remaining }));
         }
-        return send(200, { siteName: site.name || "", industry: industries.migrateIndustryId(site.industry), reservationWindows: settings.reservationWindows, reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, staffMembers, staffAvailability, smsAuth: smsAuth.smsAuthState(settings, smsProviderConfigured()), theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, customCss: settings.customCss } });
+        return send(200, { siteName: site.name || "", industry: industries.migrateIndustryId(site.industry), reservationWindows: settings.reservationWindows, reservationSlots: settings.reservationSlots, seatsPerSlot: settings.seatsPerSlot, staffMembers, staffAvailability, smsAuth: smsAuth.smsAuthState(settings, smsProviderConfigured()), theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, orderPhoneTheme: settings.orderPhoneTheme, orderPhoneLayout: settings.orderPhoneLayout, orderTabletTheme: settings.orderTabletTheme, orderTabletLayout: settings.orderTabletLayout, kitchenTheme: settings.kitchenTheme, kitchenLayout: settings.kitchenLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "seat-status") {
         // お客さん画面: 席の注文状況と直近のレシート（会計後3時間以内のみ）

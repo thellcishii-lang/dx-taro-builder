@@ -35,7 +35,7 @@ test("店員用オーダー: ログイン必須の別モードで、色・配置
   assert.ok(shopHtml.includes('(mode === "staff" || mode === "serve") ? renderStaffOrder()'));
   assert.ok(!shopHtml.includes('else if (mode === "staff") renderStaffOrder();'));
   const fn = shopHtml.slice(shopHtml.indexOf("async function renderStaffOrder()"));
-  assert.ok(fn.includes("applyTheme(settings.orderTheme, settings.customCss, settings.orderLayout)"));
+  assert.ok(fn.includes("applyScreenDesignTracked(settings)"));
   assert.ok(fn.includes('source: "staff"'));
   assert.ok(fn.includes("席を選んでください"));
   assert.ok(fn.includes("テイクアウト等"));

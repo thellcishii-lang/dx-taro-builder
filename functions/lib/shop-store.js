@@ -29,6 +29,14 @@ function settingsShape(d) {
   // 配置スタイル未設定の旧設定は、色テーマから従来の見た目に近い配置へ移行する
   merged.orderLayout = shop.resolveLayout(shop.ORDER_LAYOUTS, merged.orderLayout, shop.defaultLayoutFor("order", merged.orderTheme));
   merged.posLayout = shop.resolveLayout(shop.POS_LAYOUTS, merged.posLayout, shop.defaultLayoutFor("pos", merged.posTheme));
+  // 店舗画面の見た目（スマホ用・タブレット用・厨房）。未設定は従来の注文画面設定へ寄せる
+  merged.orderPhoneTheme = shop.resolveTheme(shop.ORDER_THEMES, merged.orderPhoneTheme || merged.orderTheme);
+  merged.orderPhoneLayout = shop.resolveLayout(shop.ORDER_LAYOUTS, merged.orderPhoneLayout, merged.orderLayout);
+  merged.orderTabletTheme = shop.resolveTheme(shop.ORDER_THEMES, merged.orderTabletTheme || merged.orderTheme);
+  merged.orderTabletLayout = shop.resolveLayout(shop.ORDER_LAYOUTS, merged.orderTabletLayout, merged.orderLayout);
+  merged.kitchenTheme = shop.resolveTheme(shop.KITCHEN_THEMES, merged.kitchenTheme);
+  merged.kitchenLayout = shop.resolveLayout(shop.KITCHEN_LAYOUTS, merged.kitchenLayout, "grid");
+  merged.screenBaseId = shop.SCREEN_BASES.some(x => x.id === merged.screenBaseId) ? merged.screenBaseId : "";
   // お楽しみ機能のオン/オフ（未設定・不正値はオフ）
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) merged[f] = merged[f] === true;
   merged.smsDepositBalance = smsAuth.smsBalance(merged);

@@ -1197,11 +1197,16 @@
 
       <div class="shop-section" id="shopScreenEditSection">
         <h3>画面編集</h3>
-        <p class="muted">お客さんや店員が使う画面の見た目を、実際の画面を見ながら変えられます。色と配置はその場で見比べられて、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます（注文・予約・会計は確定しません）。もっと変えたい時は、画面を見ながらAIに「ここを変えたい」と話しかけてください。</p>
+        <p class="muted">お客さんや店員が使う画面の見た目を、実際の画面を見ながら変えられます。店舗画面はサイトのページとは別にここで持ちます（試作一覧には混ざりません）。色と配置はその場で見比べられて、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます（注文・予約・会計は確定しません）。モバイルオーダーはスマホ用とタブレット用の2画面を持ち、画面編集の中で切り替えて別々に変えられます。もっと変えたい時は、画面を見ながらAIに「ここを変えたい」と話しかけてください。</p>
         <div class="row">
           <button type="button" id="shopOrderEditBtn">モバイルオーダー画面編集</button>
+          <button type="button" id="shopKitchenEditBtn">厨房画面編集</button>
           <button type="button" id="shopPosEditBtn">POSレジ画面編集</button>
         </div>
+        <h4 style="margin:16px 0 4px">モバイルオーダー側Base書庫</h4>
+        <p class="muted">モバイルオーダー（スマホ用・タブレット用）・厨房画面・POSレジ画面の見本セットです。「この見本で作り始める」を押すと、見た目（色・配置）だけがその見本に替わります。商品・値段・売り切れ・注文データはそのままです。替えた後は上の画面編集で、画面ごとに見比べながら手直しできます。</p>
+        <div id="shopScreenBaseList" class="row" style="align-items:stretch"></div>
+        <p class="muted" id="shopScreenBaseMsg" role="status"></p>
       </div>
 
       <div class="shop-section" id="shopQrSection">
@@ -1232,6 +1237,7 @@
         <p class="muted">登録した商品が画像と一緒に並ぶ見た目です。印刷ボタンで印刷・PDF保存もできます。</p>
         <div class="row" style="margin-bottom:10px">
           <button type="button" class="small ghost" id="shopItemsReloadBtn">商品一覧を更新</button>
+          <button type="button" class="small" id="shopItemsPreviewBtn">一覧プレビュー</button>
           <button type="button" class="small" id="shopItemsPreviewPrintBtn">商品一覧を印刷（PDF保存も可）</button>
         </div>
         <div id="shopItemsList"><p class="muted">商品を読み込んでいます…</p></div>
@@ -1876,6 +1882,10 @@
     </div>
     <div class="shop-preview-body">
       <aside class="shop-preview-controls" id="shopPreviewControls" aria-label="プレビューの操作">
+        <div id="shopPreviewDeviceRow">
+          <p class="shop-preview-ctl-label">画面（スマホ用・タブレット用）</p>
+          <div class="shop-preview-btns" id="shopPreviewDeviceBtns" role="group" aria-label="スマホ用・タブレット用の切り替え"></div>
+        </div>
         <p class="shop-preview-ctl-label">向き（縦・横）</p>
         <div class="shop-preview-btns" id="shopPreviewOrientBtns" role="group" aria-label="画面の向き"></div>
         <p class="shop-preview-ctl-label">色</p>
@@ -1894,6 +1904,19 @@
       </aside>
       <section class="shop-preview-stage" id="shopPreviewFrameHost" aria-label="端末プレビュー"></section>
     </div>
+  </div>
+</div>
+
+<!-- 商品一覧プレビュー（印刷とは別に、画面で一覧を見る） -->
+<div class="shop-preview-overlay hidden" id="shopItemsPreviewOverlay" role="dialog" aria-modal="true" aria-labelledby="shopItemsPreviewTitle">
+  <div class="shop-preview-panel" style="width:min(860px,100%)">
+    <div class="shop-preview-head">
+      <h2 id="shopItemsPreviewTitle">商品一覧プレビュー</h2>
+      <span class="muted" id="shopItemsPreviewCount"></span>
+      <span style="flex:1"></span>
+      <button type="button" class="small" id="shopItemsPreviewCloseBtn">閉じる ✕</button>
+    </div>
+    <div id="shopItemsPreviewBody" style="overflow-y:auto;padding:16px"></div>
   </div>
 </div>
 
@@ -3277,6 +3300,7 @@ function applyShopTypeVisibility(){
   show("shopScreenEditSection", allows("pos") || allows("mobileOrder"));
   show("shopQrSection", allows("pos") || allows("mobileOrder") || allows("reservation"));
   show("shopOrderEditBtn", allows("mobileOrder"));
+  show("shopKitchenEditBtn", allows("mobileOrder"));
   show("shopPosEditBtn", allows("pos"));
   show("shopFunAtari", allows("mobileOrder"));
   show("shopFunGacha", allows("mobileOrder"));
@@ -3333,6 +3357,11 @@ const SHOP_PREVIEW_THEMES = [
   { id: "colorful", label: "カラフル" },
 ];
 const SHOP_PREVIEW_LAYOUTS = {
+  kitchen: [
+    { id: "list", label: "一覧型", mark: "☰" },
+    { id: "grid", label: "カード格子型", mark: "▦" },
+    { id: "big", label: "大きな文字型", mark: "⬤" },
+  ],
   order: [
     { id: "list", label: "リスト型", mark: "☰" },
     { id: "grid", label: "カード格子型", mark: "▦" },
@@ -3360,9 +3389,42 @@ function shopPreviewSrc(url, theme, layout){
   }catch(_){ return url; }
 }
 function shopPreviewLayouts(){ return SHOP_PREVIEW_LAYOUTS[shopPreviewState.side]; }
+// 画面ごとの保存先。モバイルオーダーはスマホ用・タブレット用の2画面を別々に持つ。
+const SHOP_SCREEN_TARGETS = {
+  orderPhone: { themeField: "orderPhoneTheme", layoutField: "orderPhoneLayout", label: "スマホ用" },
+  orderTablet: { themeField: "orderTabletTheme", layoutField: "orderTabletLayout", label: "タブレット用" },
+  kitchen: { themeField: "kitchenTheme", layoutField: "kitchenLayout", label: "厨房画面" },
+  pos: { themeField: "posTheme", layoutField: "posLayout", label: "POSレジ画面" },
+  reserve: { themeField: "orderTheme", layoutField: "orderLayout", label: "予約フォーム" },
+};
+function shopScreenSavedCombo(target){
+  const saved = shopLastSettings || {};
+  const t = SHOP_SCREEN_TARGETS[target];
+  return {
+    theme: saved[t.themeField] || saved.orderTheme || "simple",
+    layout: saved[t.layoutField] || saved.orderLayout || (target === "pos" ? "list" : "grid"),
+  };
+}
 function renderShopPreviewControls(){
   const st = shopPreviewState;
   if(!st) return;
+  const showDevice = st.mode === "order" || st.mode === "staff";
+  $("shopPreviewDeviceRow").style.display = showDevice ? "" : "none";
+  $("shopPreviewDeviceBtns").innerHTML = [["phone", "スマホ用"], ["tablet", "タブレット用"]].map(([id, label]) =>
+    `<button type="button" data-preview-device="${id}" class="${id === st.device ? "active" : ""}" aria-pressed="${id === st.device}">${label}</button>`).join("");
+  document.querySelectorAll("[data-preview-device]").forEach(b => b.onclick = () => {
+    if(b.dataset.previewDevice === st.device) return;
+    // 今の画面の組み合わせを覚えてから、もう一方の画面へ切り替える（2画面は別々に持つ）
+    st.combos[st.target] = { theme: st.theme, layout: st.layout };
+    st.device = b.dataset.previewDevice;
+    st.target = st.device === "tablet" ? "orderTablet" : "orderPhone";
+    const combo = st.combos[st.target] || shopScreenSavedCombo(st.target);
+    st.theme = combo.theme; st.layout = combo.layout;
+    st.orientation = st.device === "tablet" ? "landscape" : "portrait";
+    $("shopPreviewNote").textContent = `${SHOP_SCREEN_TARGETS[st.target].label}の画面です。スマホを横にして広くなるとタブレット用、タブレット縦で狭いとスマホ用が出ます。`;
+    renderShopPreviewControls();
+    loadShopPreviewFrame();
+  });
   $("shopPreviewOrientBtns").innerHTML = [["portrait", "縦"], ["landscape", "横"]].map(([id, label]) =>
     `<button type="button" data-preview-orient="${id}" class="${id === st.orientation ? "active" : ""}" aria-pressed="${id === st.orientation}">${label}</button>`).join("");
   document.querySelectorAll("[data-preview-orient]").forEach(b => b.onclick = () => {
@@ -3403,7 +3465,8 @@ function setShopPreviewCombo(theme, layout){
 // 舞台が小さい時は縦横比を保ったまま transform で縮小する（中身は再レイアウトしない）。
 const SHOP_PREVIEW_DEVICE_SIZE = { phone: [397, 762], tablet: [824, 560] };
 function shopPreviewDeviceKind(mode){
-  return (mode === "pos" || mode === "reserve-manage") ? "tablet" : "phone";
+  if(shopPreviewState && shopPreviewState.device) return shopPreviewState.device;
+  return (mode === "pos" || mode === "reserve-manage" || mode === "kitchen") ? "tablet" : "phone";
 }
 function fitShopPreviewDevice(){
   const host = $("shopPreviewFrameHost");
@@ -3449,15 +3512,19 @@ function openShopPreview(title, url, note){
   let mode = "order";
   try{ mode = new URL(url, location.origin).searchParams.get("mode") || "order"; }catch(_){}
   const posSide = mode === "pos" || mode === "reserve-manage";
-  const side = posSide ? "pos" : "order";
-  const saved = shopLastSettings || {};
+  const side = mode === "kitchen" || mode === "serve" ? "kitchen" : posSide ? "pos" : "order";
+  const target = side === "kitchen" ? "kitchen" : side === "pos" ? "pos"
+    : mode === "reserve" ? "reserve" : "orderPhone";
+  const combo = shopScreenSavedCombo(target);
   shopPreviewState = {
-    title, note: note || "", baseUrl: url, mode, side,
-    // 注文・POSは色×配置、予約管理・予約フォームは色だけ切り替える
-    showLayout: mode === "order" || mode === "pos",
-    orientation: posSide ? "landscape" : "portrait",
-    theme: (posSide ? saved.posTheme : saved.orderTheme) || "simple",
-    layout: (posSide ? saved.posLayout : saved.orderLayout) || (posSide ? "list" : "grid"),
+    title, note: note || "", baseUrl: url, mode, side, target,
+    device: side === "order" && mode !== "reserve" ? "phone" : "tablet",
+    combos: {},
+    // 注文・厨房・POSは色×配置、予約管理・予約フォームは色だけ切り替える
+    showLayout: mode === "order" || mode === "staff" || mode === "pos" || mode === "kitchen" || mode === "serve",
+    orientation: side === "order" && mode !== "reserve" ? "portrait" : "landscape",
+    theme: combo.theme,
+    layout: combo.layout,
   };
   $("shopPreviewTitle").textContent = title;
   $("shopPreviewNote").textContent = note || "";
@@ -3486,15 +3553,18 @@ $("shopPreviewReloadBtn").onclick = () => { if(shopPreviewState) loadShopPreview
 $("shopPreviewSaveBtn").onclick = async () => {
   const st = shopPreviewState;
   if(!st || !currentSite) return;
-  const body = st.side === "pos" ? { posTheme: st.theme } : { orderTheme: st.theme };
-  if(st.showLayout){
-    if(st.side === "pos") body.posLayout = st.layout; else body.orderLayout = st.layout;
-  }
+  const t = SHOP_SCREEN_TARGETS[st.target];
+  const body = { [t.themeField]: st.theme };
+  if(st.showLayout) body[t.layoutField] = st.layout;
+  // スマホ用は旧設定（予約フォーム等）とも揃える。手直ししたら見本採用の印は外す
+  if(st.target === "orderPhone"){ body.orderTheme = st.theme; if(st.showLayout) body.orderLayout = st.layout; }
+  if(st.target !== "reserve") body.screenBaseId = "";
   const btn = $("shopPreviewSaveBtn");
   btn.disabled = true;
   try{
     const { settings } = await shopApi("settings", { method: "PUT", body });
     shopLastSettings = settings;
+    renderShopScreenBases();
     $("shopPreviewSaveNote").textContent = "保存しました";
   }catch(e){
     $("shopPreviewSaveNote").textContent = e.message;
@@ -3507,11 +3577,53 @@ $("shopOrderEditBtn").onclick = () => {
   openShopPreview("モバイルオーダー画面編集", shopUrl("order", extra),
     seat ? `${seat.name}の画面です` : "1番の画面です");
 };
+$("shopKitchenEditBtn").onclick = () => {
+  if(!currentSite) return;
+  openShopPreview("厨房画面編集", shopUrl("kitchen"), "厨房画面（注文きたよ）です");
+};
 $("shopPosEditBtn").onclick = () => {
   if(!currentSite) return;
   openShopPreview("POSレジ画面編集", shopUrl("pos"), "POSレジの画面です");
 };
 
+
+// モバイルオーダー側Base書庫の見本（サーバー側 SCREEN_BASES と同じ内容）。
+// 採用で替わるのは見た目（色・配置）だけ。商品・注文データは触らない。
+const SHOP_SCREEN_BASES = [
+  { id: "standard", name: "標準セット", note: "白地で迷わない標準。スマホはカード格子、タブレットは大きなボタン",
+    design: { orderPhoneTheme: "simple", orderPhoneLayout: "grid", orderTabletTheme: "simple", orderTabletLayout: "big", kitchenTheme: "simple", kitchenLayout: "grid", posTheme: "simple", posLayout: "list" } },
+  { id: "night", name: "夜の店セット", note: "黒地で落ち着いた夜の店。厨房は新着が目立つダーク",
+    design: { orderPhoneTheme: "dark", orderPhoneLayout: "list", orderTabletTheme: "dark", orderTabletLayout: "grid", kitchenTheme: "dark", kitchenLayout: "grid", posTheme: "dark", posLayout: "grid" } },
+  { id: "colorful", name: "元気カラフルセット", note: "明るい色と大きなボタン。カフェ・ファミリー向け",
+    design: { orderPhoneTheme: "colorful", orderPhoneLayout: "big", orderTabletTheme: "colorful", orderTabletLayout: "big", kitchenTheme: "colorful", kitchenLayout: "big", posTheme: "colorful", posLayout: "big" } },
+];
+function renderShopScreenBases(){
+  const host = $("shopScreenBaseList");
+  if(!host) return;
+  const adopted = (shopLastSettings || {}).screenBaseId || "";
+  host.innerHTML = SHOP_SCREEN_BASES.map(b => `
+    <div class="card" style="flex:1 1 220px;margin:0">
+      <strong>${escapeHtml(b.name)}</strong>${b.id === adopted ? ' <span class="badge">採用中</span>' : ""}
+      <p class="muted" style="margin:6px 0">${escapeHtml(b.note)}</p>
+      <p class="muted" style="margin:0 0 8px">モバイルオーダー（スマホ用・タブレット用）／厨房／POSレジの見本入り</p>
+      <button type="button" class="small" data-screen-base="${b.id}" ${b.id === adopted ? "disabled" : ""}>この見本で作り始める</button>
+    </div>`).join("");
+  host.querySelectorAll("[data-screen-base]").forEach(btn => btn.onclick = async () => {
+    if(!currentSite || btn.disabled) return;
+    const base = SHOP_SCREEN_BASES.find(x => x.id === btn.dataset.screenBase);
+    if(!base) return;
+    if(!confirm(`見本「${base.name}」で作り始めますか？\nモバイルオーダー・厨房・POSレジの見た目（色・配置）だけが替わります。商品・値段・売り切れ・注文データはそのままです。`)) return;
+    btn.disabled = true;
+    try{
+      const body = { ...base.design, screenBaseId: base.id,
+        orderTheme: base.design.orderPhoneTheme, orderLayout: base.design.orderPhoneLayout };
+      const { settings } = await shopApi("settings", { method: "PUT", body });
+      shopLastSettings = settings;
+      renderShopScreenBases();
+      $("shopScreenBaseMsg").textContent = `「${base.name}」を採用しました。上の画面編集で画面ごとに手直しできます。`;
+    }catch(e){ $("shopScreenBaseMsg").textContent = e.message; btn.disabled = false; }
+  });
+}
 
 // 予約枠: 何時何分から〜何時何分まで、その枠で何人まで。いくつも追加できる。
 function shopTimeOptions(selected){
@@ -5076,6 +5188,30 @@ async function loadShopItems(){
   }catch(e){ host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`; }
 }
 $("shopItemsReloadBtn").onclick = loadShopItems;
+// 商品一覧プレビュー: 印刷とは別に、画面でカテゴリごとに一覧を見る。
+$("shopItemsPreviewBtn").onclick = async () => {
+  if(!currentSite) return;
+  if(!shopItemsCache.length) await loadShopItems();
+  const items = shopItemsCache || [];
+  $("shopItemsPreviewCount").textContent = `${items.length}件`;
+  const cats = [...new Set(items.map(i => i.category || "その他"))];
+  $("shopItemsPreviewBody").innerHTML = items.length ? cats.map(cat => `
+    <h3 style="margin:14px 0 8px">${escapeHtml(cat)}</h3>
+    <div class="shop-items-grid">${items.filter(i => (i.category || "その他") === cat).map(i => `
+      <div class="shop-item-card">
+        <img src="${escapeHtml(shopItemImage(i))}" alt="${escapeHtml(i.name)}" loading="lazy">
+        <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
+        <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
+        <div class="muted">${i.available === false ? "売り切れ・非表示" : "販売中"}${i.prepMinutes ? `／作成時間 約${i.prepMinutes}分` : ""}</div></div>
+      </div>`).join("")}</div>`).join("")
+    : `<p class="muted">まだ商品がありません。AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
+  $("shopItemsPreviewOverlay").classList.remove("hidden");
+};
+$("shopItemsPreviewCloseBtn").onclick = () => $("shopItemsPreviewOverlay").classList.add("hidden");
+$("shopItemsPreviewOverlay").addEventListener("click", (e) => {
+  if(e.target === $("shopItemsPreviewOverlay")) $("shopItemsPreviewOverlay").classList.add("hidden");
+});
+
 // 商品一覧プレビューの印刷: プレビューに並ぶ商品（画像・名前・価格・カテゴリ）を
 // そのまま印刷画面に出す。ブラウザ印刷なのでPDF保存もできる。売り切れ・非表示も含める。
 $("shopItemsPreviewPrintBtn").onclick = () => {
@@ -5188,6 +5324,7 @@ async function loadShopSettings(){
     shopLastSettings = settings;
     $("shopEnabled").checked = !!settings.enabled;
     renderShopFunToggles();
+    renderShopScreenBases();
     renderShopSmsAuth();
     shopCurrentSeats = settings.seats || [];
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));

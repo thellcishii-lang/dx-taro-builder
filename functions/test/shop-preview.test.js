@@ -49,11 +49,11 @@ test("コンソール: プレビュー上部に色3種・配置3種・3×3組み
     assert.ok(index.includes(label), label);
   }
   // 予約管理・予約フォームは色だけ（配置切替は注文・POSのみ）
-  assert.ok(index.includes('showLayout: mode === "order" || mode === "pos"'));
+  assert.ok(index.includes('showLayout: mode === "order" || mode === "staff" || mode === "pos" || mode === "kitchen"'));
   // 保存は色・配置だけの部分保存で、設定欄にも反映する
   assert.ok(index.includes("shopPreviewSaveBtn"));
-  assert.ok(index.includes('{ posTheme: st.theme }'));
-  assert.ok(index.includes('{ orderTheme: st.theme }'));
+  assert.ok(index.includes("SHOP_SCREEN_TARGETS"));
+  assert.ok(index.includes("orderTabletTheme"));
 });
 
 test("切替はiframe再読込なしで即座に反映（postMessageでテーマ・配置だけ差し替え）", () => {
@@ -109,7 +109,7 @@ test("プレビューはモック形: 中央モーダル・左操作エリア・
   assert.ok(index.includes("translate(-50%,-50%) scale("));
   assert.ok(index.includes("new ResizeObserver(fitShopPreviewDevice)"));
   // 注文・予約フォームはスマホ枠、POS・予約管理はタブレット枠
-  assert.ok(index.includes('return (mode === "pos" || mode === "reserve-manage") ? "tablet" : "phone";'));
+  assert.ok(index.includes('mode === "kitchen") ? "tablet" : "phone"'));
   // iframeは端末枠の中に入る（パネルいっぱいに伸びない）
   assert.ok(index.includes("device.appendChild(frame)"));
   assert.ok(!index.includes('id="shopPreviewFrameHost" style="flex:1;display:flex"'));

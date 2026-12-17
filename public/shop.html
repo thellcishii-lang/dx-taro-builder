@@ -232,6 +232,10 @@
   .kitchen-count{ border:2px solid var(--line); border-radius:99px; padding:6px 14px; font-weight:900; background:var(--card); }
   .kitchen-count.hot{ border-color:var(--orange); background:var(--orange); color:#fff; }
   .kitchen-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; align-items:start; }
+  body[data-mode="kitchen"][data-layout="list"] .kitchen-grid{ grid-template-columns:1fr; }
+  body[data-mode="kitchen"][data-layout="big"] .kitchen-grid{ grid-template-columns:repeat(auto-fill,minmax(380px,1fr)); }
+  body[data-mode="kitchen"][data-layout="big"] .kitchen-seat{ font-size:32px; }
+  body[data-mode="kitchen"][data-layout="big"] .kitchen-line{ font-size:19px; padding:14px; }
   .kitchen-card{ border:2px solid var(--line); border-radius:var(--radius); padding:14px; background:var(--card); }
   .kitchen-card.st-new{ border-color:var(--orange); background:var(--hot-bg); box-shadow:0 6px 20px rgba(255,90,0,.18); }
   .kitchen-card.st-served{ opacity:.55; }
@@ -437,6 +441,33 @@ function applyTheme(themeId, customCss, layoutId) {
   if (!el) { el = document.createElement("style"); el.id = "shopCustomCss"; document.head.appendChild(el); }
   el.textContent = typeof customCss === "string" ? customCss.replace(/<\/?style[^>]*>/gi, "") : "";
 }
+// 店舗画面の見た目はサイトのページと別に持つ。モバイルオーダーは
+// スマホ用・タブレット用の2画面を持ち、画面幅（768px以上=タブレット用）で切り替わる。
+// スマホを横にして広くなればタブレット用、タブレット縦で狭ければスマホ用になる。
+// 厨房・POSは各1画面。見た目だけの切替で、商品・注文データには触らない。
+function screenDesign(src) {
+  const d = src || {};
+  if (mode === "kitchen") return { theme: d.kitchenTheme || d.posTheme, layout: d.kitchenLayout || "grid", customCss: d.customCss };
+  if (mode === "pos" || mode === "reserve-manage") return { theme: d.posTheme, layout: d.posLayout, customCss: d.customCss };
+  const tablet = window.innerWidth >= 768;
+  document.body.dataset.screen = tablet ? "tablet" : "phone";
+  return tablet
+    ? { theme: d.orderTabletTheme || d.orderTheme, layout: d.orderTabletLayout || d.orderLayout, customCss: d.customCss }
+    : { theme: d.orderPhoneTheme || d.orderTheme, layout: d.orderPhoneLayout || d.orderLayout, customCss: d.customCss };
+}
+function applyScreenDesign(src) {
+  const d = screenDesign(src);
+  applyTheme(d.theme, d.customCss, d.layout);
+}
+// 幅が変わったら（回転・リサイズ）スマホ用⇔タブレット用を切り替える。
+// プレビュー切替中（色・配置を試している間）は上書きしない。
+let lastDesignSource = null;
+const applyScreenDesignTracked = (src) => { lastDesignSource = src; applyScreenDesign(src); };
+window.addEventListener("resize", () => {
+  if (!lastDesignSource || previewThemeOverride || previewLayoutOverride) return;
+  if (mode !== "order" && mode !== "staff" && mode !== "serve") return;
+  applyScreenDesign(lastDesignSource);
+});
 // コンソールのプレビュー切替: iframe再読込なしでテーマ・配置だけ即座に差し替える。
 // 読み込み完了前に押されても、後の描画で上書きされないよう上書き値を覚えておく。
 let previewThemeOverride = null;
@@ -818,9 +849,9 @@ async function renderPreview() {
   $("app").innerHTML = `<div class="card"><p class="muted">プレビューを読み込んでいます…</p></div>`;
   const { settings, items, siteName, sampleMenu } = await loadPreviewData();
   setFunFeatures(settings);
-  const posSide = mode === "pos" || mode === "reserve-manage" || mode === "kitchen";
-  applyTheme(previewThemeOverride || params.get("theme") || (posSide ? settings.posTheme : settings.orderTheme),
-    settings.customCss, previewLayoutOverride || params.get("layout") || (posSide ? settings.posLayout : settings.orderLayout));
+  const design = screenDesign(settings);
+  applyTheme(previewThemeOverride || params.get("theme") || design.theme,
+    settings.customCss, previewLayoutOverride || params.get("layout") || design.layout);
   const seat = (settings.seats || []).find(x => x.id === seatParam) || (settings.seats || [])[0] || null;
   $("headSub").textContent = siteName + ((mode === "order" || mode === "staff") && seat ? ` ・ ${seat.name}` : "");
   const sampleNote = sampleMenu ? "メニューが未登録のためサンプルメニューを表示しています。" : "";
@@ -1187,7 +1218,7 @@ function playGacha(draw, reveal) {
 async function renderTestOrder() {
   try {
     const { settings, siteName, siteStatus } = await ownerApi("settings");
-    applyTheme(settings.orderTheme, settings.customCss, settings.orderLayout);
+    applyScreenDesignTracked(settings);
     setFunFeatures(settings);
     const items = (await ownerApi("items")).items.filter(i => i.available);
     const seats = settings.seats || [];
@@ -1261,7 +1292,7 @@ async function renderTestOrder() {
 async function renderOrder() {
   try {
     const data = await publicApi("menu");
-    if (data.theme) applyTheme(data.theme.orderTheme, data.theme.customCss, data.theme.orderLayout);
+    if (data.theme) applyScreenDesignTracked(data.theme);
     setFunFeatures(data.funFeatures);
     // 登録席、または番号席（n1〜n9999。お店が番号でQRを幾つでも出せる）
     const numSeat = /^n(\d{1,4})$/.test(seatParam) && parseInt(seatParam.slice(1), 10) >= 1
@@ -1433,7 +1464,7 @@ async function renderReserve() {
   try {
     const today0 = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
     const info = await publicApi(`reserve-info?date=${today0}`);
-    if (info.theme) applyTheme(info.theme.orderTheme, info.theme.customCss, info.theme.orderLayout);
+    if (info.theme) applyScreenDesignTracked(info.theme);
     $("headSub").textContent = info.siteName;
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
     $("app").innerHTML = `
@@ -1533,7 +1564,7 @@ async function renderStaffOrder() {
   const serveOnly = mode === "serve"; // 配膳用QR: 提供可（配膳待ち）だけの画面
   try {
     const { settings, siteName } = await ownerApi("settings");
-    applyTheme(settings.orderTheme, settings.customCss, settings.orderLayout);
+    applyScreenDesignTracked(settings);
     setFunFeatures(settings);
     $("headSub").textContent = siteName;
     const items = (await ownerApi("items")).items.filter(i => i.available);
@@ -2207,7 +2238,7 @@ async function renderPos() {
 const KITCHEN_LABEL = { new: "注文入ったよ", preparing: "準備中だよ", ready: "提供可" };
 async function renderKitchen() {
   const { settings, siteName } = await ownerApi("settings");
-  applyTheme(settings.posTheme, settings.customCss, settings.posLayout);
+  applyScreenDesignTracked(settings);
   $("headSub").textContent = siteName;
   let knownIds = null, knownReadyKeys = null, soundOn = false, audioCtx = null, cache = [], toastTimer = null;
   let vibrator = { on: false, buzz() {} };
