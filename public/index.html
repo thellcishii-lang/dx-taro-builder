@@ -667,6 +667,18 @@
   .shop-item-card .body{ padding:10px 12px; }
   .shop-item-card .nm{ font-weight:800; }
   .shop-item-card .pr{ color:#c2410c; font-weight:900; margin-top:2px; }
+  /* 商品一覧の表（ベース）。空でもA4いっぱいの表が出る。列はAIが settings itemTable で変えられる */
+  .shop-items-table-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:12px; background:#fff; }
+  table.shop-items-table{ width:100%; border-collapse:collapse; font-size:14px; min-width:640px; }
+  table.shop-items-table th, table.shop-items-table td{ border-bottom:1px solid #e2e8f0; padding:7px 10px; text-align:left; vertical-align:middle; height:34px; }
+  table.shop-items-table th{ background:#f1f5f9; font-weight:800; white-space:nowrap; }
+  table.shop-items-table td.num, table.shop-items-table th.num{ text-align:right; white-space:nowrap; }
+  table.shop-items-table td img{ width:52px; height:38px; object-fit:cover; border-radius:6px; display:block; background:#f1f5f9; }
+  table.shop-items-table tr.empty td{ color:transparent; }
+  .shop-items-a4{ width:210mm; max-width:100%; min-height:297mm; margin:0 auto; background:#fff; border:1px solid var(--line); padding:12mm; box-sizing:border-box; }
+  .shop-items-a4 h3{ text-align:center; margin:0 0 12px; }
+  .shop-item-form{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:0 12px; align-items:end; }
+  .shop-item-form label{ margin-top:10px; }
   /* 画像（サイトの素材）: アップロードした写真の一覧。AIが url を読んでページに使う */
   .site-images-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-top:10px; }
   .site-image-card{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
@@ -1369,14 +1381,30 @@
       </div>
       <div class="shop-section" id="shopItemsSection">
         <h3 id="shopItemsTitle">商品一覧</h3>
-        <p class="muted">商品の登録はAIに頼んでください。モバイルオーダー画面編集を見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品は下の商品一覧プレビューに画像と一緒に並びます。商品の写真は、各商品の「写真をアップロード」から付けられます。</p>
+        <p class="muted">商品は下の登録フォームから入れられます（カテゴリー・商品名・価格・単位・制作時間・画像）。AIに頼んでも登録・変更できます（例:「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」）。登録した商品は下の表に並びます。</p>
+        <h4 style="margin:14px 0 4px">商品登録</h4>
+        <div class="shop-item-form">
+          <div><label for="shopItemCategory">カテゴリー</label><input id="shopItemCategory" type="text" maxlength="50" list="shopItemCategoryList" placeholder="例: 麺類"><datalist id="shopItemCategoryList"></datalist></div>
+          <div><label for="shopItemName">商品名</label><input id="shopItemName" type="text" maxlength="100" placeholder="例: ラーメン"></div>
+          <div><label for="shopItemPrice">価格（税込・円）</label><input id="shopItemPrice" type="number" min="0" max="1000000" step="1" placeholder="例: 800"></div>
+          <div><label for="shopItemUnit">単位</label><input id="shopItemUnit" type="text" maxlength="20" placeholder="例: 1杯 / 1皿 / 100g"></div>
+          <div><label for="shopItemPrep">制作時間（分・空欄は指定なし）</label><input id="shopItemPrep" type="number" min="1" max="180" step="1" placeholder="例: 10"></div>
+          <div><label for="shopItemImage">画像</label><input id="shopItemImage" type="file" accept="image/*"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="orange" id="shopItemAddBtn">商品を登録</button>
+          <span class="muted" id="shopItemAddMsg" role="status"></span>
+        </div>
         <h4 style="margin:14px 0 4px">商品一覧プレビュー</h4>
-        <p class="muted">登録した商品が画像と一緒に並ぶ見た目です。印刷ボタンで印刷・PDF保存もできます。</p>
+        <p class="muted">登録した商品が表で並びます。商品がまだ無くても、A4で印刷できる大きさの空の表が出ます。この表はAIに頼んで列や見出しを変えられます（例:「商品一覧の表から状態の列を外して」）。ベースの表はいつでも戻せます。</p>
         <div class="row" style="margin-bottom:10px">
           <button type="button" class="small ghost" id="shopItemsReloadBtn">商品一覧を更新</button>
           <button type="button" class="small" id="shopItemsPreviewBtn">一覧プレビュー</button>
           <button type="button" class="small" id="shopItemsPreviewPrintBtn">商品一覧を印刷（PDF保存も可）</button>
+          <button type="button" class="small ghost" id="shopItemsTableBaseBtn">表をベースに戻す</button>
+          <span class="muted" id="shopItemsTableMsg" role="status"></span>
         </div>
+        <div id="shopItemsTable"><p class="muted">商品を読み込んでいます…</p></div>
         <div id="shopItemsList"><p class="muted">商品を読み込んでいます…</p></div>
         <p class="muted"><strong>当たり・ガチャ・クーポン:</strong> 使いたい機能のボタンを押してオンにしてください。オンにすると、その下に付け方が出てきます。付け方はAIに頼むのが主です（上の商品一覧プレビューでも設定できます）。オフの間は、お客さん画面にバッジは出ず、抽選やクーポンの発行もされません（付けた設定は残ります）。</p>
         <div class="shop-fun-btns" id="shopFunBtns">
@@ -5281,12 +5309,105 @@ setupFileDropZone($("siteVideosCard"), { accept: isVideoDropFile, msgId: "siteVi
 setupFileDropZone($("shopVideosDrop"), { accept: isVideoDropFile, msgId: "shopVideoMsg",
   onFiles: (files) => handleVideoFiles(files, { scope: "shop", msgId: "shopVideoMsg" }) });
 
+
+// 商品一覧の表（ベース）。列・見出し・タイトル・最低行数はAIが settings の itemTable で
+// 変えられる。ベースの表はここにも置いてあり、「表をベースに戻す」でいつでも戻る。
+const BASE_SHOP_ITEM_TABLE = {
+  title: "商品一覧", minRows: 25,
+  columns: [
+    { key: "category", label: "カテゴリー" }, { key: "image", label: "画像" },
+    { key: "name", label: "商品名" }, { key: "price", label: "価格" },
+    { key: "unit", label: "単位" }, { key: "prepMinutes", label: "制作時間" },
+    { key: "available", label: "状態" },
+  ],
+};
+function shopItemTable(){
+  const t = shopLastSettings && shopLastSettings.itemTable;
+  if(t && Array.isArray(t.columns) && t.columns.length) return t;
+  return BASE_SHOP_ITEM_TABLE;
+}
+function shopItemTableCell(item, key){
+  if(!item) return "";
+  switch(key){
+    case "category": return escapeHtml(item.category || "");
+    case "image": return `<img src="${escapeHtml(shopItemImage(item))}" alt="">`;
+    case "name": return escapeHtml(item.name || "");
+    case "price": return "¥" + Number(item.price || 0).toLocaleString("ja-JP");
+    case "unit": return escapeHtml(item.unit || "");
+    case "prepMinutes": return item.prepMinutes ? `約${item.prepMinutes}分` : "";
+    case "available": return item.available === false ? "売り切れ・非表示" : "販売中";
+    default: return "";
+  }
+}
+// 表のHTML。商品が少なくても minRows 行まで空行で埋める（空でもA4いっぱいの表）。
+function shopItemsTableHtml(items){
+  const t = shopItemTable();
+  const cols = t.columns;
+  const rows = [...(items || [])];
+  while(rows.length < (t.minRows || 0)) rows.push(null);
+  const num = key => (key === "price" || key === "prepMinutes") ? ' class="num"' : "";
+  return `<div class="shop-items-table-wrap"><table class="shop-items-table"><thead><tr>${
+    cols.map(c => `<th${num(c.key)}>${escapeHtml(c.label)}</th>`).join("")}</tr></thead><tbody>${
+    rows.map(i => `<tr${i ? "" : ' class="empty"'}>${cols.map(c => `<td${num(c.key)}>${shopItemTableCell(i, c.key) || "&nbsp;"}</td>`).join("")}</tr>`).join("")
+  }</tbody></table></div>`;
+}
+function renderShopItemsTable(){
+  const host = $("shopItemsTable");
+  if(host) host.innerHTML = shopItemsTableHtml(shopItemsCache);
+  const dl = $("shopItemCategoryList");
+  if(dl) dl.innerHTML = [...new Set(shopItemsCache.map(i => i.category).filter(Boolean))]
+    .map(c => `<option value="${escapeHtml(c)}">`).join("");
+}
+// 商品登録フォーム（カテゴリー・商品名・価格・単位・制作時間・画像）
+$("shopItemAddBtn").onclick = async () => {
+  const msg = $("shopItemAddMsg");
+  const name = $("shopItemName").value.trim();
+  const priceRaw = $("shopItemPrice").value.trim();
+  const prepRaw = $("shopItemPrep").value.trim();
+  if(!name){ msg.textContent = "商品名を入れてください。"; return; }
+  if(priceRaw === "" || !Number.isInteger(Number(priceRaw)) || Number(priceRaw) < 0){
+    msg.textContent = "価格を入れてください（税込・円）。"; return;
+  }
+  if(prepRaw !== "" && (!Number.isInteger(Number(prepRaw)) || Number(prepRaw) < 1 || Number(prepRaw) > 180)){
+    msg.textContent = "制作時間は1〜180分で入れてください（空欄は指定なし）。"; return;
+  }
+  const btn = $("shopItemAddBtn"); btn.disabled = true; msg.textContent = "登録しています…";
+  try{
+    const { item } = await shopApi("items", { method: "POST", body: {
+      category: $("shopItemCategory").value.trim(), name, price: Number(priceRaw),
+      unit: $("shopItemUnit").value.trim(), prepMinutes: prepRaw === "" ? null : Number(prepRaw),
+    }});
+    const file = $("shopItemImage").files && $("shopItemImage").files[0];
+    if(file && item && item.id){
+      msg.textContent = "画像をアップロードしています…";
+      await uploadImageFile(file, { purpose: "shop-item", itemId: item.id });
+      loadSiteImages();
+    }
+    for(const id of ["shopItemName", "shopItemPrice", "shopItemUnit", "shopItemPrep", "shopItemImage"]) $(id).value = "";
+    msg.textContent = `「${name}」を登録しました。続けて登録できます。`;
+    loadShopItems();
+  }catch(e){ msg.textContent = e.message; }
+  finally{ btn.disabled = false; }
+};
+// 表をベースに戻す（AIが変えた表を、置いてあるベースの表へ）
+$("shopItemsTableBaseBtn").onclick = async () => {
+  const msg = $("shopItemsTableMsg");
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { itemTable: null } });
+    shopLastSettings = settings;
+    renderShopItemsTable();
+    msg.textContent = "ベースの表に戻しました。";
+  }catch(e){ msg.textContent = e.message; }
+};
+
 async function loadShopItems(){
   const host = $("shopItemsList");
   if(!host || !currentSite) return;
   try{
     const data = await shopApi("items");
     shopItemsCache = data.items || [];
+    try{ const { settings } = await shopApi("settings"); shopLastSettings = settings; }catch(_){ /* 表はベースで出す */ }
+    renderShopItemsTable();
     host.innerHTML = shopItemsCache.length
       ? `<div class="shop-items-grid">${shopItemsCache.map(i => {
         const lot = i.lottery || null;
@@ -5348,7 +5469,7 @@ async function loadShopItems(){
         <div class="shop-item-card">
           <img src="${escapeHtml(shopItemImage(i))}" alt="${escapeHtml(i.name)}" loading="lazy">
           <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
-          <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
+          <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}${i.unit ? `／${escapeHtml(i.unit)}` : ""}</div>
           <div class="muted">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div>
           <label style="display:block;margin-top:6px;font-size:13px">🍳 作成時間の目安（分・空欄は指定なし）
             <input type="number" min="1" max="180" data-prep-minutes="${escapeHtml(i.id)}" value="${i.prepMinutes ? escapeHtml(String(i.prepMinutes)) : ""}" placeholder="例: 15" style="width:90px"></label>
@@ -5367,7 +5488,7 @@ async function loadShopItems(){
           </div>
           ${funHtml}</div>
         </div>`; }).join("")}</div>`
-      : `<p class="muted">まだ商品がありません。モバイルオーダー画面編集を見ながら、AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
+      : `<p class="muted">まだ商品がありません。上の商品登録フォームから入れるか、AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
     host.querySelectorAll("[data-item-image-file]").forEach(inp => inp.onchange = async () => {
       const file = inp.files && inp.files[0];
       inp.value = "";
@@ -5457,23 +5578,15 @@ async function loadShopItems(){
   }catch(e){ host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`; }
 }
 $("shopItemsReloadBtn").onclick = loadShopItems;
-// 商品一覧プレビュー: 印刷とは別に、画面でカテゴリごとに一覧を見る。
+// 商品一覧プレビュー: 印刷とは別に、画面でA4の表を見る。空でも空の表が出る。
 $("shopItemsPreviewBtn").onclick = async () => {
   if(!currentSite) return;
-  if(!shopItemsCache.length) await loadShopItems();
+  await loadShopItems();
   const items = shopItemsCache || [];
   $("shopItemsPreviewCount").textContent = `${items.length}件`;
-  const cats = [...new Set(items.map(i => i.category || "その他"))];
-  $("shopItemsPreviewBody").innerHTML = items.length ? cats.map(cat => `
-    <h3 style="margin:14px 0 8px">${escapeHtml(cat)}</h3>
-    <div class="shop-items-grid">${items.filter(i => (i.category || "その他") === cat).map(i => `
-      <div class="shop-item-card">
-        <img src="${escapeHtml(shopItemImage(i))}" alt="${escapeHtml(i.name)}" loading="lazy">
-        <div class="body"><div class="nm">${escapeHtml(i.name)}</div>
-        <div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
-        <div class="muted">${i.available === false ? "売り切れ・非表示" : "販売中"}${i.prepMinutes ? `／作成時間 約${i.prepMinutes}分` : ""}</div></div>
-      </div>`).join("")}</div>`).join("")
-    : `<p class="muted">まだ商品がありません。AIに「ラーメン800円、餃子400円で登録して」と頼んでください。</p>`;
+  const t = shopItemTable();
+  $("shopItemsPreviewBody").innerHTML =
+    `<div class="shop-items-a4"><h3>${escapeHtml(currentSite.name || "")} ${escapeHtml(t.title || "商品一覧")}</h3>${shopItemsTableHtml(items)}</div>`;
   $("shopItemsPreviewOverlay").classList.remove("hidden");
 };
 $("shopItemsPreviewCloseBtn").onclick = () => $("shopItemsPreviewOverlay").classList.add("hidden");
@@ -5481,25 +5594,25 @@ $("shopItemsPreviewOverlay").addEventListener("click", (e) => {
   if(e.target === $("shopItemsPreviewOverlay")) $("shopItemsPreviewOverlay").classList.add("hidden");
 });
 
-// 商品一覧プレビューの印刷: プレビューに並ぶ商品（画像・名前・価格・カテゴリ）を
-// そのまま印刷画面に出す。ブラウザ印刷なのでPDF保存もできる。売り切れ・非表示も含める。
-$("shopItemsPreviewPrintBtn").onclick = () => {
-  if(!shopItemsCache.length){ alert("印刷する商品がまだありません。AIに頼んで商品を登録してください。"); return; }
+// 商品一覧の印刷: 表をA4で印刷する（PDF保存も可）。商品が無くても空の表を印刷できる。
+// 売り切れ・非表示も含める。列・見出しはAIが変えた表（itemTable）に合わせる。
+$("shopItemsPreviewPrintBtn").onclick = async () => {
+  if(!currentSite) return;
+  await loadShopItems();
   const win = window.open("", "_blank");
   if(!win){ alert("印刷画面を開けませんでした。ブラウザのポップアップ許可を確認してください。"); return; }
-  const cards = shopItemsCache.map(i => `
-      <div class="item"><img src="${escapeHtml(shopItemImage(i))}" alt="">
-        <div class="nm">${escapeHtml(i.name)}</div><div class="pr">¥${Number(i.price || 0).toLocaleString("ja-JP")}</div>
-        <div class="cat">${escapeHtml(i.category || "")}${i.available === false ? "／売り切れ・非表示" : ""}</div></div>`).join("");
-  win.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>商品一覧</title>
-<style>@page{size:A4;margin:12mm}body{font-family:sans-serif;color:#14213d;margin:0}h1{text-align:center}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.item{border:1px solid #dde3ec;border-radius:12px;overflow:hidden;break-inside:avoid}
-.item img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}.nm{font-weight:800;padding:8px 12px 0}.pr{color:#c2410c;font-weight:900;padding:2px 12px 0}
-.cat{color:#64748b;font-size:12px;padding:2px 12px 10px}
+  const t = shopItemTable();
+  win.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>${escapeHtml(t.title || "商品一覧")}</title>
+<style>@page{size:A4;margin:12mm}body{font-family:sans-serif;color:#14213d;margin:0}h1{text-align:center;font-size:20px}
+.shop-items-table-wrap{overflow:visible}table.shop-items-table{width:100%;border-collapse:collapse;font-size:13px}
+table.shop-items-table th,table.shop-items-table td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;vertical-align:middle;height:32px}
+table.shop-items-table th{background:#f1f5f9}table.shop-items-table td.num,table.shop-items-table th.num{text-align:right;white-space:nowrap}
+table.shop-items-table td img{width:48px;height:34px;object-fit:cover;border-radius:4px;display:block}
+thead{display:table-header-group}tr{break-inside:avoid}
 .bar{background:#14213d;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center}.bar button{background:#ff5a00;color:#fff;border:none;border-radius:8px;padding:10px 22px;font-weight:800;cursor:pointer}
 @media print{.bar{display:none}}</style></head><body>
-<div class="bar"><strong>商品一覧プレビュー</strong><button onclick="window.print()">印刷する（PDF保存も可）</button></div>
-<h1>${escapeHtml(currentSite ? currentSite.name : "")} 商品一覧</h1><div class="grid">${cards}</div></body></html>`);
+<div class="bar"><strong>${escapeHtml(t.title || "商品一覧")}</strong><button onclick="window.print()">印刷する（PDF保存も可）</button></div>
+<h1>${escapeHtml(currentSite ? currentSite.name : "")} ${escapeHtml(t.title || "商品一覧")}</h1>${shopItemsTableHtml(shopItemsCache)}</body></html>`);
   win.document.close();
 };
 // メニュー表作成: 商品一覧（画像付き）をカテゴリごとに並べて印刷する。

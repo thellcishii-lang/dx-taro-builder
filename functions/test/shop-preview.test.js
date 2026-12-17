@@ -148,7 +148,8 @@ test("商品一覧: 画像と一緒に並び、AI登録の案内・印刷があ�
   for (const id of ["shopItemsSection", "shopItemsList", "shopOrderEditBtn", "shopPosEditBtn", "shopItemsPrintBtn"]) {
     assert.ok(index.includes(id), id);
   }
-  assert.ok(index.includes("商品の登録はAIに頼んでください"));
+  assert.ok(index.includes("商品は下の登録フォームから入れられます"));
+  assert.ok(index.includes("AIに頼んでも登録・変更できます"));
   assert.ok(index.includes("メニュー表を作る（印刷）"));
   assert.ok(index.includes("shopItemImage"));
   // 注文画面: サンプル画像（SVG・外部URL依存なし）と実商品画像

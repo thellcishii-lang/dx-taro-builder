@@ -936,7 +936,7 @@ async function loadPreviewData() {
 }
 function previewMenuGrid(items, prefix) {
   return `<div class="menu-grid">${items.map(i => `
-    <div class="menu-item">${menuItemImage(i, true)}<div class="nm">${esc(i.name)}</div>${funBadges(i, items)}<div class="pr">${yen(i.price)}</div>
+    <div class="menu-item">${menuItemImage(i, true)}<div class="nm">${esc(i.name)}</div>${funBadges(i, items)}<div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>
     <div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" id="${prefix}-${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div></div>`).join("")}</div>`;
 }
 function bindPreviewCart(items, prefix, totalId) {
@@ -1357,7 +1357,7 @@ async function renderTestOrder() {
       <div class="card"><h2>この席のテスト注文</h2><div id="testHistory"><p class="muted">まだありません。</p></div></div>`;
     const grid = $("testMenu");
     grid.innerHTML = items.length ? items.map(i => `
-      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>
       <div class="qty"><button class="ghost" data-tdec="${i.id}">−</button><span class="n" id="tq-${i.id}">0</span><button data-tinc="${i.id}">＋</button></div></div>`).join("")
       : `<p class="muted">メニューがまだありません。AIに「ラーメン800円で登録して」と頼んでください。</p>`;
     const priceOf = id => (items.find(i => i.id === id) || {}).price || 0;
@@ -1466,7 +1466,7 @@ async function renderOrder() {
     $("historyBackBtn").onclick = () => showView(false);
     const grid = $("menuGrid");
     grid.innerHTML = data.items.length ? data.items.map(i => `
-      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div>${funBadges(i, data.items)}<div class="pr">${yen(i.price)}</div>
+      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div>${funBadges(i, data.items)}<div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>
       <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="qty-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
       : `<p class="muted">メニューは準備中です。</p>`;
     const priceOf = id => (data.items.find(i => i.id === id) || {}).price || 0;
@@ -1799,7 +1799,7 @@ async function renderStaffOrder() {
     };
     const grid = $("staffMenu");
     grid.innerHTML = items.length ? items.map(i => `
-      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+      <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>
       <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="sq-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
       : `<p class="muted">メニューがまだありません。AIに「ラーメン800円で登録して」と頼んでください。</p>`;
     const priceOf = id => (items.find(i => i.id === id) || {}).price || 0;
@@ -2045,7 +2045,7 @@ async function renderPos() {
   }
   const grid = $("posMenu");
   grid.innerHTML = items.length ? items.map(i => `
-    <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}</div>
+    <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div><div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>
     <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="pq-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
     : `<p class="muted">メニューがまだありません。AIに「ラーメン800円で登録して」と頼んでください。</p>`;
   const refreshCart = () => {

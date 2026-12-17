@@ -43,6 +43,8 @@ function settingsShape(d) {
   const staffCall = shop.resolveStaffCall(merged);
   merged.staffCallEnabled = staffCall.enabled;
   merged.staffCallKinds = staffCall.kinds;
+  // 商品一覧の表（未設定はベースの表。AIが変えた形はそのまま、isBaseで分かる）
+  merged.itemTable = shop.resolveItemTable(merged);
   merged.smsDepositBalance = smsAuth.smsBalance(merged);
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
   // サイト毎オプション（スタンプ・通知・クーポン・チャット。未設定・不正値は既定に寄せる）
@@ -53,7 +55,7 @@ function settingsShape(d) {
   return merged;
 }
 function itemShape(id, d) {
-  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), coupon: shop.resolveCoupon(d.coupon), stampTarget: d.stampTarget === true, prepMinutes: Number.isInteger(d.prepMinutes) && d.prepMinutes > 0 ? d.prepMinutes : null, stampKindId: typeof d.stampKindId === "string" && d.stampKindId ? d.stampKindId : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, name: d.name || "", price: d.price || 0, category: d.category || "", unit: typeof d.unit === "string" ? d.unit : "", imageUrl: d.imageUrl || "", available: d.available !== false, sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : null, lottery: shop.resolveLottery(d.lottery), coupon: shop.resolveCoupon(d.coupon), stampTarget: d.stampTarget === true, prepMinutes: Number.isInteger(d.prepMinutes) && d.prepMinutes > 0 ? d.prepMinutes : null, stampKindId: typeof d.stampKindId === "string" && d.stampKindId ? d.stampKindId : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function orderShape(id, d) {
   // 当たり・ガチャの抽選。回していないガチャの結果は、どの画面・APIにも出さない。

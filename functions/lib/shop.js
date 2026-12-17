@@ -326,6 +326,7 @@ const DEFAULT_SETTINGS = {
   // 全てに出る。出す種類は店が選べる（ON/OFFと文言。既定は下の4種）。
   staffCallEnabled: true,
   staffCallKinds: null, // null=既定の4種。[{id, label, enabled}]
+  itemTable: null, // 商品一覧の表。null=ベースの表（BASE_ITEM_TABLE）。AIが列・見出し・空行を変えられる
   atariEnabled: false, // 当たり（注文したその場で結果）
   gachaEnabled: false, // ガチャ（注文後に回して結果）
   couponEnabled: false, // クーポン（頼んだお客さんに付く）
@@ -591,6 +592,74 @@ function publicStaffCall(settings) {
   const r = resolveStaffCall(settings);
   return { enabled: r.enabled, kinds: r.kinds.filter(k => k.enabled).map(k => ({ id: k.id, label: k.label })) };
 }
+
+// 商品一覧の表（ベース）。コンソールの商品一覧・一覧プレビュー・A4印刷はこの表で出す。
+// AIは settings の itemTable で列の並び・出し入れ・見出し・タイトル・空行数を変えられるが、
+// ベースの表は常にここに置いてあり、itemTable: null でいつでもベースに戻せる。
+const ITEM_TABLE_COLUMNS = [
+  { key: "category", label: "カテゴリー" },
+  { key: "image", label: "画像" },
+  { key: "name", label: "商品名" },
+  { key: "price", label: "価格" },
+  { key: "unit", label: "単位" },
+  { key: "prepMinutes", label: "制作時間" },
+  { key: "available", label: "状態" },
+];
+const BASE_ITEM_TABLE = {
+  title: "商品一覧",
+  columns: ITEM_TABLE_COLUMNS.map(c => ({ ...c })),
+  minRows: 25, // 空でもA4いっぱいの表になる行数（商品が少ない分は空行で埋める）
+};
+function validateItemTable(input) {
+  if (input === null) return { ok: true, value: null, errors: [] }; // ベースに戻す
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["商品一覧の表（itemTable）は { title?, columns?, minRows? } の形か、ベースに戻す null で送ってください。"] };
+  }
+  const errors = [];
+  const out = { title: BASE_ITEM_TABLE.title, columns: BASE_ITEM_TABLE.columns.map(c => ({ ...c })), minRows: BASE_ITEM_TABLE.minRows };
+  if (input.title !== undefined) {
+    if (typeof input.title !== "string" || input.title.length > 60) errors.push("表のタイトル（itemTable.title）は60字までの文字列で送ってください。");
+    else out.title = input.title.trim() || BASE_ITEM_TABLE.title;
+  }
+  if (input.minRows !== undefined) {
+    if (!isInt(input.minRows) || input.minRows < 0 || input.minRows > 60) errors.push("表の最低行数（itemTable.minRows）は0〜60の整数で送ってください（空行で埋める行数）。");
+    else out.minRows = input.minRows;
+  }
+  if (input.columns !== undefined) {
+    if (!Array.isArray(input.columns) || !input.columns.length || input.columns.length > ITEM_TABLE_COLUMNS.length) {
+      errors.push(`表の列（itemTable.columns）は1〜${ITEM_TABLE_COLUMNS.length}件の配列で送ってください。`);
+    } else {
+      const seen = new Set(); const cols = [];
+      for (const raw of input.columns) {
+        const key = typeof raw === "string" ? raw : (raw && raw.key);
+        const base = ITEM_TABLE_COLUMNS.find(c => c.key === key);
+        if (!base) { errors.push(`表の列は ${ITEM_TABLE_COLUMNS.map(c => c.key).join(" / ")} のどれかで送ってください（${String(key)} はありません）。`); continue; }
+        if (seen.has(key)) { errors.push(`表の列「${key}」が重複しています。`); continue; }
+        seen.add(key);
+        let label = base.label;
+        if (raw && typeof raw === "object" && raw.label !== undefined) {
+          if (typeof raw.label !== "string" || !raw.label.trim() || raw.label.trim().length > 20) {
+            errors.push(`列「${key}」の見出し（label）は1〜20字で送ってください。`); continue;
+          }
+          label = raw.label.trim();
+        }
+        cols.push({ key, label });
+      }
+      if (!cols.some(c => c.key === "name")) errors.push("表の列には商品名（name）を入れてください。");
+      else out.columns = cols;
+    }
+  }
+  return { ok: !errors.length, value: out, errors };
+}
+// 設定から表の形を解決する。未設定・不正値はベースの表（表が消えないように）。
+function resolveItemTable(settings) {
+  const raw = settings && settings.itemTable;
+  if (raw === null || raw === undefined) return { ...BASE_ITEM_TABLE, columns: BASE_ITEM_TABLE.columns.map(c => ({ ...c })), isBase: true };
+  const v = validateItemTable(raw);
+  if (!v.ok || !v.value) return { ...BASE_ITEM_TABLE, columns: BASE_ITEM_TABLE.columns.map(c => ({ ...c })), isBase: true };
+  return { ...v.value, isBase: false };
+}
+
 // 呼び出し1件の検証: 席（登録席・番号席）と、ONになっている種類だけ受け付ける。
 function validateStaffCallRequest(body, settings) {
   const b = body || {};
@@ -834,6 +903,11 @@ function validateItem(body, { partial = false } = {}) {
     if (typeof b.category !== "string" || b.category.length > 50) errors.push("カテゴリ（category）は50字までの文字列で送ってください。");
     else out.category = b.category.trim();
   } else if (!partial) out.category = "";
+  if (b.unit !== undefined) {
+    if (b.unit === null) out.unit = "";
+    else if (typeof b.unit !== "string" || b.unit.length > 20) errors.push("単位（unit）は20字までの文字列で送ってください（例: 1個 / 1杯 / 100g。空文字で単位なし）。");
+    else out.unit = b.unit.trim();
+  } else if (!partial) out.unit = "";
   if (b.imageUrl !== undefined) {
     if (b.imageUrl === null || b.imageUrl === "") out.imageUrl = "";
     else if (typeof b.imageUrl !== "string" || b.imageUrl.length > 2000 || !/^(https:\/\/|\/)/.test(b.imageUrl)) {
@@ -877,7 +951,7 @@ function validateItem(body, { partial = false } = {}) {
     if (!v.ok) errors.push(...v.errors);
     else out.coupon = v.value;
   } else if (!partial) out.coupon = null;
-  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / imageUrl / available / sortOrder / lottery / coupon / stampTarget / stampKindId / prepMinutes のどれかを送ってください。");
+  if (partial && !Object.keys(out).length && !errors.length) errors.push("name / price / category / unit / imageUrl / available / sortOrder / lottery / coupon / stampTarget / stampKindId / prepMinutes のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -969,6 +1043,11 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else out.staffCallKinds = v.value;
   }
+  if (b.itemTable !== undefined) {
+    const v = validateItemTable(b.itemTable);
+    if (!v.ok) errors.push(...v.errors);
+    else out.itemTable = v.value;
+  }
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) {
     if (b[f] === undefined) continue;
     if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
@@ -1009,7 +1088,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -1027,7 +1106,7 @@ function buildOrderLines(requested, itemsById) {
     if (item.available === false) { errors.push(`「${item.name}」は現在注文できません。`); continue; }
     if (!isInt(r.qty) || r.qty < 1 || r.qty > 50) { errors.push(`「${item.name}」の数量は1〜50で送ってください。`); continue; }
     const line = { itemId: item.id, name: item.name, price: item.price, qty: r.qty, subtotal: item.price * r.qty,
-      ...(item.prepMinutes ? { prepMinutes: item.prepMinutes } : {}) };
+      ...(item.prepMinutes ? { prepMinutes: item.prepMinutes } : {}), ...(item.unit ? { unit: item.unit } : {}) };
     lines.push(line);
     total += line.subtotal;
   }
@@ -1507,6 +1586,7 @@ module.exports = {
   resolveFunFeatures, publicMenuItem,
   DEFAULT_STAFF_CALL_KINDS, STAFF_CALL_KINDS_MAX, validateStaffCallKinds,
   resolveStaffCall, publicStaffCall, validateStaffCallRequest,
+  ITEM_TABLE_COLUMNS, BASE_ITEM_TABLE, validateItemTable, resolveItemTable,
   FUN_TRIGGERS, validateTrigger, resolveTrigger, triggerMatches,
   VISIT_FUN_TTL_MS, visitFunOffers, buildVisitFun, isVisitFunActive,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, KITCHEN_THEMES, KITCHEN_LAYOUTS, SCREEN_BASES, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
