@@ -45,6 +45,9 @@ function settingsShape(d) {
   merged.staffCallKinds = staffCall.kinds;
   // 商品一覧の表（未設定はベースの表。AIが変えた形はそのまま、isBaseで分かる）
   merged.itemTable = shop.resolveItemTable(merged);
+  // メニューページ（オプション・準備中。未設定・不正値は空）
+  merged.menuPagesEnabled = merged.menuPagesEnabled !== false;
+  merged.menuPages = shop.resolveMenuPages(merged);
   merged.smsDepositBalance = smsAuth.smsBalance(merged);
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
   // サイト毎オプション（スタンプ・通知・クーポン・チャット。未設定・不正値は既定に寄せる）

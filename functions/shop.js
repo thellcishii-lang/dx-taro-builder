@@ -425,9 +425,12 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         // オフの機能の設定はお客さん向けメニューに出さない（バッジも出ない）
         const items = (await store.listItems(db(), siteId)).filter(i => i.available)
           .map(i => shop.publicMenuItem(i, funFeatures));
-        const stampOn = settings.stampEnabled && (await featuresFor(site, settings)).stamp;
+        const features = await featuresFor(site, settings);
+        const stampOn = settings.stampEnabled && features.stamp;
         const stampTrg = stampLib.resolveStampTriggers(settings.stampTriggers);
         return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items,
+          // メニューページはオプション。未契約（準備中）の間はお客さん画面に出さない
+          menuPages: shop.publicMenuPages(settings, features.menu),
           staffCall: shop.publicStaffCall(settings),
           funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon,
             stampOrderItem: !!(stampOn && stampTrg.orderItem), stampOrder: !!(stampOn && stampTrg.order),
@@ -500,13 +503,17 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           const v = shop.validateSettings(body, settings);
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
           if (v.value.stampEnabled === true || v.value.chatEnabled === true
-              || v.value.chatSiteWidgetEnabled === true) {
+              || v.value.chatSiteWidgetEnabled === true
+              || v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) {
             const features = await featuresFor(site, settings);
             if (v.value.stampEnabled === true && !features.stamp) {
               return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
             }
             if ((v.value.chatEnabled === true || v.value.chatSiteWidgetEnabled === true) && !features.chat) {
               return send(403, { error: "chat_option_required", message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
+            }
+            if ((v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) && !features.menu) {
+              return send(403, { error: "menu_option_required", message: "メニューページは別料金オプションです（現在準備中・価格未定）。開始後に申し込めるようになります。" });
             }
           }
           return send(200, { settings: await store.updateSettings(db(), siteId, v.value) });
@@ -991,7 +998,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         }
         if (rest.length === 2 && rest[1] === "option-checkout" && req.method === "POST") {
           const option = stampLib.stampOption(body.option || body.tier);
-          if (!option) return send(422, { error: "validation", messages: ["option は stamp（月額500円・税別）/ push（月額1,500円・税別）/ coupon（クーポン11・月額1,800円・税別）/ chat（月額1,500円・税別）/ full（月額3,800円・税別）で送ってください。"] });
+          if (!option) return send(422, { error: "validation", messages: ["option は stamp（月額500円・税別）/ push（月額1,500円・税別）/ coupon（クーポン11・月額1,800円・税別）/ chat（月額1,500円・税別）/ menu（メニューページ・価格未定・準備中）/ full（月額3,800円・税別）で送ってください。"] });
           if (option.comingSoon) {
             return send(409, { error: "option_coming_soon",
               message: `${option.name}は準備中です。開始後に申し込めるようになります。` });
@@ -999,7 +1006,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           if (contracted[option.id] && contracted[option.id].status === "active") {
             return send(409, { error: "option_already_active", message: `${option.name}は既に契約中です。` });
           }
-          if (option.id !== "full" && contracted.full && contracted.full.status === "active") {
+          if (option.id !== "full" && option.id !== "menu" && contracted.full && contracted.full.status === "active") {
             return send(409, { error: "option_already_active", message: "フルセット契約中なので、バラのオプションは不要です。" });
           }
           const stripe = stripeClient();

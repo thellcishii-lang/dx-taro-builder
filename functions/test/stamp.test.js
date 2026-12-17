@@ -49,44 +49,44 @@ test("オプション料金: バラ500/1,500/1,800/1,500円（合計5,300円）�
 test("使える機能: 単体契約はその機能だけ効く。フルは全部。運営はフル相当", () => {
   const owner = { billingStatus: "active" };
   const only = (id) => stamp.entitledFeatures({ options: { [id]: { status: "active" } } }, owner);
-  assert.deepEqual(only("stamp"), { stamp: true, push: false, coupon: false, chat: false });
-  assert.deepEqual(only("push"), { stamp: false, push: true, coupon: false, chat: false });
-  assert.deepEqual(only("coupon"), { stamp: false, push: false, coupon: true, chat: false });
-  assert.deepEqual(only("chat"), { stamp: false, push: false, coupon: false, chat: true });
-  assert.deepEqual(only("full"), { stamp: true, push: true, coupon: true, chat: true });
+  assert.deepEqual(only("stamp"), { stamp: true, push: false, coupon: false, chat: false, menu: false });
+  assert.deepEqual(only("push"), { stamp: false, push: true, coupon: false, chat: false, menu: false });
+  assert.deepEqual(only("coupon"), { stamp: false, push: false, coupon: true, chat: false, menu: false });
+  assert.deepEqual(only("chat"), { stamp: false, push: false, coupon: false, chat: true, menu: false });
+  assert.deepEqual(only("full"), { stamp: true, push: true, coupon: true, chat: true, menu: false });
   // 複数バラ契約の組み合わせ
   const combo = stamp.entitledFeatures(
     { options: { stamp: { status: "active" }, chat: { status: "active" } } }, owner);
-  assert.deepEqual(combo, { stamp: true, push: false, coupon: false, chat: true });
+  assert.deepEqual(combo, { stamp: true, push: false, coupon: false, chat: true, menu: false });
   // 解約・支払い遅れは効かない。未契約は全部不可。
   assert.deepEqual(stamp.entitledFeatures(
     { options: { stamp: { status: "cancelled" }, chat: { status: "past_due" } } }, owner),
-    { stamp: false, push: false, coupon: false, chat: false });
+    { stamp: false, push: false, coupon: false, chat: false, menu: false });
   assert.deepEqual(stamp.entitledFeatures({}, owner),
-    { stamp: false, push: false, coupon: false, chat: false });
-  // 課金ゲート対象外（運営者自身）はフル相当
+    { stamp: false, push: false, coupon: false, chat: false, menu: false });
+  // 課金ゲート対象外（運営者自身）はフル相当＋メニューページも使える（ドッグフード）
   assert.deepEqual(stamp.entitledFeatures({}, {}),
-    { stamp: true, push: true, coupon: true, chat: true });
+    { stamp: true, push: true, coupon: true, chat: true, menu: true });
   assert.deepEqual(stamp.entitledFeatures({}, null),
-    { stamp: false, push: false, coupon: false, chat: false });
+    { stamp: false, push: false, coupon: false, chat: false, menu: false });
 });
 
 test("旧形式の移行読み: 旧stamp=stamp+push、旧full=full。新形式が優先", () => {
   const owner = { billingStatus: "active" };
   assert.deepEqual(
     stamp.entitledFeatures({ stampPlan: "stamp", stampPlanStatus: "active" }, owner),
-    { stamp: true, push: true, coupon: false, chat: false });
+    { stamp: true, push: true, coupon: false, chat: false, menu: false });
   assert.deepEqual(
     stamp.entitledFeatures({ stampPlan: "full", stampPlanStatus: "active" }, owner),
-    { stamp: true, push: true, coupon: true, chat: true });
+    { stamp: true, push: true, coupon: true, chat: true, menu: false });
   assert.deepEqual(
     stamp.entitledFeatures({ stampPlan: "full", stampPlanStatus: "cancelled" }, owner),
-    { stamp: false, push: false, coupon: false, chat: false });
+    { stamp: false, push: false, coupon: false, chat: false, menu: false });
   // 移行後に新形式で stamp を解約したら、旧形式の stamp は復活しない（pushは残る）
   assert.deepEqual(stamp.entitledFeatures({
     stampPlan: "stamp", stampPlanStatus: "active",
     options: { stamp: { status: "cancelled" } },
-  }, owner), { stamp: false, push: true, coupon: false, chat: false });
+  }, owner), { stamp: false, push: true, coupon: false, chat: false, menu: false });
   // 不正な保存値は落とす
   assert.deepEqual(stamp.resolveOptions({ options: { bogus: { status: "active" }, stamp: { status: "x" } } }), {});
 });
@@ -680,7 +680,7 @@ test("契約反映はオプション単位: 他のオプションを上書きし
   assert.equal(settings.options.stamp.status, "cancelled");
   assert.equal(settings.options.chat.status, "active");
   assert.deepEqual(stamp.entitledFeatures(settings, { billingStatus: "active" }),
-    { stamp: false, push: false, coupon: false, chat: true });
+    { stamp: false, push: false, coupon: false, chat: true, menu: false });
   // 旧形式（stamp=stamp+push）で契約中のサイトにチャットを足すと、旧権利も新形式へ移る
   const db2 = fakeDb();
   await db2.doc("sites/site2/shopSettings/current").set(

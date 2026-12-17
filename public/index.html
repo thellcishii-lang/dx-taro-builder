@@ -749,6 +749,37 @@
     .shop-preview-controls{ order:2; width:auto; border-right:none; border-top:1px solid var(--line); max-height:46%; min-height:0; }
   }
   @media (max-width:760px){ .shop-preview-panel{ width:100vw; min-width:0; } #shopPreviewOverlay .shop-preview-panel{ width:100%; } }
+
+  /* メニューページ編集（オプション・準備中）: 右上切替・下部ボタン・ページ一覧ポップアップ */
+  .shop-preview-view-btns{ display:flex; gap:6px; }
+  .shop-preview-view-btns button{ min-height:40px; padding:8px 14px; border-radius:10px; border:2px solid #94a3b8; background:#fff; color:#14213d; font-weight:800; cursor:pointer; }
+  .shop-preview-view-btns button.active{ border-color:#ff5a00; background:#ff5a00; color:#fff; }
+  .shop-preview-bottom{ display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--line); background:#fff; }
+  .shop-preview-bottom button{ flex:1 1 150px; min-height:48px; border-radius:10px; border:2px solid #94a3b8; background:#fff; color:#14213d; font-size:14.5px; font-weight:800; cursor:pointer; }
+  .shop-preview-bottom button.orange{ background:#ff5a00; border-color:#ff5a00; color:#fff; }
+  .shop-preview-bottom button:disabled{ opacity:.5; cursor:not-allowed; }
+  .shop-preview-popup{ position:absolute; inset:auto 14px 76px auto; width:min(420px,calc(100% - 28px)); max-height:70%; overflow-y:auto;
+    background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 50px rgba(10,25,45,.35); padding:16px; z-index:20; }
+  .shop-preview-popup h3{ margin:0 0 8px; font-size:15px; }
+  .shop-menu-page-row{ display:flex; gap:10px; align-items:center; width:100%; text-align:left; padding:11px 12px; margin-top:7px;
+    border:1.5px solid #d7dee6; border-radius:10px; background:#fff; color:#14213d; font-weight:800; cursor:pointer; }
+  .shop-menu-page-row.active{ border-color:#ff5a00; background:#fff7ed; }
+  .shop-menu-page-row .no{ flex:none; min-width:74px; color:#9a3412; }
+  .shop-menu-edit-stage{ position:absolute; inset:0; overflow-y:auto; padding:18px; background:#fff; }
+  .shop-menu-edit-page{ max-width:760px; margin:0 auto; min-height:calc(100% - 4px); border:1px solid var(--line); border-radius:14px;
+    padding:24px; background:#fff; position:relative; cursor:pointer; }
+  .shop-menu-edit-page img.hero{ width:100%; max-height:44vh; object-fit:cover; border-radius:10px; display:block; margin-bottom:16px; }
+  .shop-menu-edit-page h2{ font-size:32px; margin:0 0 10px; line-height:1.35; }
+  .shop-menu-edit-page .body{ font-size:16px; line-height:1.8; white-space:pre-wrap; }
+  .shop-menu-edit-page .pno{ position:absolute; right:16px; bottom:12px; color:#5a6a7a; font-weight:800; font-size:13px; }
+  .shop-menu-edit-empty{ max-width:760px; margin:0 auto; min-height:calc(100% - 4px); border:2px dashed #cbd5e1; border-radius:14px;
+    background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:28px; text-align:center; }
+  .shop-menu-base-list{ display:grid; gap:8px; width:min(460px,100%); }
+  .shop-menu-base-list button{ min-height:52px; border-radius:10px; border:2px solid #94a3b8; background:#fff; color:#14213d; font-weight:800; cursor:pointer; padding:10px 14px; text-align:left; }
+  .shop-menu-base-list button:hover{ border-color:#ff5a00; }
+  .shop-menu-field{ margin-top:10px; }
+  .shop-menu-field label{ display:block; font-size:12.5px; font-weight:800; color:#5a6a7a; margin:0 0 5px; }
+  .shop-menu-field input, .shop-menu-field textarea, .shop-menu-field select{ width:100%; }
   /* 席QRカードのデザイン・印刷（右から半分幅のパネルで、見ながら変わる） */
   .shop-card-body{ flex:1; overflow:auto; padding:14px 16px 20px; background:#f8fafc; }
   .shop-card-body label{ font-size:12px; font-weight:800; color:var(--muted,#64748b); display:block; margin:12px 0 4px; }
@@ -1472,10 +1503,10 @@
       </div>
     </div>
     <div id="shopPaneOptions" class="hidden">
-      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャットは、サイト毎の別料金オプションです（現在すべて準備中です）。</p>
+      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャット・メニューページは、サイト毎の別料金オプションです（現在すべて準備中です）。</p>
       <div class="shop-section" id="shopStampSection">
-        <h3>オプション（スタンプ・通知・クーポン11・チャット）</h3>
-        <p class="muted">サイト毎の別料金オプションです。スタンプ 月額500円（税別・準備中）／プッシュ通知 月額1,500円（税別・準備中）／クーポン11 月額1,800円（税別・準備中）／チャット 月額1,500円（税別・準備中）。バラで全部付けると合計5,300円（税別）ですが、フルセットなら月額3,800円（税別・準備中）で1,500円引きです（現在すべて準備中で、開始後に申し込めます）。必要なものだけ単体でも契約できます（例: チャットだけ、クーポン11だけ）。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
+        <h3>オプション（スタンプ・通知・クーポン11・チャット・メニューページ）</h3>
+        <p class="muted">サイト毎の別料金オプションです。スタンプ 月額500円（税別・準備中）／プッシュ通知 月額1,500円（税別・準備中）／クーポン11 月額1,800円（税別・準備中）／チャット 月額1,500円（税別・準備中）／メニューページ 価格未定（準備中・フルセットには含まれません）。バラで全部付けると合計5,300円（税別）ですが、フルセットなら月額3,800円（税別・準備中）で1,500円引きです（現在すべて準備中で、開始後に申し込めます）。必要なものだけ単体でも契約できます（例: チャットだけ、クーポン11だけ）。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="row" id="stampOptionBtns"></div>
         <div id="stampBody" class="hidden">
@@ -1988,6 +2019,10 @@
       <h2 id="shopPreviewTitle">プレビュー</h2>
       <span class="muted" id="shopPreviewNote"></span>
       <span style="flex:1"></span>
+      <div class="shop-preview-view-btns hidden" id="shopPreviewViewBtns" role="group" aria-label="メニューページと注文ページの切り替え">
+        <button type="button" data-preview-view="menu">メニューページ</button>
+        <button type="button" data-preview-view="order" class="active">注文ページ</button>
+      </div>
       <button type="button" class="small ghost" id="shopPreviewReloadBtn">再読み込み</button>
       <button type="button" class="small" id="shopPreviewCloseBtn">閉じる ✕</button>
     </div>
@@ -2012,9 +2047,22 @@
         <button type="button" class="shop-preview-save-btn" id="shopPreviewSaveBtn">この組み合わせで保存</button>
         <p class="shop-preview-save-note" id="shopPreviewSaveNote" role="status"></p>
         <p class="muted shop-preview-ctl-note">色と配置を押すと、プレビューがその場で即座に変わります（見比べ用で、まだ保存されません）。気に入ったら「この組み合わせで保存」を押してください。</p>
+        <div id="shopMenuEditSection" class="hidden">
+          <p class="shop-preview-ctl-label">メニューページ（オプション・準備中）</p>
+          <p class="muted shop-preview-ctl-note" id="shopMenuEditNote">表紙からタップでめくるメニューブックです。商品・値段・売り切れは商品一覧が正で、ページは見せ方だけを持ちます。</p>
+          <p class="muted shop-preview-ctl-note" id="shopMediaUsage">画像・動画の使用量はサイト側と合算で見ます。</p>
+          <div id="shopMenuEditFields"></div>
+        </div>
       </aside>
       <section class="shop-preview-stage" id="shopPreviewFrameHost" aria-label="端末プレビュー"></section>
     </div>
+    <div class="shop-preview-bottom hidden" id="shopPreviewBottomBar">
+      <button type="button" id="shopMenuAiEditBtn">AI編集</button>
+      <button type="button" class="orange" id="shopMenuAddBtn">メニューページを追加</button>
+      <button type="button" id="shopMenuPageListBtn">お店のページ一覧</button>
+      <button type="button" id="shopPosBaseBtn">POS Base書庫</button>
+    </div>
+    <div class="shop-preview-popup hidden" id="shopPreviewPopup" role="dialog" aria-label="お店のページ一覧"></div>
   </div>
 </div>
 
@@ -3719,6 +3767,7 @@ if(window.ResizeObserver) new ResizeObserver(fitShopPreviewDevice).observe($("sh
 function loadShopPreviewFrame(){
   const st = shopPreviewState;
   if(!st) return;
+  if(st.menuView === "menu"){ renderMenuEditStage(); return; }
   shopPreviewUrl = shopPreviewSrc(st.baseUrl, st.theme, st.layout);
   const host = $("shopPreviewFrameHost");
   host.innerHTML = "";
@@ -3757,11 +3806,20 @@ function openShopPreview(title, url, note){
     orientation: side === "order" && mode !== "reserve" ? "portrait" : "landscape",
     theme: combo.theme,
     layout: combo.layout,
+    // メニューページ編集（モバイルオーダーのみ）
+    menuView: "order",
+    menuPages: JSON.parse(JSON.stringify((shopLastSettings && shopLastSettings.menuPages) || [])),
+    menuIndex: 0,
+    menuFieldsIndex: -1,
+    menuEntitled: null,
   };
   $("shopPreviewTitle").textContent = title;
   $("shopPreviewNote").textContent = note || "";
   $("shopPreviewSaveNote").textContent = "";
   renderShopPreviewControls();
+  renderMenuEditChrome();
+  loadMenuEntitlement();
+  loadMediaUsage();
   loadShopPreviewFrame();
   $("shopPreviewOverlay").classList.remove("hidden");
   // 開いている間は後ろのページをロック（スクロールは端末枠の中だけ）
@@ -3770,6 +3828,7 @@ function openShopPreview(title, url, note){
   fitShopPreviewDevice();
 }
 function closeShopPreview(){
+  $("shopPreviewPopup").classList.add("hidden");
   $("shopPreviewOverlay").classList.add("hidden");
   document.documentElement.style.overflow = "";
   document.body.style.overflow = "";
@@ -3780,7 +3839,11 @@ function closeShopPreview(){
 $("shopPreviewCloseBtn").onclick = closeShopPreview;
 $("shopPreviewOverlay").addEventListener("click", (e) => { if(e.target === $("shopPreviewOverlay")) closeShopPreview(); });
 document.addEventListener("keydown", (e) => { if(e.key === "Escape" && !$("shopPreviewOverlay").classList.contains("hidden")) closeShopPreview(); });
-$("shopPreviewReloadBtn").onclick = () => { if(shopPreviewState) loadShopPreviewFrame(); };
+$("shopPreviewReloadBtn").onclick = () => {
+  if(!shopPreviewState) return;
+  if(shopPreviewState.menuView === "menu") renderMenuEditStage();
+  else loadShopPreviewFrame();
+};
 // 見比べた組み合わせを設定に反映する（色・配置だけを部分保存。他の設定は触らない）。
 $("shopPreviewSaveBtn").onclick = async () => {
   const st = shopPreviewState;
@@ -3856,6 +3919,285 @@ function renderShopScreenBases(){
     }catch(e){ $("shopScreenBaseMsg").textContent = e.message; btn.disabled = false; }
   });
 }
+
+
+// ---- メニューページ編集（オプション・準備中） ----
+// プレビューの下に「AI編集」「メニューページを追加」、右上に「メニューページ／注文ページ」切替。
+// メニューページは最初白く「Base一覧より選択してください」。Base一覧から選ぶとその画面が出て、
+// ページ毎に編集・登録できる。表紙から順にページ番号付きでリストになる（お店のページ一覧）。
+// 商品・値段・売り切れの正は商品一覧で、ページは見せ方だけを持つ。
+const MENU_PAGE_BASES_UI = [
+  { id: "cover", name: "表紙", note: "大きな写真と店名の表紙。タップすると次のページへ" },
+  { id: "photo", name: "写真で訴えるページ", note: "大きな写真・見出し・説明と、そのカテゴリーの商品" },
+  { id: "list", name: "一覧ページ", note: "カテゴリーの商品を一覧で見せるページ" },
+  { id: "text", name: "お知らせページ", note: "見出しと本文だけのページ（おすすめ・お知らせ等）" },
+];
+function menuPageLabelUi(index){ return index === 0 ? "表紙" : `${index}ページ目`; }
+function isOrderPreview(st){ return st && st.mode === "order"; }
+function renderMenuEditChrome(){
+  const st = shopPreviewState;
+  const show = isOrderPreview(st);
+  $("shopPreviewViewBtns").classList.toggle("hidden", !show);
+  $("shopPreviewBottomBar").classList.toggle("hidden", !show);
+  $("shopMenuEditSection").classList.toggle("hidden", !show);
+  if(!show){ $("shopPreviewPopup").classList.add("hidden"); return; }
+  document.querySelectorAll("[data-preview-view]").forEach(b => {
+    b.classList.toggle("active", b.dataset.previewView === st.menuView);
+    b.onclick = () => setPreviewView(b.dataset.previewView);
+  });
+  const addBtn = $("shopMenuAddBtn");
+  addBtn.disabled = st.menuEntitled === false;
+  addBtn.textContent = st.menuEntitled === false ? "メニューページを追加（準備中）" : "メニューページを追加";
+  $("shopMenuEditNote").textContent = st.menuEntitled === false
+    ? "メニューページは別料金オプションです（現在準備中・価格未定）。開始後に使えるようになります。"
+    : "表紙からタップでめくるメニューブックです。商品・値段・売り切れは商品一覧が正で、ページは見せ方だけを持ちます。";
+  renderMenuEditFields();
+}
+
+// 画像・動画の使用量はサイト側とメニューページ側で合算して見る。
+// 上限は現行のまま（画像1サイト50枚・動画1サイト10件）で、新しい上限値はここで決めない。
+async function loadMediaUsage(){
+  const st = shopPreviewState;
+  const host = $("shopMediaUsage");
+  if(!host || !isOrderPreview(st)) return;
+  try{
+    const [imgData, vidData] = await Promise.all([
+      imageApi("images").catch(() => ({ images: [] })),
+      videoApi("videos").catch(() => ({ videos: [] })),
+    ]);
+    if(shopPreviewState !== st) return;
+    const imgs = imgData.images || [], vids = vidData.videos || [];
+    const menuImageUrls = new Set(st.menuPages.map(p => p.imageUrl).filter(Boolean));
+    const menuVideoUrls = new Set(st.menuPages.map(p => p.videoUrl).filter(Boolean));
+    // 使用量はMBで出す（枚数より分かりやすい）。上限もMBで見せる土台:
+    // MB上限が決まったら MEDIA_MAX_BYTES に入れるだけで「使用MB / 上限MB」表示になる。
+    // 今は未決定なので数値を書かず、現行の枚数・件数上限を併記する。
+    const MEDIA_MAX_BYTES = { images: null, videos: null };
+    const bytesOf = list => list.reduce((a, x) => a + (Number(x.size) > 0 ? Number(x.size) : 0), 0);
+    const mb = bytes => (bytes / 1024 / 1024).toFixed(1) + "MB";
+    const cap = (kind, count, maxCount, unit) => MEDIA_MAX_BYTES[kind]
+      ? ` / ${mb(MEDIA_MAX_BYTES[kind])}` : `（上限は現在${maxCount}${unit}・MB上限は検討中）`;
+    const imgSiteList = imgs.filter(x => imageScopeOf(x) === "site");
+    const imgShopList = imgs.filter(x => imageScopeOf(x) !== "site");
+    const vidSiteList = vids.filter(x => x.scope !== "shop");
+    const vidShopList = vids.filter(x => x.scope === "shop");
+    host.textContent =
+      `画像・動画はサイト側と合算です。画像 合算 ${mb(bytesOf(imgs))}${cap("images", imgs.length, 50, "枚")}`
+      + `（サイト用${mb(bytesOf(imgSiteList))}・店舗用${mb(bytesOf(imgShopList))}、うちメニューページ使用${mb(bytesOf(imgs.filter(x => menuImageUrls.has(x.url))))}）／`
+      + `動画 合算 ${mb(bytesOf(vids))}${cap("videos", vids.length, 10, "件")}`
+      + `（サイト用${mb(bytesOf(vidSiteList))}・店舗用${mb(bytesOf(vidShopList))}、うちメニューページ使用${mb(bytesOf(vids.filter(x => menuVideoUrls.has(x.url))))}）。`
+      + `メニューページの写真・動画も同じ枠を使います。`;
+  }catch(_){ /* 使用量が取れなくても編集は止めない */ }
+}
+async function loadMenuEntitlement(){
+  const st = shopPreviewState;
+  if(!isOrderPreview(st)) return;
+  try{
+    const d = await shopApi("stamp");
+    if(shopPreviewState !== st) return;
+    st.menuEntitled = !!(d.features && d.features.menu);
+  }catch(_){ st.menuEntitled = false; }
+  renderMenuEditChrome();
+}
+function setPreviewView(view){
+  const st = shopPreviewState;
+  if(!isOrderPreview(st)) return;
+  st.menuView = view;
+  $("shopPreviewPopup").classList.add("hidden");
+  renderMenuEditChrome();
+  if(view === "menu") renderMenuEditStage();
+  else loadShopPreviewFrame();
+}
+function collectMenuPageFields(){
+  const st = shopPreviewState;
+  const page = st && st.menuPages[st.menuIndex];
+  if(!page || !$("shopMenuPageTitle") || st.menuFieldsIndex !== st.menuIndex) return;
+  page.title = $("shopMenuPageTitle").value.trim();
+  page.heading = $("shopMenuPageHeading").value.trim();
+  page.body = $("shopMenuPageBody").value;
+  page.category = $("shopMenuPageCategory").value.trim();
+  page.imageUrl = $("shopMenuPageImage").value.trim();
+  page.videoUrl = $("shopMenuPageVideo").value.trim();
+  page.baseId = $("shopMenuPageBase").value;
+}
+function renderMenuEditStage(){
+  const st = shopPreviewState;
+  if(!st) return;
+  collectMenuPageFields();
+  const host = $("shopPreviewFrameHost");
+  const pages = st.menuPages;
+  if(!pages.length){
+    host.innerHTML = `<div class="shop-menu-edit-stage"><div class="shop-menu-edit-empty">
+      <h2 style="margin:0">Base一覧より選択してください</h2>
+      <p class="muted" style="margin:0">選んだ見本で最初のページ（表紙）ができます。あとはページ毎に編集・登録できます。</p>
+      <div class="shop-menu-base-list">${MENU_PAGE_BASES_UI.map(b =>
+        `<button type="button" data-menu-base="${b.id}" ${st.menuEntitled === false ? "disabled" : ""}>${escapeHtml(b.name)}<br><span class="muted">${escapeHtml(b.note)}</span></button>`).join("")}</div>
+    </div></div>`;
+  }else{
+    const page = pages[st.menuIndex];
+    const heading = page.heading || page.title || menuPageLabelUi(st.menuIndex);
+    host.innerHTML = `<div class="shop-menu-edit-stage">
+      <section class="shop-menu-edit-page" id="shopMenuEditPage" aria-label="${escapeHtml(menuPageLabelUi(st.menuIndex))}">
+        ${page.videoUrl ? `<video class="hero" src="${escapeHtml(page.videoUrl)}" autoplay muted loop playsinline style="width:100%;max-height:44vh;object-fit:cover;border-radius:10px;display:block;margin-bottom:16px"></video>`
+          : page.imageUrl ? `<img class="hero" src="${escapeHtml(page.imageUrl)}" alt="">` : ""}
+        <h2>${escapeHtml(heading)}</h2>
+        ${page.body ? `<div class="body">${escapeHtml(page.body)}</div>` : ""}
+        ${page.category ? `<p class="muted">出すカテゴリー: ${escapeHtml(page.category)}（商品・値段は商品一覧から出ます）</p>` : ""}
+        <span class="pno">${escapeHtml(menuPageLabelUi(st.menuIndex))} / 全${pages.length}ページ${st.menuIndex < pages.length - 1 ? "・タップで次へ" : "・タップで注文ページへ"}</span>
+      </section></div>`;
+    $("shopMenuEditPage").onclick = e => {
+      if(e.target.closest("button, a, input, select, textarea, label")) return;
+      if(st.menuIndex < pages.length - 1){ collectMenuPageFields(); st.menuIndex += 1; renderMenuEditChrome(); renderMenuEditStage(); }
+      else setPreviewView("order");
+    };
+  }
+  host.querySelectorAll("[data-menu-base]").forEach(b => b.onclick = () => addMenuPage(b.dataset.menuBase));
+}
+function renderMenuEditFields(){
+  const st = shopPreviewState;
+  const host = $("shopMenuEditFields");
+  if(!host || !isOrderPreview(st)) return;
+  const pages = st.menuPages;
+  if(!pages.length){
+    host.innerHTML = `<p class="muted shop-preview-ctl-note">まだページがありません。下の「メニューページを追加」から、Base一覧の見本を選んでください。</p>`;
+    return;
+  }
+  const page = pages[st.menuIndex];
+  st.menuFieldsIndex = st.menuIndex;
+  host.innerHTML = `
+    <p class="muted shop-preview-ctl-note"><strong>${escapeHtml(menuPageLabelUi(st.menuIndex))}</strong>（全${pages.length}ページ）を編集中です。ページ毎に登録できます。</p>
+    <div class="shop-menu-field"><label for="shopMenuPageBase">見本（Base）</label>
+      <select id="shopMenuPageBase">${MENU_PAGE_BASES_UI.map(b =>
+        `<option value="${b.id}"${b.id === page.baseId ? " selected" : ""}>${escapeHtml(b.name)}</option>`).join("")}</select></div>
+    <div class="shop-menu-field"><label for="shopMenuPageTitle">ページの名前（一覧に出ます）</label>
+      <input id="shopMenuPageTitle" maxlength="40" value="${escapeHtml(page.title || "")}" placeholder="例: 表紙"></div>
+    <div class="shop-menu-field"><label for="shopMenuPageHeading">見出し</label>
+      <input id="shopMenuPageHeading" maxlength="60" value="${escapeHtml(page.heading || "")}" placeholder="例: 今日のおすすめ"></div>
+    <div class="shop-menu-field"><label for="shopMenuPageBody">本文</label>
+      <textarea id="shopMenuPageBody" rows="4" maxlength="500" placeholder="ページの説明文">${escapeHtml(page.body || "")}</textarea></div>
+    <div class="shop-menu-field"><label for="shopMenuPageCategory">出すカテゴリー（商品一覧のカテゴリー名）</label>
+      <input id="shopMenuPageCategory" maxlength="50" value="${escapeHtml(page.category || "")}" placeholder="例: 一品（空で全部）"></div>
+    <div class="shop-menu-field"><label for="shopMenuPageImage">写真のURL</label>
+      <input id="shopMenuPageImage" value="${escapeHtml(page.imageUrl || "")}" placeholder="https://…"></div>
+    <div class="shop-menu-field"><label for="shopMenuPageVideo">動画のURL（写真より先に出ます）</label>
+      <input id="shopMenuPageVideo" value="${escapeHtml(page.videoUrl || "")}" placeholder="https://…"></div>
+    <div class="row" style="margin-top:12px">
+      <button type="button" class="small ghost" id="shopMenuPrevBtn" ${st.menuIndex === 0 ? "disabled" : ""}>← 前のページ</button>
+      <button type="button" class="small ghost" id="shopMenuNextBtn" ${st.menuIndex >= pages.length - 1 ? "disabled" : ""}>次のページ →</button>
+    </div>
+    <button type="button" class="shop-preview-save-btn" id="shopMenuSaveBtn" ${st.menuEntitled === false ? "disabled" : ""}>このページを登録</button>
+    <p class="shop-preview-save-note" id="shopMenuSaveNote" role="status"></p>
+    <button type="button" class="small ghost" id="shopMenuDeleteBtn">このページを消す</button>`;
+  const refreshStage = () => { if(st.menuView === "menu") renderMenuEditStage(); };
+  ["shopMenuPageTitle", "shopMenuPageHeading", "shopMenuPageBody", "shopMenuPageCategory", "shopMenuPageImage", "shopMenuPageVideo", "shopMenuPageBase"]
+    .forEach(id => { $(id).addEventListener("input", refreshStage); $(id).addEventListener("change", refreshStage); });
+  $("shopMenuPrevBtn").onclick = () => { collectMenuPageFields(); st.menuIndex -= 1; renderMenuEditChrome(); renderMenuEditStage(); };
+  $("shopMenuNextBtn").onclick = () => { collectMenuPageFields(); st.menuIndex += 1; renderMenuEditChrome(); renderMenuEditStage(); };
+  $("shopMenuSaveBtn").onclick = saveMenuPages;
+  $("shopMenuDeleteBtn").onclick = async () => {
+    if(!confirm(`${menuPageLabelUi(st.menuIndex)}を消しますか？`)) return;
+    collectMenuPageFields();
+    st.menuPages.splice(st.menuIndex, 1);
+    st.menuIndex = Math.max(0, Math.min(st.menuIndex, st.menuPages.length - 1));
+    await saveMenuPages(true);
+    renderMenuEditChrome();
+    if(st.menuView === "menu") renderMenuEditStage();
+  };
+}
+function addMenuPage(baseId){
+  const st = shopPreviewState;
+  if(!isOrderPreview(st) || st.menuEntitled === false) return;
+  collectMenuPageFields();
+  const index = st.menuPages.length;
+  st.menuPages.push({
+    id: "page" + Date.now().toString(36) + index,
+    baseId: baseId || (index === 0 ? "cover" : "photo"),
+    title: menuPageLabelUi(index), heading: "", body: "", imageUrl: "", videoUrl: "", category: "",
+  });
+  st.menuIndex = index;
+  setPreviewView("menu");
+}
+async function saveMenuPages(silent){
+  const st = shopPreviewState;
+  if(!st || !currentSite) return;
+  collectMenuPageFields();
+  const btn = $("shopMenuSaveBtn");
+  if(btn) btn.disabled = true;
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT",
+      body: { menuPages: st.menuPages, menuPagesEnabled: true } });
+    shopLastSettings = settings;
+    st.menuPages = settings.menuPages || st.menuPages;
+    if(!silent && $("shopMenuSaveNote")) $("shopMenuSaveNote").textContent = "登録しました。お客さん画面では表紙からタップでめくれます。";
+  }catch(e){
+    if($("shopMenuSaveNote")) $("shopMenuSaveNote").textContent = e.message;
+  }finally{ if(btn) btn.disabled = false; }
+}
+function showPreviewPopup(html){
+  const pop = $("shopPreviewPopup");
+  pop.innerHTML = html + `<div class="row" style="margin-top:12px;justify-content:flex-end">
+    <button type="button" class="small ghost" id="shopPreviewPopupClose">閉じる</button></div>`;
+  pop.classList.remove("hidden");
+  $("shopPreviewPopupClose").onclick = () => pop.classList.add("hidden");
+}
+$("shopMenuAddBtn").onclick = () => {
+  const st = shopPreviewState;
+  if(!isOrderPreview(st) || st.menuEntitled === false) return;
+  if(!st.menuPages.length){ setPreviewView("menu"); return; } // 白い画面でBase一覧から選ぶ
+  addMenuPage(st.menuPages.length === 0 ? "cover" : "photo");
+};
+$("shopMenuPageListBtn").onclick = () => {
+  const st = shopPreviewState;
+  if(!isOrderPreview(st)) return;
+  collectMenuPageFields();
+  showPreviewPopup(`<h3>お店のページ一覧</h3>
+    <p class="muted" style="margin:0">表紙から順に並んでいます。押すとそのページを開きます。</p>
+    ${st.menuPages.length ? st.menuPages.map((page, i) =>
+      `<button type="button" class="shop-menu-page-row${i === st.menuIndex ? " active" : ""}" data-menu-jump="${i}">
+        <span class="no">${escapeHtml(menuPageLabelUi(i))}</span><span>${escapeHtml(page.title || page.heading || menuPageLabelUi(i))}</span></button>`).join("")
+      : `<p class="muted">まだページがありません。「メニューページを追加」から作ってください。</p>`}`);
+  document.querySelectorAll("[data-menu-jump]").forEach(b => b.onclick = () => {
+    st.menuIndex = parseInt(b.dataset.menuJump, 10);
+    $("shopPreviewPopup").classList.add("hidden");
+    setPreviewView("menu");
+  });
+};
+$("shopPosBaseBtn").onclick = () => {
+  const adopted = (shopLastSettings || {}).screenBaseId || "";
+  showPreviewPopup(`<h3>POS Base書庫</h3>
+    <p class="muted" style="margin:0">モバイルオーダー（スマホ用・タブレット用）・キッチンディスプレイ・POSレジの見本セットです。替わるのは見た目（色・配置）だけです。</p>
+    ${SHOP_SCREEN_BASES.map(b =>
+      `<button type="button" class="shop-menu-page-row${b.id === adopted ? " active" : ""}" data-pos-base="${b.id}" ${b.id === adopted ? "disabled" : ""}>
+        <span class="no">${escapeHtml(b.name)}</span><span>${escapeHtml(b.note)}${b.id === adopted ? "（採用中）" : ""}</span></button>`).join("")}`);
+  document.querySelectorAll("[data-pos-base]").forEach(btn => btn.onclick = async () => {
+    const base = SHOP_SCREEN_BASES.find(x => x.id === btn.dataset.posBase);
+    if(!base || !currentSite) return;
+    if(!confirm(`見本「${base.name}」で作り始めますか？\n見た目（色・配置）だけが替わります。商品・値段・売り切れ・注文データはそのままです。`)) return;
+    btn.disabled = true;
+    try{
+      const body = { ...base.design, screenBaseId: base.id,
+        orderTheme: base.design.orderPhoneTheme, orderLayout: base.design.orderPhoneLayout };
+      const { settings } = await shopApi("settings", { method: "PUT", body });
+      shopLastSettings = settings;
+      renderShopScreenBases();
+      $("shopPreviewPopup").classList.add("hidden");
+      if(shopPreviewState) loadShopPreviewFrame();
+    }catch(e){ btn.disabled = false; alert(e.message); }
+  });
+};
+$("shopMenuAiEditBtn").onclick = () => {
+  const text = "モバイルオーダーのメニューページを編集して。表紙は大きな写真で、1ページ目はおすすめ、2ページ目はドリンクの一覧にして。商品・値段は商品一覧が正で、ページは見せ方だけ変えて。";
+  showPreviewPopup(`<h3>AI編集</h3>
+    <p class="muted" style="margin:0">連携したAIに言葉で頼むと、メニューページの追加・見出し・写真・出すカテゴリーを変えられます。例えば:</p>
+    <p style="line-height:1.7">「${escapeHtml(text)}」</p>
+    <button type="button" class="small" id="shopMenuAiCopyBtn">この文をコピー</button>
+    <p class="muted" id="shopMenuAiCopyNote" role="status"></p>`);
+  $("shopMenuAiCopyBtn").onclick = async () => {
+    try{ await navigator.clipboard.writeText(text); $("shopMenuAiCopyNote").textContent = "コピーしました。AIに貼って送ってください。"; }
+    catch(_){ $("shopMenuAiCopyNote").textContent = "コピーできませんでした。上の文をそのままAIに伝えてください。"; }
+  };
+};
+
 
 // 予約枠: 何時何分から〜何時何分まで、その枠で何人まで。いくつも追加できる。
 function shopTimeOptions(selected){
@@ -5800,11 +6142,11 @@ function renderStampSection(){
   const priceNote = "バラ合計5,300円（税別）のところ、フルセットは月額3,800円（税別）で1,500円引き。サイト毎の契約です。現在すべて準備中です（開始後に申し込めます）。";
   $("stampPlanState").innerHTML = activeOptions.length
     ? `契約中: <strong>${activeOptions.map(o => escapeHtml(o.name)).join("・")}</strong>。下で設定して使えます。${priceNote}`
-    : `別料金オプションです。<strong>スタンプ 月額500円（税別・準備中）</strong>／<strong>プッシュ通知 月額1,500円（税別・準備中）</strong>／<strong>クーポン11 月額1,800円（税別・準備中）</strong>／<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>フルセット 月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
+    : `別料金オプションです。<strong>スタンプ 月額500円（税別・準備中）</strong>／<strong>プッシュ通知 月額1,500円（税別・準備中）</strong>／<strong>クーポン11 月額1,800円（税別・準備中）</strong>／<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>メニューページ 価格未定（準備中）</strong>／<strong>フルセット 月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
   const fullActive = activeOptions.some(o => o.id === "full");
   $("stampOptionBtns").innerHTML = (d.options || []).map(o => {
     if(o.active) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（契約中）</button>`;
-    if(fullActive) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（フルセットに含まれています）</button>`;
+    if(fullActive && o.id !== "menu") return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（フルセットに含まれています）</button>`;
     if(o.comingSoon) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
     if(!o.checkoutConfigured) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
     return `<button type="button" class="orange" data-stamp-option="${o.id}">${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}で申し込む</button>`;

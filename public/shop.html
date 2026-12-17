@@ -90,6 +90,22 @@
   .pw-eye svg{ width:20px; height:20px; display:block; }
   body[data-layout="big"] .pw-eye{ padding:0; }
   .hidden{ display:none !important; }
+
+  /* メニューページ（オプション）: 表紙→タップでめくる。右上にメニューページ／注文ページ切替 */
+  .menu-book-switch{ display:flex; gap:8px; justify-content:flex-end; margin-bottom:12px; }
+  .menu-book-switch button{ min-height:44px; padding:10px 18px; }
+  .menu-book-switch button.active{ background:var(--orange); color:#fff; border-color:var(--orange); }
+  .menu-page{ background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+    min-height:72vh; padding:22px; margin-bottom:14px; cursor:pointer; position:relative; overflow:hidden; }
+  .menu-page .menu-page-img, .menu-page .menu-page-video{ width:100%; max-height:46vh; object-fit:cover; border-radius:10px; display:block; margin-bottom:16px; }
+  .menu-page-cover{ display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  .menu-page-cover .menu-page-img{ max-height:52vh; }
+  .menu-page h2{ font-size:30px; margin:0 0 10px; line-height:1.35; }
+  .menu-page-cover h2{ font-size:40px; }
+  .menu-page .menu-page-body{ font-size:16px; line-height:1.8; white-space:pre-wrap; }
+  .menu-page .menu-page-no{ position:absolute; right:16px; bottom:12px; color:var(--muted); font-weight:800; font-size:13px; }
+  .menu-page .menu-page-hint{ position:absolute; left:16px; bottom:12px; color:var(--muted); font-weight:700; font-size:13px; }
+  .menu-page .menu-grid{ margin-top:16px; cursor:default; }
   .preview-banner{ background:#fff3cd; color:#664d03; border:1px solid #ffecb5; border-radius:var(--radius); padding:12px 14px; margin-bottom:14px; font-weight:700; }
   /* 375px幅でも2列: 375 - main余白28 - カード余白36・枠2 = 309px に 140×2+間隔10=290px が収まる */
   .menu-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; }
@@ -905,6 +921,63 @@ function menuItemImage(item, preview = false) {
   const fallback = preview && !item.imageUrl ? ` onerror="this.onerror=null;this.src='${sampleFoodImage(item)}'"` : "";
   return `<img class="menu-img" src="${esc(src)}" alt="${esc(item.name)}" loading="lazy"${fallback}>`;
 }
+
+/* ---------- メニューページ（オプション・準備中） ----------
+   表紙（トップページ）→タップで次の画面→もう一度タップで1ページ目、のようにめくる。
+   商品・価格・売り切れの正は商品一覧（shopItems）で、ページは見せ方だけを持つ。
+   右上の「メニューページ／注文ページ」でいつでも切り替えられる。 */
+function menuPageLabel(index) { return index === 0 ? "表紙" : `${index}ページ目`; }
+function menuPageItems(page, items) {
+  if (page.baseId === "cover" || page.baseId === "text") return [];
+  const list = page.category ? items.filter(i => (i.category || "") === page.category) : items;
+  return list;
+}
+function menuBookItemHtml(i, items, preview) {
+  const btns = preview
+    ? `<div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" data-pvq-for="${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div>`
+    : `<div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" data-qty-for="${i.id}">0</span><button data-inc="${i.id}">＋</button></div>`;
+  return `<div class="menu-item">${menuItemImage(i, preview)}<div class="nm">${esc(i.name)}</div>${funBadges(i, items)}<div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>${btns}</div>`;
+}
+function menuBookHtml(pages, items, siteName, preview = false) {
+  if (!pages || !pages.length) return "";
+  return `<div class="menu-book" data-menu-book>
+    ${pages.map((page, idx) => {
+      const pageItems = menuPageItems(page, items);
+      const heading = page.heading || (idx === 0 ? siteName : page.title || menuPageLabel(idx));
+      return `<section class="menu-page${page.baseId === "cover" ? " menu-page-cover" : ""}${idx === 0 ? "" : " hidden"}"
+        data-menu-page="${idx}" aria-label="${esc(menuPageLabel(idx))}">
+        ${page.videoUrl ? `<video class="menu-page-video" src="${esc(page.videoUrl)}" autoplay muted loop playsinline></video>`
+          : page.imageUrl ? `<img class="menu-page-img" src="${esc(page.imageUrl)}" alt="">` : ""}
+        <h2>${esc(heading)}</h2>
+        ${page.body ? `<div class="menu-page-body">${esc(page.body)}</div>` : ""}
+        ${pageItems.length ? `<div class="menu-grid">${pageItems.map(i => menuBookItemHtml(i, items, preview)).join("")}</div>` : ""}
+        <span class="menu-page-hint">${idx < pages.length - 1 ? "タップで次のページへ" : "タップで注文ページへ"}</span>
+        <span class="menu-page-no">${esc(menuPageLabel(idx))} / 全${pages.length}ページ</span>
+      </section>`;
+    }).join("")}
+  </div>`;
+}
+function menuBookSwitchHtml(active) {
+  return `<div class="menu-book-switch" role="group" aria-label="メニューページと注文ページの切り替え">
+    <button type="button" class="ghost${active === "menu" ? " active" : ""}" data-book-view="menu">メニューページ</button>
+    <button type="button" class="ghost${active === "order" ? " active" : ""}" data-book-view="order">注文ページ</button>
+  </div>`;
+}
+// タップでめくる（数量ボタン等の操作ではめくらない）。最後のページの次は注文ページへ。
+function bindMenuBook(root, onDone) {
+  const book = root.querySelector("[data-menu-book]");
+  if (!book) return;
+  const pages = [...book.querySelectorAll("[data-menu-page]")];
+  let index = 0;
+  const show = i => { index = i; pages.forEach((el, n) => el.classList.toggle("hidden", n !== i)); window.scrollTo(0, 0); };
+  book.addEventListener("click", e => {
+    if (e.target.closest("button, a, input, select, textarea, label")) return;
+    if (index < pages.length - 1) show(index + 1);
+    else if (onDone) onDone();
+  });
+  book.showPage = show;
+}
+
 function previewBanner(extra) {
   return `<div class="preview-banner">プレビュー表示です。サイトが下書きでも、お店機能がOFFでも見られます。注文・予約・会計は確定しません。${extra || ""}</div>`;
 }
@@ -937,17 +1010,18 @@ async function loadPreviewData() {
 function previewMenuGrid(items, prefix) {
   return `<div class="menu-grid">${items.map(i => `
     <div class="menu-item">${menuItemImage(i, true)}<div class="nm">${esc(i.name)}</div>${funBadges(i, items)}<div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>
-    <div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" id="${prefix}-${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div></div>`).join("")}</div>`;
+    <div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" id="${prefix}-${i.id}" data-pvq-for="${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div></div>`).join("")}</div>`;
 }
 function bindPreviewCart(items, prefix, totalId) {
   const cart = new Map();
   const refresh = () => {
     let total = 0;
-    for (const [id, qty] of cart) { total += ((items.find(i => i.id === id) || {}).price || 0) * qty; const el = $(prefix + "-" + id); if (el) el.textContent = qty; }
+    for (const [id, qty] of cart) { total += ((items.find(i => i.id === id) || {}).price || 0) * qty; }
+    document.querySelectorAll("[data-pvq-for]").forEach(el => { el.textContent = cart.get(el.dataset.pvqFor) || 0; });
     if ($(totalId)) $(totalId).textContent = yen(total);
   };
   document.querySelectorAll("[data-pv-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.pvInc, (cart.get(b.dataset.pvInc) || 0) + 1); refresh(); });
-  document.querySelectorAll("[data-pv-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.pvDec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.pvDec) : cart.set(b.dataset.pvDec, q); const el = $(prefix + "-" + b.dataset.pvDec); if (el && !cart.has(b.dataset.pvDec)) el.textContent = "0"; refresh(); });
+  document.querySelectorAll("[data-pv-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.pvDec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.pvDec) : cart.set(b.dataset.pvDec, q); refresh(); });
   return cart;
 }
 async function renderPreview() {
@@ -983,8 +1057,11 @@ async function renderPreview() {
           <button class="orange" id="pvClaimVisit" style="width:100%;padding:14px;font-size:17px">来店ガチャを回す（プレビュー）</button>
           <p class="muted" id="pvVisitDone"></p>
         </div>` : "";
+    const pvMenuPages = settings.menuPages || [];
     $("app").innerHTML = previewBanner(sampleNote) + `
-      <div id="menuView">
+      ${pvMenuPages.length ? `<div id="menuBookSwitch">${menuBookSwitchHtml("menu")}</div>
+      <div id="menuBookView">${menuBookHtml(pvMenuPages, items, siteName, true)}</div>` : ""}
+      <div id="menuView"${pvMenuPages.length ? ' class="hidden"' : ""}>
         <div class="card order-summary${serveOnly ? " hidden" : ""}">
           <span class="label">現在の合計</span><span class="amount">${yen(sampleTotal)}</span>
           <span class="grow"></span><button class="ghost" id="historyBtn">注文履歴</button>
@@ -1013,6 +1090,17 @@ async function renderPreview() {
         </div>
       </div>`;
     bindPreviewCart(items, "pvq", "pvTotal");
+    if (pvMenuPages.length) {
+      const showBook = view => {
+        $("menuBookView").classList.toggle("hidden", view !== "menu");
+        $("menuView").classList.toggle("hidden", view !== "order");
+        $("menuBookSwitch").innerHTML = menuBookSwitchHtml(view);
+        $("menuBookSwitch").querySelectorAll("[data-book-view]").forEach(b => b.onclick = () => showBook(b.dataset.bookView));
+        window.scrollTo(0, 0);
+      };
+      $("menuBookSwitch").querySelectorAll("[data-book-view]").forEach(b => b.onclick = () => showBook(b.dataset.bookView));
+      bindMenuBook($("menuBookView"), () => showBook("order"));
+    }
     document.querySelectorAll("[data-pv-call]").forEach(b => b.onclick = () => pvMsg("pvCallDone"));
     if ($("pvClaimVisit")) $("pvClaimVisit").onclick = () => pvMsg("pvVisitDone");
     $("submitOrder").onclick = () => pvMsg("pvDone");
@@ -1431,9 +1519,13 @@ async function renderOrder() {
     const seat = (data.seats || []).find(x => x.id === seatParam) || numSeat || (tableParam ? (data.seats || [])[tableParam - 1] : null);
     $("headSub").textContent = data.siteName + (seat ? ` ・ ${seat.name}` : "");
     const cart = new Map();
+    const menuPages = data.menuPages || [];
     // メニュー画面には小さな合計表示＋注文履歴ボタン。履歴は別画面に切り替えて見る。
+    // メニューページ（オプション）がある店は、表紙からタップでめくって注文ページへ入る。
     $("app").innerHTML = `
-      <div id="menuView">
+      ${menuPages.length ? `<div id="menuBookSwitch">${menuBookSwitchHtml("menu")}</div>
+      <div id="menuBookView">${menuBookHtml(menuPages, data.items, data.siteName)}</div>` : ""}
+      <div id="menuView"${menuPages.length ? ' class="hidden"' : ""}>
         <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount" id="seatTotal">¥0</span>
           <span class="cart-note" id="cartNote"></span><span class="grow"></span>
@@ -1467,17 +1559,30 @@ async function renderOrder() {
     const grid = $("menuGrid");
     grid.innerHTML = data.items.length ? data.items.map(i => `
       <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div>${funBadges(i, data.items)}<div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>
-      <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="qty-${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
+      <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="qty-${i.id}" data-qty-for="${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
       : `<p class="muted">メニューは準備中です。</p>`;
     const priceOf = id => (data.items.find(i => i.id === id) || {}).price || 0;
     const refresh = () => {
       let total = 0;
-      for (const [id, qty] of cart) { total += priceOf(id) * qty; const el = $("qty-" + id); if (el) el.textContent = qty; }
+      for (const [id, qty] of cart) { total += priceOf(id) * qty; }
+      document.querySelectorAll("[data-qty-for]").forEach(el => { el.textContent = cart.get(el.dataset.qtyFor) || 0; });
       $("cartTotal").textContent = yen(total);
       $("cartNote").textContent = total > 0 ? `選択中 ${yen(total)}` : "";
     };
-    grid.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refresh(); });
-    grid.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refresh(); });
+    document.querySelectorAll("#menuView [data-inc], #menuBookView [data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refresh(); });
+    document.querySelectorAll("#menuView [data-dec], #menuBookView [data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refresh(); });
+    // メニューページ／注文ページの切り替え（右上）。最後のページをタップすると注文ページへ
+    if (menuPages.length) {
+      const showBook = view => {
+        $("menuBookView").classList.toggle("hidden", view !== "menu");
+        $("menuView").classList.toggle("hidden", view !== "order");
+        $("menuBookSwitch").innerHTML = menuBookSwitchHtml(view);
+        $("menuBookSwitch").querySelectorAll("[data-book-view]").forEach(b => b.onclick = () => showBook(b.dataset.bookView));
+        window.scrollTo(0, 0);
+      };
+      $("menuBookSwitch").querySelectorAll("[data-book-view]").forEach(b => b.onclick = () => showBook(b.dataset.bookView));
+      bindMenuBook($("menuBookView"), () => showBook("order"));
+    }
     // 席の注文状況をポーリング。会計完了でレシート表示に切り替わる。
     // レシートはこの端末で注文した分だけ出す（前の人の分を見せない）。
     const orderedKey = `shopOrdered:${siteId}:${seat ? seat.id : ""}`;
@@ -1590,7 +1695,7 @@ async function renderOrder() {
       $("submitOrder").disabled = true;
       try {
         const placed = await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })), ...stampCreds() } });
-        cart.clear(); data.items.forEach(i => { const el = $("qty-" + i.id); if (el) el.textContent = "0"; }); refresh();
+        cart.clear(); refresh();
         if (!sessionStorage.getItem(orderedKey)) sessionStorage.setItem(orderedKey, String(Date.now()));
         $("orderDone").textContent = "ご注文を受け付けました。現在の合計は上に出ています。詳しくは「注文履歴」で見られます。お会計はレジでお願いします。";
         // 当たり（その場判定）: 当たった分を大きく出す。サービス品は明細に0円で入っている。

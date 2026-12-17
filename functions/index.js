@@ -1217,7 +1217,8 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
             const v = shopLib.validateSettings(body, current);
             if (!v.ok) return send(422, { error: "validation", messages: v.errors });
             if (v.value.stampEnabled === true || v.value.chatEnabled === true
-                || v.value.chatSiteWidgetEnabled === true) {
+                || v.value.chatSiteWidgetEnabled === true
+                || v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) {
               const userSnap = await db.doc(`users/${uid}`).get();
               const features = stampLib.entitledFeatures(current, userSnap.exists ? userSnap.data() : {});
               if (v.value.stampEnabled === true && !features.stamp) {
@@ -1225,6 +1226,9 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
               }
               if ((v.value.chatEnabled === true || v.value.chatSiteWidgetEnabled === true) && !features.chat) {
                 return send(403, { error: "chat_option_required", message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
+              }
+              if ((v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) && !features.menu) {
+                return send(403, { error: "menu_option_required", message: "メニューページは別料金オプションです（現在準備中・価格未定）。開始後に申し込めるようになります。" });
               }
             }
             return send(200, { settings: await shopStore.updateSettings(db, siteId, v.value) });

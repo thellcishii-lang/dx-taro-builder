@@ -1,4 +1,4 @@
-// サイト毎オプション（スタンプ／プッシュ通知／クーポン／チャット／フルセット）の純粋ロジック。
+// サイト毎オプション（スタンプ／プッシュ通知／クーポン／チャット／メニューページ／フルセット）の純粋ロジック。
 // 料金（2026-12-16決定・税別月額・サイト毎）: スタンプ500円、プッシュ通知1,500円、
 // クーポン11 1,800円、チャット1,500円（バラ合計5,300円）、フルセット3,800円（1,500円引き）。
 // 2026-12-16時点で4オプション＋フルセット全部「準備中」（まだ売らない）。
@@ -45,6 +45,13 @@ const STAMP_OPTIONS = {
     id: "chat", name: "チャット", features: ["chat"], comingSoon: true,
     priceYenExTax: 1500, priceYenInTax: 1650,
     priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_CHAT",
+  },
+  // メニューページ: 価格未決定・準備中。フルセットには含めない（バラ合計にも入れない）。
+  // 価格が決まったら priceYenExTax/InTax と priceLabel を入れて comingSoon を外す。
+  menu: {
+    id: "menu", name: "メニューページ", features: ["menu"], comingSoon: true,
+    priceYenExTax: null, priceYenInTax: null,
+    priceLabel: "価格未定", priceEnv: "STRIPE_PRICE_ID_MENU",
   },
   full: {
     id: "full", name: "フルセット（スタンプ＋プッシュ通知＋クーポン＋チャット）", comingSoon: true,
@@ -105,14 +112,14 @@ function resolveOptions(settings) {
 // 運営者自身など課金ゲート対象外（billingStatus が無い）アカウントは
 // ドッグフード用にフルセット相当（他のお店機能と同じ扱い）。
 function entitledFeatures(settings, ownerUser) {
-  const features = { stamp: false, push: false, coupon: false, chat: false };
+  const features = { stamp: false, push: false, coupon: false, chat: false, menu: false };
   const options = resolveOptions(settings);
   for (const [id, entry] of Object.entries(options)) {
     if (entry.status !== "active") continue;
     for (const f of STAMP_OPTIONS[id].features) features[f] = true;
   }
   if (ownerUser && !("billingStatus" in ownerUser)) {
-    for (const f of OPTION_FEATURES) features[f] = true;
+    for (const f of [...OPTION_FEATURES, "menu"]) features[f] = true;
   }
   return features;
 }
@@ -121,14 +128,14 @@ function hasFeature(settings, ownerUser, feature) {
 }
 // features引数の正規化。旧コードの段文字列（"stamp" / "full"）も受け付ける。
 function normalizeFeatures(features) {
-  const out = { stamp: false, push: false, coupon: false, chat: false };
+  const out = { stamp: false, push: false, coupon: false, chat: false, menu: false };
   if (typeof features === "string") {
     const o = stampOption(features);
     if (o) for (const f of o.features) out[f] = true;
     return out;
   }
   if (features && typeof features === "object") {
-    for (const f of OPTION_FEATURES) out[f] = features[f] === true;
+    for (const f of [...OPTION_FEATURES, "menu"]) out[f] = features[f] === true;
   }
   return out;
 }

@@ -327,6 +327,10 @@ const DEFAULT_SETTINGS = {
   staffCallEnabled: true,
   staffCallKinds: null, // null=既定の4種。[{id, label, enabled}]
   itemTable: null, // 商品一覧の表。null=ベースの表（BASE_ITEM_TABLE）。AIが列・見出し・空行を変えられる
+  // メニューページ（オプション・準備中）: 表紙→タップでめくるページ群。商品・価格・売り切れの正はshopItemsで、
+  // ページは見せ方（見出し・写真・出すカテゴリー）だけを持つ。契約ゲートは stamp.js の menu 機能。
+  menuPagesEnabled: true,
+  menuPages: [],
   atariEnabled: false, // 当たり（注文したその場で結果）
   gachaEnabled: false, // ガチャ（注文後に回して結果）
   couponEnabled: false, // クーポン（頼んだお客さんに付く）
@@ -658,6 +662,117 @@ function resolveItemTable(settings) {
   const v = validateItemTable(raw);
   if (!v.ok || !v.value) return { ...BASE_ITEM_TABLE, columns: BASE_ITEM_TABLE.columns.map(c => ({ ...c })), isBase: true };
   return { ...v.value, isBase: false };
+}
+
+
+// メニューページのBase一覧（見本）。画面編集で「Base一覧より選択してください」から選ぶ形。
+// 選んだ見本でページが1枚でき、見出し・本文・写真・出すカテゴリーをページ毎に編集・登録する。
+const MENU_PAGE_BASES = [
+  { id: "cover", name: "表紙", note: "大きな写真と店名の表紙。タップすると次のページへ" },
+  { id: "photo", name: "写真で訴えるページ", note: "大きな写真・見出し・説明と、そのカテゴリーの商品" },
+  { id: "list", name: "一覧ページ", note: "カテゴリーの商品を一覧で見せるページ" },
+  { id: "text", name: "お知らせページ", note: "見出しと本文だけのページ（おすすめ・お知らせ等）" },
+];
+const MENU_PAGES_MAX = 30;
+function validateMenuPages(input) {
+  if (!Array.isArray(input) || input.length > MENU_PAGES_MAX) {
+    return { ok: false, errors: [`メニューページ（menuPages）は0〜${MENU_PAGES_MAX}件の配列で送ってください。`] };
+  }
+  const pages = []; const ids = new Set(); const errors = [];
+  input.forEach((raw, i) => {
+    const r = raw && typeof raw === "object" ? raw : {};
+    let id = typeof r.id === "string" ? r.id.trim() : "";
+    if (!id) id = `page${i + 1}`;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { errors.push(`メニューページのID（id）は英数字・-・_ で40字までです（${i + 1}件目）。`); return; }
+    if (ids.has(id)) { errors.push(`メニューページのID「${id}」が重複しています。`); return; }
+    const baseId = typeof r.baseId === "string" && r.baseId ? r.baseId : (i === 0 ? "cover" : "photo");
+    if (!MENU_PAGE_BASES.some(b => b.id === baseId)) {
+      errors.push(`メニューページの見本（baseId）は ${MENU_PAGE_BASES.map(b => b.id).join(" / ")} のどれかで送ってください（${i + 1}件目）。`); return;
+    }
+    const text = (v, max, label) => {
+      if (v === undefined || v === null) return "";
+      if (typeof v !== "string" || v.length > max) { errors.push(`メニューページの${label}は${max}字までの文字列で送ってください（${i + 1}件目）。`); return null; }
+      return v.trim();
+    };
+    const title = text(r.title, 40, "タイトル");
+    const heading = text(r.heading, 60, "見出し");
+    const body = text(r.body, 500, "本文");
+    const category = text(r.category, 50, "カテゴリー");
+    let imageUrl = "";
+    if (r.imageUrl !== undefined && r.imageUrl !== null && r.imageUrl !== "") {
+      if (typeof r.imageUrl !== "string" || r.imageUrl.length > 2000 || !/^(https:\/\/|\/)/.test(r.imageUrl)) {
+        errors.push(`メニューページの画像（imageUrl）は https:// で始まるURLか / で始まるパスで送ってください（${i + 1}件目）。`); return;
+      }
+      imageUrl = r.imageUrl.trim();
+    }
+    let videoUrl = "";
+    if (r.videoUrl !== undefined && r.videoUrl !== null && r.videoUrl !== "") {
+      if (typeof r.videoUrl !== "string" || r.videoUrl.length > 2000 || !/^(https:\/\/|\/)/.test(r.videoUrl)) {
+        errors.push(`メニューページの動画（videoUrl）は https:// で始まるURLか / で始まるパスで送ってください（${i + 1}件目）。`); return;
+      }
+      videoUrl = r.videoUrl.trim();
+    }
+    if ([title, heading, body, category].some(v => v === null)) return;
+    ids.add(id);
+    pages.push({ id, baseId, title: title || (i === 0 ? "表紙" : `${i}ページ目`), heading, body, imageUrl, videoUrl, category });
+  });
+  return { ok: !errors.length, value: pages, errors };
+}
+// 設定からメニューページを解決する。未設定・不正値は空（注文ページだけの従来形に戻る）。
+function resolveMenuPages(settings) {
+  const s = settings || {};
+  if (!Array.isArray(s.menuPages)) return [];
+  const v = validateMenuPages(s.menuPages);
+  return v.ok ? v.value : [];
+}
+// お客さん画面に出す分。オプション未契約・オフの間は出さない（準備中は売らない）。
+function publicMenuPages(settings, entitled) {
+  if (!entitled || (settings && settings.menuPagesEnabled === false)) return [];
+  return resolveMenuPages(settings);
+}
+
+
+// 画像・動画の使用量はサイト側とメニューページ側で合算して見る。
+// 上限は現行のまま（画像1サイト50枚・動画1サイト10件。新しい上限値はここで決めない）。
+// 件数の数え方は既存どおりサイト全体（サイト用＋店舗用の合算）で、
+// メニューページで使っている分は内訳として出す（外部URLは保存容量に入らないので数えない）。
+function summarizeMediaUsage(images, videos, menuPages, limits) {
+  const maxImages = limits && limits.maxImages ? limits.maxImages : 50;
+  const maxVideos = limits && limits.maxVideos ? limits.maxVideos : 10;
+  // MB上限は未決定（検討中）。決まったら limits.maxImageBytes / maxVideoBytes を渡すだけで
+  // 表示・判定に使える土台にしておく。ここで数値を決めない。
+  const maxImageBytes = limits && Number(limits.maxImageBytes) > 0 ? Number(limits.maxImageBytes) : null;
+  const maxVideoBytes = limits && Number(limits.maxVideoBytes) > 0 ? Number(limits.maxVideoBytes) : null;
+  const pages = Array.isArray(menuPages) ? menuPages : [];
+  const menuImageUrls = new Set(pages.map(p => p && p.imageUrl).filter(Boolean));
+  const menuVideoUrls = new Set(pages.map(p => p && p.videoUrl).filter(Boolean));
+  const sum = list => (list || []).reduce((a, x) => a + (Number(x && x.size) > 0 ? Number(x.size) : 0), 0);
+  const byScope = (list, scopeOf) => ({
+    site: (list || []).filter(x => scopeOf(x) === "site").length,
+    shop: (list || []).filter(x => scopeOf(x) === "shop").length,
+  });
+  const byScopeBytes = (list, scopeOf) => ({
+    site: sum((list || []).filter(x => scopeOf(x) === "site")),
+    shop: sum((list || []).filter(x => scopeOf(x) === "shop")),
+  });
+  const imageScope = x => (x && (x.scope === "shop" || x.purpose === "shop" || x.purpose === "shop-item")) ? "shop" : "site";
+  const videoScope = x => (x && x.scope === "shop") ? "shop" : "site";
+  const imgs = Array.isArray(images) ? images : [];
+  const vids = Array.isArray(videos) ? videos : [];
+  return {
+    images: {
+      total: imgs.length, max: maxImages, bytes: sum(imgs), maxBytes: maxImageBytes,
+      byScope: byScope(imgs, imageScope), byScopeBytes: byScopeBytes(imgs, imageScope),
+      menuUsed: imgs.filter(x => menuImageUrls.has(x.url)).length,
+      menuBytes: sum(imgs.filter(x => menuImageUrls.has(x.url))),
+    },
+    videos: {
+      total: vids.length, max: maxVideos, bytes: sum(vids), maxBytes: maxVideoBytes,
+      byScope: byScope(vids, videoScope), byScopeBytes: byScopeBytes(vids, videoScope),
+      menuUsed: vids.filter(x => menuVideoUrls.has(x.url)).length,
+      menuBytes: sum(vids.filter(x => menuVideoUrls.has(x.url))),
+    },
+  };
 }
 
 // 呼び出し1件の検証: 席（登録席・番号席）と、ONになっている種類だけ受け付ける。
@@ -1048,6 +1163,15 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else out.itemTable = v.value;
   }
+  if (b.menuPagesEnabled !== undefined) {
+    if (typeof b.menuPagesEnabled !== "boolean") errors.push("menuPagesEnabled は true / false で送ってください。");
+    else out.menuPagesEnabled = b.menuPagesEnabled;
+  }
+  if (b.menuPages !== undefined) {
+    const v = validateMenuPages(b.menuPages);
+    if (!v.ok) errors.push(...v.errors);
+    else out.menuPages = v.value;
+  }
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) {
     if (b[f] === undefined) continue;
     if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
@@ -1088,7 +1212,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -1587,6 +1711,7 @@ module.exports = {
   DEFAULT_STAFF_CALL_KINDS, STAFF_CALL_KINDS_MAX, validateStaffCallKinds,
   resolveStaffCall, publicStaffCall, validateStaffCallRequest,
   ITEM_TABLE_COLUMNS, BASE_ITEM_TABLE, validateItemTable, resolveItemTable,
+  MENU_PAGE_BASES, MENU_PAGES_MAX, validateMenuPages, resolveMenuPages, publicMenuPages, summarizeMediaUsage,
   FUN_TRIGGERS, validateTrigger, resolveTrigger, triggerMatches,
   VISIT_FUN_TTL_MS, visitFunOffers, buildVisitFun, isVisitFunActive,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, KITCHEN_THEMES, KITCHEN_LAYOUTS, SCREEN_BASES, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
