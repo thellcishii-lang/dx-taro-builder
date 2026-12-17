@@ -22,6 +22,7 @@ const videoEditLib = require("./lib/video-edit");
 const videoStore = require("./lib/video-store");
 const menuSheetLib = require("./lib/menu-sheet");
 const contactLib = require("./lib/contact");
+const analyticsLib = require("./lib/analytics");
 const contactStore = require("./lib/contact-store");
 const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
@@ -938,7 +939,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         for (const d of snap.docs) {
           const c = await db.collection(`sites/${d.id}/pages`).count().get();
           const kind = trialLib.kindOf(d.data());
-          list.push({ id: d.id, name: d.data().name, status: d.data().status, kind, industry: industries.migrateIndustryId(d.data().industry), industryName: industries.industryName(d.data().industry), industryPreset: industries.industryPresetLabel(d.data().industry), pages: c.data().count, publicUrl: kind === "trial" ? null : `https://dx-taro.web.app/s/${d.id}/` });
+          list.push({ id: d.id, name: d.data().name, status: d.data().status, kind, industry: industries.migrateIndustryId(d.data().industry), industryName: industries.industryName(d.data().industry), industryPreset: industries.industryPresetLabel(d.data().industry), gaMeasurementId: d.data().gaMeasurementId || null, gscVerificationCode: d.data().gscVerificationCode || null, pages: c.data().count, publicUrl: kind === "trial" ? null : `https://dx-taro.web.app/s/${d.id}/` });
         }
         const limits = await planLimits(uid);
         return send(200, { sites: list, usage: trialLib.usage(list), limits: { maxSites: limits.maxSites, trialSites: limits.trialSites, maxPages: limits.maxPages } });
@@ -975,12 +976,15 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         return send(200, { ok: true });
       }
 
-      // PATCH /api/v1/sites/:id { "industry"?, "kind"? }
+      // PATCH /api/v1/sites/:id { "industry"?, "kind"?, "gaMeasurementId"?, "gscVerificationCode"? }
       // 業種の変更（スタンダード以上。ライトは契約業種固定）と、
       // 本番⇄試作の切り替え（試作→本番は昇格。本番枠に空きが要る。
-      // 本番→試作は公開が止まり下書きに戻る）。
+      // 本番→試作は公開が止まり下書きに戻る）と、
+      // アクセス解析・検索の設定（GA測定ID／Search Console所有権確認コード。
+      // ユーザーが渡した値だけ設定する。null・空文字で解除。公開ページの
+      // head へは配信時だけタグが入る）。
       if (r.length === 2 && req.method === "PATCH") {
-        if (!("industry" in body) && !("kind" in body)) return send(400, { error: "patch_empty", message: "industry か kind を送ってください。" });
+        if (!("industry" in body) && !("kind" in body) && !("gaMeasurementId" in body) && !("gscVerificationCode" in body)) return send(400, { error: "patch_empty", message: "industry / kind / gaMeasurementId / gscVerificationCode のどれかを送ってください。" });
         const blocked = await billingBlockedStatus(uid);
         if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、変更できません。" });
         const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
@@ -1007,6 +1011,18 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           if (kindV.kind === "trial") patch.status = "draft";
           result.kind = kindV.kind;
           result.status = patch.status || siteSnap.data().status;
+        }
+        if ("gaMeasurementId" in body) {
+          const v = analyticsLib.normalizeGaMeasurementId(body.gaMeasurementId);
+          if (!v.ok) return send(400, { error: v.code, message: v.message });
+          patch.gaMeasurementId = v.value;
+          result.gaMeasurementId = v.value;
+        }
+        if ("gscVerificationCode" in body) {
+          const v = analyticsLib.normalizeGscVerificationCode(body.gscVerificationCode);
+          if (!v.ok) return send(400, { error: v.code, message: v.message });
+          patch.gscVerificationCode = v.value;
+          result.gscVerificationCode = v.value;
         }
         await siteRef.update(patch);
         return send(200, result);

@@ -69,7 +69,35 @@ else {
             if(f&&f.parentNode)f.parentNode.insertBefore(d,f);
             else if(document.body)document.body.appendChild(d);
           }catch(e){}})();<\/script>`;
-          const html = page.html || "";
+          // アクセス解析・検索の設定（サイト設定「アクセス解析・検索の設定」）。
+          // GA測定IDとSearch Console所有権確認コードが入っていれば、公開ページの
+          // head に配信時だけタグを入れる（保存HTMLは変えないので、既存公開サイトも
+          // 再公開なしで出る。プレビューには出ない）。ページ側に既に同じID・同じ
+          // 確認コードのタグがある場合は二重に入れない。
+          const analyticsInject = (html, site) => {
+            const gaId = typeof site.gaMeasurementId === "string" && /^G-[A-Z0-9]{4,20}$/.test(site.gaMeasurementId.trim().toUpperCase())
+              ? site.gaMeasurementId.trim().toUpperCase() : null;
+            const gscCode = typeof site.gscVerificationCode === "string" && /^[A-Za-z0-9_-]{10,128}$/.test(site.gscVerificationCode.trim())
+              ? site.gscVerificationCode.trim() : null;
+            let head = "";
+            if(gscCode){
+              const metas = html.match(/<meta\b[^>]*>/gi) || [];
+              const already = metas.some(t => /name\s*=\s*["']?google-site-verification["']?/i.test(t)
+                && new RegExp("content\\s*=\\s*[\"']?" + gscCode.replace(/[-]/g, "\\-") + "[\"']?(?=[\\s>/])").test(t));
+              if(!already) head += `<meta name="google-site-verification" content="${gscCode}">`;
+            }
+            if(gaId && !html.toUpperCase().includes(gaId)){
+              head += `<script async src="https://www.googletagmanager.com/gtag/js?id=${gaId}"><\/script>`
+                + `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}');<\/script>`;
+            }
+            if(!head) return html;
+            const headOpen = html.match(/<head\b[^>]*>/i);
+            if(headOpen) return html.slice(0, headOpen.index + headOpen[0].length) + head + html.slice(headOpen.index + headOpen[0].length);
+            const htmlOpen = html.match(/<html\b[^>]*>/i);
+            if(htmlOpen) return html.slice(0, htmlOpen.index + htmlOpen[0].length) + "<head>" + head + "</head>" + html.slice(htmlOpen.index + htmlOpen[0].length);
+            return head + html;
+          };
+          const html = analyticsInject(page.html || "", siteSnap.data());
           // 問い合わせチャット入口。出すかどうかは chat-widget.js がサーバーの
           // 公開設定で判定する（チャットオプション契約＋オン＋入口オンの時だけ出る）。
           const chatWidget = `<script src="/chat-widget.js" data-site-id="${siteId}" defer><\/script>`;

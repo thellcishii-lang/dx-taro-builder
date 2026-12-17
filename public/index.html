@@ -1165,6 +1165,19 @@
       </div>
     </div>
 
+    <div class="card" id="analyticsCard">
+      <h2>アクセス解析・検索の設定</h2>
+      <p class="muted">Googleアナリティクス（GA4）とGoogle Search Consoleを使うための設定です。ここに入れると、公開ページの全ページに配信時にタグが入ります（ページの中身は書き換わりません。プレビューには出ません）。空欄で保存すると解除されます。測定IDや確認コードは、Google側で発行されたものをそのまま入れてください。</p>
+      <label for="gaMeasurementId">Googleアナリティクス測定ID（G-で始まるもの）</label>
+      <input id="gaMeasurementId" type="text" placeholder="例: G-XXXXXXXXXX" autocomplete="off" spellcheck="false">
+      <label for="gscVerificationCode">Google Search Console所有権確認コード（metaタグ全体を貼っても大丈夫です）</label>
+      <input id="gscVerificationCode" type="text" placeholder="例: &lt;meta name=&quot;google-site-verification&quot; content=&quot;...&quot; /&gt;" autocomplete="off" spellcheck="false">
+      <div class="row" style="margin-top:14px">
+        <button class="orange" id="analyticsSaveBtn">設定を保存</button>
+        <span class="muted" id="analyticsMsg" role="status"></span>
+      </div>
+    </div>
+
     <div class="card" id="shopToggleCard">
       <h2>お店の機能</h2>
       <p class="muted">予約・POSレジ・モバイルオーダーなどのお店の機能を、このサイトに入れるかどうかです。入れる場合は下のボタンを押してください。ONにすると、下に業種に合わせた設定（基本設定／POSモバイルオーダー／オプション）が出ます。分析は基本設定の中にあります。</p>
@@ -3244,6 +3257,68 @@ $("imapPasswordClearBtn").onclick = async () => {
     $("imapMsg").textContent = "パスワードを消しました。";
     loadContactSettings();
   }catch(e){ $("imapMsg").textContent = e.message; }
+};
+
+// アクセス解析・検索の設定: GA測定IDとSearch Console所有権確認コードを
+// sites ドキュメントに保存する。公開ページの head へは配信時（view.html）
+// だけタグが入る。判定は functions/lib/analytics.js と同じ形式。
+function normalizeGaMeasurementId(input){
+  const v = String(input || "").trim().toUpperCase();
+  if(!v) return { ok: true, value: null };
+  if(!/^G-[A-Z0-9]{4,20}$/.test(v)) return { ok: false, message: "GA測定IDの形式が違います。「G-」で始まる測定ID（例: G-XXXXXXXXXX）だけを入れてください。タグ全体ではなく測定IDだけです。保存していません。" };
+  return { ok: true, value: v };
+}
+function normalizeGscVerificationCode(input){
+  let v = String(input || "").trim();
+  if(!v) return { ok: true, value: null };
+  if(v.includes("<")){
+    const attr = (tag, name) => {
+      const m = tag.match(new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+      return m ? (m[1] ?? m[2] ?? m[3] ?? null) : null;
+    };
+    const tags = v.match(/<meta\b[^>]*>/gi) || [];
+    const tag = tags.find(t => (attr(t, "name") || "").toLowerCase() === "google-site-verification");
+    const code = tag ? attr(tag, "content") : null;
+    if(!code) return { ok: false, message: "Search Consoleの確認コードが読み取れませんでした。metaタグ全体（<meta name=\"google-site-verification\" content=\"...\">）か、content のコードだけを入れてください。保存していません。" };
+    v = code.trim();
+  }
+  if(!/^[A-Za-z0-9_-]{10,128}$/.test(v)) return { ok: false, message: "Search Consoleの確認コードの形式が違います。metaタグ全体か、content のコードだけを入れてください。保存していません。" };
+  return { ok: true, value: v };
+}
+function renderAnalyticsSettings(){
+  if(!currentSite) return;
+  $("gaMeasurementId").value = currentSite.gaMeasurementId || "";
+  $("gscVerificationCode").value = currentSite.gscVerificationCode || "";
+  $("analyticsMsg").textContent = "";
+}
+$("analyticsSaveBtn").onclick = async () => {
+  if(!currentSite) return;
+  const ga = normalizeGaMeasurementId($("gaMeasurementId").value);
+  if(!ga.ok){ $("analyticsMsg").textContent = ga.message; return; }
+  const gsc = normalizeGscVerificationCode($("gscVerificationCode").value);
+  if(!gsc.ok){ $("analyticsMsg").textContent = gsc.message; return; }
+  const btn = $("analyticsSaveBtn");
+  btn.disabled = true;
+  $("analyticsMsg").textContent = "";
+  try{
+    await updateDoc(doc(db, "sites", currentSite.id), {
+      gaMeasurementId: ga.value,
+      gscVerificationCode: gsc.value,
+      updatedAt: serverTimestamp(),
+    });
+    currentSite.gaMeasurementId = ga.value;
+    currentSite.gscVerificationCode = gsc.value;
+    const listed = sites.find(x => x.id === currentSite.id);
+    if(listed){ listed.gaMeasurementId = ga.value; listed.gscVerificationCode = gsc.value; }
+    // metaタグ全体を貼った場合は、抜き出したコードだけの表示に戻す
+    $("gaMeasurementId").value = ga.value || "";
+    $("gscVerificationCode").value = gsc.value || "";
+    $("analyticsMsg").textContent = (!ga.value && !gsc.value)
+      ? "解除しました。公開ページにタグは入りません。"
+      : "保存しました。公開ページの全ページにタグが入ります（公開済みのページにも再公開なしで出ます）。";
+  }catch(e){
+    $("analyticsMsg").textContent = "保存できませんでした: " + e.message;
+  }finally{ btn.disabled = false; }
 };
 
 // お店機能: コンソールは設定とQR/URL発行だけ。運用画面（POSレジ・予約管理）は別画面。
@@ -6073,7 +6148,7 @@ $("siteEditTabBtn").onclick = () => setSiteTab("edit");
 $("siteSettingsTabBtn").onclick = () => setSiteTab("settings");
 
 // サイト設定の構成: 上から独自ドメイン申し込み→お問い合わせ設定→
-// お店の機能を入れるかどうか（目立つボタン）→業種選択。
+// アクセス解析・検索の設定→お店の機能を入れるかどうか（目立つボタン）→業種選択。
 // お店機能ONで業種が飲食店などの場合、その下が3つに分かれて選ぶと下が変わる:
 // 基本設定（予約・分析・カード決済・削除）／POSモバイルオーダー（ポスとモバイルオーダー関連）／
 // オプション（オプション関連）。他業種も同じ骨格で、要らないものは出さない。
@@ -6223,6 +6298,7 @@ async function openSite(siteId){
   updatePublicUrl();
   void loadDomainRequest();
   void loadContactSettings();
+  renderAnalyticsSettings();
   void loadShopSettings();
   void loadSiteImages();
   void loadSitePdfs();
