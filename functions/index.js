@@ -23,6 +23,7 @@ const videoStore = require("./lib/video-store");
 const menuSheetLib = require("./lib/menu-sheet");
 const contactLib = require("./lib/contact");
 const contactStore = require("./lib/contact-store");
+const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
@@ -299,6 +300,14 @@ async function handleContactSubmit(req, siteId) {
     }));
     if (r.sent) await contactStore.markMailSent(db, siteId, inquiryId);
   }
+  // 自動返信（サイト設定でONの時だけ、送信者へその場で返す）
+  if (settings.autoReply && settings.autoReply.enabled) {
+    const r = await mail.sendMail(mail.contactAutoReplyMail({
+      siteName: siteSnap.data().name || "", to: v.value.email, replyTo: to || undefined,
+      autoReply: settings.autoReply, inquiry: v.value,
+    }));
+    if (r.sent) await contactStore.markAutoReplySent(db, siteId, inquiryId);
+  }
   return { status: 201, body: { ok: true, message: "お問い合わせを受け付けました。" } };
 }
 
@@ -381,7 +390,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
   // コンソール（Firebaseログイン）のお問い合わせ設定。受信一覧はPOSレジ画面に置く。
   // GET/PUT .../console/sites/{siteId}/contact-settings
   if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
-      && seg0[5] === "contact-settings" && seg0.length === 6) {
+      && seg0[5] === "contact-settings" && (seg0.length === 6 || (seg0.length === 7 && seg0[6] === "imap-test"))) {
     try {
       const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
       if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
@@ -392,7 +401,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         return send(404, { error: "site_not_found", message: "サイトが見つかりません。" });
       }
       const body0 = req.body || {};
-      if (seg0[5] === "contact-settings" && seg0.length === 6) {
+      if (seg0[5] === "contact-settings") {
         if (req.method === "GET") {
           return send(200, {
             settings: await contactStore.getSettings(db, siteId),
@@ -400,9 +409,21 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           });
         }
         if (req.method === "PUT") {
-          const v = contactLib.validateSettings(body0);
+          const v = contactLib.validateSettings(body0, { allowImapPassword: true });
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
           return send(200, { settings: await contactStore.updateSettings(db, siteId, v.value) });
+        }
+        // IMAP接続確認（所有者だけ）。入力中の値、無ければ保存済みの設定＋パスワードで
+        // ログインして受信箱の件数だけ確かめる。本文は読まない。
+        if (seg0.length === 7 && seg0[6] === "imap-test" && req.method === "POST") {
+          const saved = await contactStore.getSettings(db, siteId);
+          const v = contactLib.validateImap(body0.imap || saved.imap);
+          if (!v.ok || !v.value) return send(422, { error: "validation", messages: v.errors || ["IMAP設定を入れてください。"] });
+          const password = typeof body0.imapPassword === "string" && body0.imapPassword
+            ? body0.imapPassword : await contactStore.getImapPassword(db, siteId);
+          if (!password) return send(422, { error: "validation", messages: ["IMAPパスワードを入れてください。"] });
+          const result = await imapTest.testImap({ ...v.value, password });
+          return send(result.ok ? 200 : 422, { ok: result.ok, exists: result.exists ?? null, message: result.message });
         }
       }
       return send(404, { error: "not_found" });

@@ -16,8 +16,24 @@ async function getSettings(db, siteId) {
 }
 
 async function updateSettings(db, siteId, patch) {
-  await db.doc(`sites/${siteId}/contactSettings/current`).set({ ...patch, updatedAt: now() }, { merge: true });
+  const { imapPassword, ...rest } = patch || {};
+  // IMAPパスワードは設定ドキュメントに入れず、別ドキュメントに置く（読み出しに返さない）。
+  if (imapPassword === null) {
+    await db.doc(`sites/${siteId}/contactSettings/imapSecret`).delete().catch(() => {});
+    rest.imapHasPassword = false;
+  } else if (typeof imapPassword === "string" && imapPassword) {
+    await db.doc(`sites/${siteId}/contactSettings/imapSecret`).set({ password: imapPassword, updatedAt: now() });
+    rest.imapHasPassword = true;
+  }
+  if (rest.imap === null) rest.imapHasPassword = false;
+  await db.doc(`sites/${siteId}/contactSettings/current`).set({ ...rest, updatedAt: now() }, { merge: true });
   return getSettings(db, siteId);
+}
+
+// IMAPパスワードは接続確認の時だけサーバー内で読む。画面・AIには返さない。
+async function getImapPassword(db, siteId) {
+  const snap = await db.doc(`sites/${siteId}/contactSettings/imapSecret`).get();
+  return snap.exists ? (snap.data().password || "") : "";
 }
 
 // 送信元IPはそのまま保存せず、サイトごとのハッシュだけを残す（連続送信の判定用）。
@@ -56,6 +72,10 @@ async function createInquiry(db, siteId, value, hash) {
 
 async function markMailSent(db, siteId, inquiryId) {
   await db.doc(`sites/${siteId}/inquiries/${inquiryId}`).set({ mailSent: true }, { merge: true }).catch(() => {});
+}
+
+async function markAutoReplySent(db, siteId, inquiryId) {
+  await db.doc(`sites/${siteId}/inquiries/${inquiryId}`).set({ autoReplySent: true }, { merge: true }).catch(() => {});
 }
 
 // 受信一覧（新しい順）。POSレジ画面と、名前・件名だけに絞るAI窓口で使う。
@@ -127,6 +147,8 @@ module.exports = {
   recentTimestamps,
   createInquiry,
   markMailSent,
+  markAutoReplySent,
+  getImapPassword,
   listInquiries,
   unreadCount,
   setInquiryStatus,

@@ -14,7 +14,68 @@ const RATE_MAX_PER_SENDER = 3;
 const SITE_WINDOW_MS = 60 * 60 * 1000;
 const RATE_MAX_PER_SITE = 30;
 
-const DEFAULT_SETTINGS = { enabled: true, notifyEmail: "" };
+const DEFAULT_SETTINGS = { enabled: true, notifyEmail: "", imap: null,
+  autoReply: { enabled: false, subject: "", body: "" } };
+
+// 自動返信: フォーム送信者へその場で返す受付メール。文面の {name} {siteName}
+// {subject} {message} は送信内容に置き換わる。空欄なら既定文面を使う。
+const AUTO_REPLY_DEFAULT_SUBJECT = "お問い合わせを受け付けました";
+const AUTO_REPLY_DEFAULT_BODY = "{name} 様\n\n{siteName} へお問い合わせいただきありがとうございます。\n以下の内容で受け付けました。担当より改めてご連絡いたします。\n\n---- お問い合わせ内容 ----\n{message}\n------------------------\n\n※このメールは自動送信です。";
+function autoReplyShape(src) {
+  const ar = src && typeof src === "object" ? src : {};
+  return {
+    enabled: ar.enabled === true,
+    subject: clean(ar.subject, 200),
+    body: typeof ar.body === "string" ? ar.body.trim().slice(0, 2000) : "",
+  };
+}
+function validateAutoReply(ar) {
+  if (ar == null) return { ok: true, value: { enabled: false, subject: "", body: "" } };
+  if (typeof ar !== "object") return { ok: false, errors: ["autoReply はオブジェクトで送ってください。"] };
+  const errors = [];
+  if ("enabled" in ar && typeof ar.enabled !== "boolean") errors.push("autoReply.enabled は true / false で送ってください。");
+  if (typeof ar.subject === "string" && ar.subject.trim().length > 200) errors.push("自動返信の件名は200文字までです。");
+  if (typeof ar.body === "string" && ar.body.trim().length > 2000) errors.push("自動返信の文面は2000文字までです。");
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, value: autoReplyShape(ar) };
+}
+
+// サイト毎メールアドレスのIMAP（受信）接続情報。受信先アドレス（notifyEmail）とは別に、
+// その受信箱へIMAPで繋ぐためのサーバー情報を持つ。パスワードはここには入れない
+// （書き込み専用で別ドキュメントに置き、設定の読み出し・AI窓口には絶対に返さない）。
+const IMAP_HOST_RE = /^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/;
+function imapShape(src, hasPassword) {
+  const im = src && typeof src === "object" ? src : null;
+  if (!im || typeof im.host !== "string" || !IMAP_HOST_RE.test(im.host.trim())) return null;
+  const port = Number(im.port);
+  return {
+    host: im.host.trim().toLowerCase(),
+    port: port === 143 || port === 993 ? port : 993,
+    secure: im.secure !== false,
+    username: clean(im.username, 254),
+    mailbox: clean(im.mailbox, 100) || "INBOX",
+    hasPassword: hasPassword === true,
+  };
+}
+function validateImap(im) {
+  // null / 空ホストは「IMAP設定なし」に戻す
+  if (im == null || (typeof im === "object" && !clean(im.host, 253))) return { ok: true, value: null };
+  if (typeof im !== "object") return { ok: false, errors: ["imap はオブジェクトで送ってください。"] };
+  const errors = [];
+  const host = clean(im.host, 253).toLowerCase();
+  if (!IMAP_HOST_RE.test(host) || host === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    errors.push("IMAPサーバーのホスト名が正しくありません（例: imap.example.com）。");
+  }
+  const port = im.port == null || im.port === "" ? 993 : Number(im.port);
+  if (port !== 993 && port !== 143) errors.push("IMAPのポートは 993（SSL）か 143 で送ってください。");
+  const username = clean(im.username, 254);
+  if (!username) errors.push("IMAPのユーザー名（メールアドレス）を入れてください。");
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, value: {
+    host, port, secure: im.secure !== false && port !== 143 ? true : im.secure === true,
+    username, mailbox: clean(im.mailbox, 100) || "INBOX",
+  } };
+}
 
 // 自社サイト（DX-taroトップ／じぶんでサイト作成／お母さんのライスカレー全国版）のお問い合わせ受付。
 // 宛先は info@dx-taro.com 固定。source はこの2つだけ受ける。
@@ -42,12 +103,16 @@ function settingsShape(d) {
     enabled: src.enabled !== false,
     notifyEmail: typeof src.notifyEmail === "string" && EMAIL_RE.test(src.notifyEmail.trim())
       ? src.notifyEmail.trim().toLowerCase() : "",
+    imap: imapShape(src.imap, src.imapHasPassword === true),
+    autoReply: autoReplyShape(src.autoReply),
   };
 }
 
-// 設定の変更 { enabled?, notifyEmail? }。notifyEmail は空文字で未設定に戻せる
-// （その場合はサイト所有者のメールアドレスへ届く）。
-function validateSettings(body) {
+// 設定の変更 { enabled?, notifyEmail?, imap?, imapPassword? }。
+// notifyEmail は空文字で未設定に戻せる（その場合はサイト所有者のメールアドレスへ届く）。
+// imapPassword はコンソール（所有者）からだけ受け付ける書き込み専用。空文字は変更なし、
+// null は保存済みパスワードの削除。AI窓口からは受け付けない（allowImapPassword=false）。
+function validateSettings(body, { allowImapPassword = false } = {}) {
   const b = body || {};
   const errors = [];
   const value = {};
@@ -60,8 +125,25 @@ function validateSettings(body) {
     if (email && !EMAIL_RE.test(email)) errors.push("送信先メールアドレスの形式が正しくありません。");
     else value.notifyEmail = email;
   }
+  if ("imap" in b) {
+    const v = validateImap(b.imap);
+    if (!v.ok) errors.push(...v.errors);
+    else value.imap = v.value;
+  }
+  if ("autoReply" in b) {
+    const v = validateAutoReply(b.autoReply);
+    if (!v.ok) errors.push(...v.errors);
+    else value.autoReply = v.value;
+  }
+  if ("imapPassword" in b) {
+    if (!allowImapPassword) errors.push("IMAPパスワードは管理画面からだけ設定できます。");
+    else if (b.imapPassword === null) value.imapPassword = null;
+    else if (typeof b.imapPassword !== "string" || b.imapPassword.length > 200) {
+      errors.push("IMAPパスワードが正しくありません。");
+    } else if (b.imapPassword) value.imapPassword = b.imapPassword;
+  }
   if (!errors.length && !Object.keys(value).length) {
-    errors.push("変更する設定（enabled / notifyEmail）を送ってください。");
+    errors.push("変更する設定（enabled / notifyEmail / imap / autoReply）を送ってください。");
   }
   return errors.length ? { ok: false, errors } : { ok: true, value };
 }
@@ -107,6 +189,7 @@ function inquiryShape(id, d, isoTime) {
     message: d.message || "",
     status: d.status === "read" ? "read" : "unread",
     mailSent: d.mailSent === true,
+    autoReplySent: d.autoReplySent === true,
     createdAt: iso(d.createdAt),
     readAt: iso(d.readAt),
   };
@@ -129,6 +212,12 @@ module.exports = {
   SITE_WINDOW_MS,
   RATE_MAX_PER_SITE,
   DEFAULT_SETTINGS,
+  imapShape,
+  validateImap,
+  AUTO_REPLY_DEFAULT_SUBJECT,
+  AUTO_REPLY_DEFAULT_BODY,
+  autoReplyShape,
+  validateAutoReply,
   SITE_CONTACT_TO,
   SITE_CONTACT_SOURCES,
   siteContactSourceLabel,

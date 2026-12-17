@@ -9,9 +9,10 @@ const root = path.join(__dirname, "..", "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 
 test("お問い合わせ設定: 未設定はオン・送信先空欄、不正なメールは弾く", () => {
-  assert.deepEqual(contact.settingsShape(null), { enabled: true, notifyEmail: "" });
+  assert.deepEqual(contact.settingsShape(null),
+    { enabled: true, notifyEmail: "", imap: null, autoReply: { enabled: false, subject: "", body: "" } });
   assert.deepEqual(contact.settingsShape({ enabled: false, notifyEmail: " Info@Example.com " }),
-    { enabled: false, notifyEmail: "info@example.com" });
+    { enabled: false, notifyEmail: "info@example.com", imap: null, autoReply: { enabled: false, subject: "", body: "" } });
   assert.equal(contact.settingsShape({ notifyEmail: "not-an-email" }).notifyEmail, "");
   assert.equal(contact.validateSettings({ enabled: true, notifyEmail: "a@example.com" }).ok, true);
   assert.equal(contact.validateSettings({ notifyEmail: "" }).ok, true); // 空欄で未設定に戻せる
@@ -173,4 +174,90 @@ test("自社サイトのお問い合わせ: 送信元は2つだけ、宛先はin
   assert.match(index, /handleSiteContactSubmit/);
   const store = read("functions/lib/contact-store.js");
   assert.match(store, /siteInquiries/);
+});
+
+test("IMAP設定: ホスト・ポート検証、パスワードはコンソールだけ・読み出しに返らない", () => {
+  const ok = contact.validateSettings(
+    { imap: { host: "imap.example.com", port: 993, username: "info@example.com" }, imapPassword: "secret" },
+    { allowImapPassword: true });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value.imap.host, "imap.example.com");
+  assert.equal(ok.value.imap.mailbox, "INBOX");
+  // AI窓口からはパスワードを受け付けない
+  assert.equal(contact.validateSettings({ imapPassword: "secret" }).ok, false);
+  // 不正ホスト・ポート・ユーザー名なしは弾く。空ホストは設定なしに戻せる
+  assert.equal(contact.validateSettings({ imap: { host: "localhost", username: "a" } }).ok, false);
+  assert.equal(contact.validateSettings({ imap: { host: "imap.example.com", port: 25, username: "a" } }).ok, false);
+  assert.equal(contact.validateSettings({ imap: { host: "imap.example.com" } }).ok, false);
+  assert.deepEqual(contact.validateSettings({ imap: null }).value, { imap: null });
+  // 読み出しの形にパスワードは入らない（有無だけ）
+  const shape = contact.settingsShape({
+    imap: { host: "imap.example.com", port: 993, username: "info@example.com" },
+    imapHasPassword: true, imapPassword: "secret",
+  });
+  assert.equal(shape.imap.hasPassword, true);
+  assert.equal(JSON.stringify(shape).includes("secret"), false);
+  const store = read("functions/lib/contact-store.js");
+  assert.match(store, /imapSecret/);
+  const index = read("functions/index.js");
+  assert.match(index, /imap-test/);
+  assert.match(index, /allowImapPassword: true/);
+  const consoleHtml = read("public/index.html");
+  for (const id of ["imapHost", "imapPort", "imapUsername", "imapPassword", "imapMailbox", "imapTestBtn"]) {
+    assert.ok(consoleHtml.includes(`id="${id}"`), id);
+  }
+});
+
+test("自動返信: 設定の検証と、送信者へ返す文面（置き換え・既定文面）", () => {
+  assert.equal(contact.validateSettings({ autoReply: { enabled: true, subject: "受付", body: "{name}様" } }).ok, true);
+  assert.equal(contact.validateSettings({ autoReply: { enabled: "yes" } }).ok, false);
+  assert.equal(contact.validateSettings({ autoReply: { body: "x".repeat(2001) } }).ok, false);
+  const msg = mail.contactAutoReplyMail({
+    siteName: "まるみ食堂", to: "yamada@example.com", replyTo: "info@example.com",
+    autoReply: { enabled: true, subject: "", body: "" },
+    inquiry: { name: "山田", email: "yamada@example.com", subject: "予約", message: "来週10人" },
+  });
+  assert.equal(msg.to, "yamada@example.com");
+  assert.equal(msg.replyTo, "info@example.com");
+  assert.match(msg.subject, /お問い合わせを受け付けました/);
+  assert.match(msg.text, /山田 様/);
+  assert.match(msg.text, /来週10人/);
+  const custom = mail.contactAutoReplyMail({
+    siteName: "まるみ食堂", to: "yamada@example.com",
+    autoReply: { enabled: true, subject: "受付（{siteName}）", body: "{name}様、{subject}を受け付けました" },
+    inquiry: { name: "山田", subject: "予約", message: "x" },
+  });
+  assert.equal(custom.subject, "受付（まるみ食堂）");
+  assert.match(custom.text, /山田様、予約を受け付けました/);
+  const index = read("functions/index.js");
+  assert.match(index, /contactAutoReplyMail/);
+  assert.match(index, /autoReply\.enabled/);
+  const consoleHtml = read("public/index.html");
+  for (const id of ["autoReplyEnabled", "autoReplySubject", "autoReplyBody"]) {
+    assert.ok(consoleHtml.includes(`id="${id}"`), id);
+  }
+});
+
+test("サイト設定の分類: 基本／お店機能／オプション／決済、お店機能は開閉式", () => {
+  const consoleHtml = read("public/index.html");
+  for (const pane of ["basic", "shop", "options", "payment"]) {
+    assert.ok(consoleHtml.includes(`data-settings-pane="${pane}"`), pane);
+    assert.ok(consoleHtml.includes(`id="settingsPane${pane[0].toUpperCase() + pane.slice(1)}"`), pane);
+  }
+  // オプション（スタンプ等）と決済はお店機能カードの外、自分の分類にある
+  const shopCard = consoleHtml.slice(consoleHtml.indexOf('id="shopCard"'), consoleHtml.indexOf('id="settingsPaneOptions"'));
+  assert.equal(shopCard.includes('id="shopStampSection"'), false);
+  assert.equal(shopCard.includes('id="shopConnectSection"'), false);
+  const optionsPane = consoleHtml.slice(consoleHtml.indexOf('id="settingsPaneOptions"'), consoleHtml.indexOf('id="settingsPanePayment"'));
+  assert.ok(optionsPane.includes('id="shopStampSection"'));
+  assert.match(optionsPane, /クーポン11/);
+  const paymentPane = consoleHtml.slice(consoleHtml.indexOf('id="settingsPanePayment"'));
+  assert.ok(paymentPane.includes('id="shopConnectSection"'));
+  // 開閉式と分類切替の仕組み
+  assert.match(consoleHtml, /shop-section-head/);
+  assert.match(consoleHtml, /setSettingsPane/);
+  assert.match(consoleHtml, /shopSectionsOpenAllBtn/);
+  const manual = read("public/ai-manual.html");
+  assert.match(manual, /基本／お店機能／オプション／決済/);
+  assert.match(manual, /IMAPパスワードは管理画面からだけ/);
 });

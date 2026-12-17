@@ -400,6 +400,27 @@ function contactInquiryMail({ siteName, to, inquiry }) {
 
 // 自社サイトのお問い合わせフォームから info@dx-taro.com へ届ける。
 // 返信先（Reply-To）は送信者本人。
+
+// お問い合わせの自動返信（送信者へ）。文面はサイト設定の autoReply、
+// {name} {siteName} {subject} {message} を置き換える。返信先はお店の受信先。
+function contactAutoReplyMail({ siteName, to, replyTo, autoReply, inquiry }) {
+  const contact = require("./contact");
+  const fill = (t) => String(t || "")
+    .replaceAll("{name}", inquiry.name || "")
+    .replaceAll("{siteName}", siteName || "当サイト")
+    .replaceAll("{subject}", inquiry.subject || "お問い合わせ")
+    .replaceAll("{message}", inquiry.message || "");
+  const subject = fill((autoReply && autoReply.subject) || contact.AUTO_REPLY_DEFAULT_SUBJECT);
+  const text = fill((autoReply && autoReply.body) || contact.AUTO_REPLY_DEFAULT_BODY);
+  return {
+    to,
+    replyTo: replyTo || undefined,
+    subject,
+    text: text + "\n",
+    html: layout(text.split(/\n{2,}/).map((para) => p(esc(para).replace(/\n/g, "<br>"))).join("")),
+  };
+}
+
 function siteContactMail({ sourceLabel, to, inquiry }) {
   const rows = [
     ["送信元", sourceLabel || ""],
@@ -498,6 +519,7 @@ module.exports = {
   cancelRequestMail,
   cancelCompletedMail,
   contactInquiryMail,
+  contactAutoReplyMail,
   siteContactMail,
   receivedMail,
   checkoutMail,
