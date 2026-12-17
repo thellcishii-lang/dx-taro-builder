@@ -238,26 +238,38 @@ test("自動返信: 設定の検証と、送信者へ返す文面（置き換え
   }
 });
 
-test("サイト設定の分類: 基本／お店機能／オプション／決済、お店機能は開閉式", () => {
+test("サイト設定の構成: ドメイン→お問い合わせ→お店機能ボタン→業種選択、ONで基本設定／POSモバイルオーダー／オプション", () => {
   const consoleHtml = read("public/index.html");
-  for (const pane of ["basic", "shop", "options", "payment"]) {
-    assert.ok(consoleHtml.includes(`data-settings-pane="${pane}"`), pane);
-    assert.ok(consoleHtml.includes(`id="settingsPane${pane[0].toUpperCase() + pane.slice(1)}"`), pane);
+  const at = id => consoleHtml.indexOf(`id="${id}"`);
+  // 上からの順番
+  const order = ["domainCard", "contactCard", "shopToggleCard", "industryCard", "shopPaneTabs"];
+  for (let i = 1; i < order.length; i++) assert.ok(at(order[i]) > at(order[i - 1]), order[i]);
+  // お店機能はチェックでなく目立つボタン
+  assert.match(consoleHtml, /id="shopEnabledBtn" class="shop-toggle-btn"/);
+  assert.doesNotMatch(consoleHtml, /お店機能をONにする<\/label>/);
+  // 3分類と中身: 基本設定=予約・分析・カード決済・削除／POSモバイルオーダー関連／オプション関連
+  for (const pane of ["basic", "pos", "options"]) {
+    assert.ok(consoleHtml.includes(`data-shop-pane="${pane}"`), pane);
+    assert.ok(consoleHtml.includes(`id="shopPane${pane[0].toUpperCase() + pane.slice(1)}"`), pane);
   }
-  // オプション（スタンプ等）と決済はお店機能カードの外、自分の分類にある
-  const shopCard = consoleHtml.slice(consoleHtml.indexOf('id="shopCard"'), consoleHtml.indexOf('id="settingsPaneOptions"'));
-  assert.equal(shopCard.includes('id="shopStampSection"'), false);
-  assert.equal(shopCard.includes('id="shopConnectSection"'), false);
-  const optionsPane = consoleHtml.slice(consoleHtml.indexOf('id="settingsPaneOptions"'), consoleHtml.indexOf('id="settingsPanePayment"'));
+  const basicPane = consoleHtml.slice(at("shopPaneBasic"), at("shopPanePos"));
+  for (const id of ["shopReserveSection", "shopAnalyticsSection", "shopConnectSection", "deleteSiteCard"]) {
+    assert.ok(basicPane.includes(`id="${id}"`), id);
+  }
+  const posPane = consoleHtml.slice(at("shopPanePos"), at("shopPaneOptions"));
+  for (const id of ["shopScreenEditSection", "shopQrSection", "shopSeatSection", "shopItemsSection", "shopPosSection"]) {
+    assert.ok(posPane.includes(`id="${id}"`), id);
+  }
+  assert.equal(posPane.includes('id="shopStampSection"'), false);
+  const optionsPane = consoleHtml.slice(at("shopPaneOptions"));
   assert.ok(optionsPane.includes('id="shopStampSection"'));
   assert.match(optionsPane, /クーポン11/);
-  const paymentPane = consoleHtml.slice(consoleHtml.indexOf('id="settingsPanePayment"'));
-  assert.ok(paymentPane.includes('id="shopConnectSection"'));
-  // 開閉式と分類切替の仕組み
+  // 開閉式と分類切替・ON/OFFの仕組み
   assert.match(consoleHtml, /shop-section-head/);
-  assert.match(consoleHtml, /setSettingsPane/);
+  assert.match(consoleHtml, /setShopPane/);
+  assert.match(consoleHtml, /renderShopToggle/);
   assert.match(consoleHtml, /shopSectionsOpenAllBtn/);
   const manual = read("public/ai-manual.html");
-  assert.match(manual, /基本／お店機能／オプション／決済/);
+  assert.match(manual, /基本設定（予約・分析・カード決済・削除）／POSモバイルオーダー／オプション/);
   assert.match(manual, /IMAPパスワードは管理画面からだけ/);
 });

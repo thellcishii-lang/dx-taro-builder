@@ -37,20 +37,23 @@ test("編集ビューはページ・プレビュー・公開まわりだけ", ()
   assert.doesNotMatch(edit, /id="siteIndustry"/);
 });
 
-test("サイト設定ビューに業種・ドメイン・お店機能・削除が集まる", () => {
+test("サイト設定ビュー: ドメイン→お問い合わせ→お店機能ボタン→業種選択→3分類", () => {
   const settings = between('id="siteSettingsView"', '<!-- コンソール内Base一覧');
-  assert.match(settings, /id="industryCard"/);
-  assert.match(settings, /id="siteIndustry"/);
-  assert.match(settings, /id="domainCard"/);
-  assert.match(settings, /id="shopCard"/);
-  assert.match(settings, /id="connectStartBtn"/);
+  for (const id of ["domainCard", "contactCard", "shopToggleCard", "shopEnabledBtn", "industryCard", "siteIndustry", "shopCard", "connectStartBtn", "deleteSiteBtn"]) {
+    assert.match(settings, new RegExp(`id="${id}"`), id);
+  }
   assert.match(settings, /レシートプリンターの選び方/);
-  assert.match(settings, /id="deleteSiteBtn"/);
-  // 削除は長いお店機能カードの後ろに埋もれさせず、業種カードの直下に置く
-  const industryAt = settings.indexOf('id="industryCard"');
-  const deleteAt = settings.indexOf('id="deleteSiteCard"');
-  const shopAt = settings.indexOf('id="shopCard"');
-  assert.ok(industryAt >= 0 && deleteAt > industryAt && shopAt > deleteAt);
+  // 上からの順番: 独自ドメイン申し込み→お問い合わせ設定→お店の機能→業種選択
+  const at = id => settings.indexOf(`id="${id}"`);
+  assert.ok(at("domainCard") < at("contactCard"));
+  assert.ok(at("contactCard") < at("shopToggleCard"));
+  assert.ok(at("shopToggleCard") < at("industryCard"));
+  assert.ok(at("industryCard") < at("shopPaneTabs"));
+  // 3分類: 基本設定に予約・分析・カード決済・削除
+  const basicPane = settings.slice(at("shopPaneBasic"), at("shopPanePos"));
+  for (const id of ["shopReserveSection", "shopAnalyticsSection", "shopConnectSection", "deleteSiteCard"]) {
+    assert.ok(basicPane.includes(`id="${id}"`), id);
+  }
   assert.doesNotMatch(settings, /id="pageList"/);
   assert.doesNotMatch(settings, /id="previewFrame"/);
 });

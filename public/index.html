@@ -597,7 +597,12 @@
   .shop-section > h3{ font-size:16px; margin:0 0 4px; }
   .shop-section > p.muted{ margin:0 0 10px; }
 
-  /* サイト設定の分類タブ: 基本／お店機能／オプション／決済。長すぎる設定を分ける */
+  /* サイト設定: 上から独自ドメイン→お問い合わせ→お店の機能（入れるかどうか）→業種選択。
+     お店機能ONで、その下が基本設定／POSモバイルオーダー／オプションの3分類に分かれる */
+  .shop-toggle-btn{ width:100%; min-height:64px; padding:16px 20px; font-size:18px; font-weight:900;
+    border-radius:14px; border:3px solid var(--orange); background:#fff; color:var(--orange); cursor:pointer; }
+  .shop-toggle-btn.on{ background:var(--orange); color:#fff; box-shadow:0 6px 20px rgba(255,122,26,.4); }
+  .shop-toggle-btn:disabled{ opacity:.55; cursor:default; box-shadow:none; }
   .settings-tabs{ display:flex; gap:6px; background:#e8edf5; border:1px solid var(--line); border-radius:12px; padding:6px; margin-bottom:16px; overflow-x:auto; scrollbar-width:none; }
   .settings-tabs::-webkit-scrollbar{ display:none; }
   .settings-tabs button{ flex:1 0 auto; background:transparent; color:var(--navy); padding:12px 14px; font-size:15px; border-radius:8px; white-space:nowrap; min-height:48px; }
@@ -1069,7 +1074,7 @@
 
     <div class="card file-drop-zone" id="siteImagesCard" data-drop-label="ここに画像をドロップして読み込む">
       <h2>サイト用画像一覧（サイトの素材）</h2>
-      <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。各画像の「✏️ 編集」で切り抜き・回転・明るさ・サイズを変えられます（AIに「A-1を明るくして」と頼んでも編集できます）。お店用の写真は、サイト設定「お店機能」の店舗用画像一覧にあります。</p>
+      <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。各画像の「✏️ 編集」で切り抜き・回転・明るさ・サイズを変えられます（AIに「A-1を明るくして」と頼んでも編集できます）。お店用の写真は、サイト設定「POSモバイルオーダー」の店舗用画像一覧にあります。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteImageFile">＋ 画像をアップロード</label>
         <input type="file" id="siteImageFile" accept="image/*" multiple class="hidden">
@@ -1080,7 +1085,7 @@
 
     <div class="card file-drop-zone" id="sitePdfsCard" data-drop-label="ここにPDFをドロップして読み込む">
       <h2>サイト用PDF一覧（資料）</h2>
-      <p class="muted">サイト作りの資料になるPDF（会社案内、料金表、チラシなど）をここに読み込んでください。画像とは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。読み込んだPDFは、あなたのAIが資料として読めます。AIに「A-1のPDFを読んでトップページ作って」「PDFをフォルダ分けして」と番号で話しかけてください。お店用のPDFは、サイト設定「お店機能」の店舗用PDF一覧にあります。1件10MBまでです。</p>
+      <p class="muted">サイト作りの資料になるPDF（会社案内、料金表、チラシなど）をここに読み込んでください。画像とは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。読み込んだPDFは、あなたのAIが資料として読めます。AIに「A-1のPDFを読んでトップページ作って」「PDFをフォルダ分けして」と番号で話しかけてください。お店用のPDFは、サイト設定「POSモバイルオーダー」の店舗用PDF一覧にあります。1件10MBまでです。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="sitePdfFile">＋ PDFを読み込む</label>
         <input type="file" id="sitePdfFile" accept="application/pdf,.pdf" multiple class="hidden">
@@ -1091,7 +1096,7 @@
 
     <div class="card file-drop-zone" id="siteVideosCard" data-drop-label="ここに動画をドロップして読み込む">
       <h2>サイト用動画一覧</h2>
-      <p class="muted">サイトに使う動画をここにアップロードしてください。画像・PDFとは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。アップロードした動画は、あなたのAIが取り出して編集できます。AIに「A-1の動画を短く切って」「A-1をトップページで再生して」「動画をフォルダ分けして」と番号で話しかけてください。お店用の動画は、サイト設定「お店機能」の店舗用動画一覧にあります。mp4・webm・movで、1件20MBまでです（長い動画は短く切るか圧縮してください。サイトで確実に再生できるのはmp4です）。</p>
+      <p class="muted">サイトに使う動画をここにアップロードしてください。画像・PDFとは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。アップロードした動画は、あなたのAIが取り出して編集できます。AIに「A-1の動画を短く切って」「A-1をトップページで再生して」「動画をフォルダ分けして」と番号で話しかけてください。お店用の動画は、サイト設定「POSモバイルオーダー」の店舗用動画一覧にあります。mp4・webm・movで、1件20MBまでです（長い動画は短く切るか圧縮してください。サイトで確実に再生できるのはmp4です）。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteVideoFile">＋ 動画をアップロード</label>
         <input type="file" id="siteVideoFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" multiple class="hidden">
@@ -1108,33 +1113,6 @@
     </div>
 
     <div id="siteSettingsView" class="hidden">
-    <div class="settings-tabs" role="tablist" aria-label="サイト設定の分類">
-      <button type="button" data-settings-pane="basic" class="selected" aria-selected="true">基本</button>
-      <button type="button" data-settings-pane="shop" aria-selected="false">お店機能</button>
-      <button type="button" data-settings-pane="options" aria-selected="false">オプション</button>
-      <button type="button" data-settings-pane="payment" aria-selected="false">決済</button>
-    </div>
-    <div id="settingsPaneBasic">
-    <div class="card" id="industryCard">
-      <h2>業種</h2>
-      <div class="row">
-        <span id="siteIndustry"></span>
-      </div>
-      <p class="muted" style="margin-top:8px">業種タイプに合わせて、必要な機能だけが出ます（要らない設定は出ません）。</p>
-    </div>
-
-    <div class="card" id="siteKindCard">
-      <h2>本番・試作</h2>
-      <p class="muted" id="siteKindText"></p>
-      <button class="ghost" id="siteKindBtn">試作に戻す</button>
-    </div>
-
-    <div class="card" id="deleteSiteCard">
-      <h2>サイトの削除</h2>
-      <p class="muted">サイトを削除すると、ページと公開履歴もすべて消えます。元に戻せません。</p>
-      <button class="ghost" id="deleteSiteBtn" style="color:#c0392b">サイトを削除</button>
-    </div>
-
     <div class="card" id="domainCard">
       <h2>独自ドメイン申し込み <span class="badge pub">今なら1つついてくる！</span></h2>
       <p class="muted">このサイトに、独自ドメインが1つ無料でつきます。取りたいドメイン名を書いて、あなたのAIに「空いてるドメインを探して」と頼んでください。AIが候補（.com などつき）を出したら、下の欄に入れて「申し込み」を押してください。</p>
@@ -1187,31 +1165,31 @@
       </div>
     </div>
 
+    <div class="card" id="shopToggleCard">
+      <h2>お店の機能</h2>
+      <p class="muted">予約・POSレジ・モバイルオーダーなどのお店の機能を、このサイトに入れるかどうかです。入れる場合は下のボタンを押してください。ONにすると、下に業種に合わせた設定（基本設定／POSモバイルオーダー／オプション）が出ます。分析は基本設定の中にあります。</p>
+      <input type="checkbox" id="shopEnabled" class="hidden" aria-hidden="true" tabindex="-1">
+      <button type="button" id="shopEnabledBtn" class="shop-toggle-btn" aria-pressed="false" disabled>お店機能を読み込んでいます…</button>
+      <p class="muted" id="shopEnabledState" role="status"></p>
     </div>
-    <div id="settingsPaneShop" class="hidden">
-    <div class="card" id="shopCard">
-      <h2>お店機能</h2>
-      <p class="muted" id="shopPreset"></p>
-      <p class="muted" id="shopIntro">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と下のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
-      <label class="row" style="gap:8px" id="shopEnabledRow"><input type="checkbox" id="shopEnabled" style="width:auto"> お店機能をONにする</label>
-      <p class="muted" style="margin-top:10px">下の欄は見出しを押すと開きます。必要な所だけ開いてください。</p>
+
+    <div class="card" id="industryCard">
+      <h2>業種選択</h2>
       <div class="row">
-        <button type="button" class="small ghost" id="shopSectionsOpenAllBtn">すべて開く</button>
-        <button type="button" class="small ghost" id="shopSectionsCloseAllBtn">すべて閉じる</button>
+        <span id="siteIndustry"></span>
       </div>
+      <p class="muted" style="margin-top:8px">業種タイプに合わせて、必要な機能だけが出ます（要らない設定は出ません）。</p>
+      <p class="muted" id="shopPreset"></p>
+    </div>
 
-      <div class="shop-section" id="shopAnalyticsSection">
-        <h3>分析（売上・注文・予約）</h3>
-        <p class="muted">売上や注文、予約の集計です。深い分析や改善の提案は、AIに「今月の売上を分析して」「人気メニューと弱い時間帯を教えて」と聞いてください。AIがこの集計を読んで答えます。</p>
-        <div class="shop-analytics-btns" id="shopAnalyticsBtns">
-          <button type="button" data-analytics-range="today">今日</button>
-          <button type="button" data-analytics-range="week">今週（直近7日）</button>
-          <button type="button" data-analytics-range="month">今月</button>
-          <button type="button" id="shopAnalyticsReloadBtn">更新</button>
-        </div>
-        <div id="shopAnalyticsBody"><p class="muted">集計を読み込んでいます…</p></div>
-      </div>
-
+    <div id="shopCard">
+    <div class="settings-tabs" id="shopPaneTabs" role="tablist" aria-label="お店機能の設定">
+      <button type="button" data-shop-pane="basic" class="selected" aria-selected="true">基本設定</button>
+      <button type="button" data-shop-pane="pos" aria-selected="false">POSモバイルオーダー</button>
+      <button type="button" data-shop-pane="options" aria-selected="false">オプション</button>
+    </div>
+    <p class="muted" id="shopIntro">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POSモバイルオーダー」のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
+    <div id="shopPaneBasic">
       <div class="shop-section" id="shopReserveSection">
         <h3>予約</h3>
         <p class="muted">予約を受け付ける時間の枠です。何時何分から〜何時何分まで、その枠で何人まで受け付けるかを入れてください。枠はいくつも追加できます（例: 17:00〜19:00、10人／19:00〜21:00、10人）。人数に達した枠は満席で締め切られます。</p>
@@ -1244,7 +1222,6 @@
           <p class="muted" id="shopSmsAuthMsg"></p>
         </div>
       </div>
-
       <div class="shop-section" id="shopStaffSection">
         <h3>担当スタッフ（指名）</h3>
         <p class="muted">指名を受け付ける担当を登録してください。登録すると予約フォームに「担当の指名」が出て、お客さんが担当を選べます（指名なしも選べます。指名なしの1名予約は、空いている担当に自動で割り当てられます）。担当1人は同じ予約枠で1組までで、埋まっている担当はその枠では選べなくなります。名前を変えても指名の履歴は繋がります。担当を消すと、その担当への新しい指名はできなくなります（入っている予約は残ります）。</p>
@@ -1255,7 +1232,82 @@
           <button class="orange shop-save-btn">設定を保存</button>
         </div>
       </div>
-
+      <div class="shop-section" id="shopAnalyticsSection">
+        <h3>分析（売上・注文・予約）</h3>
+        <p class="muted">売上や注文、予約の集計です。深い分析や改善の提案は、AIに「今月の売上を分析して」「人気メニューと弱い時間帯を教えて」と聞いてください。AIがこの集計を読んで答えます。</p>
+        <div class="shop-analytics-btns" id="shopAnalyticsBtns">
+          <button type="button" data-analytics-range="today">今日</button>
+          <button type="button" data-analytics-range="week">今週（直近7日）</button>
+          <button type="button" data-analytics-range="month">今月</button>
+          <button type="button" id="shopAnalyticsReloadBtn">更新</button>
+        </div>
+        <div id="shopAnalyticsBody"><p class="muted">集計を読み込んでいます…</p></div>
+      </div>
+      <div class="shop-section" id="shopConnectSection">
+        <h3>カード決済（Stripe連携）</h3>
+        <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。カード決済は連携が有効になってから、POSレジの席会計で使えます。</p>
+        <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
+        <div class="terminal-box" id="terminalBox">
+          <h4>タッチ決済端末（対応予定）</h4>
+          <p class="muted" style="margin:0;line-height:1.8">推奨端末は <strong>Stripe Reader S700</strong>（端末価格46,480円、端末はお店でご用意ください）。対面決済の手数料は3.24%です。iD・QUICPay・交通系は使えず、国際ブランドの非接触決済のみ対応予定です。現在のオンラインのカード決済（決済画面へ進む形）は手数料3.6%です。ここでは端末の登録と状態確認ができます。POSレジでのタッチ決済は対応予定です。</p>
+          <div class="terminal-grid">
+            <div>
+              <label for="terminalRegistrationCode">登録コード（ペアリングコード）</label>
+              <input id="terminalRegistrationCode" type="text" autocomplete="off" placeholder="端末の設定画面で表示されたコード">
+            </div>
+            <div>
+              <label for="terminalReaderLabel">端末の名前（任意）</label>
+              <input id="terminalReaderLabel" type="text" autocomplete="off" placeholder="例: レジ横">
+            </div>
+          </div>
+          <details id="terminalAddressDetails" style="margin-top:12px">
+            <summary style="font-size:14px;font-weight:700;cursor:pointer">初回登録に必要な店舗住所</summary>
+            <p class="muted" style="margin:8px 0 0;line-height:1.8">端末を初めて登録するときだけ必要です。登録後は同じ店舗住所に端末を追加できます。</p>
+            <div class="terminal-grid">
+              <div><label for="terminalPostalCode">郵便番号</label><input id="terminalPostalCode" type="text" inputmode="numeric" autocomplete="postal-code" placeholder="100-0001"></div>
+              <div><label for="terminalState">都道府県</label><input id="terminalState" type="text" autocomplete="address-level1" placeholder="東京都"></div>
+              <div><label for="terminalCity">市区町村</label><input id="terminalCity" type="text" autocomplete="address-level2" placeholder="千代田区"></div>
+              <div><label for="terminalTown">町名（任意）</label><input id="terminalTown" type="text" autocomplete="address-level3" placeholder="丸の内"></div>
+              <div><label for="terminalLine1">番地・建物名</label><input id="terminalLine1" type="text" autocomplete="address-line1" placeholder="1-1"></div>
+              <div><label for="terminalLine2">建物名・部屋番号（任意）</label><input id="terminalLine2" type="text" autocomplete="address-line2"></div>
+              <div><label for="terminalPhone">電話番号（任意）</label><input id="terminalPhone" type="tel" autocomplete="tel"></div>
+            </div>
+          </details>
+          <div class="row" style="margin-top:14px">
+            <button type="button" class="orange" id="terminalRegisterBtn">端末を登録する</button>
+            <button type="button" class="ghost" id="terminalReloadBtn">登録済み端末を読み直す</button>
+            <span class="muted" id="terminalMsg"></span>
+          </div>
+          <div id="terminalReadersList"><p class="muted" style="margin:12px 0 0">登録済み端末を読み込んでいます…</p></div>
+        </div>
+        <details style="margin-top:16px">
+          <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
+          <div class="muted" style="margin-top:8px;line-height:1.8">
+            <p style="margin:0 0 8px">プリンターはお店で用意してください。こちらの印刷はブラウザ印刷です。レジで使う端末（iPad・Android・PC）のOSがプリンターとして認識できる機種だけ印刷できます。専用アプリからしか印刷できない機種では出せません。用紙は80mmが標準で、印刷レイアウトは80mmとA4の両方に対応しています。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がiPad・iPhoneの場合:</strong> 印刷先に出るのはAirPrint対応機だけです。AirPrint対応モデル（例: Star TSP654II AirPrint）や、AirPrint対応の家庭用・業務用プリンターなら出せます。Epson TMシリーズ（TM-m30IIIなど）はAirPrint非対応のため、iPad・iPhoneの印刷先には出ません。Bluetooth接続の機種は、MFi認証機でないとiPadと安定してつながらないことがあります。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がAndroidの場合:</strong> Mopria対応機、またはBluetooth印刷サービス対応機が目安です。EpsonやStarのWi-Fi・Bluetoothモデルは専用アプリ経由が前提のことが多いので、買う前に「Androidの印刷画面にそのプリンターが出るか」を確認してください。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がPC（Windows・Mac）の場合:</strong> ドライバーを入れてOSのプリンターとして登録できれば、Epson TM-m30IIIやStar TSP143・mC-Print3などの80mm機も使えます。</p>
+            <p style="margin:0"><strong>買う前に確認:</strong> ①レジ端末の印刷画面にその機種が出るか（iPadならAirPrint対応、AndroidならMopria対応が目安） ②専用アプリからしか印刷できない機種ではないか ③用紙幅が80mmか（A4プリンターでも印刷はできます） ④接続方法（Wi-Fi・Bluetooth・USB）がレジ端末と合うか。迷ったら、買う前にメーカーの対応表でレジ端末との組み合わせを確認してください。</p>
+          </div>
+        </details>
+      </div>
+      <div class="card" id="siteKindCard">
+      <h2>本番・試作</h2>
+      <p class="muted" id="siteKindText"></p>
+      <button class="ghost" id="siteKindBtn">試作に戻す</button>
+    </div>
+      <div class="card" id="deleteSiteCard">
+      <h2>サイトの削除</h2>
+      <p class="muted">サイトを削除すると、ページと公開履歴もすべて消えます。元に戻せません。</p>
+      <button class="ghost" id="deleteSiteBtn" style="color:#c0392b">サイトを削除</button>
+    </div>
+    </div>
+    <div id="shopPanePos" class="hidden">
+      <p class="muted">下の欄は見出しを押すと開きます。必要な所だけ開いてください。</p>
+      <div class="row">
+        <button type="button" class="small ghost" id="shopSectionsOpenAllBtn">すべて開く</button>
+        <button type="button" class="small ghost" id="shopSectionsCloseAllBtn">すべて閉じる</button>
+      </div>
       <div class="shop-section" id="shopScreenEditSection">
         <h3>画面編集</h3>
         <p class="muted">お客さんや店員が使う画面の見た目を、実際の画面を見ながら変えられます。店舗画面はサイトのページとは別にここで持ちます（試作一覧には混ざりません）。色と配置はその場で見比べられて、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます（注文・予約・会計は確定しません）。モバイルオーダーはスマホ用とタブレット用の2画面を持ち、画面編集の中で切り替えて別々に変えられます。もっと変えたい時は、画面を見ながらAIに「ここを変えたい」と話しかけてください。</p>
@@ -1269,13 +1321,11 @@
         <div id="shopScreenBaseList" class="row" style="align-items:stretch"></div>
         <p class="muted" id="shopScreenBaseMsg" role="status"></p>
       </div>
-
       <div class="shop-section" id="shopQrSection">
         <h3>QRコード（まとめて）</h3>
         <p class="muted">レジ・厨房・配膳・店員用オーダー・予約のQRはここにまとめてあります。読み込んだ端末でその画面が開き、ホーム画面に貼って使えます（お店用はログインが必要です）。席ごとのQRは下の「席とモバイルオーダー」にあります。「プレビュー」はサイトを公開していなくても、お店機能がOFFでも、ここで実際の画面を見ながら確認できます。「テスト注文」は客席画面から実際に注文を入れて厨房・配膳・レジまで試せます（「テスト」と表示され、売上には入りません。サイト未公開・お店機能OFFの間の注文は自動でテスト扱いです）。</p>
         <div id="shopAllQrUrls"></div>
       </div>
-
       <div class="shop-section" id="shopSeatSection">
         <h3>席とモバイルオーダー</h3>
         <p class="muted">席は種類と数量で入れます（例: カウンター × 5、ボックス × 3）。数量を入れるとその席が出てきて、席ごとにQRを発行できます。入れた席は店員用オーダーの席一覧にもそのまま反映されます。QRを席に貼ると、お客さんはスマホで読み取って注文でき、注文は席ごとにまとまります。数量を減らしたり種類を消したりすると、消えた席のQRは使えなくなります（残る席のQRはそのまま使えます）。<strong>ここで保存するとお店機能がONになり、レジ・厨房・配膳・客席の画面が使えるようになります</strong>（サイトが未公開でもテスト注文で試せます。お客さん向けの受付はサイト公開後です）。</p>
@@ -1290,7 +1340,6 @@
         <div id="shopSeatPreview" style="margin-top:10px"></div>
         <div id="shopSeatUrls" style="margin-top:8px"></div>
       </div>
-
       <div class="shop-section" id="shopItemsSection">
         <h3 id="shopItemsTitle">商品一覧</h3>
         <p class="muted">商品の登録はAIに頼んでください。モバイルオーダー画面編集を見ながら、AIに「ラーメン800円、餃子400円で登録して」「ラーメンにこの写真を付けて」と話しかけると、その場で登録・変更できます。登録した商品は下の商品一覧プレビューに画像と一緒に並びます。商品の写真は、各商品の「写真をアップロード」から付けられます。</p>
@@ -1366,21 +1415,14 @@
           <button type="button" class="orange" id="shopItemsPrintBtn">メニュー表を作る（印刷）</button>
         </div>
       </div>
-
-
       <div class="shop-section" id="shopPosSection">
         <h3>POSレジ</h3>
         <p class="muted">お店用のレジ画面です。下のQRを読み込んでホーム画面に貼ると、レジとして立ち上がります。モバイルオーダーの注文はここに席ごとにまとまって出て、会計もここでします。</p>
         <div id="shopPosUrls"></div>
       </div>
-
-      <div class="err" id="shopErr"></div>
     </div>
-    </div>
-    <div id="settingsPaneOptions" class="hidden">
-    <div class="card" id="optionsCard">
-      <h2>オプション</h2>
-      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャットは、サイト毎の別料金オプションです。お店機能の基本設定とは分けて、ここにまとめています（現在すべて準備中です）。</p>
+    <div id="shopPaneOptions" class="hidden">
+      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャットは、サイト毎の別料金オプションです（現在すべて準備中です）。</p>
       <div class="shop-section" id="shopStampSection">
         <h3>オプション（スタンプ・通知・クーポン11・チャット）</h3>
         <p class="muted">サイト毎の別料金オプションです。スタンプ 月額500円（税別・準備中）／プッシュ通知 月額1,500円（税別・準備中）／クーポン11 月額1,800円（税別・準備中）／チャット 月額1,500円（税別・準備中）。バラで全部付けると合計5,300円（税別）ですが、フルセットなら月額3,800円（税別・準備中）で1,500円引きです（現在すべて準備中で、開始後に申し込めます）。必要なものだけ単体でも契約できます（例: チャットだけ、クーポン11だけ）。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
@@ -1524,62 +1566,8 @@
           </div>
         </div>
       </div>
-
     </div>
-    </div>
-    <div id="settingsPanePayment" class="hidden">
-    <div class="card" id="paymentCard">
-      <h2>決済</h2>
-      <p class="muted">カード決済の連携と、タッチ決済端末・レシートプリンターの案内です。</p>
-      <div class="shop-section" id="shopConnectSection">
-        <h3>カード決済（Stripe連携）</h3>
-        <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。カード決済は連携が有効になってから、POSレジの席会計で使えます。</p>
-        <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
-        <div class="terminal-box" id="terminalBox">
-          <h4>タッチ決済端末（対応予定）</h4>
-          <p class="muted" style="margin:0;line-height:1.8">推奨端末は <strong>Stripe Reader S700</strong>（端末価格46,480円、端末はお店でご用意ください）。対面決済の手数料は3.24%です。iD・QUICPay・交通系は使えず、国際ブランドの非接触決済のみ対応予定です。現在のオンラインのカード決済（決済画面へ進む形）は手数料3.6%です。ここでは端末の登録と状態確認ができます。POSレジでのタッチ決済は対応予定です。</p>
-          <div class="terminal-grid">
-            <div>
-              <label for="terminalRegistrationCode">登録コード（ペアリングコード）</label>
-              <input id="terminalRegistrationCode" type="text" autocomplete="off" placeholder="端末の設定画面で表示されたコード">
-            </div>
-            <div>
-              <label for="terminalReaderLabel">端末の名前（任意）</label>
-              <input id="terminalReaderLabel" type="text" autocomplete="off" placeholder="例: レジ横">
-            </div>
-          </div>
-          <details id="terminalAddressDetails" style="margin-top:12px">
-            <summary style="font-size:14px;font-weight:700;cursor:pointer">初回登録に必要な店舗住所</summary>
-            <p class="muted" style="margin:8px 0 0;line-height:1.8">端末を初めて登録するときだけ必要です。登録後は同じ店舗住所に端末を追加できます。</p>
-            <div class="terminal-grid">
-              <div><label for="terminalPostalCode">郵便番号</label><input id="terminalPostalCode" type="text" inputmode="numeric" autocomplete="postal-code" placeholder="100-0001"></div>
-              <div><label for="terminalState">都道府県</label><input id="terminalState" type="text" autocomplete="address-level1" placeholder="東京都"></div>
-              <div><label for="terminalCity">市区町村</label><input id="terminalCity" type="text" autocomplete="address-level2" placeholder="千代田区"></div>
-              <div><label for="terminalTown">町名（任意）</label><input id="terminalTown" type="text" autocomplete="address-level3" placeholder="丸の内"></div>
-              <div><label for="terminalLine1">番地・建物名</label><input id="terminalLine1" type="text" autocomplete="address-line1" placeholder="1-1"></div>
-              <div><label for="terminalLine2">建物名・部屋番号（任意）</label><input id="terminalLine2" type="text" autocomplete="address-line2"></div>
-              <div><label for="terminalPhone">電話番号（任意）</label><input id="terminalPhone" type="tel" autocomplete="tel"></div>
-            </div>
-          </details>
-          <div class="row" style="margin-top:14px">
-            <button type="button" class="orange" id="terminalRegisterBtn">端末を登録する</button>
-            <button type="button" class="ghost" id="terminalReloadBtn">登録済み端末を読み直す</button>
-            <span class="muted" id="terminalMsg"></span>
-          </div>
-          <div id="terminalReadersList"><p class="muted" style="margin:12px 0 0">登録済み端末を読み込んでいます…</p></div>
-        </div>
-        <details style="margin-top:16px">
-          <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
-          <div class="muted" style="margin-top:8px;line-height:1.8">
-            <p style="margin:0 0 8px">プリンターはお店で用意してください。こちらの印刷はブラウザ印刷です。レジで使う端末（iPad・Android・PC）のOSがプリンターとして認識できる機種だけ印刷できます。専用アプリからしか印刷できない機種では出せません。用紙は80mmが標準で、印刷レイアウトは80mmとA4の両方に対応しています。</p>
-            <p style="margin:0 0 8px"><strong>レジ端末がiPad・iPhoneの場合:</strong> 印刷先に出るのはAirPrint対応機だけです。AirPrint対応モデル（例: Star TSP654II AirPrint）や、AirPrint対応の家庭用・業務用プリンターなら出せます。Epson TMシリーズ（TM-m30IIIなど）はAirPrint非対応のため、iPad・iPhoneの印刷先には出ません。Bluetooth接続の機種は、MFi認証機でないとiPadと安定してつながらないことがあります。</p>
-            <p style="margin:0 0 8px"><strong>レジ端末がAndroidの場合:</strong> Mopria対応機、またはBluetooth印刷サービス対応機が目安です。EpsonやStarのWi-Fi・Bluetoothモデルは専用アプリ経由が前提のことが多いので、買う前に「Androidの印刷画面にそのプリンターが出るか」を確認してください。</p>
-            <p style="margin:0 0 8px"><strong>レジ端末がPC（Windows・Mac）の場合:</strong> ドライバーを入れてOSのプリンターとして登録できれば、Epson TM-m30IIIやStar TSP143・mC-Print3などの80mm機も使えます。</p>
-            <p style="margin:0"><strong>買う前に確認:</strong> ①レジ端末の印刷画面にその機種が出るか（iPadならAirPrint対応、AndroidならMopria対応が目安） ②専用アプリからしか印刷できない機種ではないか ③用紙幅が80mmか（A4プリンターでも印刷はできます） ④接続方法（Wi-Fi・Bluetooth・USB）がレジ端末と合うか。迷ったら、買う前にメーカーの対応表でレジ端末との組み合わせを確認してください。</p>
-          </div>
-        </details>
-      </div>
-    </div>
+    <div class="err" id="shopErr"></div>
     </div>
 
     </div>
@@ -3419,7 +3407,7 @@ function applyShopTypeVisibility(){
   const id = currentIndustryId();
   const allows = f => industryAllows(id, f);
   const show = (elId, visible) => { const el = $(elId); if(el) el.classList.toggle("hidden", !visible); };
-  show("shopCard", id !== "siteonly");
+  show("shopToggleCard", id !== "siteonly");
   show("shopAnalyticsSection", allows("analytics"));
   show("shopReserveSection", allows("reservation"));
   show("shopStaffSection", !id || allows("staffNomination"));
@@ -3437,13 +3425,8 @@ function applyShopTypeVisibility(){
   show("shopFunGacha", allows("mobileOrder"));
   // クーポンはリピートに効くので予約会計型でも残す（POS会計で発行表示が出る）
   show("shopFunCoupon", allows("pos"));
-  // 分類タブも業種に合わせる（サイトだけ型は基本だけ）。開いている分類が消えたら基本へ戻す。
-  const tabShow = { shop: id !== "siteonly", options: allows("stampPush"), payment: allows("pos") };
-  document.querySelectorAll("[data-settings-pane]").forEach(b => {
-    const pane = b.dataset.settingsPane;
-    if(pane !== "basic") b.classList.toggle("hidden", !tabShow[pane]);
-  });
-  if(currentSettingsPane !== "basic" && !tabShow[currentSettingsPane]) setSettingsPane("basic");
+  // お店機能ON/OFFと3分類（基本設定／POSモバイルオーダー／オプション）の出し分け。
+  updateShopDetailVisibility();
   const title = $("shopItemsTitle");
   if(title) title.textContent = (id === "reservePay" || id === "reservePayNomination") ? "メニュー一覧（施術・サービス）" : "商品一覧";
   const intro = $("shopIntro");
@@ -3452,7 +3435,7 @@ function applyShopTypeVisibility(){
       ? "ここは予約の設定とQRの発行だけ。日々の運用は予約管理画面をスマホ・タブレットのホーム画面に貼って使います。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。"
       : (id === "reservePay" || id === "reservePayNomination")
         ? "ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「カット5,000円で登録して」）。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。"
-        : "ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と下のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。";
+        : "ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POSモバイルオーダー」のPOSレジ欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。";
   }
 }
 function renderShopPreset(){
@@ -5461,6 +5444,7 @@ async function loadShopSettings(){
     const { settings } = await shopApi("settings");
     shopLastSettings = settings;
     $("shopEnabled").checked = !!settings.enabled;
+    renderShopToggle();
     renderShopFunToggles();
     renderShopScreenBases();
     renderShopSmsAuth();
@@ -5501,8 +5485,8 @@ async function saveShopSettings(opts = {}){
   $("shopErr").textContent = "";
   const windows = readWindowRows();
   for(const w of windows){
-    if(!(w.seats >= 1 && w.seats <= 1000)) { $("shopErr").textContent = `予約枠 ${w.from}〜${w.to} の人数を1〜1000で入れてください。`; return; }
-    if(w.to <= w.from) { $("shopErr").textContent = `予約枠は終了が開始より後になるようにしてください（${w.from}〜${w.to}）。`; return; }
+    if(!(w.seats >= 1 && w.seats <= 1000)) { $("shopErr").textContent = `予約枠 ${w.from}〜${w.to} の人数を1〜1000で入れてください。`; return false; }
+    if(w.to <= w.from) { $("shopErr").textContent = `予約枠は終了が開始より後になるようにしてください（${w.from}〜${w.to}）。`; return false; }
   }
   try{
     // 席は種類×数量から作る。既存席のIDは引き継ぐ（貼ってあるQRを生かす）。
@@ -5530,8 +5514,10 @@ async function saveShopSettings(opts = {}){
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderShopUrls(settings);
     $("shopErr").textContent = "";
-    alert(enableBySeatSave ? "保存しました。お店機能がONになり、レジ・厨房・配膳・客席の画面が使えます。サイトが未公開でも「QRコード（まとめて）」のテスト注文で試せます。" : "お店機能の設定を保存しました。");
-  }catch(e){ $("shopErr").textContent = e.message; }
+    renderShopToggle();
+    if(!opts.silent) alert(enableBySeatSave ? "保存しました。お店機能がONになり、レジ・厨房・配膳・客席の画面が使えます。サイトが未公開でも「QRコード（まとめて）」のテスト注文で試せます。" : "お店機能の設定を保存しました。");
+    return true;
+  }catch(e){ $("shopErr").textContent = e.message; return false; }
 }
 
 // サイト毎オプション（スタンプ500円・通知1,500円・クーポン11 1,800円・チャット1,500円、バラ合計5,300円／フルセット3,800円・税別）
@@ -6086,26 +6072,75 @@ function setSiteTab(tab){
 $("siteEditTabBtn").onclick = () => setSiteTab("edit");
 $("siteSettingsTabBtn").onclick = () => setSiteTab("settings");
 
-// サイト設定の分類: 基本／お店機能／オプション／決済。長すぎる設定を分けて、
-// オプション（スタンプ・通知・クーポン11・チャット）は独立した分類に置く。
-let currentSettingsPane = "basic";
-function setSettingsPane(pane){
-  currentSettingsPane = pane;
-  for(const name of ["basic", "shop", "options", "payment"]){
-    const el = $("settingsPane" + name[0].toUpperCase() + name.slice(1));
-    if(el) el.classList.toggle("hidden", name !== pane);
+// サイト設定の構成: 上から独自ドメイン申し込み→お問い合わせ設定→
+// お店の機能を入れるかどうか（目立つボタン）→業種選択。
+// お店機能ONで業種が飲食店などの場合、その下が3つに分かれて選ぶと下が変わる:
+// 基本設定（予約・分析・カード決済・削除）／POSモバイルオーダー（ポスとモバイルオーダー関連）／
+// オプション（オプション関連）。他業種も同じ骨格で、要らないものは出さない。
+let currentShopPane = "basic";
+function shopPaneAvailable(pane){
+  const id = currentIndustryId();
+  if(pane === "pos") return industryAllows(id, "pos") || industryAllows(id, "mobileOrder") || industryAllows(id, "reservation");
+  if(pane === "options") return industryAllows(id, "stampPush");
+  return true;
+}
+function updateShopDetailVisibility(){
+  const id = currentIndustryId();
+  const enabled = !!($("shopEnabled") && $("shopEnabled").checked) && id !== "siteonly";
+  const show = (elId, visible) => { const el = $(elId); if(el) el.classList.toggle("hidden", !visible); };
+  // 基本設定の中のお店まわりは、ONの時だけ出す（OFF・サイトだけ型は本番/試作と削除だけ）
+  show("shopReserveSection", enabled && industryAllows(id, "reservation"));
+  show("shopStaffSection", enabled && (!id || industryAllows(id, "staffNomination")));
+  show("shopAnalyticsSection", enabled && industryAllows(id, "analytics"));
+  show("shopConnectSection", enabled && industryAllows(id, "pos"));
+  if(!shopPaneAvailable(currentShopPane)) currentShopPane = "basic";
+  show("shopPaneTabs", enabled);
+  show("shopIntro", enabled);
+  for(const name of ["basic", "pos", "options"]){
+    show("shopPane" + name[0].toUpperCase() + name.slice(1), enabled ? name === currentShopPane : name === "basic");
   }
-  document.querySelectorAll("[data-settings-pane]").forEach(b => {
-    const selected = b.dataset.settingsPane === pane;
+  document.querySelectorAll("[data-shop-pane]").forEach(b => {
+    const pane = b.dataset.shopPane;
+    b.classList.toggle("hidden", !shopPaneAvailable(pane));
+    const selected = pane === currentShopPane;
     b.classList.toggle("selected", selected);
     b.setAttribute("aria-selected", String(selected));
   });
 }
-document.querySelectorAll("[data-settings-pane]").forEach(b => {
-  b.onclick = () => setSettingsPane(b.dataset.settingsPane);
+function setShopPane(pane){
+  currentShopPane = pane;
+  updateShopDetailVisibility();
+}
+document.querySelectorAll("[data-shop-pane]").forEach(b => {
+  b.onclick = () => setShopPane(b.dataset.shopPane);
 });
+// お店機能を入れるかどうかはチェックでなく目立つボタン。押すとその場で保存する。
+function renderShopToggle(){
+  const btn = $("shopEnabledBtn");
+  if(!btn) return;
+  const enabled = !!$("shopEnabled").checked;
+  btn.disabled = !shopLastSettings;
+  btn.classList.toggle("on", enabled);
+  btn.setAttribute("aria-pressed", String(enabled));
+  btn.textContent = !shopLastSettings ? "お店機能を読み込んでいます…"
+    : enabled ? "お店機能はONです（押すとOFFになります）"
+    : "お店機能を入れる（ONにする）";
+  $("shopEnabledState").textContent = !shopLastSettings ? ""
+    : enabled ? "下の基本設定／POSモバイルオーダー／オプションで設定できます。お客さん向けの受付は、サイトを公開すると始まります。"
+    : "今はOFFです。予約・POSレジ・モバイルオーダーなどは出ていません。";
+  updateShopDetailVisibility();
+}
+$("shopEnabledBtn").onclick = async () => {
+  if(!currentSite || !shopLastSettings) return;
+  const next = !$("shopEnabled").checked;
+  $("shopEnabled").checked = next;
+  renderShopToggle();
+  const ok = await saveShopSettings({ silent: true });
+  if(!ok) $("shopEnabled").checked = !next;
+  renderShopToggle();
+};
 
-// お店機能・オプション・決済の各欄は開閉式。見出しだけ並べて見通しよくし、
+// 基本設定・POSモバイルオーダー・オプションの各欄は開閉式。見出しだけ並べて見通しよくし、
 // 必要な所だけ開く。開閉は端末に覚える（オプション・決済は最初から開く）。
 function setShopSectionOpen(section, open){
   section.classList.toggle("open", open);
@@ -6134,9 +6169,9 @@ document.querySelectorAll(".shop-section").forEach(section => {
   head.onclick = () => setShopSectionOpen(section, !section.classList.contains("open"));
 });
 $("shopSectionsOpenAllBtn").onclick = () =>
-  document.querySelectorAll("#settingsPaneShop .shop-section").forEach(sec => setShopSectionOpen(sec, true));
+  document.querySelectorAll("#shopPanePos .shop-section").forEach(sec => setShopSectionOpen(sec, true));
 $("shopSectionsCloseAllBtn").onclick = () =>
-  document.querySelectorAll("#settingsPaneShop .shop-section").forEach(sec => setShopSectionOpen(sec, false));
+  document.querySelectorAll("#shopPanePos .shop-section").forEach(sec => setShopSectionOpen(sec, false));
 
 function renderSiteKind(){
   if(!currentSite) return;
