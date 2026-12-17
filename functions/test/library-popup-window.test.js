@@ -32,15 +32,22 @@ test("ヘッダードラッグで移動、ボタン上では移動しない", ()
 test("最小・最大サイズとステージ内への収まり", () => {
   assert.ok(index.includes("const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;"));
   assert.ok(index.includes("function clampLibraryWindow(g)"));
-  // 最大は大きいプレビュー全面（タブ・道具ボタンの段を含む上端まで伸ばせる）
+  // 上端はステージ上端（道具バーの下）で止める。プレビュー上端まで動かせると
+  // 窓ヘッダー（閉じる・ドラッグ）が道具バーと画面ヘッダーの裏に隠れ、
+  // 位置が保存されて閉じることも移動も出来なくなる（実機で発生）。
   assert.ok(index.includes("function libraryWindowBounds()"));
-  assert.ok(index.includes("minTop: pr.top - sr.top"));
-  assert.ok(index.includes("Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, sw)), sw)"));
+  assert.ok(index.includes("minTop: margin,"));
+  assert.ok(!index.includes("minTop: pr.top - sr.top"));
+  assert.ok(index.includes("Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, maxWidth)), maxWidth)"));
   assert.ok(index.includes("Math.min(Math.max(g.height, Math.min(LIBRARY_MIN_H, maxHeight)), maxHeight)"));
-  // ポップアップは上段のバーより手前に出る
+  // 四辺ともステージ内に収める
+  assert.ok(index.includes("left: Math.min(Math.max(g.left, margin), Math.max(sw - margin - width, margin))"));
+  assert.ok(index.includes("top: Math.min(Math.max(g.top, minTop), Math.max(sh - margin - height, minTop))"));
+  // 隠れた位置が保存されていた場合も、収めた位置で上書きする
+  assert.ok(index.includes("saveLibraryWindow(); // 隠れた位置が保存されていた場合も、収めた位置で上書きする"));
   assert.ok(index.includes(".library-popup{ position:absolute; inset:14px 14px 66px; z-index:35;"));
-  // 左・上リサイズで反対側の端が動かない（上はプレビュー上端まで）
-  assert.ok(index.includes("if(g.left < 0){ g.width += g.left; g.left = 0; }"));
+  // 左・上リサイズで反対側の端が動かない（上はステージ上端まで）
+  assert.ok(index.includes("if(g.left < margin){ g.width += g.left - margin; g.left = margin; }"));
   assert.ok(index.includes("if(g.top < minTop){ g.height += g.top - minTop; g.top = minTop; }"));
 });
 

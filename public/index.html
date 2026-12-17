@@ -7669,20 +7669,27 @@ function libraryWindowMobile(){
   return $("largeStage").clientWidth <= 640;
 }
 function libraryWindowBounds(){
-  // 窓はステージだけでなく、大きいプレビュー全体（上段のタブ・道具ボタンの
-  // 段を含む）の上端まで動かせる。ステージ上端で止まると上下が狭いままになる。
-  const stage = $("largeStage"), preview = $("largePreview");
-  const sr = stage.getBoundingClientRect(), pr = preview.getBoundingClientRect();
-  return { sw: stage.clientWidth, minTop: pr.top - sr.top, maxHeight: pr.height };
+  // 窓の上端はステージ上端（道具バーの下）より上へ出さない。
+  // 以前は大きいプレビュー上端まで動かせたため、窓のヘッダー（閉じる・
+  // ドラッグの掴み）が道具バーと画面ヘッダーの裏に隠れ、位置が保存されて
+  // 閉じることも移動も出来なくなった。ヘッダーは常に見える位置に収める。
+  const stage = $("largeStage");
+  const margin = 8;
+  return {
+    sw: stage.clientWidth, sh: stage.clientHeight, margin,
+    minTop: margin,
+    maxWidth: Math.max(stage.clientWidth - margin * 2, 0),
+    maxHeight: Math.max(stage.clientHeight - margin * 2, 0),
+  };
 }
 function clampLibraryWindow(g){
-  const { sw, minTop, maxHeight } = libraryWindowBounds();
-  const width = Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, sw)), sw);
+  const { sw, sh, margin, minTop, maxWidth, maxHeight } = libraryWindowBounds();
+  const width = Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, maxWidth)), maxWidth);
   const height = Math.min(Math.max(g.height, Math.min(LIBRARY_MIN_H, maxHeight)), maxHeight);
   return {
     width, height,
-    left: Math.min(Math.max(g.left, 0), Math.max(sw - width, 0)),
-    top: Math.min(Math.max(g.top, minTop), Math.max(minTop + maxHeight - height, minTop)),
+    left: Math.min(Math.max(g.left, margin), Math.max(sw - margin - width, margin)),
+    top: Math.min(Math.max(g.top, minTop), Math.max(sh - margin - height, minTop)),
   };
 }
 function applyLibraryWindow(){
@@ -7693,6 +7700,7 @@ function applyLibraryWindow(){
     return;
   }
   libraryWindowGeom = clampLibraryWindow(libraryWindowGeom);
+  saveLibraryWindow(); // 隠れた位置が保存されていた場合も、収めた位置で上書きする
   popup.classList.add("windowed");
   popup.style.left = libraryWindowGeom.left + "px";
   popup.style.top = libraryWindowGeom.top + "px";
@@ -7741,10 +7749,10 @@ window.addEventListener("pointermove", e => {
     const minH = Math.min(LIBRARY_MIN_H, stage.clientHeight);
     if(g.width < minW){ if(mode.includes("w")) g.left -= (minW - g.width); g.width = minW; }
     if(g.height < minH){ if(mode.includes("n")) g.top -= (minH - g.height); g.height = minH; }
-    // 左・上へはみ出す分は大きさを削って、反対側の端を固定する
-    // 上限はステージ上端ではなく、大きいプレビューの上端まで
-    const { minTop } = libraryWindowBounds();
-    if(g.left < 0){ g.width += g.left; g.left = 0; }
+    // 左・上へはみ出す分は大きさを削って、反対側の端を固定する。
+    // 上端はステージ上端（道具バーの下）で止め、ヘッダーを隠さない。
+    const { margin, minTop } = libraryWindowBounds();
+    if(g.left < margin){ g.width += g.left - margin; g.left = margin; }
     if(g.top < minTop){ g.height += g.top - minTop; g.top = minTop; }
   }
   libraryWindowGeom = clampLibraryWindow(g);
