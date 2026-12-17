@@ -1246,7 +1246,9 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           const kitchenSource = req.query.date || req.query.status
             ? await shopStore.listOrders(db, siteId, {}) : all;
           const kitchen = shopLib.kitchenOrders(kitchenSource, shopLib.todayJst());
-          return send(200, { orders, kitchenCounts: shopLib.kitchenCounts(kitchen) });
+          // 店員呼び出しの対応待ち（客席モバイルオーダーの呼び出しボタン分）
+          const staffCalls = await shopStore.listStaffCalls(db, siteId).catch(() => []);
+          return send(200, { orders, kitchenCounts: shopLib.kitchenCounts(kitchen), staffCalls });
         }
         if (r[3] === "orders" && r.length === 5 && req.method === "PATCH") {
           // 提供状態の変更: { status: "preparing"|"ready"|"served" } か

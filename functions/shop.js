@@ -1,5 +1,5 @@
 // お店機能のHTTP窓口（/shop-api/**）。
-// 公開: /shop-api/public/{siteId}/menu|orders|reservations|reserve-info（公開中サイト＋お店機能ONのみ）
+// 公開: /shop-api/public/{siteId}/menu|orders|staff-call|reservations|reserve-info（公開中サイト＋お店機能ONのみ）
 // 所有者: /shop-api/sites/{siteId}/...（Firebase IDトークン認証。
 //   お問い合わせ受信一覧 inquiries もここ。POSレジ画面用で、コンソールには置かない）
 // AI窓口（dxk_）側は index.js の /api/v1/sites/{id}/shop/** を参照。
@@ -415,7 +415,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const found = await publicSite(siteId);
       if (!found) return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
       const { site, settings } = found;
-      const featureFor = { menu: "mobileOrder", orders: "mobileOrder", visit: "mobileOrder",
+      const featureFor = { menu: "mobileOrder", orders: "mobileOrder", visit: "mobileOrder", "staff-call": "mobileOrder",
         "seat-status": "mobileOrder", "reserve-info": "reservation", reservations: "reservation" }[r[2]];
       if (featureFor && !industries.industryAllows(site.industry, featureFor)) {
         return send(404, { error: "shop_not_available", message: "このお店の注文・予約は現在受け付けていません。" });
@@ -428,6 +428,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         const stampOn = settings.stampEnabled && (await featuresFor(site, settings)).stamp;
         const stampTrg = stampLib.resolveStampTriggers(settings.stampTriggers);
         return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items,
+          staffCall: shop.publicStaffCall(settings),
           funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon,
             stampOrderItem: !!(stampOn && stampTrg.orderItem), stampOrder: !!(stampOn && stampTrg.order),
             // 商品バッジ用: 押される種類の名前（id→label）
@@ -465,6 +466,11 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       }
       if (req.method === "POST" && r[2] === "orders") {
         const result = await store.createOrder(db(), siteId, settings, body, "mobile", site.name || "");
+        return send(result.status, result.body);
+      }
+      if (req.method === "POST" && r[2] === "staff-call") {
+        // 店員呼び出し: 厨房・配膳・レジ・店員画面の全てに出る
+        const result = await store.createStaffCall(db(), siteId, settings, body);
         return send(result.status, result.body);
       }
       if (req.method === "POST" && r[2] === "reservations") {
@@ -548,6 +554,21 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       }
       if (rest[0] === "orders" && rest.length === 2 && req.method === "PATCH") {
         const result = await store.updateOrder(db(), siteId, rest[1], body);
+        return send(result.status, result.body);
+      }
+      // 店員呼び出し: 店側画面（厨房・配膳・レジ・店員）がポーリングで拾い、
+      // 対応済みはどの画面からでも消せる（他画面からも消える）。
+      if (rest[0] === "staff-calls" && rest.length === 1) {
+        if (req.method === "GET") return send(200, { staffCalls: await store.listStaffCalls(db(), siteId) });
+        if (req.method === "POST") {
+          // テスト注文画面からの呼び出し。未公開・OFFの間も自動でテスト扱い（注文と同じ）
+          const test = body.test === true || site.status !== "published" || !settings.enabled;
+          const result = await store.createStaffCall(db(), siteId, settings, body, { test });
+          return send(result.status, result.body);
+        }
+      }
+      if (rest[0] === "staff-calls" && rest.length === 2 && req.method === "PATCH") {
+        const result = await store.updateStaffCall(db(), siteId, rest[1], body);
         return send(result.status, result.body);
       }
       if (rest[0] === "reservations" && rest.length === 1 && req.method === "GET") {

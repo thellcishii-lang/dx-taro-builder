@@ -18,7 +18,7 @@
     "reserve-manage": ["予約管理", "/shop-reserve-icon.png"],
     "order": ["モバイルオーダー", "/apple-touch-icon.png"],
     "staff": ["店員用オーダー", "/shop-pos-icon.png"],
-    "kitchen": ["注文きたよ", "/shop-pos-icon.png"],
+    "kitchen": ["キッチンディスプレイ", "/shop-pos-icon.png"],
     "serve": ["配膳", "/shop-pos-icon.png"],
     "reserve": ["ご予約", "/shop-reserve-icon.png"]
   }[mode] || ["お店機能", "/apple-touch-icon.png"];
@@ -198,7 +198,7 @@
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
   [data-kitchen-line], [data-kitchen-act], #kitchenSoundBtn, #kitchenToast, #staffToast,
-  #kitchenVibrateBtn, #staffVibrateBtn{
+  #kitchenVibrateBtn, #staffVibrateBtn, [data-staff-call], [data-staff-call-done], #staffCallToast,
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
   .kitchen-line{ display:flex !important; }
@@ -226,7 +226,7 @@
   .reserve-date-head{ margin:16px 0 8px; font-size:15px; }
   .reserve-date-head:first-child{ margin-top:0; }
 
-  /* 注文きたよ画面（キッチン／提供管理）: 未対応が目立ち、明細ごとに出したチェック */
+  /* キッチンディスプレイ（キッチン／提供管理）: 未対応が目立ち、明細ごとに出したチェック */
   body[data-mode="kitchen"] main{ max-width:1280px; }
   .kitchen-counts{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .kitchen-count{ border:2px solid var(--line); border-radius:99px; padding:6px 14px; font-weight:900; background:var(--card); }
@@ -272,6 +272,21 @@
     text-align:left; font-weight:900; font-size:17px; box-shadow:0 12px 32px rgba(0,0,0,.3);
     animation:inquiry-toast-in .3s ease; }
   #staffToast{ background:#16a34a; }
+  /* 店員呼び出し: 客席のボタンと、店側全画面に出る対応待ちカード */
+  .staff-call-btns{ display:flex; gap:8px; flex-wrap:wrap; }
+  .staff-call-btns button{ flex:1 1 140px; padding:14px 10px; font-size:16px; }
+  .staff-call-btns button.calling{ opacity:.55; }
+  .staff-call-card{ border:2px solid var(--orange); background:var(--hot-bg); }
+  .staff-call-card h2{ color:var(--orange); }
+  .staff-call-row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+    border-top:1px solid var(--line); padding:10px 0 2px; margin-top:8px; }
+  .staff-call-row .seat{ font-size:19px; font-weight:900; }
+  .staff-call-row .label{ font-size:17px; font-weight:800; }
+  #staffCallToast{ position:fixed; top:64px; right:14px; z-index:61; max-width:min(360px,calc(100vw - 28px));
+    background:var(--orange); color:#fff; border:none; border-radius:14px; padding:14px 18px;
+    text-align:left; font-weight:900; font-size:17px; box-shadow:0 12px 32px rgba(0,0,0,.3);
+    animation:inquiry-toast-in .3s ease; }
+  #staffCallToast .toast-sub{ font-size:13px; font-weight:700; opacity:.92; margin-top:2px; }
   #kitchenToast .toast-sub, #staffToast .toast-sub{ font-size:13px; font-weight:700; opacity:.92; margin-top:2px; }
   /* 客席・店員・配膳: 端末種別で固定せず、向きで画面が変わる。
      スマホを横にすればタブレット横のような広い並び、縦はスマホの並び。
@@ -344,13 +359,13 @@ const testBadge = o => o && o.test ? `<span class="badge" style="background:#7c3
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen = n => "¥" + Number(n || 0).toLocaleString("ja-JP");
-// バイブ（振動）で知らせる: 配膳・厨房画面で新着注文・提供可を携帯の振動で知らせる。
+// バイブ（振動）で知らせる: 配膳・キッチンディスプレイで新着注文・提供可を携帯の振動で知らせる。
 // 音ON/OFFと同じ作法で、画面で「バイブをONにする」を押した間だけ効く（画面を開いている間だけ）。
 // iPhoneのSafariはWebの振動API（navigator.vibrate）に対応していないので効かない。Androidは効く。
 // プッシュ通知（準備中）が始まれば、iPhoneでも通知で知らせられる形は既にある。
 const canVibrate = typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
 const VIBRATE_NOTE = "バイブは画面を開いている間だけ効きます。画面がスリープすると音もバイブも止まるので、「画面を消さない」をONにしてポケットへ入れてください（画面を付けたままなので電池はその分減ります）。iPhoneのSafariはWebの振動に対応していないので効きません（Androidは効きます）。プッシュ通知（準備中）が始まれば、iPhoneでも通知で知らせられます。";
-// 画面を消さない（Wake Lock）: 配膳・厨房画面を開いたままポケットへ入れても、
+// 画面を消さない（Wake Lock）: 配膳・キッチンディスプレイを開いたままポケットへ入れても、
 // スリープで音・バイブ・新着表示が止まらないようにする。音/バイブONと同じ作法で、
 // 画面で「画面を消さない」を押した間だけ効く。対応していない端末ではその旨を表示する。
 // 画面を付けたままなので電池はその分減る。タブを離れる・画面を隠すと一度切れるので、
@@ -414,6 +429,97 @@ function makeVibrator(btnId) {
   };
   return v;
 }
+const VIBRATE_CALL = [300, 100, 300, 100, 300]; // 店員呼び出し: 長めに3回
+const fmtClock = iso => iso ? new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
+// 店員呼び出しの対応待ちカード（キッチンディスプレイ・配膳・レジ・店員画面の全てに出す）。
+// 誰か1台で「対応済み」にすると、他の画面からも消える。
+function staffCallCardHtml() {
+  return `<div class="card staff-call-card hidden" id="staffCallCard">
+    <div class="row"><h2 class="grow" style="margin:0">🔔 店員呼び出し</h2>
+    <span class="muted">対応したら「対応済み」を押してください（他の画面からも消えます）</span></div>
+    <div id="staffCallList"></div>
+  </div>`;
+}
+let staffCallToastTimer = null;
+function showStaffCallToast(fresh) {
+  const old = $("staffCallToast"); if (old) old.remove();
+  const toast = document.createElement("button");
+  toast.type = "button"; toast.id = "staffCallToast";
+  const first = fresh[0];
+  toast.innerHTML = `🔔 店員呼び出し${fresh.length > 1 ? `（${fresh.length}件）` : ""}
+    <div class="toast-sub">${esc(first.seatName || "")}・${esc(first.label || "")}</div>`;
+  toast.onclick = () => {
+    toast.remove();
+    const card = $("staffCallCard");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  document.body.appendChild(toast);
+  clearTimeout(staffCallToastTimer);
+  staffCallToastTimer = setTimeout(() => toast.remove(), 10000);
+}
+// 呼び出しをポーリングで拾う係。新しい呼び出しが来たら onFresh（音・バイブ用）を呼ぶ。
+// 初回読み込みでは鳴らさない（既にある分はカードに出るだけ）。
+function makeStaffCallWatcher(onFresh) {
+  let knownIds = null;
+  async function load() {
+    try {
+      const { staffCalls } = await ownerApi("staff-calls");
+      const calls = staffCalls || [];
+      const card = $("staffCallCard"), list = $("staffCallList");
+      if (card && list) {
+        card.classList.toggle("hidden", !calls.length);
+        list.innerHTML = calls.map(c => `
+          <div class="staff-call-row">
+            <span class="seat">${esc(c.seatName || "")}</span>
+            <span class="label">${esc(c.label || "")}</span>${testBadge(c)}
+            <span class="muted">${fmtClock(c.createdAt)}</span>
+            <span class="grow"></span>
+            <button type="button" class="orange" data-staff-call-done="${esc(c.id)}">対応済み</button>
+          </div>`).join("");
+        list.querySelectorAll("[data-staff-call-done]").forEach(b => b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await ownerApi(`staff-calls/${b.dataset.staffCallDone}`, { method: "PATCH", body: { status: "done" } });
+            load();
+          } catch (e) { showErr(e); b.disabled = false; }
+        });
+      }
+      const fresh = knownIds ? calls.filter(c => !knownIds.has(c.id)) : [];
+      knownIds = new Set(calls.map(c => c.id));
+      if (fresh.length) {
+        showStaffCallToast(fresh);
+        if (onFresh) onFresh(fresh);
+      }
+    } catch (_) { /* ポーリング失敗は次回に任せる */ }
+  }
+  load();
+  setInterval(load, 5000);
+  return { load };
+}
+// 音を鳴らす係（店員・配膳画面用。厨房・レジは既存の音ボタンを共用する）
+function makeSounder(btnId) {
+  const snd = { on: false, ctx: null,
+    beep() {
+      if (!snd.on || !snd.ctx) return;
+      [988, 1318].forEach((freq, i) => {
+        const o = snd.ctx.createOscillator(), g = snd.ctx.createGain();
+        o.frequency.value = freq; o.connect(g); g.connect(snd.ctx.destination);
+        const t = snd.ctx.currentTime + i * 0.22;
+        g.gain.setValueAtTime(0.2, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+        o.start(t); o.stop(t + 0.5);
+      });
+    } };
+  const btn = $(btnId);
+  if (btn) btn.onclick = () => {
+    snd.ctx = snd.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    snd.on = !snd.on;
+    btn.textContent = snd.on ? "呼び出しの音: ON" : "呼び出しの音をONにする";
+    if (snd.on) snd.beep();
+  };
+  return snd;
+}
 // 注文一覧から「提供可の明細キー（注文ID:明細番号）」の集合を作る。新しく提供可になった分の検出用。
 function readyLineKeys(orders) {
   const keys = new Set();
@@ -425,7 +531,7 @@ function readyLineKeys(orders) {
   }
   return keys;
 }
-const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", staff: "店員用オーダー", reserve: "ご予約", kitchen: "注文きたよ", serve: "配膳" };
+const TITLES = { pos: "POSレジ", "reserve-manage": "予約管理", order: "モバイルオーダー", staff: "店員用オーダー", reserve: "ご予約", kitchen: "キッチンディスプレイ", serve: "配膳" };
 $("headTitle").textContent = TITLES[mode] || "お店機能";
 document.body.dataset.mode = mode;
 document.body.dataset.theme = isPreview && ["simple", "dark", "colorful"].includes(params.get("theme")) ? params.get("theme") : "simple";
@@ -884,6 +990,13 @@ async function renderPreview() {
           <span class="grow"></span><button class="ghost" id="historyBtn">注文履歴</button>
         </div>
         ${visitCard}
+        ${(settings.staffCallEnabled !== false && (settings.staffCallKinds || []).some(k => k.enabled !== false)) ? `
+        <div class="card"><h2>店員を呼ぶ</h2>
+          <div class="staff-call-btns">${(settings.staffCallKinds || []).filter(k => k.enabled !== false)
+            .map(k => `<button type="button" class="orange" data-pv-call>🔔 ${esc(k.label)}</button>`).join("")}</div>
+          <p class="muted">押すとキッチンディスプレイ・配膳・レジ・店員画面の全てに出て、音・バイブで知らせます。出す種類はサイト設定「席とモバイルオーダー」で選べます。</p>
+          <p class="muted" id="pvCallDone"></p>
+        </div>` : ""}
         <div class="card"><h2>メニュー</h2>${previewMenuGrid(items, "pvq")}</div>
         <div class="card">
           <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="pvTotal">¥0</span></div>
@@ -900,6 +1013,7 @@ async function renderPreview() {
         </div>
       </div>`;
     bindPreviewCart(items, "pvq", "pvTotal");
+    document.querySelectorAll("[data-pv-call]").forEach(b => b.onclick = () => pvMsg("pvCallDone"));
     if ($("pvClaimVisit")) $("pvClaimVisit").onclick = () => pvMsg("pvVisitDone");
     $("submitOrder").onclick = () => pvMsg("pvDone");
     $("historyBtn").onclick = () => { $("menuView").classList.add("hidden"); $("historyView").classList.remove("hidden"); window.scrollTo(0, 0); };
@@ -977,7 +1091,7 @@ async function renderPreview() {
       <div class="row staff-topbar"><span class="grow"></span>${vibrateButtonHtml("staffVibrateBtn")}${wakeLockButtonHtml("staffWakeLockBtn")}</div>
       <div class="card staff-ready-card">
         <div class="row"><h2 class="grow" style="margin:0">提供可（配膳待ち）</h2><span class="muted">持って行って置いたらタップ</span></div>
-        <p class="muted">厨房で作り終わると、ここに出てバイブで知らせます。持って行って置いたらタップで提供済みになり、厨房画面からも消えます。（サンプル注文）</p>
+        <p class="muted">厨房で作り終わると、ここに出てバイブで知らせます。持って行って置いたらタップで提供済みになり、キッチンディスプレイからも消えます。（サンプル注文）</p>
         <div class="kitchen-lines">
           <button type="button" class="kitchen-line ready" data-pv-serve><span class="check"></span><span class="nm">テーブル3・${esc(items[1].name)}</span><span class="stage-tag">提供可</span><span class="qty-n">×2</span></button>
           <button type="button" class="kitchen-line ready" data-pv-serve><span class="check"></span><span class="nm">カウンター2・${esc(items[0].name)}</span><span class="stage-tag">提供可</span><span class="qty-n">×1</span></button>
@@ -1013,7 +1127,7 @@ async function renderPreview() {
     return;
   }
   if (mode === "kitchen") {
-    // 注文きたよ画面のプレビュー: 注文入ったよ・準備中・提供可のサンプル注文
+    // キッチンディスプレイのプレビュー: 注文入ったよ・準備中・提供可のサンプル注文
     const pvCard = (seat, label, hot, mins, lines, actions) => `
       <div class="kitchen-card ${hot ? "st-new" : label === "提供可" ? "st-ready" : ""}">
         <div class="row"><span class="kitchen-seat">${seat}</span>
@@ -1027,7 +1141,7 @@ async function renderPreview() {
         <div class="row">${actions}</div>
       </div>`;
     $("app").innerHTML = previewBanner(sampleNote) + `
-      <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文きたよ（厨房）</h2>
+      <div class="card"><div class="row"><h2 class="grow" style="margin:0">キッチンディスプレイ</h2>
         <span class="kitchen-counts"><span class="kitchen-count hot">注文入ったよ 1件</span>
         <span class="kitchen-count">準備中 1件</span><span class="kitchen-count ready">提供可 1件</span></span>
         <button class="small ghost" data-pv-act>注文の音をONにする</button>${vibrateButtonHtml("kitchenVibrateBtn")}${wakeLockButtonHtml("kitchenWakeLockBtn")}</div>
@@ -1226,17 +1340,20 @@ async function renderTestOrder() {
     $("headSub").textContent = siteName + " ・ " + seat.name + "（テスト）";
     const cart = new Map();
     $("app").innerHTML = `
-      <div class="preview-banner">テスト注文です。サイトが未公開でも、お店機能がOFFでも試せます。厨房・配膳・レジに「テスト」と出て、売上には入りません。${siteStatus !== "published" ? "（このサイトはまだ未公開です）" : ""}</div>
+      <div class="preview-banner">テスト注文です。サイトが未公開でも、お店機能がOFFでも試せます。キッチンディスプレイ・配膳・レジに「テスト」と出て、売上には入りません。${siteStatus !== "published" ? "（このサイトはまだ未公開です）" : ""}</div>
       <div class="card"><div class="row"><strong>席</strong>
         <select id="testSeat" style="width:auto">${seats.length ? seats.map(x => `<option value="${esc(x.id)}" ${x.id === seat.id ? "selected" : ""}>${esc(x.name)}</option>`).join("") : `<option value="n1">1番</option>`}</select>
         <span class="grow"></span><span class="muted">現在の合計（テスト分）</span><strong class="total" id="testSeatTotal">¥0</strong></div></div>
       <div class="card"><h2>メニュー</h2><div class="menu-grid" id="testMenu"></div></div>
       <div class="card">
-        <div class="row"><span class="grow muted">テスト注文は厨房・配膳・レジで本番と同じ流れで確認できます</span><span class="total" id="testCartTotal">¥0</span></div>
+        <div class="row"><span class="grow muted">テスト注文はキッチンディスプレイ・配膳・レジで本番と同じ流れで確認できます</span><span class="total" id="testCartTotal">¥0</span></div>
         <label>備考（任意）</label><input id="testOrderNote" maxlength="200" placeholder="例: テストです">
         <div class="row" style="margin-top:14px"><button class="orange grow" id="submitTestOrder" style="padding:14px;font-size:17px">テスト注文する</button></div>
         <p class="muted" id="testOrderDone"></p>
       </div>
+      <div class="card"><h2>店員を呼ぶ（テスト）</h2>
+        <div class="staff-call-btns" id="testStaffCallBtns"></div>
+        <p class="muted" id="testStaffCallDone">押すとキッチンディスプレイ・配膳・レジ・店員画面に「テスト」で出ます。</p></div>
       <div class="card"><h2>この席のテスト注文</h2><div id="testHistory"><p class="muted">まだありません。</p></div></div>`;
     const grid = $("testMenu");
     grid.innerHTML = items.length ? items.map(i => `
@@ -1278,11 +1395,25 @@ async function renderTestOrder() {
         await ownerApi("orders", { method: "POST", body: { source: "mobile", test: true, seatId: seat.id, items: list, note: $("testOrderNote").value } });
         cart.clear(); refresh();
         document.querySelectorAll("[id^='tq-']").forEach(el => el.textContent = "0");
-        $("testOrderDone").textContent = "テスト注文を入れました。厨房・配膳・レジ画面で確認できます（売上には入りません）。";
+        $("testOrderDone").textContent = "テスト注文を入れました。キッチンディスプレイ・配膳・レジ画面で確認できます（売上には入りません）。";
         loadTestHistory();
       } catch (e) { showErr(e); }
       finally { $("submitTestOrder").disabled = false; }
     };
+    // 店員呼び出し（テスト）: 種類は設定どおり。店側画面に「テスト」で出て、対応済みで消える
+    const testCallKinds = settings.staffCallEnabled === false ? []
+      : (settings.staffCallKinds || []).filter(k => k.enabled !== false);
+    $("testStaffCallBtns").innerHTML = testCallKinds.length
+      ? testCallKinds.map(k => `<button type="button" class="orange" data-test-staff-call="${esc(k.id)}">🔔 ${esc(k.label)}</button>`).join("")
+      : `<p class="muted">店員呼び出しはオフになっています（サイト設定でオンにできます）。</p>`;
+    document.querySelectorAll("[data-test-staff-call]").forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await ownerApi("staff-calls", { method: "POST", body: { test: true, seatId: seat.id, kindId: b.dataset.testStaffCall } });
+        $("testStaffCallDone").textContent = "呼びました（テスト）。キッチンディスプレイ・配膳・レジ・店員画面で「対応済み」を押すと消えます。";
+      } catch (e) { showErr(e); }
+      finally { b.disabled = false; }
+    });
     loadTestHistory();
     setInterval(loadTestHistory, 5000);
   } catch (e) { showErr(e); }
@@ -1309,6 +1440,7 @@ async function renderOrder() {
           <button class="ghost" id="historyBtn">注文履歴</button>
         </div>
         <div id="stampStatus"></div>
+        <div id="staffCallBox"></div>
         <div id="visitFun"></div>
         <div class="card"><h2>メニュー</h2><div class="menu-grid" id="menuGrid"></div></div>
         <div class="card">
@@ -1356,6 +1488,7 @@ async function renderOrder() {
         const st = await publicApi(`seat-status?seat=${encodeURIComponent(seat.id)}`);
         // メニュー画面の小さな合計表示
         $("seatTotal").textContent = yen(st.openTotal);
+        renderStaffCallButtons(st.staffCalls || []);
         // 会計済み履歴とレシートは、この端末で注文した分だけ出す（前の人の分を見せない）
         const orderedAt = parseInt(sessionStorage.getItem(orderedKey) || "0", 10);
         const myPaid = orderedAt ? (st.paidOrders || []).filter(o => o.paidAt && Date.parse(o.paidAt) >= orderedAt - 60000) : [];
@@ -1376,6 +1509,29 @@ async function renderOrder() {
         }
       } catch (_) { /* ポーリング失敗は次回に任せる */ }
     }
+    // 店員呼び出し: 出す種類は店の設定で選べる。押すとキッチンディスプレイ・配膳・レジ・店員画面の全てに出る。
+    const staffCallKinds = (data.staffCall && data.staffCall.enabled && seat)
+      ? (data.staffCall.kinds || []) : [];
+    function renderStaffCallButtons(openCalls) {
+      const host = $("staffCallBox");
+      if (!host) return;
+      if (!staffCallKinds.length) { host.innerHTML = ""; return; }
+      const calling = new Set((openCalls || []).map(c => c.kindId));
+      host.innerHTML = `<div class="card"><h2>店員を呼ぶ</h2>
+        <div class="staff-call-btns">${staffCallKinds.map(k => calling.has(k.id)
+          ? `<button type="button" class="ghost calling" data-staff-call="${esc(k.id)}" disabled>🔔 ${esc(k.label)}（呼び出し中）</button>`
+          : `<button type="button" class="orange" data-staff-call="${esc(k.id)}">🔔 ${esc(k.label)}</button>`).join("")}</div>
+        <p class="muted" id="staffCallDone">${calling.size ? "呼び出し中です。少々お待ちください。" : "押すと店員に知らせます。"}</p></div>`;
+      host.querySelectorAll("[data-staff-call]").forEach(b => b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await publicApi("staff-call", { method: "POST", body: { seatId: seat.id, kindId: b.dataset.staffCall } });
+          renderStaffCallButtons([...(openCalls || []), { kindId: b.dataset.staffCall }]);
+          loadSeatStatus();
+        } catch (e) { showErr(e); b.disabled = false; }
+      });
+    }
+    renderStaffCallButtons([]);
     // 来店お楽しみ: QRを読み込んで開いた時点で、注文しなくてもガチャ等が引ける。
     // 1席・1来店で1回だけ（サーバー側で制限。会計で次のお客さんがまた引ける）。
     function bindVisitGachaButtons(host, visit) {
@@ -1579,10 +1735,12 @@ async function renderStaffOrder() {
         <div class="row staff-topbar">
           ${serveOnly ? `<strong style="font-size:18px">配膳</strong>` : `<button type="button" class="orange" id="staffSeatBtn">席番号を選ぶ ▾</button>`}
           <span class="grow"></span>
+          <button class="small ghost" type="button" id="staffSoundBtn">呼び出しの音をONにする</button>
           ${vibrateButtonHtml("staffVibrateBtn")}
           ${wakeLockButtonHtml("staffWakeLockBtn")}
           <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=pos" target="_blank" rel="noopener"><button class="small ghost" type="button">POSレジを開く</button></a>
         </div>
+        ${staffCallCardHtml()}
         <div class="card staff-ready-card" id="staffReadyCard">
           <div class="row"><h2 class="grow" style="margin:0">提供可（配膳待ち）</h2><span class="muted">持って行って置いたらタップ</span></div>
           <p class="muted" style="margin:6px 0 0">提供可になると、バイブONの携帯が振動して知らせます。${VIBRATE_NOTE}</p>
@@ -1620,6 +1778,9 @@ async function renderStaffOrder() {
       </div>`;
     vibrator = makeVibrator("staffVibrateBtn");
     makeWakeLocker("staffWakeLockBtn");
+    const staffSounder = makeSounder("staffSoundBtn");
+    // 店員呼び出し: 音・バイブ・表示で知らせる（対応済みはどの画面からでも）
+    makeStaffCallWatcher(() => { staffSounder.beep(); vibrator.buzz(VIBRATE_CALL); });
     const showStaffToast = (title, sub) => {
       const old = $("staffToast"); if (old) old.remove();
       const toast = document.createElement("button");
@@ -1807,10 +1968,12 @@ async function renderPos() {
   $("app").innerHTML = `
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文</h2>
       <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=staff" target="_blank" rel="noopener"><button class="small" type="button" id="staffOrderBtn">店員用オーダーを開く</button></a>
-      ${!industry || industry === "restaurant" ? `<a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=kitchen" target="_blank" rel="noopener"><button class="small orange" type="button" id="kitchenBtn">注文きたよ画面を開く <span class="badge hidden" id="kitchenNewBadge" style="background:#fff;color:var(--orange)"></span></button></a>` : ""}
+      ${!industry || industry === "restaurant" ? `<a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=kitchen" target="_blank" rel="noopener"><button class="small orange" type="button" id="kitchenBtn">キッチンディスプレイを開く <span class="badge hidden" id="kitchenNewBadge" style="background:#fff;color:var(--orange)"></span></button></a>` : ""}
       <button class="small ghost" id="soundBtn">注文の音をONにする</button>
+      ${vibrateButtonHtml("posVibrateBtn")}
       <span class="muted" id="summaryLine"></span></div>
       <div id="orderList" style="margin-top:12px"></div></div>
+    ${staffCallCardHtml()}
     <div class="card" id="inquiryCard"><div class="row"><h2 class="grow" style="margin:0">お問い合わせ受信一覧 <span class="badge hot hidden" id="inquiryUnreadBadge"></span></h2>
       <button class="small ghost" id="inquiryReloadBtn">更新</button></div>
       <p class="muted">サイトのお問い合わせフォームから届いた分です。押すと本文が開きます。返信はメールからどうぞ。</p>
@@ -1869,6 +2032,9 @@ async function renderPos() {
     $("soundBtn").textContent = soundOn ? "注文の音: ON" : "注文の音をONにする";
     if (soundOn) beep();
   };
+  const posVibrator = makeVibrator("posVibrateBtn");
+  // 店員呼び出し: 音（注文の音ONの時）・バイブ・表示で知らせる
+  makeStaffCallWatcher(() => { if (soundOn) beep(); posVibrator.buzz(VIBRATE_CALL); });
   function beep() {
     if (!audioCtx) return;
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
@@ -2230,10 +2396,10 @@ async function renderPos() {
   setInterval(loadChatThreads, 10000);
 }
 
-/* ---------- お店: 注文きたよ画面（厨房／提供管理） ---------- */
+/* ---------- お店: キッチンディスプレイ（厨房／提供管理） ---------- */
 // 流れ: 注文入ったよ → 準備中だよ → 提供可（作り終わり・配膳待ち）→ 提供済み。
 // 厨房では古い順に並び、明細をタップすると提供可。配膳が持って行って置いたら
-// 店員画面（mode=staff）でタップして提供済みになり、厨房画面から消える。
+// 店員画面（mode=staff）でタップして提供済みになり、キッチンディスプレイから消える。
 // 作成時間（prepMinutes）の長い品は色で分かり、時間を超えたら赤くなる。
 const KITCHEN_LABEL = { new: "注文入ったよ", preparing: "準備中だよ", ready: "提供可" };
 async function renderKitchen() {
@@ -2245,7 +2411,7 @@ async function renderKitchen() {
   const flashIds = new Set();
   $("app").innerHTML = `
     <div class="card"><div class="row">
-      <h2 class="grow" style="margin:0">注文きたよ（厨房）</h2>
+      <h2 class="grow" style="margin:0">キッチンディスプレイ</h2>
       <span class="kitchen-counts" id="kitchenCounts"></span>
       <button class="small ghost" id="kitchenSoundBtn">注文の音をONにする</button>
       ${vibrateButtonHtml("kitchenVibrateBtn")}
@@ -2254,7 +2420,8 @@ async function renderKitchen() {
       <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=pos" target="_blank" rel="noopener"><button class="small" type="button">POSレジを開く</button></a>
     </div>
     <p class="muted">注文は古い順に並びます。作り始めたら「準備中にする」、明細が作り終わったら明細をタップして「提供可」にしてください。配膳が持って行って置いたら、配膳・店員画面でタップして提供済みになると、ここから消えます。作成時間の長い品は黄色、作成時間を過ぎた品は赤くなります。新着注文・提供可は、バイブONの携帯が振動して知らせます。${VIBRATE_NOTE}</p>
-    <div id="kitchenList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>`;
+    <div id="kitchenList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>
+    ${staffCallCardHtml()}`;
   $("kitchenSoundBtn").onclick = () => {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     soundOn = !soundOn;
@@ -2263,6 +2430,8 @@ async function renderKitchen() {
   };
   vibrator = makeVibrator("kitchenVibrateBtn");
   makeWakeLocker("kitchenWakeLockBtn");
+  // 店員呼び出し: 音（注文の音ONの時）・バイブ・表示で知らせる
+  makeStaffCallWatcher(() => { if (soundOn) beep(); vibrator.buzz(VIBRATE_CALL); });
   function beep() {
     if (!audioCtx) return;
     [880, 1174].forEach((freq, i) => {
@@ -2300,7 +2469,7 @@ async function renderKitchen() {
       `<span class="kitchen-count ${counts.new ? "hot" : ""}">注文入ったよ ${counts.new}件</span>`
       + `<span class="kitchen-count">準備中 ${counts.preparing}件</span>`
       + `<span class="kitchen-count ${counts.ready ? "ready" : ""}">提供可 ${counts.ready}件</span>`;
-    document.title = counts.new ? `（注文${counts.new}）注文きたよ — DX-taro` : "注文きたよ — DX-taro";
+    document.title = counts.new ? `（注文${counts.new}）キッチンディスプレイ — DX-taro` : "キッチンディスプレイ — DX-taro";
     // 古い順（先に来た注文が上）。状態で並び替えない。
     const sorted = [...cache].sort((a, b) =>
       String(a.createdAt || "").localeCompare(String(b.createdAt || "")));

@@ -88,9 +88,9 @@ test("厨房: 作成時間（prepMinutes）を商品に入れられ、注文明�
   assert.equal(built.lines[0].prepMinutes, 15);
 });
 
-test("注文きたよ: 専用モードでログイン必須、未対応が目立ち新着が分かる", () => {
-  assert.ok(shopHtml.includes('"kitchen": ["注文きたよ", "/shop-pos-icon.png"]'));
-  assert.ok(shopHtml.includes('kitchen: "注文きたよ"'));
+test("キッチンディスプレイ: 専用モードでログイン必須、未対応が目立ち新着が分かる", () => {
+  assert.ok(shopHtml.includes('"kitchen": ["キッチンディスプレイ", "/shop-pos-icon.png"]'));
+  assert.ok(shopHtml.includes('kitchen: "キッチンディスプレイ"'));
   assert.ok(shopHtml.includes('mode === "kitchen" ? renderKitchen()'));
   assert.ok(!shopHtml.includes('else if (mode === "kitchen") renderKitchen();'));
   const fn = shopHtml.slice(shopHtml.indexOf("async function renderKitchen()"),
@@ -112,24 +112,24 @@ test("注文きたよ: 専用モードでログイン必須、未対応が目立
   assert.ok(shopHtml.includes('if (mode === "kitchen") {'));
 });
 
-test("注文きたよ: POSから開けて未対応件数が出る。飲食型以外では入口を出さない", () => {
-  assert.ok(shopHtml.includes("注文きたよ画面を開く"));
+test("キッチンディスプレイ: POSから開けて未対応件数が出る。飲食型以外では入口を出さない", () => {
+  assert.ok(shopHtml.includes("キッチンディスプレイを開く"));
   assert.ok(shopHtml.includes("kitchenNewBadge"));
   assert.ok(shopHtml.includes('industry === "restaurant"'));
-  assert.ok(indexHtml.includes("厨房用（注文きたよ画面・ホーム画面に貼る）"));
+  assert.ok(indexHtml.includes("キッチンディスプレイ用（ホーム画面に貼る）"));
   assert.ok(indexHtml.includes('shopUrl("kitchen")'));
 });
 
-test("注文きたよ: AI窓口で状態を読めて、提供状態だけ書ける", () => {
+test("キッチンディスプレイ: AI窓口で状態を読めて、提供状態だけ書ける", () => {
   assert.ok(apiIndex.includes("kitchenCounts"));
   assert.ok(apiIndex.includes('r[3] === "orders" && r.length === 5 && req.method === "PATCH"'));
   assert.ok(apiIndex.includes('["preparing", "ready", "served"].includes(body.status)'));
   assert.ok(manual.includes("PATCH  /sites/{siteId}/shop/orders/{orderId}"));
   assert.ok(manual.includes("未対応の注文ある？"));
-  assert.ok(manual.includes("注文きたよ画面"));
+  assert.ok(manual.includes("キッチンディスプレイ"));
 });
 
-test("注文きたよ: 保存側は servedLineIndexes だけ追加し、状態と明細をずらさない", () => {
+test("キッチンディスプレイ: 保存側は servedLineIndexes だけ追加し、状態と明細をずらさない", () => {
   assert.ok(store.includes("readyLineIndexes: shop.resolveReadyLineIndexes(d)"));
   assert.ok(store.includes("shop.applyLineStage(current, body.lineIndex"));
   assert.ok(store.includes('patch.servedLineIndexes = (Array.isArray(current.items)'));
@@ -148,7 +148,7 @@ test("お客さん画面: 注文履歴に注文入ったよ・準備中だよ・
   assert.ok(shopHtml.includes("readyLineIndexes"));
 });
 
-test("バイブ: 配膳・厨房画面で新着と提供可を振動で知らせる（iPhone非対応を正直に表示）", () => {
+test("バイブ: 配膳・キッチンディスプレイで新着と提供可を振動で知らせる（iPhone非対応を正直に表示）", () => {
   // 共通部品: navigator.vibrate、ON/OFFボタン、非対応端末の表示
   assert.ok(shopHtml.includes("navigator.vibrate"));
   assert.ok(shopHtml.includes("バイブをONにする"));
@@ -168,7 +168,7 @@ test("バイブ: 配膳・厨房画面で新着と提供可を振動で知らせ
   assert.ok(staffFn.includes("できました（提供可）"));
   // 自分で入れた注文では自分の携帯を振動させない
   assert.ok(staffFn.includes("knownOrderIds.add(placed.id)"));
-  // 厨房画面: ボタン、新着と提供可の振動、自分で提供可にした分は除く
+  // キッチンディスプレイ: ボタン、新着と提供可の振動、自分で提供可にした分は除く
   const kitchenFn = shopHtml.slice(shopHtml.indexOf("async function renderKitchen()"),
     shopHtml.indexOf("/* ---------- お店: 予約管理"));
   assert.ok(kitchenFn.includes('vibrateButtonHtml("kitchenVibrateBtn")'));
@@ -183,7 +183,7 @@ test("バイブ: 配膳・厨房画面で新着と提供可を振動で知らせ
   assert.ok(manual.includes("プッシュ通知（現在準備中）が始まれば"));
 });
 
-test("画面を消さない: 配膳・厨房画面にWake Lockがあり、スリープと電池を正直に表示", () => {
+test("画面を消さない: 配膳・キッチンディスプレイにWake Lockがあり、スリープと電池を正直に表示", () => {
   // 共通部品: navigator.wakeLock、ON/OFFボタン、非対応端末の表示
   assert.ok(shopHtml.includes('navigator.wakeLock.request("screen")'));
   assert.ok(shopHtml.includes("画面を消さない"));
@@ -194,7 +194,7 @@ test("画面を消さない: 配膳・厨房画面にWake Lockがあり、スリ
   assert.ok(shopHtml.includes("電池はその分減ります"));
   // 画面を隠すと切れるので、戻ってきた時に取り直す
   assert.ok(shopHtml.includes("visibilitychange"));
-  // 配膳画面・厨房画面の両方にボタンと配線
+  // 配膳画面・キッチンディスプレイの両方にボタンと配線
   const staffFn = shopHtml.slice(shopHtml.indexOf("async function renderStaffOrder()"),
     shopHtml.indexOf("/* ---------- お店: POSレジ"));
   assert.ok(staffFn.includes('wakeLockButtonHtml("staffWakeLockBtn")'));

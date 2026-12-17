@@ -322,6 +322,10 @@ const DEFAULT_SETTINGS = {
   staffMembers: [], // 担当スタッフ [{id, name}]。指名ありタイプで登録すると予約フォームに指名が出る
   smsAuthEnabled: false, // 予約のSMS認証（一通8円・デポジット式。送信事業者設定後に有効）
   smsDepositBalance: 0, // SMS認証のデポジット残高（円）。サーバーだけが書く
+  // 店員呼び出し: 客席モバイルオーダーの呼び出しボタン。押すと厨房・配膳・レジ・店員画面
+  // 全てに出る。出す種類は店が選べる（ON/OFFと文言。既定は下の4種）。
+  staffCallEnabled: true,
+  staffCallKinds: null, // null=既定の4種。[{id, label, enabled}]
   atariEnabled: false, // 当たり（注文したその場で結果）
   gachaEnabled: false, // ガチャ（注文後に回して結果）
   couponEnabled: false, // クーポン（頼んだお客さんに付く）
@@ -541,6 +545,66 @@ function resolveFunFeatures(settings) {
     coupon: s.couponEnabled === true,
   };
 }
+// 店員呼び出しの種類。客席画面に出すボタンを店が選べる（ON/OFFと文言）。
+// 既定は「店員を呼ぶ／お水ください／お会計お願いします／その他」。
+const DEFAULT_STAFF_CALL_KINDS = [
+  { id: "staff", label: "店員を呼ぶ", enabled: true },
+  { id: "water", label: "お水ください", enabled: true },
+  { id: "check", label: "お会計お願いします", enabled: true },
+  { id: "other", label: "その他", enabled: true },
+];
+const STAFF_CALL_KINDS_MAX = 8;
+function validateStaffCallKinds(input) {
+  if (!Array.isArray(input) || input.length > STAFF_CALL_KINDS_MAX) {
+    return { ok: false, errors: [`店員呼び出しの種類（staffCallKinds）は0〜${STAFF_CALL_KINDS_MAX}件の配列で送ってください。`] };
+  }
+  const kinds = []; const ids = new Set(); const labels = new Set(); const errors = [];
+  input.forEach((raw, i) => {
+    const label = raw && typeof raw.label === "string" ? raw.label.trim() : "";
+    let id = raw && typeof raw.id === "string" ? raw.id.trim() : "";
+    if (!label || label.length > 20) { errors.push(`呼び出しの文言は1〜20字で送ってください（${i + 1}件目）。`); return; }
+    if (labels.has(label)) { errors.push(`呼び出しの文言「${label}」が重複しています。`); return; }
+    if (!id) id = `call${i + 1}`;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { errors.push(`呼び出しの種類ID（id）は英数字・-・_ で40字までです（${label}）。`); return; }
+    if (ids.has(id)) { errors.push(`呼び出しの種類ID「${id}」が重複しています。`); return; }
+    if (raw.enabled !== undefined && typeof raw.enabled !== "boolean") {
+      errors.push(`呼び出し「${label}」の enabled は true / false で送ってください。`); return;
+    }
+    ids.add(id); labels.add(label);
+    kinds.push({ id, label, enabled: raw.enabled !== false });
+  });
+  return { ok: !errors.length, value: kinds, errors };
+}
+// 設定から呼び出しの形を解決する。未設定は既定4種・ボタンあり。
+// 保存値が不正なら既定に寄せる（客席画面からボタンが消えないように）。
+function resolveStaffCall(settings) {
+  const s = settings || {};
+  let kinds = DEFAULT_STAFF_CALL_KINDS.map(k => ({ ...k }));
+  if (Array.isArray(s.staffCallKinds)) {
+    const v = validateStaffCallKinds(s.staffCallKinds);
+    if (v.ok) kinds = v.value;
+  }
+  return { enabled: s.staffCallEnabled !== false, kinds };
+}
+// お客さん画面に出す分（ONの種類だけ。文言は設定が正で、客側の申告は使わない）。
+function publicStaffCall(settings) {
+  const r = resolveStaffCall(settings);
+  return { enabled: r.enabled, kinds: r.kinds.filter(k => k.enabled).map(k => ({ id: k.id, label: k.label })) };
+}
+// 呼び出し1件の検証: 席（登録席・番号席）と、ONになっている種類だけ受け付ける。
+function validateStaffCallRequest(body, settings) {
+  const b = body || {};
+  const errors = [];
+  const seat = typeof b.seatId === "string" && b.seatId ? resolveSeat(settings, b.seatId) : null;
+  if (!seat) errors.push("その席は登録されていません。席のQRコードから開き直してください。");
+  const r = resolveStaffCall(settings);
+  if (!r.enabled) errors.push("店員呼び出しは現在受け付けていません。");
+  const kind = r.kinds.find(k => k.id === b.kindId && k.enabled) || null;
+  if (r.enabled && !kind) errors.push("その呼び出しは受け付けていません。画面を開き直してください。");
+  return { ok: !errors.length, errors,
+    value: seat && kind ? { seatId: seat.id, seatName: seat.name, kindId: kind.id, label: kind.label } : null };
+}
+
 // お客さん向けメニューに出す商品の形。オフの機能の設定は出さない（バッジも出ない）。
 function publicMenuItem(item, features) {
   const f = features || resolveFunFeatures(null);
@@ -896,6 +960,15 @@ function validateSettings(body, currentSettings) {
       errors.push(`screenBaseId は ${SCREEN_BASES.map(x => x.id).join(" / ")} のどれか（空文字で未採用）で送ってください。`);
     } else out.screenBaseId = b.screenBaseId;
   }
+  if (b.staffCallEnabled !== undefined) {
+    if (typeof b.staffCallEnabled !== "boolean") errors.push("staffCallEnabled は true / false で送ってください。");
+    else out.staffCallEnabled = b.staffCallEnabled;
+  }
+  if (b.staffCallKinds !== undefined) {
+    const v = validateStaffCallKinds(b.staffCallKinds);
+    if (!v.ok) errors.push(...v.errors);
+    else out.staffCallKinds = v.value;
+  }
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) {
     if (b[f] === undefined) continue;
     if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
@@ -936,7 +1009,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -1432,6 +1505,8 @@ module.exports = {
   LOTTERY_STYLES, LOTTERY_MAX_DRAWS, validateLottery, resolveLottery, drawLotteries, lotteryPrizeLine, publicLotteryDraw,
   validatePeriod, isPeriodActive, COUPON_MAX_PER_ORDER, validateCoupon, resolveCoupon, issueCoupons,
   resolveFunFeatures, publicMenuItem,
+  DEFAULT_STAFF_CALL_KINDS, STAFF_CALL_KINDS_MAX, validateStaffCallKinds,
+  resolveStaffCall, publicStaffCall, validateStaffCallRequest,
   FUN_TRIGGERS, validateTrigger, resolveTrigger, triggerMatches,
   VISIT_FUN_TTL_MS, visitFunOffers, buildVisitFun, isVisitFunActive,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, KITCHEN_THEMES, KITCHEN_LAYOUTS, SCREEN_BASES, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,

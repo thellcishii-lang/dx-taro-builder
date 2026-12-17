@@ -1326,22 +1326,22 @@
         <p class="muted">お客さんや店員が使う画面の見た目を、実際の画面を見ながら変えられます。店舗画面はサイトのページとは別にここで持ちます（試作一覧には混ざりません）。色と配置はその場で見比べられて、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます（注文・予約・会計は確定しません）。モバイルオーダーはスマホ用とタブレット用の2画面を持ち、画面編集の中で切り替えて別々に変えられます。もっと変えたい時は、画面を見ながらAIに「ここを変えたい」と話しかけてください。</p>
         <div class="row">
           <button type="button" id="shopOrderEditBtn">モバイルオーダー画面編集</button>
-          <button type="button" id="shopKitchenEditBtn">厨房画面編集</button>
+          <button type="button" id="shopKitchenEditBtn">キッチンディスプレイ編集</button>
           <button type="button" id="shopPosEditBtn">POSレジ画面編集</button>
         </div>
         <h4 style="margin:16px 0 4px">モバイルオーダー側Base書庫</h4>
-        <p class="muted">モバイルオーダー（スマホ用・タブレット用）・厨房画面・POSレジ画面の見本セットです。「この見本で作り始める」を押すと、見た目（色・配置）だけがその見本に替わります。商品・値段・売り切れ・注文データはそのままです。替えた後は上の画面編集で、画面ごとに見比べながら手直しできます。</p>
+        <p class="muted">モバイルオーダー（スマホ用・タブレット用）・キッチンディスプレイ・POSレジ画面の見本セットです。「この見本で作り始める」を押すと、見た目（色・配置）だけがその見本に替わります。商品・値段・売り切れ・注文データはそのままです。替えた後は上の画面編集で、画面ごとに見比べながら手直しできます。</p>
         <div id="shopScreenBaseList" class="row" style="align-items:stretch"></div>
         <p class="muted" id="shopScreenBaseMsg" role="status"></p>
       </div>
       <div class="shop-section" id="shopQrSection">
         <h3>QRコード（まとめて）</h3>
-        <p class="muted">レジ・厨房・配膳・店員用オーダー・予約のQRはここにまとめてあります。読み込んだ端末でその画面が開き、ホーム画面に貼って使えます（お店用はログインが必要です）。席ごとのQRは下の「席とモバイルオーダー」にあります。「プレビュー」はサイトを公開していなくても、お店機能がOFFでも、ここで実際の画面を見ながら確認できます。「テスト注文」は客席画面から実際に注文を入れて厨房・配膳・レジまで試せます（「テスト」と表示され、売上には入りません。サイト未公開・お店機能OFFの間の注文は自動でテスト扱いです）。</p>
+        <p class="muted">レジ・キッチンディスプレイ・配膳・店員用オーダー・予約のQRはここにまとめてあります。読み込んだ端末でその画面が開き、ホーム画面に貼って使えます（お店用はログインが必要です）。席ごとのQRは下の「席とモバイルオーダー」にあります。「プレビュー」はサイトを公開していなくても、お店機能がOFFでも、ここで実際の画面を見ながら確認できます。「テスト注文」は客席画面から実際に注文を入れてキッチンディスプレイ・配膳・レジまで試せます（「テスト」と表示され、売上には入りません。サイト未公開・お店機能OFFの間の注文は自動でテスト扱いです）。</p>
         <div id="shopAllQrUrls"></div>
       </div>
       <div class="shop-section" id="shopSeatSection">
         <h3>席とモバイルオーダー</h3>
-        <p class="muted">席は種類と数量で入れます（例: カウンター × 5、ボックス × 3）。数量を入れるとその席が出てきて、席ごとにQRを発行できます。入れた席は店員用オーダーの席一覧にもそのまま反映されます。QRを席に貼ると、お客さんはスマホで読み取って注文でき、注文は席ごとにまとまります。数量を減らしたり種類を消したりすると、消えた席のQRは使えなくなります（残る席のQRはそのまま使えます）。<strong>ここで保存するとお店機能がONになり、レジ・厨房・配膳・客席の画面が使えるようになります</strong>（サイトが未公開でもテスト注文で試せます。お客さん向けの受付はサイト公開後です）。</p>
+        <p class="muted">席は種類と数量で入れます（例: カウンター × 5、ボックス × 3）。数量を入れるとその席が出てきて、席ごとにQRを発行できます。入れた席は店員用オーダーの席一覧にもそのまま反映されます。QRを席に貼ると、お客さんはスマホで読み取って注文でき、注文は席ごとにまとまります。数量を減らしたり種類を消したりすると、消えた席のQRは使えなくなります（残る席のQRはそのまま使えます）。<strong>ここで保存するとお店機能がONになり、レジ・キッチンディスプレイ・配膳・客席の画面が使えるようになります</strong>（サイトが未公開でもテスト注文で試せます。お客さん向けの受付はサイト公開後です）。</p>
         <div id="shopSeatTypeRows"></div>
         <div class="row" style="margin-top:8px">
           <button type="button" class="small ghost" id="shopSeatTypeAddBtn">＋ 席の種類を追加</button>
@@ -1352,6 +1352,20 @@
         </div>
         <div id="shopSeatPreview" style="margin-top:10px"></div>
         <div id="shopSeatUrls" style="margin-top:8px"></div>
+        <h4 style="margin:22px 0 4px">店員呼び出しボタン</h4>
+        <p class="muted">客席のモバイルオーダー画面に出る呼び出しボタンです。お客さんが押すと、キッチンディスプレイ・配膳・レジ・店員画面の全てに出て、音・バイブで知らせます（席番号付き）。誰か1台で「対応済み」を押すと、他の画面からも消えます。下で、出す種類を選べます（出す／出さないと文言。8種類まで）。AIに「呼び出しにお冷やも足して」「お会計のボタンは出さないで」と頼んでも変えられます。</p>
+        <div class="shop-fun-btns">
+          <button type="button" class="shop-fun-btn" id="shopStaffCallToggle" aria-pressed="true">🔔 店員呼び出しボタンをつける<span class="state">オン</span></button>
+        </div>
+        <div id="shopStaffCallBody">
+          <div id="shopStaffCallRows" style="margin-top:8px"></div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="small ghost" id="shopStaffCallAddBtn">＋ 呼び出しの種類を追加</button>
+            <span class="grow"></span>
+            <button type="button" class="orange" id="shopStaffCallSaveBtn">呼び出しの種類を保存</button>
+          </div>
+          <p class="muted" id="shopStaffCallMsg" role="status"></p>
+        </div>
       </div>
       <div class="shop-section" id="shopItemsSection">
         <h3 id="shopItemsTitle">商品一覧</h3>
@@ -3589,7 +3603,7 @@ function shopPreviewLayouts(){ return SHOP_PREVIEW_LAYOUTS[shopPreviewState.side
 const SHOP_SCREEN_TARGETS = {
   orderPhone: { themeField: "orderPhoneTheme", layoutField: "orderPhoneLayout", label: "スマホ用" },
   orderTablet: { themeField: "orderTabletTheme", layoutField: "orderTabletLayout", label: "タブレット用" },
-  kitchen: { themeField: "kitchenTheme", layoutField: "kitchenLayout", label: "厨房画面" },
+  kitchen: { themeField: "kitchenTheme", layoutField: "kitchenLayout", label: "キッチンディスプレイ" },
   pos: { themeField: "posTheme", layoutField: "posLayout", label: "POSレジ画面" },
   reserve: { themeField: "orderTheme", layoutField: "orderLayout", label: "予約フォーム" },
 };
@@ -3775,7 +3789,7 @@ $("shopOrderEditBtn").onclick = () => {
 };
 $("shopKitchenEditBtn").onclick = () => {
   if(!currentSite) return;
-  openShopPreview("厨房画面編集", shopUrl("kitchen"), "厨房画面（注文きたよ）です");
+  openShopPreview("キッチンディスプレイ編集", shopUrl("kitchen"), "キッチンディスプレイです");
 };
 $("shopPosEditBtn").onclick = () => {
   if(!currentSite) return;
@@ -3788,7 +3802,7 @@ $("shopPosEditBtn").onclick = () => {
 const SHOP_SCREEN_BASES = [
   { id: "standard", name: "標準セット", note: "白地で迷わない標準。スマホはカード格子、タブレットは大きなボタン",
     design: { orderPhoneTheme: "simple", orderPhoneLayout: "grid", orderTabletTheme: "simple", orderTabletLayout: "big", kitchenTheme: "simple", kitchenLayout: "grid", posTheme: "simple", posLayout: "list" } },
-  { id: "night", name: "夜の店セット", note: "黒地で落ち着いた夜の店。厨房は新着が目立つダーク",
+  { id: "night", name: "夜の店セット", note: "黒地で落ち着いた夜の店。キッチンディスプレイは新着が目立つダーク",
     design: { orderPhoneTheme: "dark", orderPhoneLayout: "list", orderTabletTheme: "dark", orderTabletLayout: "grid", kitchenTheme: "dark", kitchenLayout: "grid", posTheme: "dark", posLayout: "grid" } },
   { id: "colorful", name: "元気カラフルセット", note: "明るい色と大きなボタン。カフェ・ファミリー向け",
     design: { orderPhoneTheme: "colorful", orderPhoneLayout: "big", orderTabletTheme: "colorful", orderTabletLayout: "big", kitchenTheme: "colorful", kitchenLayout: "big", posTheme: "colorful", posLayout: "big" } },
@@ -3801,14 +3815,14 @@ function renderShopScreenBases(){
     <div class="card" style="flex:1 1 220px;margin:0">
       <strong>${escapeHtml(b.name)}</strong>${b.id === adopted ? ' <span class="badge">採用中</span>' : ""}
       <p class="muted" style="margin:6px 0">${escapeHtml(b.note)}</p>
-      <p class="muted" style="margin:0 0 8px">モバイルオーダー（スマホ用・タブレット用）／厨房／POSレジの見本入り</p>
+      <p class="muted" style="margin:0 0 8px">モバイルオーダー（スマホ用・タブレット用）／キッチンディスプレイ／POSレジの見本入り</p>
       <button type="button" class="small" data-screen-base="${b.id}" ${b.id === adopted ? "disabled" : ""}>この見本で作り始める</button>
     </div>`).join("");
   host.querySelectorAll("[data-screen-base]").forEach(btn => btn.onclick = async () => {
     if(!currentSite || btn.disabled) return;
     const base = SHOP_SCREEN_BASES.find(x => x.id === btn.dataset.screenBase);
     if(!base) return;
-    if(!confirm(`見本「${base.name}」で作り始めますか？\nモバイルオーダー・厨房・POSレジの見た目（色・配置）だけが替わります。商品・値段・売り切れ・注文データはそのままです。`)) return;
+    if(!confirm(`見本「${base.name}」で作り始めますか？\nモバイルオーダー・キッチンディスプレイ・POSレジの見た目（色・配置）だけが替わります。商品・値段・売り切れ・注文データはそのままです。`)) return;
     btn.disabled = true;
     try{
       const body = { ...base.design, screenBaseId: base.id,
@@ -3899,6 +3913,72 @@ function renderSeatTypeRows(groups){
   });
   renderSeatPreview();
 }
+// 店員呼び出し: オン/オフと、出す種類（文言・出す/出さない）の編集
+function staffCallRowHtml(k){
+  return `<div class="row shop-staff-call-row" data-id="${escapeHtml(k.id || "")}" style="margin-top:6px">
+    <label style="margin:0"><input type="checkbox" class="staff-call-enabled" ${k.enabled !== false ? "checked" : ""} style="width:auto"> 出す</label>
+    <input type="text" class="staff-call-label" value="${escapeHtml(k.label || "")}" maxlength="20" placeholder="例: お水ください" style="width:220px">
+    <button type="button" class="small ghost staff-call-remove">この種類を消す</button>
+  </div>`;
+}
+function renderStaffCallSettings(){
+  const st = shopLastSettings || {};
+  const on = st.staffCallEnabled !== false;
+  const btn = $("shopStaffCallToggle");
+  if(!btn) return;
+  btn.classList.toggle("active", on);
+  btn.setAttribute("aria-pressed", String(on));
+  btn.querySelector(".state").textContent = on ? "オン" : "オフ";
+  $("shopStaffCallBody").classList.toggle("hidden", !on);
+  // 設定がまだ読めていない間だけの仮表示（保存時はサーバーの既定4種が入る）
+  const kinds = Array.isArray(st.staffCallKinds) && st.staffCallKinds.length ? st.staffCallKinds : [
+    { id: "", label: "店員を呼ぶ", enabled: true },
+    { id: "", label: "お水ください", enabled: true },
+    { id: "", label: "お会計お願いします", enabled: true },
+    { id: "", label: "その他", enabled: true },
+  ];
+  $("shopStaffCallRows").innerHTML = kinds.map(staffCallRowHtml).join("");
+  document.querySelectorAll(".shop-staff-call-row .staff-call-remove").forEach(b => b.onclick = () => b.closest(".shop-staff-call-row").remove());
+}
+$("shopStaffCallToggle").onclick = async () => {
+  if(!currentSite) return;
+  const btn = $("shopStaffCallToggle");
+  const next = !(shopLastSettings && shopLastSettings.staffCallEnabled !== false);
+  btn.disabled = true;
+  $("shopStaffCallMsg").textContent = next ? "オンにしています…" : "オフにしています…";
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { staffCallEnabled: next } });
+    shopLastSettings = settings;
+    renderStaffCallSettings();
+    $("shopStaffCallMsg").textContent = next
+      ? "オンにしました。客席のモバイルオーダー画面に呼び出しボタンが出ます。"
+      : "オフにしました。客席画面の呼び出しボタンは出なくなります（種類の設定は残ります）。";
+  }catch(e){ $("shopStaffCallMsg").textContent = e.message; }
+  btn.disabled = false;
+};
+$("shopStaffCallAddBtn").onclick = () => {
+  const rows = document.querySelectorAll(".shop-staff-call-row");
+  if(rows.length >= 8){ $("shopStaffCallMsg").textContent = "呼び出しの種類は8種類までです。"; return; }
+  $("shopStaffCallRows").insertAdjacentHTML("beforeend", staffCallRowHtml({ id: "", label: "", enabled: true }));
+  const row = $("shopStaffCallRows").lastElementChild;
+  row.querySelector(".staff-call-remove").onclick = () => row.remove();
+  row.querySelector(".staff-call-label").focus();
+};
+$("shopStaffCallSaveBtn").onclick = async () => {
+  if(!currentSite) return;
+  const kinds = [...document.querySelectorAll(".shop-staff-call-row")].map((row, i) => ({
+    id: row.dataset.id || `call${i + 1}`,
+    label: row.querySelector(".staff-call-label").value.trim(),
+    enabled: row.querySelector(".staff-call-enabled").checked,
+  })).filter(k => k.label);
+  $("shopStaffCallMsg").textContent = "保存しています…";
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { staffCallKinds: kinds } });
+    shopLastSettings = settings;
+    renderStaffCallSettings();
+    $("shopStaffCallMsg").textContent = "保存しました。客席画面のボタンがこの種類になります（出す、にした分だけ出ます）。";
+  }catch(e){ $("shopStaffCallMsg").textContent = e.message; }
+};
 function readSeatTypeRows(){
   return [...document.querySelectorAll(".shop-seat-type-row")].map(row => ({
     type: row.querySelector(".seat-type-name").value.trim(),
@@ -4260,13 +4340,13 @@ function bindSeatCardCopyButtons(root){
 }
 function renderShopUrls(settings){
   // QRは「QRコード（まとめて）」に一か所に集める（席QRだけ席の欄）。
-  // レジ・厨房・配膳・店員用オーダー・予約管理・予約フォーム。各行にプレビュー付きで、
+  // レジ・キッチンディスプレイ・配膳・店員用オーダー・予約管理・予約フォーム。各行にプレビュー付きで、
   // 公開前・お店機能OFFでもコンソールで画面を確認できる。
   const allowsQr = f => industryAllows(currentIndustryId(), f);
   $("shopAllQrUrls").innerHTML =
     (allowsQr("pos") ? shopUrlRowHtml("レジ（POSレジ・お店用・ホーム画面に貼る）", shopUrl("pos"), "POSレジ プレビュー") : "") +
     (allowsQr("mobileOrder")
-      ? shopUrlRowHtml("厨房用（注文きたよ画面・ホーム画面に貼る）", shopUrl("kitchen"), "注文きたよ画面 プレビュー")
+      ? shopUrlRowHtml("キッチンディスプレイ用（ホーム画面に貼る）", shopUrl("kitchen"), "キッチンディスプレイ プレビュー")
         + shopUrlRowHtml("配膳用（提供可の画面・ホーム画面に貼る）", shopUrl("serve"), "配膳画面 プレビュー")
         + shopUrlRowHtml("店員用オーダー（お店用・ホーム画面に貼る）", shopUrl("staff"), "店員用オーダー プレビュー")
         + shopUrlRowHtml("テスト注文（客席画面・未公開でも試せる）", shopUrl("order", `&test=1${settings.seats && settings.seats[0] ? `&seat=${encodeURIComponent(settings.seats[0].id)}` : ""}`))
@@ -4276,7 +4356,7 @@ function renderShopUrls(settings){
         + shopUrlRowHtml("予約フォーム（お客さん用）", shopUrl("reserve"), "予約フォーム プレビュー")
       : "");
   $("shopReserveUrls").innerHTML = `<p class="muted">予約管理・予約フォームのQRは、上の「QRコード（まとめて）」にあります。</p>`;
-  $("shopPosUrls").innerHTML = `<p class="muted">レジ・厨房・配膳のQRは、上の「QRコード（まとめて）」にあります。</p>`;
+  $("shopPosUrls").innerHTML = `<p class="muted">レジ・キッチンディスプレイ・配膳のQRは、上の「QRコード（まとめて）」にあります。</p>`;
   // 席とモバイルオーダーのところ: 席ごとのQRだけ（種類ごとに分かれて番号が振られる）。
   const seatQrGroups = [];
   for(const seat of (settings.seats || [])){
@@ -5521,6 +5601,7 @@ async function loadShopSettings(){
     $("shopEnabled").checked = !!settings.enabled;
     renderShopToggle();
     renderShopFunToggles();
+    renderStaffCallSettings();
     renderShopScreenBases();
     renderShopSmsAuth();
     shopCurrentSeats = settings.seats || [];
@@ -5590,7 +5671,7 @@ async function saveShopSettings(opts = {}){
     renderShopUrls(settings);
     $("shopErr").textContent = "";
     renderShopToggle();
-    if(!opts.silent) alert(enableBySeatSave ? "保存しました。お店機能がONになり、レジ・厨房・配膳・客席の画面が使えます。サイトが未公開でも「QRコード（まとめて）」のテスト注文で試せます。" : "お店機能の設定を保存しました。");
+    if(!opts.silent) alert(enableBySeatSave ? "保存しました。お店機能がONになり、レジ・キッチンディスプレイ・配膳・客席の画面が使えます。サイトが未公開でも「QRコード（まとめて）」のテスト注文で試せます。" : "お店機能の設定を保存しました。");
     return true;
   }catch(e){ $("shopErr").textContent = e.message; return false; }
 }

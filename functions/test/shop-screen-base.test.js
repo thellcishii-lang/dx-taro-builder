@@ -25,7 +25,7 @@ test("店舗画面Base書庫: 見本3セットにモバイルオーダー2画面
 });
 
 test("画面編集はサイト設定側: 厨房ボタンとモバイルオーダー側Base書庫、試作一覧に混ぜない", () => {
-  assert.ok(index.includes('id="shopKitchenEditBtn">厨房画面編集</button>'));
+  assert.ok(index.includes('id="shopKitchenEditBtn">キッチンディスプレイ編集</button>'));
   assert.ok(index.includes("モバイルオーダー側Base書庫"));
   assert.ok(index.includes("この見本で作り始める"));
   assert.ok(index.includes("商品・値段・売り切れ・注文データはそのままです"));

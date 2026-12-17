@@ -39,6 +39,10 @@ function settingsShape(d) {
   merged.screenBaseId = shop.SCREEN_BASES.some(x => x.id === merged.screenBaseId) ? merged.screenBaseId : "";
   // お楽しみ機能のオン/オフ（未設定・不正値はオフ）
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) merged[f] = merged[f] === true;
+  // 店員呼び出し（未設定は既定4種・ボタンあり）
+  const staffCall = shop.resolveStaffCall(merged);
+  merged.staffCallEnabled = staffCall.enabled;
+  merged.staffCallKinds = staffCall.kinds;
   merged.smsDepositBalance = smsAuth.smsBalance(merged);
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
   // サイト毎オプション（スタンプ・通知・クーポン・チャット。未設定・不正値は既定に寄せる）
@@ -446,6 +450,53 @@ async function recordCheckout(db, siteId, { seatId, seatName, orders, paymentMet
   return { id: ref.id, receiptNo, total };
 }
 
+// 店員呼び出し（客席モバイルオーダーの呼び出しボタン）。
+// 押すと sites/{siteId}/staffCalls に1件入り、厨房・配膳・レジ・店員画面が
+// ポーリングで拾って全てに出す。誰か1台で対応済みにすると、他も消える。
+function staffCallShape(id, d) {
+  return { id, seatId: d.seatId || null, seatName: d.seatName || null,
+    kindId: d.kindId || null, label: d.label || "", status: d.status || "open",
+    test: d.test === true, date: d.date || null,
+    createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt), doneAt: iso(d.doneAt) };
+}
+async function createStaffCall(db, siteId, settings, body, opts = {}) {
+  const test = opts.test === true;
+  const v = shop.validateStaffCallRequest(body, settings);
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  // 同じ席・同じ種類が対応待ちの間は、二重に鳴らさず既存を返す（連打・押し直し対策）
+  const snap = await db.collection(`sites/${siteId}/staffCalls`)
+    .where("seatId", "==", v.value.seatId).get();
+  const open = snap.docs.map(d => staffCallShape(d.id, d.data()))
+    .find(c => c.status === "open" && c.kindId === v.value.kindId && c.test === test);
+  if (open) return { status: 200, body: { ...open, already: true } };
+  const ref = await db.collection(`sites/${siteId}/staffCalls`).add({
+    ...v.value, status: "open", test, date: shop.todayJst(),
+    createdAt: now(), updatedAt: now(), doneAt: null,
+  });
+  const after = await ref.get();
+  return { status: 201, body: staffCallShape(ref.id, after.exists ? after.data() : {}) };
+}
+// 対応待ちの呼び出し（古い順）。昨日の分も残っていれば出す（消し忘れが見える）。
+async function listStaffCalls(db, siteId) {
+  const snap = await db.collection(`sites/${siteId}/staffCalls`).get();
+  return snap.docs.map(d => staffCallShape(d.id, d.data()))
+    .filter(c => c.status === "open")
+    .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))
+    .slice(0, 100);
+}
+async function updateStaffCall(db, siteId, callId, body) {
+  const to = body && body.status;
+  if (!["done", "open"].includes(to)) {
+    return { status: 422, body: { error: "validation", messages: ["status は done（対応済み）/ open（対応待ちに戻す）で送ってください。"] } };
+  }
+  const ref = db.doc(`sites/${siteId}/staffCalls/${callId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return { status: 404, body: { error: "staff_call_not_found", message: "呼び出しが見つかりません。" } };
+  await ref.update({ status: to, doneAt: to === "done" ? now() : null, updatedAt: now() });
+  const after = await ref.get();
+  return { status: 200, body: staffCallShape(callId, after.data()) };
+}
+
 async function listOrders(db, siteId, { date, status } = {}) {
   let q = db.collection(`sites/${siteId}/orders`);
   if (date) q = q.where("orderDate", "==", date);
@@ -637,8 +688,13 @@ async function seatStatus(db, siteId, settings, seatId, siteName) {
   const paid = [...recentPaid].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   // 来店お楽しみ（引いた分）も履歴に出す。回し忘れガチャ・クーポンをここから使えるように。
   const visitFun = await activeVisitFun(db, siteId, seat.id);
+  const callSnap = await db.collection(`sites/${siteId}/staffCalls`)
+    .where("seatId", "==", seat.id).get();
+  const staffCalls = callSnap.docs.map(d => staffCallShape(d.id, d.data()))
+    .filter(c => c.status === "open" && !c.test)
+    .map(c => ({ id: c.id, kindId: c.kindId, label: c.label, createdAt: c.createdAt }));
   return { status: 200, body: {
-    seatId: seat.id, seatName: seat.name, visitFun,
+    seatId: seat.id, seatName: seat.name, visitFun, staffCalls,
     openOrders: open.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, readyLineIndexes: o.readyLineIndexes, servedLineIndexes: o.servedLineIndexes, createdAt: o.createdAt })),
     openTotal: open.reduce((sum, o) => sum + (o.total || 0), 0),
     paidOrders: paid.map(o => ({ id: o.id, status: o.status, items: o.items, total: o.total, lottery: o.lottery, coupons: o.coupons, createdAt: o.createdAt, paidAt: o.paidAt, paymentMethod: o.paymentMethod })),
@@ -952,6 +1008,7 @@ module.exports = {
   findSiteIdsByConnectAccount, claimStripeEvent, finishStripeEvent, releaseStripeEvent,
   listItems, createItem, updateItem, deleteItem,
   createOrder, listOrders, updateOrder, paySeatOrders, openSeatOrders, seatStatus, recordCheckout, revealGacha,
+  staffCallShape, createStaffCall, listStaffCalls, updateStaffCall,
   activeVisitFun, visitFunStatus, claimVisitFun, revealVisitGacha, closeVisitFunForSeat, listVisitFun,
   orderStampEvents, checkoutStampEvents,
   createReservation, listReservations, updateReservation, summary,
