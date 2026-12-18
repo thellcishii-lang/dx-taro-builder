@@ -652,18 +652,44 @@
   .shop-analytics-row .nm{ font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .shop-analytics-row .bar{ grid-column:1 / -1; height:8px; border-radius:999px; background:#f1f5f9; overflow:hidden; }
   .shop-analytics-row .bar i{ display:block; height:100%; border-radius:999px; background:#ff5a00; }
-  /* 分析イメージ（見本）プレビューと分析結果 */
-  .shop-analytics-preview{ border:1px solid var(--line); border-radius:14px; background:linear-gradient(180deg,#fff7ed,#fff); padding:14px 16px; margin:4px 0 12px; }
-  .shop-analytics-preview .pv-head{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-weight:900; color:#14213d; }
-  .shop-analytics-preview .pv-badge{ font-size:11px; font-weight:900; color:#fff; background:#ff5a00; border-radius:999px; padding:2px 10px; }
-  .shop-analytics-preview .pv-cards{ display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-top:10px; }
-  .shop-analytics-preview .pv-card{ background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
-  .shop-analytics-preview .pv-card .l{ font-size:11px; font-weight:800; color:#5a6a7a; }
-  .shop-analytics-preview .pv-card .v{ font-size:18px; font-weight:900; color:#14213d; }
-  .shop-analytics-preview .pv-bars{ display:flex; align-items:flex-end; gap:6px; height:84px; margin-top:12px; border-bottom:2px solid #e5eaf2; padding:0 2px; }
-  .shop-analytics-preview .pv-bars i{ flex:1; max-width:44px; margin:0 auto; background:#ff5a00; border-radius:6px 6px 0 0; display:block; }
-  .shop-analytics-preview .pv-bars i.navy{ background:#14213d; }
+  /* 分析イメージ（見本）プレビュー: サイト（dx-taro.com/builder/）の分析イメージと同一の見た目・内容 */
+  .shop-analytics-preview{ margin:4px 0 12px; text-align:left; }
+  .shop-analytics-preview .ana{ background:#f4f6fa; border:1px solid var(--line); border-radius:14px; box-shadow:0 2px 10px rgba(11,30,58,.08); overflow:hidden; }
+  .shop-analytics-preview .ana-bar{ background:#0b1e3a; color:#fff; padding:13px 18px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .shop-analytics-preview .ana-bar b{ font-size:17px; }
+  .shop-analytics-preview .ana-bar .sub{ color:#c8d3e6; font-size:12px; }
+  .shop-analytics-preview .ana-in{ padding:16px; }
+  .shop-analytics-preview .ana-tabs{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:13px; }
+  .shop-analytics-preview .ana-tabs span{ border:1.5px solid #94a3b8; background:#fff; border-radius:999px; padding:6px 14px; font-size:12.5px; font-weight:800; color:#14213d; }
+  .shop-analytics-preview .ana-tabs .on{ background:#ff5a00; border-color:#ff5a00; color:#fff; }
+  .shop-analytics-preview .ana-kpis{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+  .shop-analytics-preview .ana-kpi{ background:#fff; border:1px solid #dde3ec; border-radius:11px; padding:11px 12px; min-width:0; }
+  .shop-analytics-preview .ana-kpi small{ display:block; font-size:11px; font-weight:800; color:#5a6a7a; }
+  .shop-analytics-preview .ana-kpi b{ font-size:19px; color:#14213d; }
+  .shop-analytics-preview .ana-kpi .up{ color:#0a7d42; font-weight:800; font-size:11.5px; display:block; }
+  .shop-analytics-preview .ana-panel{ background:#fff; border:1px solid #dde3ec; border-radius:11px; padding:13px 14px; margin-top:10px; }
+  .shop-analytics-preview .ana-panel h4{ margin:0 0 10px; font-size:13.5px; }
+  .shop-analytics-preview .ana-bars{ display:flex; align-items:flex-end; gap:7px; height:92px; border-bottom:2px solid #e5eaf2; }
+  .shop-analytics-preview .ana-bars div{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:4px; }
+  .shop-analytics-preview .ana-bars i{ width:100%; max-width:34px; background:#ff5a00; border-radius:5px 5px 0 0; display:block; }
+  .shop-analytics-preview .ana-bars .today i{ background:#0b1e3a; }
+  .shop-analytics-preview .ana-bars span{ font-size:10.5px; color:#5a6a7a; font-weight:700; }
+  .shop-analytics-preview .ana table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+  .shop-analytics-preview .ana th, .shop-analytics-preview .ana td{ padding:6px 4px; border-bottom:1px solid #edf1f7; text-align:left; }
+  .shop-analytics-preview .ana th{ color:#5a6a7a; font-size:11px; }
+  .shop-analytics-preview .ana .r{ text-align:right; }
+  .shop-analytics-preview .ana .up2{ color:#0a7d42; font-weight:800; }
+  .shop-analytics-preview .ana-ai{ background:#fff7f0; border:2px solid #ffb37a; border-radius:11px; padding:14px; margin-top:10px; }
+  .shop-analytics-preview .ana-ai h4{ margin:0 0 5px; font-size:14.5px; }
+  .shop-analytics-preview .ana-ai p{ margin:0; font-size:12.8px; line-height:1.75; color:#3d2c20; }
+  .shop-analytics-preview .ana-note{ font-size:11px; color:#6b7686; text-align:center; margin-top:11px; }
   .shop-analytics-preview .pv-note{ font-size:12px; color:#5a6a7a; margin-top:8px; }
+  @media (max-width:640px){
+    .shop-analytics-preview .ana-in{ padding:12px; }
+    .shop-analytics-preview .ana-kpi{ padding:9px 8px; }
+    .shop-analytics-preview .ana-kpi b{ font-size:15.5px; }
+    .shop-analytics-preview .ana table{ font-size:11.5px; }
+  }
   .shop-analytics-actions{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:4px 0 12px; }
   .shop-analytics-actions button{ min-height:44px; padding:10px 22px; border-radius:999px; font-size:15px; font-weight:900; cursor:pointer; }
   .shop-analytics-result{ border:2px solid #ffb37a; border-radius:14px; background:#fff7f0; padding:16px 18px; margin-top:14px; }
@@ -1306,15 +1332,50 @@
         <h3>分析（売上・注文・予約）</h3>
         <p class="muted">売上や注文、予約の集計です。深い分析や改善の提案は、AIに「今月の売上を分析して」「人気メニューと弱い時間帯を教えて」と聞いてください。AIがこの集計を読んで答えます。</p>
         <div class="shop-analytics-preview" aria-label="分析イメージ（見本）">
-          <div class="pv-head">分析イメージ<span class="pv-badge">見本</span></div>
-          <div class="pv-cards">
-            <div class="pv-card"><div class="l">売上</div><div class="v">¥128,400</div></div>
-            <div class="pv-card"><div class="l">客単価</div><div class="v">¥2,140</div></div>
-            <div class="pv-card"><div class="l">人気メニュー</div><div class="v" style="font-size:15px">ラーメン</div></div>
-            <div class="pv-card"><div class="l">強い時間帯</div><div class="v">18時台</div></div>
+          <div class="ana">
+            <div class="ana-bar"><b>AI分析</b><span class="sub">売上・予約・カード決済の集計（サンプル表示）</span></div>
+            <div class="ana-in">
+              <div class="ana-tabs"><span>今日</span><span class="on">今週</span><span>今月</span><span>月次</span><span>年次</span></div>
+              <div class="ana-kpis">
+                <div class="ana-kpi"><small>売上</small><b>¥486,200</b><span class="up">前の7日より +12%</span></div>
+                <div class="ana-kpi"><small>客単価</small><b>¥2,272</b><span class="up">会計 214件</span></div>
+                <div class="ana-kpi"><small>カード決済</small><b>¥198,400</b><span class="up">売上の41%</span></div>
+              </div>
+              <div class="ana-panel"><h4>日別売上</h4>
+                <div class="ana-bars">
+                  <div><i style="height:52%"></i><span>月</span></div>
+                  <div><i style="height:48%"></i><span>火</span></div>
+                  <div><i style="height:61%"></i><span>水</span></div>
+                  <div><i style="height:59%"></i><span>木</span></div>
+                  <div><i style="height:84%"></i><span>金</span></div>
+                  <div><i style="height:100%"></i><span>土</span></div>
+                  <div class="today"><i style="height:79%"></i><span>今日</span></div>
+                </div>
+              </div>
+              <div class="ana-panel"><h4>月次売上と前年同月比</h4>
+                <table>
+                  <tr><th>月</th><th class="r">今年</th><th class="r">前年</th><th class="r">前年同月比</th></tr>
+                  <tr><td>10月</td><td class="r">¥2,086,000</td><td class="r">¥1,998,000</td><td class="r"><span class="up2">+4.4%</span></td></tr>
+                  <tr><td>11月</td><td class="r">¥1,994,000</td><td class="r">¥1,876,000</td><td class="r"><span class="up2">+6.3%</span></td></tr>
+                  <tr><td>1〜11月 合計</td><td class="r"><b>¥22,230,000</b></td><td class="r">¥21,130,000</td><td class="r"><span class="up2">+5.2%</span></td></tr>
+                </table>
+              </div>
+              <div class="ana-panel"><h4>年次推移（折れ線グラフ）</h4>
+                <svg viewBox="0 0 720 240" style="width:100%;height:auto;display:block" role="img" aria-label="年次推移の折れ線グラフ">
+                  <g stroke="#e5eaf2"><line x1="40" y1="30" x2="700" y2="30"/><line x1="40" y1="100" x2="700" y2="100"/><line x1="40" y1="170" x2="700" y2="170"/></g>
+                  <polyline fill="none" stroke="#0b1e3a" stroke-width="3" stroke-linejoin="round" points="60,150 150,168 240,104 330,108 420,86 510,94 600,77 690,67"/>
+                  <polyline fill="none" stroke="#ff5a00" stroke-width="4" stroke-linejoin="round" points="60,119 150,145 240,81 330,95 420,63 510,109 600,46 690,20"/>
+                  <g font-size="15" fill="#5a6a7a"><text x="60" y="215">1月</text><text x="330" y="215">6月</text><text x="600" y="215">10月</text><text x="660" y="215">12月</text></g>
+                </svg>
+                <p style="margin:6px 0 0;font-size:12px;color:#5a6a7a">オレンジが今年、紺が前年。同じ月同士を比べられます。</p>
+              </div>
+              <div class="ana-ai"><h4>AIの分析</h4>
+                <p>今週は前の7日より12%増え、土曜と19時台が一番強いです。弱いのは火曜と17時台。火曜限定のクーポンと、17時台の来店ガチャで底上げがおすすめです。</p>
+              </div>
+              <p class="ana-note">AIに「今週の売上を分析して保存して」と言うと、ここに分析が残ります。</p>
+            </div>
           </div>
-          <div class="pv-bars" aria-hidden="true"><i style="height:38%"></i><i style="height:52%"></i><i style="height:44%"></i><i style="height:70%"></i><i style="height:62%"></i><i class="navy" style="height:92%"></i><i style="height:80%"></i></div>
-          <div class="pv-note">「分析する」を押すと、選んだ期間の集計から、人気メニュー・強い日と弱い日・時間帯・前の期間との比べ・次の一手までをまとめた分析結果が出ます。上の数字とグラフは見本です。</div>
+          <div class="pv-note">上の画面は、紹介ページに出している分析イメージと同じ見本です。「分析する」を押すと、選んだ期間の集計から、人気メニュー・強い日と弱い日・時間帯・前の期間との比べ・次の一手までをまとめた分析結果が出ます。</div>
         </div>
         <div class="shop-analytics-btns" id="shopAnalyticsBtns">
           <button type="button" data-analytics-range="today">今日</button>
