@@ -652,6 +652,25 @@
   .shop-analytics-row .nm{ font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .shop-analytics-row .bar{ grid-column:1 / -1; height:8px; border-radius:999px; background:#f1f5f9; overflow:hidden; }
   .shop-analytics-row .bar i{ display:block; height:100%; border-radius:999px; background:#ff5a00; }
+  /* 分析イメージ（見本）プレビューと分析結果 */
+  .shop-analytics-preview{ border:1px solid var(--line); border-radius:14px; background:linear-gradient(180deg,#fff7ed,#fff); padding:14px 16px; margin:4px 0 12px; }
+  .shop-analytics-preview .pv-head{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-weight:900; color:#14213d; }
+  .shop-analytics-preview .pv-badge{ font-size:11px; font-weight:900; color:#fff; background:#ff5a00; border-radius:999px; padding:2px 10px; }
+  .shop-analytics-preview .pv-cards{ display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-top:10px; }
+  .shop-analytics-preview .pv-card{ background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .shop-analytics-preview .pv-card .l{ font-size:11px; font-weight:800; color:#5a6a7a; }
+  .shop-analytics-preview .pv-card .v{ font-size:18px; font-weight:900; color:#14213d; }
+  .shop-analytics-preview .pv-bars{ display:flex; align-items:flex-end; gap:6px; height:84px; margin-top:12px; border-bottom:2px solid #e5eaf2; padding:0 2px; }
+  .shop-analytics-preview .pv-bars i{ flex:1; max-width:44px; margin:0 auto; background:#ff5a00; border-radius:6px 6px 0 0; display:block; }
+  .shop-analytics-preview .pv-bars i.navy{ background:#14213d; }
+  .shop-analytics-preview .pv-note{ font-size:12px; color:#5a6a7a; margin-top:8px; }
+  .shop-analytics-actions{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:4px 0 12px; }
+  .shop-analytics-actions button{ min-height:44px; padding:10px 22px; border-radius:999px; font-size:15px; font-weight:900; cursor:pointer; }
+  .shop-analytics-result{ border:2px solid #ffb37a; border-radius:14px; background:#fff7f0; padding:16px 18px; margin-top:14px; }
+  .shop-analytics-result h4{ margin:14px 0 6px; font-size:15px; color:#14213d; }
+  .shop-analytics-result h4:first-child{ margin-top:0; }
+  .shop-analytics-result ul{ margin:4px 0; padding-left:20px; }
+  .shop-analytics-result li{ margin:4px 0; font-size:14px; line-height:1.6; }
   /* 当たり・ガチャ・クーポンのオン/オフボタン。オンにすると下に付け方が出る */
   .shop-fun-btns{ display:grid; gap:10px; margin:10px 0; }
   .shop-fun-btn{ width:100%; min-height:52px; padding:12px 18px; border-radius:12px; border:2px solid #94a3b8;
@@ -1286,13 +1305,30 @@
       <div class="shop-section" id="shopAnalyticsSection">
         <h3>分析（売上・注文・予約）</h3>
         <p class="muted">売上や注文、予約の集計です。深い分析や改善の提案は、AIに「今月の売上を分析して」「人気メニューと弱い時間帯を教えて」と聞いてください。AIがこの集計を読んで答えます。</p>
+        <div class="shop-analytics-preview" aria-label="分析イメージ（見本）">
+          <div class="pv-head">分析イメージ<span class="pv-badge">見本</span></div>
+          <div class="pv-cards">
+            <div class="pv-card"><div class="l">売上</div><div class="v">¥128,400</div></div>
+            <div class="pv-card"><div class="l">客単価</div><div class="v">¥2,140</div></div>
+            <div class="pv-card"><div class="l">人気メニュー</div><div class="v" style="font-size:15px">ラーメン</div></div>
+            <div class="pv-card"><div class="l">強い時間帯</div><div class="v">18時台</div></div>
+          </div>
+          <div class="pv-bars" aria-hidden="true"><i style="height:38%"></i><i style="height:52%"></i><i style="height:44%"></i><i style="height:70%"></i><i style="height:62%"></i><i class="navy" style="height:92%"></i><i style="height:80%"></i></div>
+          <div class="pv-note">「分析する」を押すと、選んだ期間の集計から、人気メニュー・強い日と弱い日・時間帯・前の期間との比べ・次の一手までをまとめた分析結果が出ます。上の数字とグラフは見本です。</div>
+        </div>
         <div class="shop-analytics-btns" id="shopAnalyticsBtns">
           <button type="button" data-analytics-range="today">今日</button>
           <button type="button" data-analytics-range="week">今週（直近7日）</button>
           <button type="button" data-analytics-range="month">今月</button>
           <button type="button" id="shopAnalyticsReloadBtn">更新</button>
         </div>
+        <div class="shop-analytics-actions">
+          <button type="button" class="orange" id="shopAnalyticsRunBtn">分析する</button>
+          <button type="button" class="ghost" id="shopAnalyticsResultBtn">分析結果</button>
+          <span class="muted" id="shopAnalyticsRunMsg" role="status"></span>
+        </div>
         <div id="shopAnalyticsBody"><p class="muted">集計を読み込んでいます…</p></div>
+        <div id="shopAnalyticsResult" class="shop-analytics-result hidden"></div>
       </div>
       <div class="card" id="siteKindCard">
       <h2>本番・試作</h2>
@@ -5959,6 +5995,173 @@ async function loadShopAnalytics(){
       : `<p class="muted" style="margin-top:12px">この期間の売上・注文・予約はまだありません。注文や予約が入ると、ここに集計が出ます。</p>`}`;
   }catch(e){ host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`; }
 }
+// 分析する／分析結果／PDF: 集計（summary）からの自動分析。システムはAIを呼ばない。
+// 深い読み解き・改善提案は従来どおりAI連携側（上の案内文）。
+let shopAnalyticsLastResult = null;
+function shopAnalyticsRangeLabel(range){
+  return range === "week" ? "今週（直近7日）" : range === "month" ? "今月" : "今日";
+}
+function shopAnalyticsShiftDate(dateStr, days){
+  const d = new Date(dateStr + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function shopAnalyticsWeekday(dateStr){
+  return "日月火水木金土"[new Date(dateStr + "T00:00:00Z").getUTCDay()] + "曜";
+}
+function buildShopAnalyticsResult(a, prev, range){
+  const periodLabel = a.period && a.period.from !== a.period.to
+    ? `${a.period.from} 〜 ${a.period.to}` : (a.period ? a.period.to : "");
+  const overview = [
+    `売上 ${shopYen(a.sales)}／会計 ${a.checkouts || 0}件／客単価 ${shopYen(a.averageCheck)}（1会計あたり）`,
+    `注文 ${a.orders || 0}件（キャンセル ${a.cancelledOrders || 0}件）／予約 ${a.reservations || 0}件・${a.reservationGuests || 0}名`,
+  ];
+  if(prev && prev.period){
+    if(prev.sales > 0){
+      const diff = a.sales - prev.sales;
+      const pct = Math.round(diff / prev.sales * 100);
+      overview.push(`前の同じ長さの期間（${prev.period.from} 〜 ${prev.period.to}）の売上 ${shopYen(prev.sales)} と比べて ${diff >= 0 ? "+" : ""}${shopYen(diff).replace("¥-", "-¥")}（${pct >= 0 ? "+" : ""}${pct}%）`);
+    }else if(a.sales > 0){
+      overview.push(`前の同じ長さの期間（${prev.period.from} 〜 ${prev.period.to}）は売上ゼロでした`);
+    }
+  }
+  const findings = [];
+  const items = (a.byItem || []).slice(0, 5);
+  if(items.length && a.sales > 0){
+    findings.push(`人気メニュー1位は「${items[0].name}」（${items[0].qty}個・${shopYen(items[0].sales)}、売上の${Math.round(items[0].sales / a.sales * 100)}%）`);
+    if(items[1]) findings.push(`2位は「${items[1].name}」（${items[1].qty}個・${shopYen(items[1].sales)}）`);
+  }
+  const days = (a.byDay || []).filter(d => d.sales > 0);
+  if(days.length >= 2){
+    const best = days.reduce((m, d) => d.sales > m.sales ? d : m, days[0]);
+    const worst = days.reduce((m, d) => d.sales < m.sales ? d : m, days[0]);
+    findings.push(`一番売れた日は ${best.date.slice(5).replace("-", "/")}（${shopAnalyticsWeekday(best.date)}）${shopYen(best.sales)}、一番弱い日は ${worst.date.slice(5).replace("-", "/")}（${shopAnalyticsWeekday(worst.date)}）${shopYen(worst.sales)}`);
+  }
+  const hours = (a.byHour || []).filter(h => h.sales > 0);
+  if(hours.length){
+    const peak = hours.reduce((m, h) => h.sales > m.sales ? h : m, hours[0]);
+    findings.push(`強い時間帯は ${peak.hour}時台（${shopYen(peak.sales)}・${peak.count}件）`);
+    if(hours.length >= 3){
+      const weak = hours.reduce((m, h) => h.sales < m.sales ? h : m, hours[0]);
+      if(weak.hour !== peak.hour) findings.push(`弱い時間帯は ${weak.hour}時台（${shopYen(weak.sales)}・${weak.count}件）`);
+    }
+  }
+  const payments = Object.entries(a.byPaymentMethodDetail || {})
+    .map(([m, v]) => ({ label: SHOP_PAYMENT_LABELS[m] || m, sales: v.sales, count: v.count }))
+    .sort((x, y) => y.sales - x.sales);
+  if(payments.length && a.sales > 0){
+    findings.push(`支払いは ${payments.map(p => `${p.label} ${Math.round(p.sales / a.sales * 100)}%`).join("／")}`);
+  }
+  const seats = (a.bySeat || []).filter(x => x.sales > 0);
+  if(seats.length >= 2) findings.push(`席別では「${seats[0].seatName}」が一番売れています（${shopYen(seats[0].sales)}）`);
+  const actions = [];
+  if(items.length) actions.push(`「${items[0].name}」はメニューの目立つ所と店内表示で押し出す。写真と一言があると選びやすくなります`);
+  if(days.length >= 2){
+    const worst = days.reduce((m, d) => d.sales < m.sales ? d : m, days[0]);
+    actions.push(`弱い${shopAnalyticsWeekday(worst.date)}に、予約枠・クーポン・当たり／ガチャのどれか1つを当てて様子を見る`);
+  }
+  if(hours.length >= 3){
+    const weak = hours.reduce((m, h) => h.sales < m.sales ? h : m, hours[0]);
+    actions.push(`${weak.hour}時台は、セットやドリンク付けで客単価を上げる組み合わせを置く`);
+  }
+  if(a.averageCheck > 0 && items.length >= 2) actions.push(`客単価 ${shopYen(a.averageCheck)} を上げるなら、人気上位同士のセット価格を1つ作る`);
+  if(!a.sales && !a.orders && !a.reservations){
+    findings.push("この期間の売上・注文・予約はまだありません。注文や予約が入ると、ここに分析が出ます");
+    actions.push("まずはテスト注文で注文から会計まで通して、集計に入るか確認する");
+  }else if((a.checkouts || 0) < 5){
+    findings.push("会計件数がまだ少ないので、傾向は参考程度に見てください。期間を「今月」に広げると読みやすくなります");
+  }
+  actions.push("もっと深く読みたい時は、AIに「今月の売上を分析して」「人気メニューと弱い時間帯を教えて」と聞いてください。AIが同じ集計を読んで提案します");
+  return {
+    siteName: currentSite ? currentSite.name : "",
+    range, rangeLabel: shopAnalyticsRangeLabel(range), periodLabel,
+    madeAt: new Date().toLocaleString("ja-JP"),
+    overview, findings, actions,
+    items: items.map(i => ({ name: i.name, qty: i.qty, sales: i.sales })),
+    days: (a.byDay || []).map(d => ({ date: d.date, sales: d.sales, orders: d.orders || 0, reservations: d.reservations || 0 })),
+  };
+}
+function shopAnalyticsResultHtml(r){
+  const list = rows => `<ul>${rows.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>`;
+  return `
+    <h4>分析結果（${escapeHtml(r.rangeLabel)}${r.periodLabel ? "・" + escapeHtml(r.periodLabel) : ""}）</h4>
+    <p class="muted" style="margin:0">${escapeHtml(r.madeAt)} に集計から自動で作った分析です。</p>
+    <h4>概要</h4>${list(r.overview)}
+    <h4>分かったこと</h4>${list(r.findings)}
+    ${r.items.length ? `<h4>人気メニュー（売上順）</h4>${shopAnalyticsBars(r.items.map(i => ({ label: i.name, sales: i.sales, sub: `${i.qty}個` })))}` : ""}
+    <h4>次の一手</h4>${list(r.actions)}
+    <div class="row" style="margin-top:14px">
+      <button type="button" class="orange" id="shopAnalyticsPdfBtn">PDFで出す（印刷画面）</button>
+      <button type="button" class="ghost" id="shopAnalyticsResultCloseBtn">閉じる</button>
+    </div>`;
+}
+function showShopAnalyticsResult(r){
+  const host = $("shopAnalyticsResult");
+  if(!host || !r) return;
+  host.innerHTML = shopAnalyticsResultHtml(r);
+  host.classList.remove("hidden");
+  $("shopAnalyticsPdfBtn").onclick = () => printShopAnalyticsResult(r);
+  $("shopAnalyticsResultCloseBtn").onclick = () => host.classList.add("hidden");
+  host.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function shopAnalyticsStoredResult(){
+  if(shopAnalyticsLastResult) return shopAnalyticsLastResult;
+  if(!currentSite) return null;
+  try{
+    const raw = localStorage.getItem(`dxAnalyticsResult:${currentSite.id}`);
+    if(raw) shopAnalyticsLastResult = JSON.parse(raw);
+  }catch(e){ /* 保存が読めなくても分析はできる */ }
+  return shopAnalyticsLastResult;
+}
+async function runShopAnalytics(){
+  if(!currentSite) return;
+  const btn = $("shopAnalyticsRunBtn"), msg = $("shopAnalyticsRunMsg");
+  btn.disabled = true; msg.textContent = "分析しています…";
+  try{
+    const a = await shopApi(`summary?range=${shopAnalyticsRange}`);
+    let prev = null;
+    if(a.period && a.period.from && a.period.to){
+      const len = Math.round((new Date(a.period.to) - new Date(a.period.from)) / 86400000) + 1;
+      const prevTo = shopAnalyticsShiftDate(a.period.from, -1);
+      const prevFrom = shopAnalyticsShiftDate(prevTo, -(len - 1));
+      prev = await shopApi(`summary?from=${prevFrom}&to=${prevTo}`).catch(() => null);
+    }
+    const r = buildShopAnalyticsResult(a, prev, shopAnalyticsRange);
+    shopAnalyticsLastResult = r;
+    try{ localStorage.setItem(`dxAnalyticsResult:${currentSite.id}`, JSON.stringify(r)); }catch(e){ /* 保存できなくても表示はする */ }
+    msg.textContent = "分析結果が出ました。";
+    showShopAnalyticsResult(r);
+  }catch(e){ msg.textContent = "分析できませんでした: " + e.message; }
+  finally{ btn.disabled = false; }
+}
+function printShopAnalyticsResult(r){
+  const win = window.open("", "_blank");
+  if(!win){ alert("印刷画面を開けませんでした。ブラウザのポップアップ許可を確認してください。"); return; }
+  const list = rows => `<ul>${rows.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>`;
+  const itemRows = r.items.map((i, n) => `<tr><td>${n + 1}</td><td>${escapeHtml(i.name)}</td><td class="r">${i.qty}個</td><td class="r">${shopYen(i.sales)}</td></tr>`).join("");
+  const dayRows = r.days.map(d => `<tr><td>${escapeHtml(d.date)}（${shopAnalyticsWeekday(d.date)}）</td><td class="r">${shopYen(d.sales)}</td><td class="r">${d.orders}件</td><td class="r">${d.reservations}件</td></tr>`).join("");
+  win.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>分析結果 ${escapeHtml(r.siteName)}</title>
+<style>@page{size:A4;margin:14mm}body{font-family:sans-serif;color:#14213d;margin:0;line-height:1.6}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;border-bottom:3px solid #ff5a00;padding-bottom:4px;margin:22px 0 8px}
+.muted{color:#5a6a7a;font-size:13px}ul{margin:4px 0;padding-left:20px}li{margin:4px 0}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border-bottom:1px solid #e2e8f0;padding:7px 8px;text-align:left}td.r,th.r{text-align:right}
+.bar{background:#14213d;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;margin-bottom:18px}.bar button{background:#ff5a00;color:#fff;border:none;border-radius:8px;padding:10px 22px;font-weight:800;cursor:pointer}
+@media print{.bar{display:none}}</style></head><body>
+<div class="bar"><strong>分析結果</strong><span>印刷画面で「PDFに保存」を選ぶとPDFになります</span><button onclick="window.print()">印刷する（PDF保存）</button></div>
+<h1>${escapeHtml(r.siteName)} 分析結果</h1>
+<p class="muted">${escapeHtml(r.rangeLabel)}${r.periodLabel ? "・" + escapeHtml(r.periodLabel) : ""}／${escapeHtml(r.madeAt)} に集計から自動で作った分析です。</p>
+<h2>概要</h2>${list(r.overview)}
+<h2>分かったこと</h2>${list(r.findings)}
+${r.items.length ? `<h2>人気メニュー（売上順）</h2><table><tr><th>順位</th><th>メニュー</th><th class="r">数量</th><th class="r">売上</th></tr>${itemRows}</table>` : ""}
+${r.days.length > 1 ? `<h2>日別</h2><table><tr><th>日</th><th class="r">売上</th><th class="r">注文</th><th class="r">予約</th></tr>${dayRows}</table>` : ""}
+<h2>次の一手</h2>${list(r.actions)}
+</body></html>`);
+  win.document.close();
+}
+$("shopAnalyticsRunBtn").onclick = runShopAnalytics;
+$("shopAnalyticsResultBtn").onclick = () => {
+  const r = shopAnalyticsStoredResult();
+  if(r) showShopAnalyticsResult(r);
+  else $("shopAnalyticsRunMsg").textContent = "まだ分析結果がありません。「分析する」を押してください。";
+};
 document.querySelectorAll("[data-analytics-range]").forEach(b => b.onclick = () => {
   shopAnalyticsRange = b.dataset.analyticsRange;
   loadShopAnalytics();

@@ -91,6 +91,14 @@ test("コンソール分析表示とAI窓口・説明書の配線", () => {
   assert.match(consoleHtml, /summary\?range=/);
   assert.match(consoleHtml, /人気メニュー（売上順）/);
   assert.match(consoleHtml, /客単価/);
+  // 分析イメージ（見本）プレビューと分析する／分析結果／PDF
+  assert.match(consoleHtml, /分析イメージ/);
+  assert.match(consoleHtml, /id="shopAnalyticsRunBtn">分析する/);
+  assert.match(consoleHtml, /id="shopAnalyticsResultBtn">分析結果/);
+  assert.match(consoleHtml, /id="shopAnalyticsResult"/);
+  assert.match(consoleHtml, /buildShopAnalyticsResult/);
+  assert.match(consoleHtml, /PDFで出す（印刷画面）/);
+  assert.match(consoleHtml, /printShopAnalyticsResult/);
   const indexJs = fs.readFileSync(path.join(root, "functions/index.js"), "utf8");
   // AI窓口: 予約の電話・備考、注文の備考・宛名は渡さない
   assert.match(indexJs, /map\(\(\{ phone, note, \.\.\.rest \}\) => rest\)/);
@@ -100,4 +108,6 @@ test("コンソール分析表示とAI窓口・説明書の配線", () => {
   assert.match(manual, /summary\?range=today\|week\|month/);
   assert.match(manual, /averageCheck/);
   assert.match(manual, /電話番号は返りません/);
+  assert.match(manual, /分析イメージ（見本）/);
+  assert.match(manual, /「分析する」ボタン/);
 });
