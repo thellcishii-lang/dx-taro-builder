@@ -23,6 +23,7 @@ const industries = require("./lib/industries");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
 const errorlog = require("./lib/errorlog");
+const webhookGuard = require("./lib/stripe-webhook-guard");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_CONNECT_WEBHOOK_SECRET = defineSecret("STRIPE_CONNECT_WEBHOOK_SECRET");
@@ -117,12 +118,22 @@ async function sendSms(phone, text) {
 async function handleConnectWebhook(req, res) {
   const stripe = stripeClient();
   const secret = (process.env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim();
+  // 課金側と同じく、明らかに Stripe でないリクエストは静かに400で落とし、
+  // エラー通知しない。Stripe らしいのに落ちた時だけ通知する。
+  const requestInfo = webhookGuard.inspectWebhookRequest(req);
   if (!stripe || !secret) {
+    if (!requestInfo.stripeLike) {
+      console.warn("[shop] non-stripe connect webhook request ignored (stripe not configured)\n" +
+        webhookGuard.describeWebhookRequest(requestInfo));
+      return res.status(400).send("invalid signature");
+    }
     console.error("[shop] connect webhook called but stripe is not configured");
     await errorlog.logError({
       type: "webhook",
       source: "shop.connect-webhook",
       summary: "連結アカウント用Webhookが呼ばれましたが Stripe が未設定です",
+      detail: webhookGuard.describeWebhookRequest(requestInfo),
+      stripeEventType: requestInfo.event ? requestInfo.event.type || null : null,
     });
     return res.status(500).send("stripe not configured");
   }
@@ -130,12 +141,18 @@ async function handleConnectWebhook(req, res) {
   try {
     event = stripe.webhooks.constructEvent(req.rawBody, req.headers["stripe-signature"], secret);
   } catch (e) {
+    if (!requestInfo.stripeLike) {
+      console.warn("[shop] non-stripe connect webhook request ignored\n" +
+        webhookGuard.describeWebhookRequest(requestInfo));
+      return res.status(400).send("invalid signature");
+    }
     console.error("[shop] connect webhook signature verification failed", e);
     await errorlog.logError({
       type: "webhook",
       source: "shop.connect-webhook",
       summary: "連結アカウント用Webhookの署名検証に失敗しました",
-      detail: String((e && e.message) || e),
+      detail: `${String((e && e.message) || e)}\n${webhookGuard.describeWebhookRequest(requestInfo)}`,
+      stripeEventType: requestInfo.event ? requestInfo.event.type || null : null,
     });
     return res.status(400).send("invalid signature");
   }
