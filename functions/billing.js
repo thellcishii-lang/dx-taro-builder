@@ -388,7 +388,7 @@ async function handleInvoice(invoice, failed) {
 
 async function handleWebhook(req, res) {
   const stripe = stripeClient();
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const secret = (process.env.STRIPE_WEBHOOK_SECRET || "").trim();
   if (!stripe || !secret) {
     console.error("[billing] webhook called but stripe is not configured");
     await errorlog.logError({

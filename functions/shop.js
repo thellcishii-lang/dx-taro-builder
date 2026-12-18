@@ -116,7 +116,7 @@ async function sendSms(phone, text) {
 // コンソールを開かなくても connectStatus に反映される。
 async function handleConnectWebhook(req, res) {
   const stripe = stripeClient();
-  const secret = process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
+  const secret = (process.env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim();
   if (!stripe || !secret) {
     console.error("[shop] connect webhook called but stripe is not configured");
     await errorlog.logError({

@@ -153,7 +153,7 @@ function planIdForPrice(price) {
 }
 
 function stripeSecretKey() {
-  return process.env.STRIPE_SECRET_KEY || null;
+  return (process.env.STRIPE_SECRET_KEY || "").trim() || null;
 }
 
 // そのプランで Stripe Checkout を作れる状態か。
