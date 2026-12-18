@@ -24,13 +24,14 @@ test("店舗画面Base書庫: 見本3セットにモバイルオーダー2画面
   assert.equal(shop.validateSettings({ kitchenTheme: "dark", kitchenLayout: "big" }).ok, true);
 });
 
-test("画面編集はサイト設定側: 厨房ボタンとモバイルオーダー側Base書庫、試作一覧に混ぜない", () => {
+test("画面編集はPOSタブ側: 厨房ボタンあり、見本セット（Base書庫）は無し、試作一覧に混ぜない", () => {
   assert.ok(index.includes('id="shopKitchenEditBtn">キッチンディスプレイ編集</button>'));
-  assert.ok(index.includes("モバイルオーダー側Base書庫"));
-  assert.ok(index.includes("この見本で作り始める"));
-  assert.ok(index.includes("商品・値段・売り切れ・注文データはそのままです"));
+  assert.ok(!index.includes("モバイルオーダー側Base書庫"));
+  assert.ok(!index.includes("標準セット") && !index.includes("夜の店セット"));
+  assert.ok(!index.includes("POS Base書庫"));
   assert.ok(index.includes("試作一覧には混ざりません"));
-  assert.ok(index.includes("renderShopScreenBases()"));
+  const posAt = index.indexOf('id="sitePosView"');
+  assert.ok(posAt >= 0 && index.indexOf('id="shopScreenEditSection"') > posAt);
 });
 
 test("モバイルオーダーはスマホ用・タブレット用の2画面を持ち切り替えられる", () => {
@@ -41,7 +42,7 @@ test("モバイルオーダーはスマホ用・タブレット用の2画面を�
   assert.ok(shopHtml.includes("window.innerWidth >= 768"));
   assert.ok(shopHtml.includes("orderTabletTheme"));
   assert.ok(shopHtml.includes("kitchenTheme"));
-  assert.ok(manual.includes("モバイルオーダー側Base書庫"));
+  assert.ok(!manual.includes("モバイルオーダー側Base書庫"));
 });
 
 test("商品一覧: 一覧プレビューは印刷とは別に画面で見れる", () => {

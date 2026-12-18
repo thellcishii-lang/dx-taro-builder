@@ -28,7 +28,7 @@
   button:disabled{ opacity:.45; cursor:not-allowed; }
   main{ max-width:960px; margin:0 auto; padding:24px 16px 64px; }
   .card{ background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
-  /* サイト詳細の切替: 編集（ページ・プレビュー・公開）とサイト設定（業種・ドメイン・お店機能）を分ける */
+  /* サイト詳細の切替: サイト編集（ページ・プレビュー・公開）／サイト設定（ドメイン・問い合わせ・予約・分析）／POS（レジ・モバイルオーダー・オプション）を分ける */
   .site-tabs{ display:flex; gap:6px; background:#e8edf5; border:1px solid var(--line); border-radius:12px; padding:6px; margin-bottom:16px; }
   .site-tabs button{ flex:1; background:transparent; color:var(--navy); padding:12px 10px; font-size:15px; border-radius:8px; }
   .site-tabs button.selected{ background:var(--navy); color:#fff; box-shadow:0 4px 14px rgba(11,30,58,.25); }
@@ -597,8 +597,9 @@
   .shop-section > h3{ font-size:16px; margin:0 0 4px; }
   .shop-section > p.muted{ margin:0 0 10px; }
 
-  /* サイト設定: 上から独自ドメイン→お問い合わせ→お店の機能（入れるかどうか）→業種選択。
-     お店機能ONで、その下が基本設定／POSモバイルオーダー／オプションの3分類に分かれる */
+  /* サイト設定: 上から独自ドメイン→お問い合わせ→アクセス解析→お店の機能（入れるかどうか）→業種選択→予約・担当・分析。
+     POSタブはPOS・モバイルオーダー／オプションの2分類。お店機能ON/OFFと業種はサイト設定に置く
+     （予約も業種で決まるため。サイトだけ型はPOSタブ自体を出さない） */
   .shop-toggle-btn{ width:100%; min-height:64px; padding:16px 20px; font-size:18px; font-weight:900;
     border-radius:14px; border:3px solid var(--orange); background:#fff; color:var(--orange); cursor:pointer; }
   .shop-toggle-btn.on{ background:var(--orange); color:#fff; box-shadow:0 6px 20px rgba(255,122,26,.4); }
@@ -1035,9 +1036,10 @@
       </div>
     </div>
 
-    <div class="site-tabs" role="tablist" aria-label="編集とサイト設定の切替">
-      <button type="button" id="siteEditTabBtn" class="selected" data-site-tab="edit">編集</button>
+    <div class="site-tabs" role="tablist" aria-label="サイト編集とサイト設定とPOSの切替">
+      <button type="button" id="siteEditTabBtn" class="selected" data-site-tab="edit">サイト編集</button>
       <button type="button" id="siteSettingsTabBtn" data-site-tab="settings">サイト設定</button>
+      <button type="button" id="sitePosTabBtn" data-site-tab="pos">POS</button>
     </div>
 
     <div id="siteEditView">
@@ -1117,7 +1119,7 @@
 
     <div class="card file-drop-zone" id="siteImagesCard" data-drop-label="ここに画像をドロップして読み込む">
       <h2>サイト用画像一覧（サイトの素材）</h2>
-      <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。各画像の「✏️ 編集」で切り抜き・回転・明るさ・サイズを変えられます（AIに「A-1を明るくして」と頼んでも編集できます）。お店用の写真は、サイト設定「POSモバイルオーダー」の店舗用画像一覧にあります。</p>
+      <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。各画像の「✏️ 編集」で切り抜き・回転・明るさ・サイズを変えられます（AIに「A-1を明るくして」と頼んでも編集できます）。お店用の写真は、「POS」の店舗用画像一覧にあります。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteImageFile">＋ 画像をアップロード</label>
         <input type="file" id="siteImageFile" accept="image/*" multiple class="hidden">
@@ -1128,7 +1130,7 @@
 
     <div class="card file-drop-zone" id="sitePdfsCard" data-drop-label="ここにPDFをドロップして読み込む">
       <h2>サイト用PDF一覧（資料）</h2>
-      <p class="muted">サイト作りの資料になるPDF（会社案内、料金表、チラシなど）をここに読み込んでください。画像とは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。読み込んだPDFは、あなたのAIが資料として読めます。AIに「A-1のPDFを読んでトップページ作って」「PDFをフォルダ分けして」と番号で話しかけてください。お店用のPDFは、サイト設定「POSモバイルオーダー」の店舗用PDF一覧にあります。1件10MBまでです。</p>
+      <p class="muted">サイト作りの資料になるPDF（会社案内、料金表、チラシなど）をここに読み込んでください。画像とは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。読み込んだPDFは、あなたのAIが資料として読めます。AIに「A-1のPDFを読んでトップページ作って」「PDFをフォルダ分けして」と番号で話しかけてください。お店用のPDFは、「POS」の店舗用PDF一覧にあります。1件10MBまでです。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="sitePdfFile">＋ PDFを読み込む</label>
         <input type="file" id="sitePdfFile" accept="application/pdf,.pdf" multiple class="hidden">
@@ -1139,7 +1141,7 @@
 
     <div class="card file-drop-zone" id="siteVideosCard" data-drop-label="ここに動画をドロップして読み込む">
       <h2>サイト用動画一覧</h2>
-      <p class="muted">サイトに使う動画をここにアップロードしてください。画像・PDFとは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。アップロードした動画は、あなたのAIが取り出して編集できます。AIに「A-1の動画を短く切って」「A-1をトップページで再生して」「動画をフォルダ分けして」と番号で話しかけてください。お店用の動画は、サイト設定「POSモバイルオーダー」の店舗用動画一覧にあります。mp4・webm・movで、1件20MBまでです（長い動画は短く切るか圧縮してください。サイトで確実に再生できるのはmp4です）。</p>
+      <p class="muted">サイトに使う動画をここにアップロードしてください。画像・PDFとは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。アップロードした動画は、あなたのAIが取り出して編集できます。AIに「A-1の動画を短く切って」「A-1をトップページで再生して」「動画をフォルダ分けして」と番号で話しかけてください。お店用の動画は、「POS」の店舗用動画一覧にあります。mp4・webm・movで、1件20MBまでです（長い動画は短く切るか圧縮してください。サイトで確実に再生できるのはmp4です）。</p>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteVideoFile">＋ 動画をアップロード</label>
         <input type="file" id="siteVideoFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" multiple class="hidden">
@@ -1223,7 +1225,7 @@
 
     <div class="card" id="shopToggleCard">
       <h2>お店の機能</h2>
-      <p class="muted">予約・POSレジ・モバイルオーダーなどのお店の機能を、このサイトに入れるかどうかです。入れる場合は下のボタンを押してください。ONにすると、下に業種に合わせた設定（基本設定／POSモバイルオーダー／オプション）が出ます。分析は基本設定の中にあります。</p>
+      <p class="muted">予約・POSレジ・モバイルオーダーなどのお店の機能を、このサイトに入れるかどうかです。入れる場合は下のボタンを押してください。ONにすると、下に予約・分析などの設定が出て、上の「POS」にもレジ・モバイルオーダーまわりが出ます。</p>
       <input type="checkbox" id="shopEnabled" class="hidden" aria-hidden="true" tabindex="-1">
       <button type="button" id="shopEnabledBtn" class="shop-toggle-btn" aria-pressed="false" disabled>お店機能を読み込んでいます…</button>
       <p class="muted" id="shopEnabledState" role="status"></p>
@@ -1238,13 +1240,6 @@
       <p class="muted" id="shopPreset"></p>
     </div>
 
-    <div id="shopCard">
-    <div class="settings-tabs" id="shopPaneTabs" role="tablist" aria-label="お店機能の設定">
-      <button type="button" data-shop-pane="basic" class="selected" aria-selected="true">基本設定</button>
-      <button type="button" data-shop-pane="pos" aria-selected="false">POSモバイルオーダー</button>
-      <button type="button" data-shop-pane="options" aria-selected="false">オプション</button>
-    </div>
-    <p class="muted" id="shopIntro">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POSモバイルオーダー」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
     <div id="shopPaneBasic">
       <div class="shop-section" id="shopReserveSection">
         <h3>予約</h3>
@@ -1299,54 +1294,6 @@
         </div>
         <div id="shopAnalyticsBody"><p class="muted">集計を読み込んでいます…</p></div>
       </div>
-      <div class="shop-section" id="shopConnectSection">
-        <h3>カード決済（Stripe連携）</h3>
-        <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。カード決済は連携が有効になってから、POSレジの席会計で使えます。</p>
-        <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
-        <div class="terminal-box" id="terminalBox">
-          <h4>タッチ決済端末（対応予定）</h4>
-          <p class="muted" style="margin:0;line-height:1.8">推奨端末は <strong>Stripe Reader S700</strong>（端末価格46,480円、端末はお店でご用意ください）。対面決済の手数料は3.24%です。iD・QUICPay・交通系は使えず、国際ブランドの非接触決済のみ対応予定です。現在のオンラインのカード決済（決済画面へ進む形）は手数料3.6%です。ここでは端末の登録と状態確認ができます。POSレジでのタッチ決済は対応予定です。</p>
-          <div class="terminal-grid">
-            <div>
-              <label for="terminalRegistrationCode">登録コード（ペアリングコード）</label>
-              <input id="terminalRegistrationCode" type="text" autocomplete="off" placeholder="端末の設定画面で表示されたコード">
-            </div>
-            <div>
-              <label for="terminalReaderLabel">端末の名前（任意）</label>
-              <input id="terminalReaderLabel" type="text" autocomplete="off" placeholder="例: レジ横">
-            </div>
-          </div>
-          <details id="terminalAddressDetails" style="margin-top:12px">
-            <summary style="font-size:14px;font-weight:700;cursor:pointer">初回登録に必要な店舗住所</summary>
-            <p class="muted" style="margin:8px 0 0;line-height:1.8">端末を初めて登録するときだけ必要です。登録後は同じ店舗住所に端末を追加できます。</p>
-            <div class="terminal-grid">
-              <div><label for="terminalPostalCode">郵便番号</label><input id="terminalPostalCode" type="text" inputmode="numeric" autocomplete="postal-code" placeholder="100-0001"></div>
-              <div><label for="terminalState">都道府県</label><input id="terminalState" type="text" autocomplete="address-level1" placeholder="東京都"></div>
-              <div><label for="terminalCity">市区町村</label><input id="terminalCity" type="text" autocomplete="address-level2" placeholder="千代田区"></div>
-              <div><label for="terminalTown">町名（任意）</label><input id="terminalTown" type="text" autocomplete="address-level3" placeholder="丸の内"></div>
-              <div><label for="terminalLine1">番地・建物名</label><input id="terminalLine1" type="text" autocomplete="address-line1" placeholder="1-1"></div>
-              <div><label for="terminalLine2">建物名・部屋番号（任意）</label><input id="terminalLine2" type="text" autocomplete="address-line2"></div>
-              <div><label for="terminalPhone">電話番号（任意）</label><input id="terminalPhone" type="tel" autocomplete="tel"></div>
-            </div>
-          </details>
-          <div class="row" style="margin-top:14px">
-            <button type="button" class="orange" id="terminalRegisterBtn">端末を登録する</button>
-            <button type="button" class="ghost" id="terminalReloadBtn">登録済み端末を読み直す</button>
-            <span class="muted" id="terminalMsg"></span>
-          </div>
-          <div id="terminalReadersList"><p class="muted" style="margin:12px 0 0">登録済み端末を読み込んでいます…</p></div>
-        </div>
-        <details style="margin-top:16px">
-          <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
-          <div class="muted" style="margin-top:8px;line-height:1.8">
-            <p style="margin:0 0 8px">プリンターはお店で用意してください。こちらの印刷はブラウザ印刷です。レジで使う端末（iPad・Android・PC）のOSがプリンターとして認識できる機種だけ印刷できます。専用アプリからしか印刷できない機種では出せません。用紙は80mmが標準で、印刷レイアウトは80mmとA4の両方に対応しています。</p>
-            <p style="margin:0 0 8px"><strong>レジ端末がiPad・iPhoneの場合:</strong> 印刷先に出るのはAirPrint対応機だけです。AirPrint対応モデル（例: Star TSP654II AirPrint）や、AirPrint対応の家庭用・業務用プリンターなら出せます。Epson TMシリーズ（TM-m30IIIなど）はAirPrint非対応のため、iPad・iPhoneの印刷先には出ません。Bluetooth接続の機種は、MFi認証機でないとiPadと安定してつながらないことがあります。</p>
-            <p style="margin:0 0 8px"><strong>レジ端末がAndroidの場合:</strong> Mopria対応機、またはBluetooth印刷サービス対応機が目安です。EpsonやStarのWi-Fi・Bluetoothモデルは専用アプリ経由が前提のことが多いので、買う前に「Androidの印刷画面にそのプリンターが出るか」を確認してください。</p>
-            <p style="margin:0 0 8px"><strong>レジ端末がPC（Windows・Mac）の場合:</strong> ドライバーを入れてOSのプリンターとして登録できれば、Epson TM-m30IIIやStar TSP143・mC-Print3などの80mm機も使えます。</p>
-            <p style="margin:0"><strong>買う前に確認:</strong> ①レジ端末の印刷画面にその機種が出るか（iPadならAirPrint対応、AndroidならMopria対応が目安） ②専用アプリからしか印刷できない機種ではないか ③用紙幅が80mmか（A4プリンターでも印刷はできます） ④接続方法（Wi-Fi・Bluetooth・USB）がレジ端末と合うか。迷ったら、買う前にメーカーの対応表でレジ端末との組み合わせを確認してください。</p>
-          </div>
-        </details>
-      </div>
       <div class="card" id="siteKindCard">
       <h2>本番・試作</h2>
       <p class="muted" id="siteKindText"></p>
@@ -1358,6 +1305,19 @@
       <button class="ghost" id="deleteSiteBtn" style="color:#c0392b">サイトを削除</button>
     </div>
     </div>
+    </div>
+
+    <div id="sitePosView" class="hidden">
+    <div class="card hidden" id="posOffNote">
+      <h2>POS</h2>
+      <p class="muted">お店の機能がOFFです。「サイト設定」の「お店の機能」でONにすると、ここに商品一覧・席・QRコード・画面編集・オプションが出ます。</p>
+    </div>
+    <div id="shopCard">
+    <div class="settings-tabs" id="shopPaneTabs" role="tablist" aria-label="POSの設定">
+      <button type="button" data-shop-pane="pos" class="selected" aria-selected="true">POS・モバイルオーダー</button>
+      <button type="button" data-shop-pane="options" aria-selected="false">オプション</button>
+    </div>
+    <p class="muted" id="shopIntro">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー（予約管理はサイト設定の予約欄から）をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POS」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
     <div id="shopPanePos" class="hidden">
       <p class="muted">下の欄は見出しを押すと開きます。必要な所だけ開いてください。</p>
       <div class="row">
@@ -1372,14 +1332,10 @@
           <button type="button" id="shopKitchenEditBtn">キッチンディスプレイ編集</button>
           <button type="button" id="shopPosEditBtn">POSレジ画面編集</button>
         </div>
-        <h4 style="margin:16px 0 4px">モバイルオーダー側Base書庫</h4>
-        <p class="muted">モバイルオーダー（スマホ用・タブレット用）・キッチンディスプレイ・POSレジ画面の見本セットです。「この見本で作り始める」を押すと、見た目（色・配置）だけがその見本に替わります。商品・値段・売り切れ・注文データはそのままです。替えた後は上の画面編集で、画面ごとに見比べながら手直しできます。</p>
-        <div id="shopScreenBaseList" class="row" style="align-items:stretch"></div>
-        <p class="muted" id="shopScreenBaseMsg" role="status"></p>
       </div>
       <div class="shop-section" id="shopQrSection">
         <h3>QRコード（まとめて）</h3>
-        <p class="muted">レジ・キッチンディスプレイ・配膳・店員用オーダー・予約のQRはここにまとめてあります。読み込んだ端末でその画面が開き、ホーム画面に貼って使えます（お店用はログインが必要です）。席ごとのQRは下の「席とモバイルオーダー」にあります。「プレビュー」はサイトを公開していなくても、お店機能がOFFでも、ここで実際の画面を見ながら確認できます。「テスト注文」は客席画面から実際に注文を入れてキッチンディスプレイ・配膳・レジまで試せます（「テスト」と表示され、売上には入りません。サイト未公開・お店機能OFFの間の注文は自動でテスト扱いです）。</p>
+        <p class="muted">レジ・キッチンディスプレイ・配膳・店員用オーダーのQRはここにまとめてあります（予約管理・予約フォームのQRは「サイト設定」の予約欄にあります）。読み込んだ端末でその画面が開き、ホーム画面に貼って使えます（お店用はログインが必要です）。席ごとのQRは下の「席とモバイルオーダー」にあります。「プレビュー」はサイトを公開していなくても、お店機能がOFFでも、ここで実際の画面を見ながら確認できます。「テスト注文」は客席画面から実際に注文を入れてキッチンディスプレイ・配膳・レジまで試せます（「テスト」と表示され、売上には入りません。サイト未公開・お店機能OFFの間の注文は自動でテスト扱いです）。</p>
         <div id="shopAllQrUrls"></div>
       </div>
       <div class="shop-section" id="shopSeatSection">
@@ -1500,6 +1456,54 @@
         <div class="row">
           <button type="button" class="orange" id="shopItemsPrintBtn">メニュー表を作る（印刷）</button>
         </div>
+      </div>
+          <div class="shop-section" id="shopConnectSection">
+        <h3>カード決済（Stripe連携）</h3>
+        <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。カード決済は連携が有効になってから、POSレジの席会計で使えます。</p>
+        <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
+        <div class="terminal-box" id="terminalBox">
+          <h4>タッチ決済端末（対応予定）</h4>
+          <p class="muted" style="margin:0;line-height:1.8">推奨端末は <strong>Stripe Reader S700</strong>（端末価格46,480円、端末はお店でご用意ください）。対面決済の手数料は3.24%です。iD・QUICPay・交通系は使えず、国際ブランドの非接触決済のみ対応予定です。現在のオンラインのカード決済（決済画面へ進む形）は手数料3.6%です。ここでは端末の登録と状態確認ができます。POSレジでのタッチ決済は対応予定です。</p>
+          <div class="terminal-grid">
+            <div>
+              <label for="terminalRegistrationCode">登録コード（ペアリングコード）</label>
+              <input id="terminalRegistrationCode" type="text" autocomplete="off" placeholder="端末の設定画面で表示されたコード">
+            </div>
+            <div>
+              <label for="terminalReaderLabel">端末の名前（任意）</label>
+              <input id="terminalReaderLabel" type="text" autocomplete="off" placeholder="例: レジ横">
+            </div>
+          </div>
+          <details id="terminalAddressDetails" style="margin-top:12px">
+            <summary style="font-size:14px;font-weight:700;cursor:pointer">初回登録に必要な店舗住所</summary>
+            <p class="muted" style="margin:8px 0 0;line-height:1.8">端末を初めて登録するときだけ必要です。登録後は同じ店舗住所に端末を追加できます。</p>
+            <div class="terminal-grid">
+              <div><label for="terminalPostalCode">郵便番号</label><input id="terminalPostalCode" type="text" inputmode="numeric" autocomplete="postal-code" placeholder="100-0001"></div>
+              <div><label for="terminalState">都道府県</label><input id="terminalState" type="text" autocomplete="address-level1" placeholder="東京都"></div>
+              <div><label for="terminalCity">市区町村</label><input id="terminalCity" type="text" autocomplete="address-level2" placeholder="千代田区"></div>
+              <div><label for="terminalTown">町名（任意）</label><input id="terminalTown" type="text" autocomplete="address-level3" placeholder="丸の内"></div>
+              <div><label for="terminalLine1">番地・建物名</label><input id="terminalLine1" type="text" autocomplete="address-line1" placeholder="1-1"></div>
+              <div><label for="terminalLine2">建物名・部屋番号（任意）</label><input id="terminalLine2" type="text" autocomplete="address-line2"></div>
+              <div><label for="terminalPhone">電話番号（任意）</label><input id="terminalPhone" type="tel" autocomplete="tel"></div>
+            </div>
+          </details>
+          <div class="row" style="margin-top:14px">
+            <button type="button" class="orange" id="terminalRegisterBtn">端末を登録する</button>
+            <button type="button" class="ghost" id="terminalReloadBtn">登録済み端末を読み直す</button>
+            <span class="muted" id="terminalMsg"></span>
+          </div>
+          <div id="terminalReadersList"><p class="muted" style="margin:12px 0 0">登録済み端末を読み込んでいます…</p></div>
+        </div>
+        <details style="margin-top:16px">
+          <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
+          <div class="muted" style="margin-top:8px;line-height:1.8">
+            <p style="margin:0 0 8px">プリンターはお店で用意してください。こちらの印刷はブラウザ印刷です。レジで使う端末（iPad・Android・PC）のOSがプリンターとして認識できる機種だけ印刷できます。専用アプリからしか印刷できない機種では出せません。用紙は80mmが標準で、印刷レイアウトは80mmとA4の両方に対応しています。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がiPad・iPhoneの場合:</strong> 印刷先に出るのはAirPrint対応機だけです。AirPrint対応モデル（例: Star TSP654II AirPrint）や、AirPrint対応の家庭用・業務用プリンターなら出せます。Epson TMシリーズ（TM-m30IIIなど）はAirPrint非対応のため、iPad・iPhoneの印刷先には出ません。Bluetooth接続の機種は、MFi認証機でないとiPadと安定してつながらないことがあります。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がAndroidの場合:</strong> Mopria対応機、またはBluetooth印刷サービス対応機が目安です。EpsonやStarのWi-Fi・Bluetoothモデルは専用アプリ経由が前提のことが多いので、買う前に「Androidの印刷画面にそのプリンターが出るか」を確認してください。</p>
+            <p style="margin:0 0 8px"><strong>レジ端末がPC（Windows・Mac）の場合:</strong> ドライバーを入れてOSのプリンターとして登録できれば、Epson TM-m30IIIやStar TSP143・mC-Print3などの80mm機も使えます。</p>
+            <p style="margin:0"><strong>買う前に確認:</strong> ①レジ端末の印刷画面にその機種が出るか（iPadならAirPrint対応、AndroidならMopria対応が目安） ②専用アプリからしか印刷できない機種ではないか ③用紙幅が80mmか（A4プリンターでも印刷はできます） ④接続方法（Wi-Fi・Bluetooth・USB）がレジ端末と合うか。迷ったら、買う前にメーカーの対応表でレジ端末との組み合わせを確認してください。</p>
+          </div>
+        </details>
       </div>
     </div>
     <div id="shopPaneOptions" class="hidden">
@@ -1648,10 +1652,9 @@
         </div>
       </div>
     </div>
+    </div>
+    </div>
     <div class="err" id="shopErr"></div>
-    </div>
-
-    </div>
   </section>
 
   <!-- コンソール内Base一覧（公開Base一覧とは別。ここでだけ採用できる。
@@ -2060,7 +2063,6 @@
       <button type="button" id="shopMenuAiEditBtn">AI編集</button>
       <button type="button" class="orange" id="shopMenuAddBtn">メニューページを追加</button>
       <button type="button" id="shopMenuPageListBtn">お店のページ一覧</button>
-      <button type="button" id="shopPosBaseBtn">POS Base書庫</button>
     </div>
     <div class="shop-preview-popup hidden" id="shopPreviewPopup" role="dialog" aria-label="お店のページ一覧"></div>
   </div>
@@ -3584,17 +3586,17 @@ function applyShopTypeVisibility(){
   show("shopFunGacha", allows("mobileOrder"));
   // クーポンはリピートに効くので予約会計型でも残す（POS会計で発行表示が出る）
   show("shopFunCoupon", allows("pos"));
-  // お店機能ON/OFFと3分類（基本設定／POSモバイルオーダー／オプション）の出し分け。
+  // お店機能ON/OFFとPOSタブ内2分類（POS・モバイルオーダー／オプション）の出し分け。
   updateShopDetailVisibility();
   const title = $("shopItemsTitle");
   if(title) title.textContent = (id === "reservePay" || id === "reservePayNomination") ? "メニュー一覧（施術・サービス）" : "商品一覧";
   const intro = $("shopIntro");
   if(intro){
     intro.textContent = id === "reservation"
-      ? "ここは予約の設定とQRの発行だけ。日々の運用は予約管理画面をスマホ・タブレットのホーム画面に貼って使います。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。"
+      ? "予約の設定とQRは「サイト設定」の予約欄にあります。日々の運用は予約管理画面をスマホ・タブレットのホーム画面に貼って使います。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。"
       : (id === "reservePay" || id === "reservePayNomination")
-        ? "ここは設定とQRの発行だけ。日々の運用は、POSレジと予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「カット5,000円で登録して」）。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。"
-        : "ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー・予約管理をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POSモバイルオーダー」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。";
+        ? "ここは設定とQRの発行だけ。日々の運用は、POSレジ（予約管理はサイト設定の予約欄から）をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「カット5,000円で登録して」）。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。"
+        : "ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー（予約管理はサイト設定の予約欄から）をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POS」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。";
   }
 }
 function renderShopPreset(){
@@ -3851,7 +3853,7 @@ $("shopPreviewSaveBtn").onclick = async () => {
   const t = SHOP_SCREEN_TARGETS[st.target];
   const body = { [t.themeField]: st.theme };
   if(st.showLayout) body[t.layoutField] = st.layout;
-  // スマホ用は旧設定（予約フォーム等）とも揃える。手直ししたら見本採用の印は外す
+  // スマホ用は旧設定（予約フォーム等）とも揃える
   if(st.target === "orderPhone"){ body.orderTheme = st.theme; if(st.showLayout) body.orderLayout = st.layout; }
   if(st.target !== "reserve") body.screenBaseId = "";
   const btn = $("shopPreviewSaveBtn");
@@ -3859,7 +3861,6 @@ $("shopPreviewSaveBtn").onclick = async () => {
   try{
     const { settings } = await shopApi("settings", { method: "PUT", body });
     shopLastSettings = settings;
-    renderShopScreenBases();
     $("shopPreviewSaveNote").textContent = "保存しました";
   }catch(e){
     $("shopPreviewSaveNote").textContent = e.message;
@@ -3882,56 +3883,10 @@ $("shopPosEditBtn").onclick = () => {
 };
 
 
-// モバイルオーダー側Base書庫の見本（サーバー側 SCREEN_BASES と同じ内容）。
-// 採用で替わるのは見た目（色・配置）だけ。商品・注文データは触らない。
-const SHOP_SCREEN_BASES = [
-  { id: "standard", name: "標準セット", note: "白地で迷わない標準。スマホはカード格子、タブレットは大きなボタン",
-    design: { orderPhoneTheme: "simple", orderPhoneLayout: "grid", orderTabletTheme: "simple", orderTabletLayout: "big", kitchenTheme: "simple", kitchenLayout: "grid", posTheme: "simple", posLayout: "list" } },
-  { id: "night", name: "夜の店セット", note: "黒地で落ち着いた夜の店。キッチンディスプレイは新着が目立つダーク",
-    design: { orderPhoneTheme: "dark", orderPhoneLayout: "list", orderTabletTheme: "dark", orderTabletLayout: "grid", kitchenTheme: "dark", kitchenLayout: "grid", posTheme: "dark", posLayout: "grid" } },
-  { id: "colorful", name: "元気カラフルセット", note: "明るい色と大きなボタン。カフェ・ファミリー向け",
-    design: { orderPhoneTheme: "colorful", orderPhoneLayout: "big", orderTabletTheme: "colorful", orderTabletLayout: "big", kitchenTheme: "colorful", kitchenLayout: "big", posTheme: "colorful", posLayout: "big" } },
-];
-function renderShopScreenBases(){
-  const host = $("shopScreenBaseList");
-  if(!host) return;
-  const adopted = (shopLastSettings || {}).screenBaseId || "";
-  host.innerHTML = SHOP_SCREEN_BASES.map(b => `
-    <div class="card" style="flex:1 1 220px;margin:0">
-      <strong>${escapeHtml(b.name)}</strong>${b.id === adopted ? ' <span class="badge">採用中</span>' : ""}
-      <p class="muted" style="margin:6px 0">${escapeHtml(b.note)}</p>
-      <p class="muted" style="margin:0 0 8px">モバイルオーダー（スマホ用・タブレット用）／キッチンディスプレイ／POSレジの見本入り</p>
-      <button type="button" class="small" data-screen-base="${b.id}" ${b.id === adopted ? "disabled" : ""}>この見本で作り始める</button>
-    </div>`).join("");
-  host.querySelectorAll("[data-screen-base]").forEach(btn => btn.onclick = async () => {
-    if(!currentSite || btn.disabled) return;
-    const base = SHOP_SCREEN_BASES.find(x => x.id === btn.dataset.screenBase);
-    if(!base) return;
-    if(!confirm(`見本「${base.name}」で作り始めますか？\nモバイルオーダー・キッチンディスプレイ・POSレジの見た目（色・配置）だけが替わります。商品・値段・売り切れ・注文データはそのままです。`)) return;
-    btn.disabled = true;
-    try{
-      const body = { ...base.design, screenBaseId: base.id,
-        orderTheme: base.design.orderPhoneTheme, orderLayout: base.design.orderPhoneLayout };
-      const { settings } = await shopApi("settings", { method: "PUT", body });
-      shopLastSettings = settings;
-      renderShopScreenBases();
-      $("shopScreenBaseMsg").textContent = `「${base.name}」を採用しました。上の画面編集で画面ごとに手直しできます。`;
-    }catch(e){ $("shopScreenBaseMsg").textContent = e.message; btn.disabled = false; }
-  });
-}
-
-
 // ---- メニューページ編集（オプション・準備中） ----
-// プレビューの下に「AI編集」「メニューページを追加」、右上に「メニューページ／注文ページ」切替。
-// メニューページは最初白く「Base一覧より選択してください」。Base一覧から選ぶとその画面が出て、
-// ページ毎に編集・登録できる。表紙から順にページ番号付きでリストになる（お店のページ一覧）。
+// プレビューの下に「AI編集」「メニューページを追加」「お店のページ一覧」、右上に「メニューページ／注文ページ」切替。
+// Base書庫は付けない（AI編集とページ毎の手直しだけ）。表紙から順にページ番号付きでリストになる。
 // 商品・値段・売り切れの正は商品一覧で、ページは見せ方だけを持つ。
-const MENU_PAGE_BASES_UI = [
-  { id: "cover", name: "表紙", note: "大きな写真と店名の表紙。タップすると次のページへ" },
-  { id: "photo", name: "写真で訴えるページ", note: "大きな写真・見出し・説明と、そのカテゴリーの商品" },
-  { id: "list", name: "一覧ページ", note: "カテゴリーの商品を一覧で見せるページ" },
-  { id: "text", name: "お知らせページ", note: "見出しと本文だけのページ（おすすめ・お知らせ等）" },
-];
 function menuPageLabelUi(index){ return index === 0 ? "表紙" : `${index}ページ目`; }
 function isOrderPreview(st){ return st && st.mode === "order"; }
 function renderMenuEditChrome(){
@@ -4018,7 +3973,6 @@ function collectMenuPageFields(){
   page.category = $("shopMenuPageCategory").value.trim();
   page.imageUrl = $("shopMenuPageImage").value.trim();
   page.videoUrl = $("shopMenuPageVideo").value.trim();
-  page.baseId = $("shopMenuPageBase").value;
 }
 function renderMenuEditStage(){
   const st = shopPreviewState;
@@ -4028,10 +3982,8 @@ function renderMenuEditStage(){
   const pages = st.menuPages;
   if(!pages.length){
     host.innerHTML = `<div class="shop-menu-edit-stage"><div class="shop-menu-edit-empty">
-      <h2 style="margin:0">Base一覧より選択してください</h2>
-      <p class="muted" style="margin:0">選んだ見本で最初のページ（表紙）ができます。あとはページ毎に編集・登録できます。</p>
-      <div class="shop-menu-base-list">${MENU_PAGE_BASES_UI.map(b =>
-        `<button type="button" data-menu-base="${b.id}" ${st.menuEntitled === false ? "disabled" : ""}>${escapeHtml(b.name)}<br><span class="muted">${escapeHtml(b.note)}</span></button>`).join("")}</div>
+      <h2 style="margin:0">まだメニューページがありません</h2>
+      <p class="muted" style="margin:0">下の「AI編集」でAIに頼むか、「メニューページを追加」で表紙から作ってください。あとはページ毎に編集・登録できます。</p>
     </div></div>`;
   }else{
     const page = pages[st.menuIndex];
@@ -4051,7 +4003,6 @@ function renderMenuEditStage(){
       else setPreviewView("order");
     };
   }
-  host.querySelectorAll("[data-menu-base]").forEach(b => b.onclick = () => addMenuPage(b.dataset.menuBase));
 }
 function renderMenuEditFields(){
   const st = shopPreviewState;
@@ -4059,16 +4010,13 @@ function renderMenuEditFields(){
   if(!host || !isOrderPreview(st)) return;
   const pages = st.menuPages;
   if(!pages.length){
-    host.innerHTML = `<p class="muted shop-preview-ctl-note">まだページがありません。下の「メニューページを追加」から、Base一覧の見本を選んでください。</p>`;
+    host.innerHTML = `<p class="muted shop-preview-ctl-note">まだページがありません。下の「AI編集」でAIに頼むか、「メニューページを追加」で表紙から作ってください。</p>`;
     return;
   }
   const page = pages[st.menuIndex];
   st.menuFieldsIndex = st.menuIndex;
   host.innerHTML = `
     <p class="muted shop-preview-ctl-note"><strong>${escapeHtml(menuPageLabelUi(st.menuIndex))}</strong>（全${pages.length}ページ）を編集中です。ページ毎に登録できます。</p>
-    <div class="shop-menu-field"><label for="shopMenuPageBase">見本（Base）</label>
-      <select id="shopMenuPageBase">${MENU_PAGE_BASES_UI.map(b =>
-        `<option value="${b.id}"${b.id === page.baseId ? " selected" : ""}>${escapeHtml(b.name)}</option>`).join("")}</select></div>
     <div class="shop-menu-field"><label for="shopMenuPageTitle">ページの名前（一覧に出ます）</label>
       <input id="shopMenuPageTitle" maxlength="40" value="${escapeHtml(page.title || "")}" placeholder="例: 表紙"></div>
     <div class="shop-menu-field"><label for="shopMenuPageHeading">見出し</label>
@@ -4089,7 +4037,7 @@ function renderMenuEditFields(){
     <p class="shop-preview-save-note" id="shopMenuSaveNote" role="status"></p>
     <button type="button" class="small ghost" id="shopMenuDeleteBtn">このページを消す</button>`;
   const refreshStage = () => { if(st.menuView === "menu") renderMenuEditStage(); };
-  ["shopMenuPageTitle", "shopMenuPageHeading", "shopMenuPageBody", "shopMenuPageCategory", "shopMenuPageImage", "shopMenuPageVideo", "shopMenuPageBase"]
+  ["shopMenuPageTitle", "shopMenuPageHeading", "shopMenuPageBody", "shopMenuPageCategory", "shopMenuPageImage", "shopMenuPageVideo"]
     .forEach(id => { $(id).addEventListener("input", refreshStage); $(id).addEventListener("change", refreshStage); });
   $("shopMenuPrevBtn").onclick = () => { collectMenuPageFields(); st.menuIndex -= 1; renderMenuEditChrome(); renderMenuEditStage(); };
   $("shopMenuNextBtn").onclick = () => { collectMenuPageFields(); st.menuIndex += 1; renderMenuEditChrome(); renderMenuEditStage(); };
@@ -4143,7 +4091,6 @@ function showPreviewPopup(html){
 $("shopMenuAddBtn").onclick = () => {
   const st = shopPreviewState;
   if(!isOrderPreview(st) || st.menuEntitled === false) return;
-  if(!st.menuPages.length){ setPreviewView("menu"); return; } // 白い画面でBase一覧から選ぶ
   addMenuPage(st.menuPages.length === 0 ? "cover" : "photo");
 };
 $("shopMenuPageListBtn").onclick = () => {
@@ -4160,29 +4107,6 @@ $("shopMenuPageListBtn").onclick = () => {
     st.menuIndex = parseInt(b.dataset.menuJump, 10);
     $("shopPreviewPopup").classList.add("hidden");
     setPreviewView("menu");
-  });
-};
-$("shopPosBaseBtn").onclick = () => {
-  const adopted = (shopLastSettings || {}).screenBaseId || "";
-  showPreviewPopup(`<h3>POS Base書庫</h3>
-    <p class="muted" style="margin:0">モバイルオーダー（スマホ用・タブレット用）・キッチンディスプレイ・POSレジの見本セットです。替わるのは見た目（色・配置）だけです。</p>
-    ${SHOP_SCREEN_BASES.map(b =>
-      `<button type="button" class="shop-menu-page-row${b.id === adopted ? " active" : ""}" data-pos-base="${b.id}" ${b.id === adopted ? "disabled" : ""}>
-        <span class="no">${escapeHtml(b.name)}</span><span>${escapeHtml(b.note)}${b.id === adopted ? "（採用中）" : ""}</span></button>`).join("")}`);
-  document.querySelectorAll("[data-pos-base]").forEach(btn => btn.onclick = async () => {
-    const base = SHOP_SCREEN_BASES.find(x => x.id === btn.dataset.posBase);
-    if(!base || !currentSite) return;
-    if(!confirm(`見本「${base.name}」で作り始めますか？\n見た目（色・配置）だけが替わります。商品・値段・売り切れ・注文データはそのままです。`)) return;
-    btn.disabled = true;
-    try{
-      const body = { ...base.design, screenBaseId: base.id,
-        orderTheme: base.design.orderPhoneTheme, orderLayout: base.design.orderPhoneLayout };
-      const { settings } = await shopApi("settings", { method: "PUT", body });
-      shopLastSettings = settings;
-      renderShopScreenBases();
-      $("shopPreviewPopup").classList.add("hidden");
-      if(shopPreviewState) loadShopPreviewFrame();
-    }catch(e){ btn.disabled = false; alert(e.message); }
   });
 };
 $("shopMenuAiEditBtn").onclick = () => {
@@ -4704,7 +4628,7 @@ function bindSeatCardCopyButtons(root){
 }
 function renderShopUrls(settings){
   // QRは「QRコード（まとめて）」に一か所に集める（席QRだけ席の欄）。
-  // レジ・キッチンディスプレイ・配膳・店員用オーダー・予約管理・予約フォーム。各行にプレビュー付きで、
+  // レジ・キッチンディスプレイ・配膳・店員用オーダー（予約管理・予約フォームはサイト設定の予約欄）。各行にプレビュー付きで、
   // 公開前・お店機能OFFでもコンソールで画面を確認できる。
   const allowsQr = f => industryAllows(currentIndustryId(), f);
   $("shopAllQrUrls").innerHTML =
@@ -4715,11 +4639,12 @@ function renderShopUrls(settings){
         + shopUrlRowHtml("店員用オーダー（お店用・ホーム画面に貼る）", shopUrl("staff"), "店員用オーダー プレビュー")
         + shopUrlRowHtml("テスト注文（客席画面・未公開でも試せる）", shopUrl("order", `&test=1${settings.seats && settings.seats[0] ? `&seat=${encodeURIComponent(settings.seats[0].id)}` : ""}`))
       : "") +
-    (allowsQr("reservation")
-      ? shopUrlRowHtml("予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage"), "予約管理 プレビュー")
-        + shopUrlRowHtml("予約フォーム（お客さん用）", shopUrl("reserve"), "予約フォーム プレビュー")
-      : "");
-  $("shopReserveUrls").innerHTML = `<p class="muted">予約管理・予約フォームのQRは、上の「QRコード（まとめて）」にあります。</p>`;
+    "";
+  // 予約管理・予約フォームはサイト設定の予約欄に出す（POSには置かない）
+  $("shopReserveUrls").innerHTML = allowsQr("reservation")
+    ? shopUrlRowHtml("予約管理（お店用・ホーム画面に貼る）", shopUrl("reserve-manage"), "予約管理 プレビュー")
+      + shopUrlRowHtml("予約フォーム（お客さん用）", shopUrl("reserve"), "予約フォーム プレビュー")
+    : "";
   // 席とモバイルオーダーのところ: 席ごとのQRだけ（種類ごとに分かれて番号が振られる）。
   const seatQrGroups = [];
   for(const seat of (settings.seats || [])){
@@ -6050,7 +5975,6 @@ async function loadShopSettings(){
     renderShopToggle();
     renderShopFunToggles();
     renderStaffCallSettings();
-    renderShopScreenBases();
     renderShopSmsAuth();
     shopCurrentSeats = settings.seats || [];
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
@@ -6664,24 +6588,26 @@ function renderSiteIndustry(){
   };
 }
 
-// サイト詳細の切替: 編集（ページ・プレビュー・公開）とサイト設定（業種・ドメイン・お店機能）を分ける。
-// 編集ページに全部入れると訳がわからないため、設定系はサイト設定ページへ寄せる。
+// サイト詳細の切替: サイト編集／サイト設定／POSの3つに分ける。
+// サイト編集=ページ・プレビュー・公開。サイト設定=ドメイン・問い合わせ・解析・お店機能ON/OFF・業種・予約・担当・分析・本番/試作・削除。
+// POS=商品・席・QR・画面編集・カード決済・オプション。お店機能と業種は、予約の出し分けも決めるのでサイト設定に置く。
 function setSiteTab(tab){
-  const settings = tab === "settings";
-  $("siteEditView").classList.toggle("hidden", settings);
-  $("siteSettingsView").classList.toggle("hidden", !settings);
-  $("siteEditTabBtn").classList.toggle("selected", !settings);
-  $("siteSettingsTabBtn").classList.toggle("selected", settings);
+  for(const [name, viewId, btnId] of [["edit", "siteEditView", "siteEditTabBtn"],
+      ["settings", "siteSettingsView", "siteSettingsTabBtn"], ["pos", "sitePosView", "sitePosTabBtn"]]){
+    $(viewId).classList.toggle("hidden", tab !== name);
+    $(btnId).classList.toggle("selected", tab === name);
+    $(btnId).setAttribute("aria-selected", String(tab === name));
+  }
 }
 $("siteEditTabBtn").onclick = () => setSiteTab("edit");
 $("siteSettingsTabBtn").onclick = () => setSiteTab("settings");
+$("sitePosTabBtn").onclick = () => setSiteTab("pos");
 
 // サイト設定の構成: 上から独自ドメイン申し込み→お問い合わせ設定→
-// アクセス解析・検索の設定→お店の機能を入れるかどうか（目立つボタン）→業種選択。
-// お店機能ONで業種が飲食店などの場合、その下が3つに分かれて選ぶと下が変わる:
-// 基本設定（予約・分析・カード決済・削除）／POSモバイルオーダー（ポスとモバイルオーダー関連）／
-// オプション（オプション関連）。他業種も同じ骨格で、要らないものは出さない。
-let currentShopPane = "basic";
+// アクセス解析・検索の設定→お店の機能を入れるかどうか（目立つボタン）→業種選択→
+// 予約・担当スタッフ・分析・本番/試作・削除。POSタブはPOS・モバイルオーダー／オプションの2分類。
+// 他業種も同じ骨格で、要らないものは出さない（サイトだけ型はPOSタブ自体を出さない）。
+let currentShopPane = "pos";
 function shopPaneAvailable(pane){
   const id = currentIndustryId();
   if(pane === "pos") return industryAllows(id, "pos") || industryAllows(id, "mobileOrder") || industryAllows(id, "reservation");
@@ -6692,16 +6618,19 @@ function updateShopDetailVisibility(){
   const id = currentIndustryId();
   const enabled = !!($("shopEnabled") && $("shopEnabled").checked) && id !== "siteonly";
   const show = (elId, visible) => { const el = $(elId); if(el) el.classList.toggle("hidden", !visible); };
-  // 基本設定の中のお店まわりは、ONの時だけ出す（OFF・サイトだけ型は本番/試作と削除だけ）
+  // サイト設定のお店まわり（予約・担当・分析）はONの時だけ出す（OFF・サイトだけ型は本番/試作と削除だけ）
   show("shopReserveSection", enabled && industryAllows(id, "reservation"));
   show("shopStaffSection", enabled && (!id || industryAllows(id, "staffNomination")));
   show("shopAnalyticsSection", enabled && industryAllows(id, "analytics"));
   show("shopConnectSection", enabled && industryAllows(id, "pos"));
-  if(!shopPaneAvailable(currentShopPane)) currentShopPane = "basic";
+  show("sitePosTabBtn", id !== "siteonly");
+  show("posOffNote", !enabled);
+  show("shopCard", enabled);
+  if(!shopPaneAvailable(currentShopPane)) currentShopPane = "pos";
   show("shopPaneTabs", enabled);
   show("shopIntro", enabled);
-  for(const name of ["basic", "pos", "options"]){
-    show("shopPane" + name[0].toUpperCase() + name.slice(1), enabled ? name === currentShopPane : name === "basic");
+  for(const name of ["pos", "options"]){
+    show("shopPane" + name[0].toUpperCase() + name.slice(1), enabled && name === currentShopPane);
   }
   document.querySelectorAll("[data-shop-pane]").forEach(b => {
     const pane = b.dataset.shopPane;
@@ -6730,7 +6659,7 @@ function renderShopToggle(){
     : enabled ? "お店機能はONです（押すとOFFになります）"
     : "お店機能を入れる（ONにする）";
   $("shopEnabledState").textContent = !shopLastSettings ? ""
-    : enabled ? "下の基本設定／POSモバイルオーダー／オプションで設定できます。お客さん向けの受付は、サイトを公開すると始まります。"
+    : enabled ? "下の予約・分析と、上の「POS」タブで設定できます。お客さん向けの受付は、サイトを公開すると始まります。"
     : "今はOFFです。予約・POSレジ・モバイルオーダーなどは出ていません。";
   updateShopDetailVisibility();
 }
@@ -6744,7 +6673,7 @@ $("shopEnabledBtn").onclick = async () => {
   renderShopToggle();
 };
 
-// 基本設定・POSモバイルオーダー・オプションの各欄は開閉式。見出しだけ並べて見通しよくし、
+// サイト設定・POSの各欄は開閉式。見出しだけ並べて見通しよくし、
 // 必要な所だけ開く。開閉は端末に覚える（オプション・決済は最初から開く）。
 function setShopSectionOpen(section, open){
   section.classList.toggle("open", open);

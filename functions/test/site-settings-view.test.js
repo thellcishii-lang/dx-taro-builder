@@ -17,16 +17,17 @@ test("サイト詳細: ヘッダーにサイト設定ボタンはなく公開ボ
   assert.match(html, /id="publishBtn">公開する<\/button>/);
 });
 
-test("サイト詳細: 編集とサイト設定の切替タブがある", () => {
+test("サイト詳細: サイト編集・サイト設定・POSの切替タブがある", () => {
   assert.match(html, /class="site-tabs"/);
-  assert.match(html, /id="siteEditTabBtn"[^>]*>編集<\/button>/);
+  assert.match(html, /id="siteEditTabBtn"[^>]*>サイト編集<\/button>/);
   assert.match(html, /id="siteSettingsTabBtn"[^>]*>サイト設定<\/button>/);
+  assert.match(html, /id="sitePosTabBtn"[^>]*>POS<\/button>/);
   assert.match(html, /function setSiteTab\(tab\)/);
   // サイトを開いたら編集から始まる
   assert.match(html, /setSiteTab\("edit"\);\s*\n\s*show\("siteView"\);/);
 });
 
-test("編集ビューはページ・プレビュー・公開まわりだけ", () => {
+test("サイト編集ビューはページ・プレビュー・公開まわりだけ", () => {
   const edit = between('id="siteEditView"', 'id="siteSettingsView"');
   assert.match(edit, /id="pageList"/);
   assert.match(edit, /id="editorCard"/);
@@ -37,23 +38,41 @@ test("編集ビューはページ・プレビュー・公開まわりだけ", ()
   assert.doesNotMatch(edit, /id="siteIndustry"/);
 });
 
-test("サイト設定ビュー: ドメイン→お問い合わせ→お店機能ボタン→業種選択→3分類", () => {
-  const settings = between('id="siteSettingsView"', '<!-- コンソール内Base一覧');
-  for (const id of ["domainCard", "contactCard", "shopToggleCard", "shopEnabledBtn", "industryCard", "siteIndustry", "shopCard", "connectStartBtn", "deleteSiteBtn"]) {
+test("サイト設定ビュー: ドメイン→お問い合わせ→解析→お店機能ボタン→業種選択→予約・担当・分析・削除", () => {
+  const settings = between('id="siteSettingsView"', 'id="sitePosView"');
+  for (const id of ["domainCard", "contactCard", "analyticsCard", "shopToggleCard", "shopEnabledBtn", "industryCard", "siteIndustry",
+      "shopReserveSection", "shopStaffSection", "shopAnalyticsSection", "siteKindCard", "deleteSiteCard", "deleteSiteBtn"]) {
     assert.match(settings, new RegExp(`id="${id}"`), id);
   }
-  assert.match(settings, /レシートプリンターの選び方/);
-  // 上からの順番: 独自ドメイン申し込み→お問い合わせ設定→お店の機能→業種選択
   const at = id => settings.indexOf(`id="${id}"`);
   assert.ok(at("domainCard") < at("contactCard"));
-  assert.ok(at("contactCard") < at("shopToggleCard"));
+  assert.ok(at("contactCard") < at("analyticsCard"));
+  assert.ok(at("analyticsCard") < at("shopToggleCard"));
   assert.ok(at("shopToggleCard") < at("industryCard"));
-  assert.ok(at("industryCard") < at("shopPaneTabs"));
-  // 3分類: 基本設定に予約・分析・カード決済・削除
-  const basicPane = settings.slice(at("shopPaneBasic"), at("shopPanePos"));
-  for (const id of ["shopReserveSection", "shopAnalyticsSection", "shopConnectSection", "deleteSiteCard"]) {
-    assert.ok(basicPane.includes(`id="${id}"`), id);
+  assert.ok(at("industryCard") < at("shopReserveSection"));
+  assert.ok(at("shopReserveSection") < at("shopStaffSection"));
+  assert.ok(at("shopStaffSection") < at("shopAnalyticsSection"));
+  assert.ok(at("shopAnalyticsSection") < at("deleteSiteCard"));
+  // POSまわりはサイト設定に置かない
+  for (const id of ["shopCard", "shopItemsSection", "shopSeatSection", "shopQrSection", "shopScreenEditSection", "shopConnectSection", "shopStampSection"]) {
+    assert.doesNotMatch(settings, new RegExp(`id="${id}"`), id);
   }
   assert.doesNotMatch(settings, /id="pageList"/);
   assert.doesNotMatch(settings, /id="previewFrame"/);
+});
+
+test("POSビュー: 画面編集・QR・席・商品・カード決済・オプション。予約QRはサイト設定側", () => {
+  const pos = between('id="sitePosView"', '<!-- コンソール内Base一覧');
+  for (const id of ["posOffNote", "shopCard", "shopPaneTabs", "shopScreenEditSection", "shopQrSection",
+      "shopSeatSection", "shopItemsSection", "shopConnectSection", "connectStartBtn", "shopPaneOptions", "shopStampSection"]) {
+    assert.match(pos, new RegExp(`id="${id}"`), id);
+  }
+  assert.match(pos, /レシートプリンターの選び方/);
+  assert.match(pos, /data-shop-pane="pos"[^>]*>POS・モバイルオーダー<\/button>/);
+  assert.match(pos, /data-shop-pane="options"[^>]*>オプション<\/button>/);
+  assert.doesNotMatch(pos, /data-shop-pane="basic"/);
+  // 標準セット等の見本セットは無い
+  assert.doesNotMatch(html, /標準セット|夜の店セット|元気カラフルセット|POS Base書庫|モバイルオーダー側Base書庫/);
+  // 予約管理・予約フォームのQRはサイト設定の予約欄（shopReserveUrls）へ
+  assert.match(html, /\$\("shopReserveUrls"\)\.innerHTML = allowsQr\("reservation"\)/);
 });

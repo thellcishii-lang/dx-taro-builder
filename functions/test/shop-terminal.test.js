@@ -132,7 +132,7 @@ test("タッチ決済端末: APIは連携アカウント側へ登録・一覧・
 });
 
 test("タッチ決済端末: AI説明書は登録窓口と未実装範囲を分けて案内する", () => {
-  assert.ok(manual.includes("タッチ決済端末は、管理画面のサイト設定"));
+  assert.ok(manual.includes("タッチ決済端末は、管理画面の「POS」タブ"));
   assert.ok(manual.includes("Stripe Reader S700"));
   assert.ok(manual.includes("対面決済手数料は3.24%"));
   assert.ok(manual.includes("端末登録・一覧・状態確認・使う端末の選択はできます"));

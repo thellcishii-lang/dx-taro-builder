@@ -56,18 +56,18 @@ test("メニューページ: 未契約・オフではお客さん画面に出さ
   assert.ok(shopJs.includes("option.comingSoon"), "準備中は申し込みを受け付けない");
 });
 
-test("画面編集: 下にAI編集・メニューページを追加、右上に切替、下にお店のページ一覧とPOS Base書庫", () => {
-  for (const id of ["shopMenuAiEditBtn", "shopMenuAddBtn", "shopMenuPageListBtn", "shopPosBaseBtn",
+test("画面編集: 下にAI編集・メニューページを追加・お店のページ一覧、右上に切替、Base書庫は無い", () => {
+  for (const id of ["shopMenuAiEditBtn", "shopMenuAddBtn", "shopMenuPageListBtn",
     "shopPreviewViewBtns", "shopPreviewBottomBar", "shopPreviewPopup", "shopMenuEditSection"]) {
     assert.ok(index.includes(`id="${id}"`), id);
   }
   assert.ok(index.includes('>AI編集</button>'));
   assert.ok(index.includes('>メニューページを追加</button>'));
   assert.ok(index.includes('>お店のページ一覧</button>'));
-  assert.ok(index.includes('>POS Base書庫</button>'));
+  assert.equal(index.includes('POS Base書庫'), false);
   assert.ok(index.includes('data-preview-view="menu">メニューページ</button>'));
   assert.ok(index.includes('data-preview-view="order" class="active">注文ページ</button>'));
-  assert.ok(index.includes("Base一覧より選択してください"), "最初は白くBase一覧から選ぶ");
+  assert.equal(index.includes("Base一覧より選択してください"), false, "Base書庫は付けない");
   assert.ok(index.includes("このページを登録"), "ページ毎に編集・登録");
   assert.ok(index.includes("表紙から順に並んでいます"), "ページ番号付きリスト");
   assert.ok(index.includes("メニューページは別料金オプションです（現在準備中・価格未定）"));
