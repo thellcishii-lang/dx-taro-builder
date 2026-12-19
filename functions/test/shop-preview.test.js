@@ -204,3 +204,18 @@ test("予約管理: 左カレンダー右一覧、ドラッグ期間・Shift追�
   assert.ok(shopHtml.includes("予約一覧を印刷"));
   assert.ok(shopHtml.includes("reservations?dates="));
 });
+
+test("注文プレビュー: 未定義変数で止まらず、商品が少なくても・取得が遅くても表示が成立する", () => {
+  const previewPart = shopHtml.slice(shopHtml.indexOf("async function renderPreview()"),
+    shopHtml.indexOf("/* ---------- 注文履歴"));
+  // renderStaffOrder 内ローカルの serveOnly をプレビューで参照しない（読み込み中停止の原因だった）
+  assert.ok(!previewPart.includes("serveOnly"));
+  // 実メニューが1〜3品でもサンプル注文が落ちない（循環参照）
+  assert.ok(previewPart.includes("const sampleItem = n => items[n % items.length]"));
+  assert.ok(!/items\[\d\]/.test(previewPart));
+  // 所有者データ取得が返らなくても8秒でサンプル表示へ落とす
+  assert.ok(shopHtml.includes("preview load timeout"));
+  // 描画例外でも「読み込み中」で止めずサンプルメニューで成立させる
+  assert.ok(shopHtml.includes("renderPreview().catch("));
+  assert.ok(shopHtml.includes("実際のメニューを読み込めなかったため、サンプルメニューを表示しています"));
+});

@@ -43,8 +43,10 @@
 
   /* 配置スタイル: 色とは別に選ぶ。注文=list/grid/big、レジ=list/grid/big */
   body[data-layout="list"] .menu-grid{ grid-template-columns:1fr; gap:8px; }
-  body[data-layout="list"] .menu-item{ display:flex; align-items:center; gap:12px; padding:10px 14px; }
-  body[data-layout="list"] .menu-item .nm{ flex:1; }
+  body[data-layout="list"] .menu-item{ display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:10px 14px; }
+  /* 商品名が1文字ずつ縦に潰れないよう最低幅を持たせ、狭ければ数量ボタンを次の行へ */
+  body[data-layout="list"] .menu-item .nm{ flex:1 1 8em; min-width:0; }
+  body[data-layout="list"] .menu-item .qty{ margin-left:auto; }
   body[data-layout="list"] .menu-item .pr{ margin:0; }
   body[data-layout="grid"] .menu-grid{ grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); }
   body[data-mode="pos"][data-layout="grid"] #orderList, body[data-mode="reserve-manage"][data-layout="grid"] #reserveList{
@@ -857,7 +859,13 @@ function bindReceiptButtons(el, d) {
 }
 
 if (!siteId) { showErr(new Error("URLにサイトの指定がありません。管理画面のお店機能から開いてください。")); }
-else if (isPreview) renderPreview();
+else if (isPreview) renderPreview().catch(() => {
+  // プレビューは「読み込み中」で止めない。失敗したらサンプルメニュー表示に落とす
+  $("loginView").classList.add("hidden");
+  $("app").innerHTML = previewBanner("実際のメニューを読み込めなかったため、サンプルメニューを表示しています。")
+    + `<div class="card"><h2>メニュー</h2>${previewMenuGrid(PREVIEW_SAMPLE_ITEMS, "pvq")}</div>`;
+  bindPreviewCart(PREVIEW_SAMPLE_ITEMS, "pvq", "pvTotal");
+});
 else if (mode === "order" && !isTestOrder) renderOrder();
 else if (mode === "reserve") renderReserve();
 else {
@@ -996,7 +1004,10 @@ async function loadPreviewData() {
   try {
     user = await waitAuthUser();
     if (user) {
-      const [s, i] = await Promise.all([ownerApi("settings"), ownerApi("items")]);
+      const [s, i] = await Promise.race([
+        Promise.all([ownerApi("settings"), ownerApi("items")]),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("preview load timeout")), 8000)),
+      ]);
       settings = s.settings || {}; siteName = s.siteName || "";
       items = (i.items || []).filter(x => x.available);
     }
@@ -1028,6 +1039,8 @@ async function renderPreview() {
   $("loginView").classList.add("hidden");
   $("app").innerHTML = `<div class="card"><p class="muted">プレビューを読み込んでいます…</p></div>`;
   const { settings, items, siteName, sampleMenu } = await loadPreviewData();
+  // サンプル注文用の品目。実メニューが1〜3品でも落ちないよう循環して使う
+  const sampleItem = n => items[n % items.length];
   setFunFeatures(settings);
   const design = screenDesign(settings);
   applyTheme(previewThemeOverride || params.get("theme") || design.theme,
@@ -1041,8 +1054,8 @@ async function renderPreview() {
     // 本番と同じ形: メニュー画面に小さな合計＋注文履歴ボタン、履歴は別画面（サンプル注文で表示）
     const nowIso = new Date().toISOString();
     const sampleOpen = [
-      { status: "served", createdAt: nowIso, total: items[0].price, items: [{ name: items[0].name, price: items[0].price, qty: 1 }] },
-      { status: "preparing", createdAt: nowIso, total: items[1].price * 2, items: [{ name: items[1].name, price: items[1].price, qty: 2 }] },
+      { status: "served", createdAt: nowIso, total: sampleItem(0).price, items: [{ name: sampleItem(0).name, price: sampleItem(0).price, qty: 1 }] },
+      { status: "preparing", createdAt: nowIso, total: sampleItem(1).price * 2, items: [{ name: sampleItem(1).name, price: sampleItem(1).price, qty: 2 }] },
     ];
     const sampleTotal = sampleOpen.reduce((sum, o) => sum + o.total, 0);
     // 来店お楽しみ（QR読み込み時）の見本。来店で出る設定がある時だけ本番と同じ位置に出す。
@@ -1057,17 +1070,17 @@ async function renderPreview() {
           <button class="orange" id="pvClaimVisit" style="width:100%;padding:14px;font-size:17px">来店ガチャを回す（プレビュー）</button>
           <p class="muted" id="pvVisitDone"></p>
         </div>` : "";
-    const pvMenuPages = settings.menuPages || [];
+    const pvMenuPages = Array.isArray(settings.menuPages) ? settings.menuPages : [];
     $("app").innerHTML = previewBanner(sampleNote) + `
       ${pvMenuPages.length ? `<div id="menuBookSwitch">${menuBookSwitchHtml("menu")}</div>
       <div id="menuBookView">${menuBookHtml(pvMenuPages, items, siteName, true)}</div>` : ""}
       <div id="menuView"${pvMenuPages.length ? ' class="hidden"' : ""}>
-        <div class="card order-summary${serveOnly ? " hidden" : ""}">
+        <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount">${yen(sampleTotal)}</span>
           <span class="grow"></span><button class="ghost" id="historyBtn">注文履歴</button>
         </div>
         ${visitCard}
-        ${(settings.staffCallEnabled !== false && (settings.staffCallKinds || []).some(k => k.enabled !== false)) ? `
+        ${(settings.staffCallEnabled !== false && Array.isArray(settings.staffCallKinds) && settings.staffCallKinds.some(k => k.enabled !== false)) ? `
         <div class="card"><h2>店員を呼ぶ</h2>
           <div class="staff-call-btns">${(settings.staffCallKinds || []).filter(k => k.enabled !== false)
             .map(k => `<button type="button" class="orange" data-pv-call>🔔 ${esc(k.label)}</button>`).join("")}</div>
@@ -1114,8 +1127,8 @@ async function renderPreview() {
     const pvSeats = settings.seats || [];
     const nowIso = new Date().toISOString();
     const sampleOpen = [
-      { status: "served", createdAt: nowIso, total: items[0].price, items: [{ name: items[0].name, price: items[0].price, qty: 1 }] },
-      { status: "preparing", createdAt: nowIso, total: items[1].price * 2, items: [{ name: items[1].name, price: items[1].price, qty: 2 }] },
+      { status: "served", createdAt: nowIso, total: sampleItem(0).price, items: [{ name: sampleItem(0).name, price: sampleItem(0).price, qty: 1 }] },
+      { status: "preparing", createdAt: nowIso, total: sampleItem(1).price * 2, items: [{ name: sampleItem(1).name, price: sampleItem(1).price, qty: 2 }] },
     ];
     const sampleTotal = sampleOpen.reduce((sum, o) => sum + o.total, 0);
     $("app").innerHTML = previewBanner(sampleNote) + `
@@ -1181,8 +1194,8 @@ async function renderPreview() {
         <div class="row"><h2 class="grow" style="margin:0">提供可（配膳待ち）</h2><span class="muted">持って行って置いたらタップ</span></div>
         <p class="muted">厨房で作り終わると、ここに出てバイブで知らせます。持って行って置いたらタップで提供済みになり、キッチンディスプレイからも消えます。（サンプル注文）</p>
         <div class="kitchen-lines">
-          <button type="button" class="kitchen-line ready" data-pv-serve><span class="check"></span><span class="nm">テーブル3・${esc(items[1].name)}</span><span class="stage-tag">提供可</span><span class="qty-n">×2</span></button>
-          <button type="button" class="kitchen-line ready" data-pv-serve><span class="check"></span><span class="nm">カウンター2・${esc(items[0].name)}</span><span class="stage-tag">提供可</span><span class="qty-n">×1</span></button>
+          <button type="button" class="kitchen-line ready" data-pv-serve><span class="check"></span><span class="nm">テーブル3・${esc(sampleItem(1).name)}</span><span class="stage-tag">提供可</span><span class="qty-n">×2</span></button>
+          <button type="button" class="kitchen-line ready" data-pv-serve><span class="check"></span><span class="nm">カウンター2・${esc(sampleItem(0).name)}</span><span class="stage-tag">提供可</span><span class="qty-n">×1</span></button>
         </div>
         <p class="muted" id="pvServeDone"></p>
       </div>`;
@@ -1236,13 +1249,13 @@ async function renderPreview() {
         <p class="muted">注文は古い順に並びます。明細が作り終わったらタップして「提供可」に。配膳が持って行って置いたら提供済みになり、ここから消えます。作成時間の長い品は色で分かります。新着・提供可はバイブでも知らせます。画面がスリープすると音もバイブも止まるので、「画面を消さない」をONにしてポケットへ入れてください（電池はその分減ります）。（サンプル注文）</p>
         <div class="kitchen-grid">
           ${pvCard("テーブル3", "提供可", false, 12,
-            [[items[1].name, 2, true]],
+            [[sampleItem(1).name, 2, true]],
             `<button data-pv-act>全部提供済みにする</button>`)}
           ${pvCard("カウンター2", "準備中だよ", false, 8,
-            [[items[2].name, 1, true], [items[3].name, 2, false]],
+            [[sampleItem(2).name, 1, true], [sampleItem(3).name, 2, false]],
             `<button data-pv-act>全部提供可</button>`)}
           ${pvCard("ボックス1", "注文入ったよ", true, 1,
-            [[items[0].name, 2, false], [items[1].name, 1, false]],
+            [[sampleItem(0).name, 2, false], [sampleItem(1).name, 1, false]],
             `<button class="orange" data-pv-act>準備中にする</button><button data-pv-act>全部提供可</button>`)}
         </div>
         <p class="muted" id="pvDone"></p>
@@ -1300,10 +1313,10 @@ async function renderPreview() {
       <div style="margin-top:12px"><div class="order new">
         <div class="row"><strong style="font-size:17px">${esc(seat ? seat.name : "カウンター1")}</strong>
           <span class="badge hot">新規注文</span><span class="muted">1件</span>
-          <span class="grow"></span><span class="muted">席の合計</span><strong class="total">${yen(items[0].price)}</strong></div>
-        <div class="muted" style="margin:6px 0">${esc(items[0].name)}×1</div>
+          <span class="grow"></span><span class="muted">席の合計</span><strong class="total">${yen(sampleItem(0).price)}</strong></div>
+        <div class="muted" style="margin:6px 0">${esc(sampleItem(0).name)}×1</div>
         <div class="row"><span class="muted">この席をまとめて会計:</span>
-          <button class="small orange" data-pv-act>現金 ${yen(items[0].price)}</button>
+          <button class="small orange" data-pv-act>現金 ${yen(sampleItem(0).price)}</button>
           <button class="small" data-pv-act>カード</button><button class="small" data-pv-act>QR決済</button></div>
       </div></div></div>
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">お問い合わせ受信一覧 <span class="badge hot">未読 1件</span></h2>

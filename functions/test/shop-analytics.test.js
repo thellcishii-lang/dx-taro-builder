@@ -94,7 +94,13 @@ test("コンソール分析表示とAI窓口・説明書の配線", () => {
   // 分析イメージ（見本）プレビューと分析する／分析結果／PDF
   assert.match(consoleHtml, /分析イメージ/);
   assert.match(consoleHtml, /id="shopAnalyticsRunBtn">分析する/);
-  assert.match(consoleHtml, /id="shopAnalyticsResultBtn">分析結果/);
+  assert.match(consoleHtml, /id="shopAnalyticsResultBtn">過去の分析結果（日付で選ぶ）/);
+  // 実行日時・対象期間付きで複数保存し、日付で選んで開く（旧形式の単体保存も読める）
+  assert.match(consoleHtml, /madeAtIso/);
+  assert.match(consoleHtml, /showShopAnalyticsHistory/);
+  assert.match(consoleHtml, /Array\.isArray\(parsed\) \? parsed : \[parsed\]/);
+  assert.match(consoleHtml, /SHOP_ANALYTICS_HISTORY_MAX = 30/);
+  assert.match(consoleHtml, /日付一覧に戻る/);
   assert.match(consoleHtml, /id="shopAnalyticsResult"/);
   assert.match(consoleHtml, /buildShopAnalyticsResult/);
   assert.match(consoleHtml, /PDFで出す（印刷画面）/);
@@ -110,4 +116,67 @@ test("コンソール分析表示とAI窓口・説明書の配線", () => {
   assert.match(manual, /電話番号は返りません/);
   assert.match(manual, /分析イメージ（見本）/);
   assert.match(manual, /「分析する」ボタン/);
+  assert.match(manual, /「過去の分析結果（日付で選ぶ）」ボタン/);
+});
+
+test("分析結果の保存: 旧形式（1件）も読め、実行日時付きで複数保存して日付で選べる", () => {
+  const root = path.join(__dirname, "../..");
+  const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
+  const seg = consoleHtml.slice(consoleHtml.indexOf("function shopAnalyticsMadeAtLabel"),
+    consoleHtml.indexOf("async function runShopAnalytics"));
+  const store = new Map();
+  const localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+  const host = { innerHTML: "", classList: { add() {}, remove() {} },
+    querySelectorAll: () => [], scrollIntoView() {} };
+  const els = { shopAnalyticsResult: host, shopAnalyticsRunMsg: { textContent: "" },
+    shopAnalyticsPdfBtn: {}, shopAnalyticsHistoryBackBtn: {}, shopAnalyticsResultCloseBtn: {} };
+  const escapeHtml = s => String(s ?? "").replace(/[&<>"]/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const api = new Function("$", "localStorage", "currentSite", "escapeHtml",
+    "shopAnalyticsBars", "printShopAnalyticsResult",
+    `let shopAnalyticsHistoryCache = null; const SHOP_ANALYTICS_HISTORY_MAX = 30;\n${seg}\n` +
+    "return { shopAnalyticsHistory, saveShopAnalyticsResult, showShopAnalyticsHistory, showShopAnalyticsResult, shopAnalyticsMadeAtLabel };"
+  )(id => els[id], localStorage, { id: "site1" }, escapeHtml, () => "", () => {});
+
+  // 旧形式: 前回1件だけの単体オブジェクト（madeAt のみ・items/days なしでも壊れない）
+  const old = { siteName: "testo", range: "week", rangeLabel: "今週（直近7日）",
+    periodLabel: "2026-11-20 〜 2026-11-26", madeAt: "2026/11/26 10:00:00",
+    overview: ["売上 ¥10,000"], findings: ["人気はラーメン"], actions: ["押し出す"] };
+  store.set("dxAnalyticsResult:site1", JSON.stringify(old));
+  assert.equal(api.shopAnalyticsHistory().length, 1);
+  assert.equal(api.shopAnalyticsMadeAtLabel(old), "2026/11/26 10:00:00");
+
+  // 新規保存で複数件（新しい順）になり、旧分も残る
+  const fresh = { ...old, rangeLabel: "今月", periodLabel: "2026-12-01 〜 2026-12-19",
+    madeAtIso: "2026-12-19T00:04:00.000Z", items: [], days: [] };
+  const list = api.saveShopAnalyticsResult(fresh);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].rangeLabel, "今月");
+  assert.equal(JSON.parse(store.get("dxAnalyticsResult:site1")).length, 2);
+  // 実行日時は日本時間で表示（UTC 00:04 = JST 09:04）
+  assert.match(api.shopAnalyticsMadeAtLabel(fresh), /2026\/12\/19 09:04/);
+
+  // 日付一覧: 実行日時と対象期間が並ぶ
+  api.showShopAnalyticsHistory();
+  assert.match(host.innerHTML, /過去の分析結果（日付で選んでください）/);
+  assert.match(host.innerHTML, /2026\/12\/19 09:04 実行/);
+  assert.match(host.innerHTML, /対象期間: 今週（直近7日）・2026-11-20 〜 2026-11-26/);
+
+  // 旧形式の結果を開いても壊れず、実行日時・対象期間・日付一覧へ戻るボタンが出る
+  api.showShopAnalyticsResult(old);
+  assert.match(host.innerHTML, /分析結果（2026\/11\/26 10:00:00 実行）/);
+  assert.match(host.innerHTML, /対象期間: 今週（直近7日）・2026-11-20 〜 2026-11-26/);
+  assert.match(host.innerHTML, /日付一覧に戻る/);
+
+  // 壊れた保存データでも落ちない
+  store.set("dxAnalyticsResult:site1", "{broken");
+  const api2 = new Function("$", "localStorage", "currentSite", "escapeHtml",
+    "shopAnalyticsBars", "printShopAnalyticsResult",
+    `let shopAnalyticsHistoryCache = null; const SHOP_ANALYTICS_HISTORY_MAX = 30;\n${seg}\n` +
+    "return { shopAnalyticsHistory };"
+  )(id => els[id], localStorage, { id: "site1" }, escapeHtml, () => "", () => {});
+  assert.deepEqual(api2.shopAnalyticsHistory(), []);
 });
