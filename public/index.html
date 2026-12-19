@@ -2450,6 +2450,7 @@ let refTrialColors = {}, refRangeTrialColor = null, refThemeColor = null;
 let previewStateTimer = null;
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
+let previewCommandUnsub = null, lastPreviewCommandNonce = null;
 let frameScroll = { previewFrame: { x: 0, y: 0 }, largePreviewFrame: { x: 0, y: 0 } };
 let pendingFrameRestore = {}; // frameId -> {x,y} 自動更新時に戻すスクロール位置
 let previewUpdatedTimer = null;
@@ -2537,8 +2538,8 @@ onAuthStateChanged(auth, async u => {
   user = u;
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
-  if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); }
-  else { stopPagesListener(); if(largePreviewOpen) closeLargePreview(); archivedSites = []; archivedPages = []; parts = []; archiveFolders = []; previewPartId = null; previewArchivedPageId = null; show("authView"); }
+  if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); startPreviewCommandListener(); }
+  else { stopPreviewCommandListener(); stopPagesListener(); if(largePreviewOpen) closeLargePreview(); archivedSites = []; archivedPages = []; parts = []; archiveFolders = []; previewPartId = null; previewArchivedPageId = null; show("authView"); }
 });
 
 // 契約状態の表示とゲート。
@@ -8201,6 +8202,33 @@ document.querySelectorAll("[data-preview-orientation]").forEach(b => {
   b.onclick = () => setPreviewOrientation(b.dataset.previewOrientation);
 });
 
+// 連携AIからの表示指示: 試作を作ったら、ユーザーが編集ボタン等を押さなくても
+// 画面が大きいプレビューへ変わる。古い指示（2分以上前）は開き直しで蒸し返さない。
+function startPreviewCommandListener(){
+  stopPreviewCommandListener();
+  if(!user) return;
+  const uid = user.uid;
+  previewCommandUnsub = onSnapshot(doc(db, "users", uid, "previewCommand", "current"), async snap => {
+    if(!user || user.uid !== uid || !snap.exists()) return;
+    const d = snap.data();
+    if(!d || d.action !== "open-large-preview" || !d.siteId || d.nonce === lastPreviewCommandNonce) return;
+    lastPreviewCommandNonce = d.nonce || null;
+    const ms = d.requestedAt && d.requestedAt.toMillis ? d.requestedAt.toMillis() : 0;
+    if(!ms || Date.now() - ms > 120000) return;
+    try{
+      if(!currentSite || currentSite.id !== d.siteId){
+        await loadSites();
+        await openSite(d.siteId);
+      }
+      if(!currentSite || currentSite.id !== d.siteId) return;
+      if(d.pageId) setPreview(d.pageId);
+      openLargePreview();
+    }catch(e){ console.error("preview command failed", e); }
+  }, err => console.error("preview command listener failed", err));
+}
+function stopPreviewCommandListener(){
+  if(previewCommandUnsub){ previewCommandUnsub(); previewCommandUnsub = null; }
+}
 function openLargePreview(){
   const p = currentPages.find(x => x.id === currentPreviewPageId);
   if(!p) return;

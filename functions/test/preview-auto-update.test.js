@@ -13,7 +13,7 @@ test("サイトを開いている間だけpagesを購読する", () => {
   // 開いたら購読開始、戻る／ログアウト／削除で解除
   assert.ok(index.includes("stopPagesListener();\n  await loadPages();\n  startPagesListener();"));
   assert.ok(index.includes('$("backBtn").onclick = async () => { stopPagesListener();'));
-  assert.ok(index.includes("else { stopPagesListener(); if(largePreviewOpen) closeLargePreview();"));
+  assert.ok(index.includes("else { stopPreviewCommandListener(); stopPagesListener(); if(largePreviewOpen) closeLargePreview();"));
   assert.ok(index.includes("stopPagesListener();\n    await deleteSiteTree"));
 });
 

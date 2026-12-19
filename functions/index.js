@@ -1455,6 +1455,29 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         });
       }
 
+      // POST /api/v1/sites/:id/preview-command
+      // 連携AIがユーザーのコンソール画面を大きいプレビューへ切り替える。
+      // 最初の操作は連携だけにし、編集ボタン等を押させないための入口。
+      // サイト内容は変えず、表示の指示だけを users/{uid}/previewCommand へ置く。
+      if (r[2] === "preview-command" && r.length === 3 && req.method === "POST") {
+        if (!body || body.action !== "open-large-preview") {
+          return send(422, { error: "validation", messages: ["action は open-large-preview だけです。"] });
+        }
+        const pageId = body.pageId == null ? null : String(body.pageId);
+        if (pageId) {
+          const pageSnap = await db.doc(`sites/${r[1]}/pages/${pageId}`).get();
+          if (!pageSnap.exists) return send(404, { error: "page_not_found", message: "ページが見つかりません。" });
+        }
+        await db.doc(`users/${uid}/previewCommand/current`).set({
+          action: "open-large-preview",
+          siteId: r[1],
+          pageId,
+          nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          requestedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return send(200, { ok: true, action: "open-large-preview", siteId: r[1], pageId });
+      }
+
       // GET / PUT /api/v1/sites/:id/memo
       // 裏側の進捗メモ。進捗・次にやること・決めたこと・決めてないことを
       // AIが作業終了時に書き、再接続したときに読み直して続きから作業するための引き継ぎ。

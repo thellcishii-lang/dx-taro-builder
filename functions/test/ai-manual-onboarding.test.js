@@ -25,6 +25,20 @@ test("AI説明書: 接続直後の迎え方と誘導の流れがある", () => {
   assert.match(manual, /Base一覧/);
   assert.match(manual, /部品カタログ/);
   assert.match(manual, /プレビューで見せて/);
+  // 何からやるか聞かれたら業種と店名→試作デモ→PCの前か→大きいプレビュー
+  assert.match(manual, /何からやったら良いかわからないけど何からやる？/);
+  assert.match(manual, /まずは業種とお店の名前を言ってくれたら、デモを試作で作りますが作ってみますか？/);
+  assert.match(manual, /では、今PCの前ですか？/);
+  assert.match(manual, /最初だけ断りを入れて/);
+  assert.match(manual, /画面を見ていてくださいね。試作を作って、大きいプレビューを出します/);
+  assert.match(manual, /preview-command/);
+  assert.match(manual, /open-large-preview/);
+  assert.match(manual, /最初の操作は連携だけ/);
+  assert.match(manual, /編集ボタンなどを押すよう案内しない/);
+  assert.match(manual, /今デモ作りました。如何ですか？イメージと違いますか？/);
+  // 次回からは断りなしで「大きいプレビューにしてみて」で出す
+  assert.match(manual, /大きいプレビューにしてみて/);
+  assert.match(manual, /断りを繰り返さず/);
   // 既存サイト・メモがあるときは続きから迎える
   assert.match(manual, /こないだはここまでしましたね/);
 });
@@ -34,4 +48,17 @@ test("AI説明書: 迎え方は接続方法の直後・窓口一覧より前に�
   const onboarding = manual.indexOf("<h2>接続直後の迎え方と誘導</h2>");
   const endpoints = manual.indexOf("<h2>窓口（エンドポイント）</h2>");
   assert.ok(connect >= 0 && onboarding > connect && endpoints > onboarding);
+});
+
+test("大きいプレビュー表示指示: API・コンソール・ルールが繋がっている", () => {
+  const fs2 = require("node:fs");
+  const path2 = require("node:path");
+  const api = fs2.readFileSync(path2.join(__dirname, "../index.js"), "utf8");
+  const consoleHtml = fs2.readFileSync(path2.join(__dirname, "../../public/index.html"), "utf8");
+  const rules = fs2.readFileSync(path2.join(__dirname, "../../firestore.rules"), "utf8");
+  assert.match(api, /preview-command/);
+  assert.match(api, /previewCommand\/current/);
+  assert.match(consoleHtml, /startPreviewCommandListener/);
+  assert.match(consoleHtml, /open-large-preview/);
+  assert.match(rules, /previewCommand/);
 });
