@@ -1438,6 +1438,9 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           pageTitle: d.pageTitle ?? null,
           pagePath: d.pagePath ?? null,
           elements: Array.isArray(d.elements) ? d.elements : [],
+          // range は保存された形のまま返す。x/y/w/h（表示範囲の％）に加え、
+          // scrollX/scrollY・pageX/pageY/pageW/pageH（ページ全体の％）・
+          // elements（範囲内の見出しや本文）が入る。ここで項目を落とさないこと。
           range: d.range ?? null,
           trialColors: Array.isArray(d.trialColors) ? d.trialColors : [],
           rangeTrialColor: d.rangeTrialColor ?? null,

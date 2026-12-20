@@ -2452,6 +2452,8 @@ let previewStateTimer = null;
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
 let previewCommandUnsub = null, lastPreviewCommandNonce = null;
 let frameScroll = { previewFrame: { x: 0, y: 0 }, largePreviewFrame: { x: 0, y: 0 } };
+let libraryScroll = { x: 0, y: 0 }; // 書庫ポップアップ内のスクロール位置（範囲指定に添える）
+let rangeInfoRequest = { main: 0, library: 0 }; // 範囲情報の問い合わせ通し番号（古い返事を捨てる）
 let pendingFrameRestore = {}; // frameId -> {x,y} 自動更新時に戻すスクロール位置
 let previewUpdatedTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
@@ -7438,17 +7440,89 @@ function previewHtml(html){
       }
       return "html > " + parts.join(" > ");
     }
-    function describe(el){
+    function docSize(){
+      var de = document.documentElement, b = document.body;
+      return {
+        w: Math.max(de ? de.scrollWidth : 0, b ? b.scrollWidth : 0, innerWidth),
+        h: Math.max(de ? de.scrollHeight : 0, b ? b.scrollHeight : 0, innerHeight)
+      };
+    }
+    function pagePct(v, total){ return total > 0 ? Math.round(v / total * 1000) / 10 : 0; }
+    function describe(el, textLen){
       var r = el.getBoundingClientRect();
+      var doc = docSize();
       var cls = (typeof el.className === "string" ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 3) : []);
-      var text = (el.innerText || el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 40);
+      var text = (el.innerText || el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, textLen || 40);
       return {
         label: el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (cls.length ? "." + cls.join(".") : ""),
         tag: el.tagName.toLowerCase(), id: el.id || "", classes: cls, text: text,
         path: elPath(el),
         x: Math.round(r.left / innerWidth * 100), y: Math.round(r.top / innerHeight * 100),
-        w: Math.round(r.width / innerWidth * 100), h: Math.round(r.height / innerHeight * 100)
+        w: Math.round(r.width / innerWidth * 100), h: Math.round(r.height / innerHeight * 100),
+        // ページ全体に対する位置（表示範囲の％だけでは、長いページのどこか分からないため）
+        pageX: pagePct(r.left + window.scrollX, doc.w), pageY: pagePct(r.top + window.scrollY, doc.h),
+        pageW: pagePct(r.width, doc.w), pageH: pagePct(r.height, doc.h)
       };
+    }
+    // 自由範囲指定（表示範囲の％）がページのどこを指すかを返す。
+    // スクロール位置・ページ全体に対する％・範囲と重なる見出しや本文を付ける。
+    // これが無いと、AIには「画面の何％」しか分からず、冒頭なのか中盤なのか判別できない。
+    function rangeInfo(range){
+      var doc = docSize();
+      var left = range.x / 100 * innerWidth, top = range.y / 100 * innerHeight;
+      var width = range.w / 100 * innerWidth, height = range.h / 100 * innerHeight;
+      var right = left + width, bottom = top + height;
+      var info = {
+        scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY),
+        pageX: pagePct(left + window.scrollX, doc.w), pageY: pagePct(top + window.scrollY, doc.h),
+        pageW: pagePct(width, doc.w), pageH: pagePct(height, doc.h),
+        pageWidth: doc.w, pageHeight: doc.h,
+        viewportWidth: innerWidth, viewportHeight: innerHeight,
+        elements: []
+      };
+      var blocks = { section: 1, article: 1, header: 1, footer: 1, main: 1 };
+      var cands = [];
+      var nodes = document.querySelectorAll(
+        "h1,h2,h3,h4,h5,h6,p,li,a,button,figcaption,blockquote,td,th,section,article,header,footer,main,div,span");
+      Array.prototype.forEach.call(nodes, function(el){
+        var tag = el.tagName.toLowerCase();
+        // div/spanは文字だけの末端だけ（入れ物を全部拾うと重複だらけになる）
+        if((tag === "div" || tag === "span") && el.childElementCount > 0) return;
+        var r = el.getBoundingClientRect();
+        if(r.width < 4 || r.height < 4) return;
+        var ix = Math.min(r.right, right) - Math.max(r.left, left);
+        var iy = Math.min(r.bottom, bottom) - Math.max(r.top, top);
+        if(ix <= 0 || iy <= 0) return;
+        var cs = getComputedStyle(el);
+        if(cs.display === "none" || cs.visibility === "hidden") return;
+        var text = (el.innerText || el.textContent || "").trim().replace(/\\s+/g, " ");
+        if(!text) return;
+        var isHeading = /^h[1-6]$/.test(tag);
+        var isBlock = !!blocks[tag];
+        var overlap = (ix * iy) / Math.max(1, r.width * r.height);
+        var score = (isHeading ? 100 : isBlock ? 10 : 50) + overlap * 20
+          - Math.min(text.length, 240) / 12;
+        cands.push({ el: el, tag: tag, text: text, top: r.top, left: r.left,
+          isBlock: isBlock, score: score });
+      });
+      cands.sort(function(a, b){ return b.score - a.score; });
+      var picked = [];
+      cands.forEach(function(c){
+        if(picked.length >= 8) return;
+        for(var i = 0; i < picked.length; i++){
+          var q = picked[i];
+          if(q.text === c.text) return;
+          // 入れ物（section等）は、中の見出し・本文が取れていれば重複なので落とす
+          if(c.isBlock && c.text.indexOf(q.text) >= 0) return;
+          if(q.isBlock && q.text.indexOf(c.text) >= 0){ picked.splice(i, 1); break; }
+        }
+        picked.push(c);
+      });
+      picked.sort(function(a, b){ return (a.top - b.top) || (a.left - b.left); });
+      info.elements = picked.map(function(c){
+        return describe(c.el, /^h[1-6]$/.test(c.tag) ? 80 : 60);
+      });
+      return info;
     }
     function highlight(el, on){
       if(on){
@@ -7634,6 +7708,10 @@ function previewHtml(html){
     window.addEventListener("message", function(e){
       var d = e.data || {};
       if(d.type === "dx-taro-preview-pick-mode") pickMode = !!d.enabled;
+      if(d.type === "dx-taro-preview-range-query" && d.range){
+        window.parent.postMessage({ type: "dx-taro-preview-range-info",
+          requestId: d.requestId || null, info: rangeInfo(d.range) }, "*");
+      }
       if(d.type === "dx-taro-preview-clear-selection"){ clearPicked(); sendPicked(!d.keepRange); }
       if(d.type === "dx-taro-preview-restore-scroll"){
         window.scrollTo(Number(d.x) || 0, Number(d.y) || 0);
@@ -7858,6 +7936,7 @@ window.addEventListener("message", e => {
   if(e.data.type === "dx-taro-preview-scroll"){
     const id = fromLarge ? "largePreviewFrame" : fromSmall ? "previewFrame" : null;
     if(id) frameScroll[id] = { x: Number(e.data.x) || 0, y: Number(e.data.y) || 0 };
+    if(fromLibrary) libraryScroll = { x: Number(e.data.x) || 0, y: Number(e.data.y) || 0 };
     // 大きいプレビュー内を下へ行くと上部ヘッダーが仕舞われ、一番上／上スクロールで戻る。
     // スマホ・タブレット枠では、ヘッダーの開閉でステージの高さが変わり枠自体が
     // 伸び縮みしてガチャガチャ動くため、端末枠の間はヘッダーを固定する。
@@ -7909,6 +7988,23 @@ window.addEventListener("message", e => {
         else loadLibraryDetailPage();
       }
     }
+    return;
+  }
+  if(e.data.type === "dx-taro-preview-range-info"){
+    // 自由範囲がページのどこか（スクロール位置・ページ全体の％・範囲内の見出しや本文）。
+    // 公開サイト埋め込み（Base書庫・部品カタログ）では中身を聞けないので返事は来ない。
+    const info = e.data.info;
+    if(!info || typeof info !== "object") return;
+    if(fromLibrary){
+      if(e.data.requestId !== rangeInfoRequest.library || !refRange) return;
+      refRange = { ...refRange, ...info };
+      updateLibrarySelectionChip();
+    }else if(fromLarge){
+      if(e.data.requestId !== rangeInfoRequest.main || !rangeSelection) return;
+      rangeSelection = { ...rangeSelection, ...info };
+      updateSelectionChip();
+    }else return;
+    schedulePreviewStateWrite();
     return;
   }
   if(e.data.type === "dx-taro-preview-elements"){
@@ -8279,7 +8375,11 @@ function selectionDescription(elements = elementSelection, range = rangeSelectio
     ).join("、");
   }
   if(range){
-    return `自由範囲（表示範囲の左から${range.x}%、上から${range.y}%、幅${range.w}%、高さ${range.h}%）`;
+    const els = Array.isArray(range.elements) ? range.elements : [];
+    const first = els.find(el => /^h[1-6]$/.test(el.tag || "")) || els[0];
+    const where = first && first.text ? `「${first.text}」のあたり` : "";
+    const page = range.pageY != null ? `、ページ全体の上から約${range.pageY}%` : "";
+    return `自由範囲${where}（表示範囲の左から${range.x}%、上から${range.y}%、幅${range.w}%、高さ${range.h}%${page}）`;
   }
   return "";
 }
@@ -8355,11 +8455,16 @@ function attachRangeDrag(layerId, rectId, isPopup){
       clearSelectionState();
       return;
     }
+    const scroll = isPopup ? libraryScroll : frameScroll.largePreviewFrame;
     const sel = {
       x: Math.round(left / rect.width * 100),
       y: Math.round(top / rect.height * 100),
       w: Math.round(width / rect.width * 100),
       h: Math.round(height / rect.height * 100),
+      // 表示範囲の％だけでは長いページのどこか分からないので、スクロール位置を必ず添える。
+      // ページ全体の％と範囲内の見出し・本文は、下の問い合わせの返事で合流する。
+      scrollX: Math.round(scroll.x || 0),
+      scrollY: Math.round(scroll.y || 0),
     };
     if(isPopup){
       refRange = sel;
@@ -8378,6 +8483,13 @@ function attachRangeDrag(layerId, rectId, isPopup){
     }
     updateColorUI();
     schedulePreviewStateWrite();
+    // iframeの中身（スクロール位置・ページ全体の％・範囲内の見出しや本文）を聞く。
+    // 返事が来たら range に合流して共有し直す（dx-taro-preview-range-info）。
+    const side = isPopup ? "library" : "main";
+    const requestId = ++rangeInfoRequest[side];
+    const frame = isPopup ? $("libraryFrame") : $("largePreviewFrame");
+    frame.contentWindow?.postMessage(
+      { type: "dx-taro-preview-range-query", requestId, range: sel }, "*");
   });
 }
 attachRangeDrag("rangeLayer", "rangeRect", false);
