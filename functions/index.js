@@ -64,8 +64,16 @@ async function authenticate(req) {
   const headerKey = typeof req.headers["x-api-key"] === "string"
     ? req.headers["x-api-key"].trim().match(/^(dxk_[A-Za-z0-9]+)$/)
     : null;
-  const m = bearer || headerKey;
-  if (!m) return fail("bad_format", "Authorizationヘッダーが「Bearer dxk_…」の形になっていないか、x-api-keyヘッダーにAPIキーが入っていません。");
+  // キー値そのものが途中で落とされる環境向けに、base64化したキーも受ける。
+  let b64Key = null;
+  if (typeof req.headers["x-dx-key-b64"] === "string") {
+    try {
+      b64Key = Buffer.from(req.headers["x-dx-key-b64"].trim(), "base64")
+        .toString("utf8").trim().match(/^(dxk_[A-Za-z0-9]+)$/);
+    } catch { b64Key = null; }
+  }
+  const m = bearer || headerKey || b64Key;
+  if (!m) return fail("bad_format", "Authorizationヘッダーが「Bearer dxk_…」の形になっていないか、x-api-key／x-dx-key-b64ヘッダーにAPIキーが入っていません。");
   const keySnap = await db.doc(`apiKeys/${sha256(m[1])}`).get();
   if (!keySnap.exists) return fail("key_not_found", "このAPIキーは登録されていません。発行したアカウント／プロジェクトが違う可能性があります。");
   if (keySnap.data().revoked) return fail("key_revoked", "このAPIキーは無効化されています。新しいキーを発行してください。");

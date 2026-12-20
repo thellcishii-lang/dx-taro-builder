@@ -34,6 +34,15 @@ test("Authorizationが無い／形が合わない場合はx-api-keyでも認証�
     functionsIndex.indexOf("async function authenticate(req)"),
     functionsIndex.indexOf("// 課金ゲート"));
   assert.ok(authBlock.includes('req.headers["x-api-key"]'));
-  assert.ok(authBlock.includes("const m = bearer || headerKey;"));
+  assert.ok(authBlock.includes("const m = bearer || headerKey || b64Key;"));
   assert.ok(aiManual.includes("x-api-key: dxk_..."));
+});
+
+test("キー値そのものが送れない環境ではx-dx-key-b64でも認証できる", () => {
+  const authBlock = functionsIndex.slice(
+    functionsIndex.indexOf("async function authenticate(req)"),
+    functionsIndex.indexOf("// 課金ゲート"));
+  assert.ok(authBlock.includes('req.headers["x-dx-key-b64"]'));
+  assert.ok(authBlock.includes('Buffer.from(req.headers["x-dx-key-b64"].trim(), "base64")'));
+  assert.ok(aiManual.includes("x-dx-key-b64"));
 });
