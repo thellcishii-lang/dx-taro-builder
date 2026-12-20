@@ -52,21 +52,27 @@ function sha256(s) {
   return crypto.createHash("sha256").update(s).digest("hex");
 }
 
+// 認証失敗の理由は401の応答にも載せる。functions:log では console.warn の
+// 本文が空行になって読めないため、ログを見なくてもAI側で原因が分かる形にする。
+// キー値・ハッシュ・uidは理由にもログにも出さない。
 async function authenticate(req) {
+  const fail = (reason, message) => {
+    console.warn(`api auth failed: ${reason}`);
+    return { uid: null, reason, message };
+  };
   const m = (req.headers.authorization || "").match(/^Bearer\s+(dxk_[A-Za-z0-9]+)$/);
-  if (!m) { console.warn("api auth failed: authorization format mismatch"); return null; }
+  if (!m) return fail("bad_format", "Authorizationヘッダーが「Bearer dxk_…」の形になっていません。");
   const keySnap = await db.doc(`apiKeys/${sha256(m[1])}`).get();
-  if (!keySnap.exists) { console.warn("api auth failed: api key document not found"); return null; }
-  if (keySnap.data().revoked) { console.warn("api auth failed: api key revoked"); return null; }
+  if (!keySnap.exists) return fail("key_not_found", "このAPIキーは登録されていません。発行したアカウント／プロジェクトが違う可能性があります。");
+  if (keySnap.data().revoked) return fail("key_revoked", "このAPIキーは無効化されています。新しいキーを発行してください。");
   const uid = keySnap.data().uid;
   const userSnap = await db.doc(`users/${uid}`).get();
-  if (!userSnap.exists) { console.warn("api auth failed: user document not found"); return null; }
+  if (!userSnap.exists) return fail("user_not_found", "APIキーの持ち主のアカウントが見つかりません。");
   if (userSnap.data().apiEnabled !== true) {
-    console.warn(`api auth failed: apiEnabled is not true (type=${typeof userSnap.data().apiEnabled})`);
-    return null;
+    return fail("api_disabled", "AI窓口がOFFです。管理画面でAI窓口をONにしてください。");
   }
   keySnap.ref.update({ lastUsedAt: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
-  return uid;
+  return { uid };
 }
 
 // 課金ゲート: users/{uid}.billingStatus が存在し "active" でないアカウントは
@@ -560,8 +566,9 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       return send(500, { error: "internal", message: "画像・PDF・動画の操作に失敗しました。" });
     }
   }
-  const uid = await authenticate(req);
-  if (!uid) return send(401, { error: "unauthorized", message: "APIキーが無効か、AI窓口がOFFです。" });
+  const auth = await authenticate(req);
+  if (!auth.uid) return send(401, { error: "unauthorized", reason: auth.reason, message: auth.message });
+  const uid = auth.uid;
 
   const seg = req.path.split("/").filter(Boolean); // api v1 ...
   if (seg[0] !== "api" || seg[1] !== "v1") return send(404, { error: "not_found" });
