@@ -79,7 +79,7 @@ function visitFunShape(id, d) {
     claimedAtMs: typeof d.claimedAtMs === "number" ? d.claimedAtMs : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function reservationShape(id, d) {
-  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", note: d.note || "", status: d.status, staffId: d.staffId || null, staffName: d.staffName || null, staffAssigned: d.staffAssigned === true, smsVerified: d.smsVerified === true, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", email: d.email || "", seatId: d.seatId || null, seatName: d.seatName || null, note: d.note || "", status: d.status, staffId: d.staffId || null, staffName: d.staffName || null, staffAssigned: d.staffAssigned === true, smsVerified: d.smsVerified === true, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 
 async function getSite(db, siteId) {
@@ -787,7 +787,7 @@ async function createReservation(db, siteId, settings, body, { smsAuthRequired =
   return result;
 }
 
-async function listReservations(db, siteId, { date, from, to, dates } = {}) {
+async function listReservations(db, siteId, { date, from, to, dates, all } = {}) {
   let q = db.collection(`sites/${siteId}/reservations`);
   if (date) q = q.where("date", "==", date);
   const snap = await q.get();
@@ -798,6 +798,8 @@ async function listReservations(db, siteId, { date, from, to, dates } = {}) {
   const selected = shop.normalizeSelectedDates(dates);
   if (selected.length) list = list.filter(r => selected.includes(r.date));
   list.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+  // 顧客台帳用（all）: 全期間を新しい順に、直近1000件まで
+  if (all) return list.reverse().slice(0, 1000);
   return list.slice(0, 500);
 }
 
@@ -806,11 +808,27 @@ async function updateReservation(db, siteId, reservationId, body) {
   const snap = await ref.get();
   if (!snap.exists) return { status: 404, body: { error: "reservation_not_found", message: "予約が見つかりません。" } };
   const to = body && body.status;
-  if (!shop.RESERVATION_STATUSES.includes(to)) return { status: 422, body: { error: "validation", messages: [`status は ${shop.RESERVATION_STATUSES.join(" / ")} のどれかで送ってください。`] } };
-  if (!shop.canTransitionReservation(snap.data().status, to)) {
-    return { status: 409, body: { error: "invalid_transition", message: `「${snap.data().status}」から「${to}」へは変更できません。` } };
+  const patch = { updatedAt: now() };
+  // テーブル割当（seatId）: 登録席のどれか、または null で未割当に戻す。
+  // 席名は控えとして一緒に残す（席を消しても予約側で分かるように）。
+  if (body && body.seatId !== undefined) {
+    if (body.seatId === null || body.seatId === "") { patch.seatId = null; patch.seatName = null; }
+    else {
+      const seat = shop.findSeat(await getSettings(db, siteId), body.seatId);
+      if (!seat) return { status: 422, body: { error: "validation", messages: ["割当先の席（seatId）が見つかりません。"] } };
+      patch.seatId = seat.id; patch.seatName = seat.name;
+    }
   }
-  await ref.update({ status: to, updatedAt: now() });
+  if (to !== undefined) {
+    if (!shop.RESERVATION_STATUSES.includes(to)) return { status: 422, body: { error: "validation", messages: [`status は ${shop.RESERVATION_STATUSES.join(" / ")} のどれかで送ってください。`] } };
+    if (!shop.canTransitionReservation(snap.data().status, to)) {
+      return { status: 409, body: { error: "invalid_transition", message: `「${snap.data().status}」から「${to}」へは変更できません。` } };
+    }
+    patch.status = to;
+  } else if (patch.seatId === undefined) {
+    return { status: 422, body: { error: "validation", messages: [`status は ${shop.RESERVATION_STATUSES.join(" / ")} のどれかで送ってください。`] } };
+  }
+  await ref.update(patch);
   const after = await ref.get();
   const shaped = reservationShape(reservationId, after.data());
   if (to === "cancelled") {

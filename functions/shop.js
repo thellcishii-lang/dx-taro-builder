@@ -600,8 +600,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         const to = typeof req.query.to === "string" && shop.isValidDateStr(req.query.to) ? req.query.to : null;
         const dates = typeof req.query.dates === "string"
           ? shop.normalizeSelectedDates(req.query.dates.split(",")) : [];
-        const date = dates.length || from || to ? null : (typeof req.query.date === "string" ? req.query.date : shop.todayJst());
-        const reservations = await store.listReservations(db(), siteId, { date, from, to, dates });
+        // all=1 は顧客台帳用に全期間（新しい順・直近1000件）
+        const all = req.query.all === "1";
+        const date = all || dates.length || from || to ? null : (typeof req.query.date === "string" ? req.query.date : shop.todayJst());
+        const reservations = await store.listReservations(db(), siteId, { date, from, to, dates, all });
         // 予約枠（何時〜何時）ごとの残席（予約管理画面の席数確認用）
         const slots = settings.reservationWindows.map(w => {
           const inWindow = reservations.filter(x => shop.reservationInWindow(x, w));

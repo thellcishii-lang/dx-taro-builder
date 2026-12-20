@@ -242,6 +242,26 @@
   .cal-day.selected .cal-count{ background:#fff; color:var(--orange); }
   .cal-help{ font-size:12px; color:var(--muted); margin-top:10px; line-height:1.7; }
   .reserve-date-head{ margin:16px 0 8px; font-size:15px; }
+  /* 予約管理の表示切替（予約一覧／テーブル別タイムライン／顧客台帳） */
+  .reserve-view-tabs{ display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
+  .reserve-view-tabs button.active{ background:var(--orange); border-color:var(--orange); color:#fff; }
+  .tl-wrap{ overflow-x:auto; margin-top:12px; }
+  .tl{ min-width:640px; }
+  .tl-head,.tl-row{ display:grid; grid-template-columns:110px 1fr; gap:8px; align-items:stretch; }
+  .tl-head{ font-size:11px; color:var(--muted); font-weight:800; }
+  .tl-axis{ position:relative; height:18px; }
+  .tl-axis span{ position:absolute; transform:translateX(-50%); white-space:nowrap; }
+  .tl-row{ border-top:1px solid var(--line); min-height:44px; }
+  .tl-seat{ font-weight:900; padding:10px 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tl-lane{ position:relative; background:repeating-linear-gradient(to right, transparent 0, transparent calc(var(--tl-hour) - 1px), var(--line) calc(var(--tl-hour) - 1px), var(--line) var(--tl-hour)); }
+  .tl-block{ position:absolute; top:5px; bottom:5px; min-width:34px; overflow:hidden; white-space:nowrap;
+    text-overflow:ellipsis; background:var(--orange); color:#fff; border-radius:8px;
+    padding:4px 8px; font-size:12px; font-weight:800; }
+  .tl-block.arrived{ background:#16a34a; }
+  .tl-block.unassigned{ background:var(--muted); }
+  .customer-row{ border-top:1px solid var(--line); padding:10px 0; }
+  .customer-row summary{ cursor:pointer; }
+  .customer-history{ margin:8px 0 2px 14px; font-size:13px; color:var(--muted); line-height:1.9; }
   .reserve-date-head:first-child{ margin-top:0; }
 
   /* キッチンディスプレイ（キッチン／提供管理）: 未対応が目立ち、明細ごとに出したチェック */
@@ -1220,6 +1240,7 @@ async function renderPreview() {
         ${(settings.staffMembers || []).length ? `<label>担当の指名</label><select><option value="">指名なし</option>${settings.staffMembers.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select>` : ""}
         <label>お名前</label><input maxlength="50">
         <label>電話番号</label><input type="tel">
+        <label>メールアドレス（任意）</label><input type="email">
         <label>備考（任意）</label><input maxlength="300">
         <div class="row" style="margin-top:16px"><button class="orange grow" id="submitReserve">予約する（プレビュー）</button></div>
         <p class="muted" id="pvDone"></p>
@@ -1293,12 +1314,19 @@ async function renderPreview() {
           <div class="row"><h2 class="grow" style="margin:0">予約一覧</h2>
             <span class="muted">2組・5名（サンプル）</span>
             <button class="small ghost" data-pv-act>予約一覧を印刷</button></div>
+          <div class="reserve-view-tabs">
+            <button type="button" class="small active" data-pv-act>予約一覧</button>
+            <button type="button" class="small ghost" data-pv-act>テーブル別タイムライン</button>
+            <button type="button" class="small ghost" data-pv-act>顧客台帳</button>
+          </div>
           <div style="margin-top:12px">
             <div class="order"><div class="row"><strong>${settings.reservationWindows[0].from}〜${settings.reservationWindows[0].to}</strong>
               <span>山田 様・2名（サンプル）</span><span class="badge hot">予約済み</span></div>
               <div class="row" style="margin-top:8px"><button class="small orange" data-pv-act>来店済みにする</button>
-              <button class="small ghost" data-pv-act>キャンセル</button></div></div>
+              <button class="small ghost" data-pv-act>キャンセル</button>
+              <label class="muted" style="margin:0">テーブル <select style="width:auto"><option>未割当</option><option>テーブル1</option></select></label></div></div>
           </div>
+          <p class="muted" style="margin-top:12px">テーブル別タイムラインでは席ごとに時間軸で予約が並び、顧客台帳では名前・電話・メールと予約／来店の履歴が見られます（サンプル）。</p>
           <p class="muted" id="pvDone"></p>
         </div>
       </div>`;
@@ -1750,6 +1778,7 @@ async function renderReserve() {
         <p class="muted" id="rStaffMsg">指名なしの1名予約は、空いている担当に割り当てられます。</p>` : ""}
         <label>お名前</label><input id="rName" maxlength="50">
         <label>電話番号</label><input id="rPhone" type="tel" autocomplete="tel">
+        <label>メールアドレス（任意）</label><input id="rEmail" type="email" autocomplete="email">
         ${info.smsAuth && info.smsAuth.active ? `
         <label>SMS認証コード</label>
         <div class="row"><input id="rSmsCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6桁のコード" style="flex:1">
@@ -1809,7 +1838,7 @@ async function renderReserve() {
         const r = await publicApi("reservations", { method: "POST", body: {
           date: $("rDate").value, time: $("rTime").value, endTime: $("rTime").selectedOptions[0]?.dataset.to || undefined, partySize: parseInt($("rParty").value, 10),
           staffId: $("rStaff") ? ($("rStaff").value || null) : null,
-          name: $("rName").value, phone: $("rPhone").value, note: $("rNote").value,
+          name: $("rName").value, phone: $("rPhone").value, email: $("rEmail").value.trim(), note: $("rNote").value,
           smsVerificationId, smsCode: $("rSmsCode") ? $("rSmsCode").value.trim() : undefined, ...stampCreds() } });
         $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様${r.staffName ? "・担当 " + r.staffName : ""}）。`
           + (r.stamp && r.stamp.awarded
@@ -2718,6 +2747,8 @@ async function renderReserveManage() {
   let monthCounts = {}; // 表示中の月の日別予約数（キャンセル除く）
   let lastReservations = [], lastLabel = "";
   let drag = null; // { anchor, base:Set, additive }
+  let reserveView = "list"; // list / timeline / customers
+  let allReservations = null; // 顧客台帳用（全期間。開いた時に1回取る）
 
   $("app").innerHTML = `
     <div class="reserve-manage">
@@ -2736,11 +2767,18 @@ async function renderReserveManage() {
       </div>
       <div class="card">
         <div class="row">
-          <h2 class="grow" style="margin:0">予約一覧</h2>
+          <h2 class="grow" style="margin:0" id="reserveViewTitle">予約一覧</h2>
           <span class="muted" id="reserveSummary"></span>
           <button class="small ghost" id="reservePrintBtn">予約一覧を印刷</button>
         </div>
+        <div class="reserve-view-tabs" role="tablist">
+          <button type="button" class="small active" data-reserve-view="list">予約一覧</button>
+          <button type="button" class="small ghost" data-reserve-view="timeline">テーブル別タイムライン</button>
+          <button type="button" class="small ghost" data-reserve-view="customers">顧客台帳</button>
+        </div>
         <div id="reserveList" style="margin-top:12px"></div>
+        <div id="reserveTimeline" class="hidden"></div>
+        <div id="reserveCustomers" class="hidden"></div>
       </div>
     </div>`;
 
@@ -2841,10 +2879,16 @@ async function renderReserveManage() {
             ${r.staffName ? `<span class="badge">担当 ${esc(r.staffName)}${r.staffAssigned ? "（指名なし）" : ""}</span>` : ""}
             ${r.smsVerified ? `<span class="badge">SMS認証済み</span>` : ""}
             <span class="grow"></span><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div>
+          ${r.email ? `<div class="muted" style="margin:6px 0"><a href="mailto:${esc(r.email)}">${esc(r.email)}</a></div>` : ""}
           ${r.note ? `<div class="muted" style="margin:6px 0">${esc(r.note)}</div>` : ""}
           <div class="row" style="margin-top:8px">
             ${r.status === "booked" ? `<button class="small orange" data-act="arrived" data-id="${r.id}">来店済みにする</button>
             <button class="small ghost" data-act="cancelled" data-id="${r.id}">キャンセル</button>` : ""}
+            ${(settings.seats || []).length && r.status !== "cancelled" ? `<label class="muted" style="margin:0">テーブル
+              <select data-seat-for="${r.id}" style="width:auto">
+                <option value="">未割当</option>
+                ${settings.seats.map(seat => `<option value="${esc(seat.id)}" ${r.seatId === seat.id ? "selected" : ""}>${esc(seat.name)}</option>`).join("")}
+              </select></label>` : (r.seatName ? `<span class="badge">${esc(r.seatName)}</span>` : "")}
           </div>
         </div>`;
       }).join("") : `<p class="muted">選んだ日の予約はありません。</p>`;
@@ -2854,8 +2898,112 @@ async function renderReserveManage() {
           loadSelected(); loadMonthCounts();
         } catch (e) { showErr(e); }
       });
+      $("reserveList").querySelectorAll("[data-seat-for]").forEach(sel => sel.onchange = async () => {
+        try {
+          await ownerApi(`reservations/${sel.dataset.seatFor}`, { method: "PATCH", body: { seatId: sel.value || null } });
+          loadSelected();
+        } catch (e) { showErr(e); loadSelected(); }
+      });
+      drawTimeline();
     } catch (e) { if (seq === loadSeq) showErr(e); }
   }
+
+
+  // テーブル別タイムライン: 選んだ日ごとに、席（テーブル）の行へ時間軸で予約を置く。
+  // 割当は予約一覧の「テーブル」で付ける。未割当は一番下の行。
+  const toMin = t => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
+  function drawTimeline() {
+    const el = $("reserveTimeline");
+    if (!el) return;
+    const dates = [...selected].sort();
+    const seats = settings.seats || [];
+    el.innerHTML = dates.map(dateStr => {
+      const day = lastReservations.filter(r => r.date === dateStr && r.status !== "cancelled");
+      const windows = settings.reservationWindows || [];
+      let start = Math.min(...windows.map(w => toMin(w.from)), ...day.map(r => toMin(r.time)), 17 * 60);
+      let end = Math.max(...windows.map(w => toMin(w.to)), ...day.map(r => toMin(r.endTime || r.time) + (r.endTime ? 0 : 60)), start + 120);
+      start = Math.floor(start / 60) * 60; end = Math.ceil(end / 60) * 60;
+      const span = Math.max(60, end - start);
+      const pct = min => ((min - start) / span * 100).toFixed(2) + "%";
+      const ticks = [];
+      for (let t = start; t <= end; t += 60) ticks.push(t);
+      const rows = seats.map(seat => ({ seatId: seat.id, seatName: seat.name, list: day.filter(r => r.seatId === seat.id) }));
+      rows.push({ seatId: null, seatName: "未割当", list: day.filter(r => !seats.some(seat => seat.id === r.seatId)) });
+      return `<h3 class="reserve-date-head">${fmtDate(dateStr)}</h3>
+      ${seats.length ? "" : `<p class="muted">席（テーブル）が未登録のため、全て未割当に出ます。席はサイト設定で登録できます。</p>`}
+      <div class="tl-wrap"><div class="tl">
+        <div class="tl-head"><span></span><div class="tl-axis">${ticks.map(t =>
+          `<span style="left:${pct(t)}">${Math.floor(t / 60)}:00</span>`).join("")}</div></div>
+        ${rows.map(row => `<div class="tl-row"><span class="tl-seat">${esc(row.seatName)}</span>
+          <div class="tl-lane" style="--tl-hour:${(60 / span * 100).toFixed(2)}%">
+          ${row.list.map(r => {
+            const from = toMin(r.time), to = r.endTime ? toMin(r.endTime) : from + 60;
+            return `<div class="tl-block ${r.status === "arrived" ? "arrived" : ""} ${row.seatId ? "" : "unassigned"}"
+              style="left:${pct(from)};width:${Math.max(4, (to - from) / span * 100).toFixed(2)}%"
+              title="${esc(r.time)}${r.endTime ? "〜" + esc(r.endTime) : ""} ${esc(r.name)} 様・${r.partySize}名">${r.time} ${esc(r.name)} 様・${r.partySize}名</div>`;
+          }).join("")}</div></div>`).join("")}
+      </div></div>`;
+    }).join("") || `<p class="muted">選んだ日の予約はありません。</p>`;
+  }
+
+  // 顧客台帳: 全期間の予約を電話番号で集約。名前・電話・メール・予約/来店回数・履歴。
+  async function drawCustomers() {
+    const el = $("reserveCustomers");
+    if (!el) return;
+    if (!allReservations) {
+      el.innerHTML = `<p class="muted" style="margin-top:12px">読み込み中…</p>`;
+      try { allReservations = (await ownerApi("reservations?all=1")).reservations || []; }
+      catch (e) { showErr(e); el.innerHTML = ""; return; }
+    }
+    const byKey = new Map();
+    for (const r of [...allReservations].reverse()) { // 古い順に上書きし、名前・メールは最新を正にする
+      const key = (r.phone || "").replace(/[\s-]/g, "") || (r.email || "").trim().toLowerCase() || `name:${(r.name || "").trim()}`;
+      if (!byKey.has(key)) byKey.set(key, { name: "", phone: "", email: "", list: [] });
+      const c = byKey.get(key);
+      if (r.name) c.name = r.name;
+      if (r.phone) c.phone = r.phone;
+      if (r.email) c.email = r.email;
+      c.list.push(r);
+    }
+    const customers = [...byKey.values()].map(c => ({
+      ...c, history: [...c.list].reverse(),
+      count: c.list.filter(r => r.status !== "cancelled").length,
+      arrived: c.list.filter(r => r.status === "arrived").length,
+    })).sort((a, b) => String(b.history[0]?.date || "").localeCompare(String(a.history[0]?.date || "")) || b.count - a.count);
+    el.innerHTML = `
+      <div class="row" style="margin-top:12px"><input id="customerSearch" placeholder="名前・電話・メールで探す" style="flex:1">
+      <span class="muted">${customers.length}名（直近1000件の予約から）</span></div>
+      <div id="customerRows">${customers.map(c => `
+        <details class="customer-row" data-customer="${esc(`${c.name} ${c.phone} ${c.email}`.toLowerCase())}">
+          <summary><strong>${esc(c.name)} 様</strong>
+            <span class="muted">${esc(c.phone)}${c.email ? "・" + esc(c.email) : ""}</span>
+            <span class="badge">予約 ${c.count}回</span><span class="badge">来店 ${c.arrived}回</span>
+            <span class="muted">最終 ${c.history[0] ? fmtDate(c.history[0].date) : ""}</span></summary>
+          <div class="customer-history">${c.history.map(r =>
+            `${fmtDate(r.date)} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名${r.seatName ? "・" + esc(r.seatName) : ""}${r.staffName ? "・担当 " + esc(r.staffName) : ""}（${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status] || esc(r.status)}）${r.note ? " " + esc(r.note) : ""}`
+          ).join("<br>")}</div>
+        </details>`).join("") || `<p class="muted">予約がまだありません。</p>`}</div>`;
+    $("customerSearch").oninput = e => {
+      const q = e.target.value.trim().toLowerCase();
+      el.querySelectorAll("[data-customer]").forEach(row => {
+        row.style.display = !q || row.dataset.customer.includes(q) ? "" : "none";
+      });
+    };
+  }
+
+  document.querySelectorAll("[data-reserve-view]").forEach(btn => btn.onclick = () => {
+    reserveView = btn.dataset.reserveView;
+    document.querySelectorAll("[data-reserve-view]").forEach(b => {
+      b.classList.toggle("active", b === btn);
+      b.classList.toggle("ghost", b !== btn);
+    });
+    $("reserveViewTitle").textContent = { list: "予約一覧", timeline: "テーブル別タイムライン", customers: "顧客台帳" }[reserveView];
+    $("reserveList").classList.toggle("hidden", reserveView !== "list");
+    $("reserveTimeline").classList.toggle("hidden", reserveView !== "timeline");
+    $("reserveCustomers").classList.toggle("hidden", reserveView !== "customers");
+    if (reserveView === "timeline") drawTimeline();
+    if (reserveView === "customers") drawCustomers();
+  });
 
   const shiftMonth = delta => {
     const [y, m] = viewMonth.split("-").map(Number);

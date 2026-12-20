@@ -1316,6 +1316,11 @@ function validateReservation(body, settings, now = new Date()) {
   const phone = typeof b.phone === "string" ? b.phone.replace(/[\s-]/g, "") : "";
   if (!/^\+?\d{10,15}$/.test(phone)) errors.push("電話番号（phone）を正しく送ってください。");
   else value.phone = phone;
+  // メールは任意（顧客台帳で連絡先として残る）。入れる時だけ形式を見る。
+  const email = typeof b.email === "string" ? b.email.trim() : "";
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    errors.push("メールアドレス（email）を正しく送ってください。");
+  } else value.email = email;
   // 担当指名。スタッフが登録されている店では指名でき、指名なし（空）も選べる。
   // 登録にない staffId は受け付けない（消えたスタッフへの指名で空き判定が狂わないように）。
   if (b.staffId !== undefined && b.staffId !== null && b.staffId !== "") {
@@ -1365,6 +1370,52 @@ function sortReservationsNewestFirst(list) {
   return [...(list || [])].sort((a, b) =>
     `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)
     || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+}
+
+
+// 顧客台帳: 予約を電話番号（無ければメール、それも無ければ名前）で集約する。
+// 名前・メールは最新の予約のものを正とし、履歴は新しい順に持つ。
+function aggregateReservationCustomers(reservations) {
+  const byKey = new Map();
+  const sorted = [...(reservations || [])].sort((a, b) =>
+    `${a.date || ""} ${a.time || ""}`.localeCompare(`${b.date || ""} ${b.time || ""}`)
+    || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  for (const r of sorted) {
+    const key = (r.phone || "").replace(/[\s-]/g, "") || (r.email || "").trim().toLowerCase() || `name:${(r.name || "").trim()}`;
+    if (!byKey.has(key)) byKey.set(key, { key, name: "", phone: "", email: "", reservations: [] });
+    const c = byKey.get(key);
+    if (r.name) c.name = r.name;
+    if (r.phone) c.phone = r.phone;
+    if (r.email) c.email = r.email;
+    c.reservations.push(r);
+  }
+  const customers = [...byKey.values()].map(c => {
+    const history = [...c.reservations].reverse();
+    const active = c.reservations.filter(r => r.status !== "cancelled");
+    return { ...c, reservations: history,
+      reservationCount: active.length,
+      arrivedCount: c.reservations.filter(r => r.status === "arrived").length,
+      cancelledCount: c.reservations.filter(r => r.status === "cancelled").length,
+      lastDate: history.length ? history[0].date : null };
+  });
+  customers.sort((a, b) => String(b.lastDate || "").localeCompare(String(a.lastDate || ""))
+    || b.reservationCount - a.reservationCount);
+  return customers;
+}
+// テーブル別タイムラインの行: 登録席の順に並べ、割当の無い予約・消えた席の予約は
+// 最後の「未割当」行へ。キャンセルは出さない。
+function reservationTimelineRows(seats, reservations) {
+  const rows = (seats || []).map(seat => ({ seatId: seat.id, seatName: seat.name, reservations: [] }));
+  const unassigned = { seatId: null, seatName: "未割当", reservations: [] };
+  const byId = new Map(rows.map(r => [r.seatId, r]));
+  for (const r of reservations || []) {
+    if (r.status === "cancelled") continue;
+    (byId.get(r.seatId) || unassigned).reservations.push(r);
+  }
+  for (const row of [...rows, unassigned]) {
+    row.reservations.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  }
+  return [...rows, unassigned];
 }
 
 // 分析の期間を決める。range: today（今日）/ week（直近7日）/ month（今月1日〜今日）。
@@ -1696,7 +1747,7 @@ module.exports = {
   deriveOrderStatus, applyLineStage, applyServedLine, kitchenOrders, kitchenCounts,
   DEFAULT_SETTINGS, todayJst, isValidDateStr, isValidTimeStr,
   validateItem, validateSettings, buildOrderLines, validateOrderRequest,
-  validateReservation, seatsRemaining, summarizeOrders, shiftDateStr, expandDateRange, normalizeSelectedDates, sortReservationsNewestFirst, RESERVATION_SELECT_MAX_DAYS, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,
+  validateReservation, seatsRemaining, aggregateReservationCustomers, reservationTimelineRows, summarizeOrders, shiftDateStr, expandDateRange, normalizeSelectedDates, sortReservationsNewestFirst, RESERVATION_SELECT_MAX_DAYS, analyticsPeriod, summarizeAnalytics, connectStateFromAccount,
   buildConnectAccountParams, buildAccountLinkParams, buildSeatCheckoutParams,
   TERMINAL_RECOMMENDED_READER, TERMINAL_READER_PRICE_YEN, TERMINAL_FEE_PERCENT,
   validateTerminalReaderRegistration, buildTerminalLocationParams, buildTerminalReaderParams, terminalReaderShape,

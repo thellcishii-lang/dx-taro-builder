@@ -100,3 +100,56 @@ test("画面・API・説明書・ルールの存在", () => {
   assert.ok(rules.includes("match /smsLedger/{docId}"));
   assert.ok(rules.includes("match /smsVerifications/{docId}"));
 });
+
+test("顧客台帳: 電話番号で集約し、名前・メールは最新、回数と履歴", () => {
+  const customers = shop.aggregateReservationCustomers([
+    { date: "2026-12-01", time: "18:00", name: "山田", phone: "090-1111-2222", email: "old@example.com", status: "arrived" },
+    { date: "2026-12-10", time: "19:00", name: "山田 太郎", phone: "09011112222", email: "new@example.com", status: "booked" },
+    { date: "2026-12-05", time: "12:00", name: "山田 太郎", phone: "09011112222", status: "cancelled" },
+    { date: "2026-12-12", time: "12:00", name: "佐藤", phone: "08033334444", status: "arrived" },
+  ]);
+  assert.equal(customers.length, 2);
+  const yamada = customers.find(c => c.phone === "09011112222");
+  assert.equal(yamada.name, "山田 太郎");
+  assert.equal(yamada.email, "new@example.com");
+  assert.equal(yamada.reservationCount, 2); // キャンセル除く
+  assert.equal(yamada.arrivedCount, 1);
+  assert.equal(yamada.cancelledCount, 1);
+  assert.equal(yamada.lastDate, "2026-12-10");
+  assert.equal(yamada.reservations[0].date, "2026-12-10"); // 履歴は新しい順
+  assert.equal(customers[0].name, "佐藤"); // 最終予約が新しい順
+});
+
+test("テーブル別タイムライン: 席の行・未割当・キャンセル除外", () => {
+  const rows = shop.reservationTimelineRows(
+    [{ id: "s1", name: "テーブル1" }, { id: "s2", name: "カウンター1" }],
+    [
+      { time: "19:00", seatId: "s1", status: "booked", name: "B" },
+      { time: "17:00", seatId: "s1", status: "arrived", name: "A" },
+      { time: "18:00", seatId: null, status: "booked", name: "C" },
+      { time: "18:30", seatId: "gone", status: "booked", name: "D" },
+      { time: "18:00", seatId: "s2", status: "cancelled", name: "E" },
+    ]);
+  assert.deepEqual(rows.map(r => r.seatName), ["テーブル1", "カウンター1", "未割当"]);
+  assert.deepEqual(rows[0].reservations.map(r => r.name), ["A", "B"]); // 時間順
+  assert.equal(rows[1].reservations.length, 0);
+  assert.deepEqual(rows[2].reservations.map(r => r.name), ["C", "D"]);
+});
+
+test("予約のメールは任意・形式チェック、画面にタイムラインと顧客台帳", () => {
+  const settings = { reservationWindows: [{ from: "17:00", to: "19:00", seats: 10 }] };
+  const base = { date: shop.todayJst(), time: "17:00", partySize: 2, name: "山田", phone: "09011112222" };
+  assert.equal(shop.validateReservation(base, settings).value.email, "");
+  assert.equal(shop.validateReservation({ ...base, email: "a@example.com" }, settings).value.email, "a@example.com");
+  assert.equal(shop.validateReservation({ ...base, email: "not-mail" }, settings).ok, false);
+  const shopHtml = read("public/shop.html");
+  assert.ok(shopHtml.includes("テーブル別タイムライン"));
+  assert.ok(shopHtml.includes("顧客台帳"));
+  assert.ok(shopHtml.includes("data-seat-for"));
+  assert.ok(shopHtml.includes("reservations?all=1"));
+  assert.ok(shopHtml.includes('id="rEmail"'));
+  const store = read("functions/lib/shop-store.js");
+  assert.ok(store.includes("patch.seatId = seat.id"));
+  const manual = read("public/ai-manual.html");
+  assert.ok(manual.includes("テーブル別タイムラインは席（テーブル）ごとに"));
+});
