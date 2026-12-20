@@ -1483,26 +1483,57 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       }
 
       // POST /api/v1/sites/:id/preview-command
-      // 連携AIがユーザーのコンソール画面を大きいプレビューへ切り替える。
-      // 最初の操作は連携だけにし、編集ボタン等を押させないための入口。
-      // サイト内容は変えず、表示の指示だけを users/{uid}/previewCommand へ置く。
+      // 連携AIがユーザーのコンソール画面を操作する（表示の指示だけ。サイト内容は変えない）。
+      // 大きいプレビュー、一覧、タブ、ページ、端末、書庫、各セクションへの移動まで。
+      // 削除・解約・課金などの実行はここでは行わない（画面を開いて見せる所まで）。
+      // 指示は users/{uid}/previewCommand へ置き、コンソールが2分以内のものだけ実行する。
       if (r[2] === "preview-command" && r.length === 3 && req.method === "POST") {
-        if (!body || body.action !== "open-large-preview") {
-          return send(422, { error: "validation", messages: ["action は open-large-preview だけです。"] });
+        const COMMANDS = {
+          "open-large-preview": {},
+          "close-large-preview": {},
+          "open-site-list": {},
+          "switch-tab": { tab: ["edit", "settings", "pos"] },
+          "switch-shop-pane": { pane: ["pos", "options"] },
+          "open-page": {},
+          "set-device": { device: ["pc", "tablet", "phone"], orientation: ["portrait", "landscape"] },
+          "open-library": { library: ["base", "parts", "my"] },
+          "close-library": {},
+          "scroll-to": { section: ["pages", "preview", "images", "pdfs", "videos", "versions",
+            "domain", "contact", "analytics-settings", "shop-toggle", "industry", "reservation",
+            "staff", "analytics", "site-kind", "delete-site", "screen-edit", "qr", "seats",
+            "items", "card-payment", "options"] },
+        };
+        const action = body && typeof body.action === "string" ? body.action : "";
+        if (!Object.prototype.hasOwnProperty.call(COMMANDS, action)) {
+          return send(422, { error: "validation", messages: [`action は ${Object.keys(COMMANDS).join(" / ")} のどれかです。`] });
+        }
+        const fields = {};
+        for (const [name, allowed] of Object.entries(COMMANDS[action])) {
+          const v = body[name];
+          if (v == null) {
+            if (name !== "orientation") return send(422, { error: "validation", messages: [`${name} が必要です（${allowed.join(" / ")}）。`] });
+            fields[name] = null;
+          } else if (!allowed.includes(v)) {
+            return send(422, { error: "validation", messages: [`${name} は ${allowed.join(" / ")} のどれかです。`] });
+          } else fields[name] = v;
         }
         const pageId = body.pageId == null ? null : String(body.pageId);
+        if (action === "open-page" && !pageId) {
+          return send(422, { error: "validation", messages: ["open-page には pageId が必要です。"] });
+        }
         if (pageId) {
           const pageSnap = await db.doc(`sites/${r[1]}/pages/${pageId}`).get();
           if (!pageSnap.exists) return send(404, { error: "page_not_found", message: "ページが見つかりません。" });
         }
         await db.doc(`users/${uid}/previewCommand/current`).set({
-          action: "open-large-preview",
+          action,
           siteId: r[1],
           pageId,
+          ...fields,
           nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
           requestedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        return send(200, { ok: true, action: "open-large-preview", siteId: r[1], pageId });
+        return send(200, { ok: true, action, siteId: r[1], pageId, ...fields });
       }
 
       // GET / PUT /api/v1/sites/:id/memo
