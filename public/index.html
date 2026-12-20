@@ -1064,10 +1064,10 @@
         <textarea id="newKey" readonly rows="9" style="width:100%; font-family:monospace; font-size:13px"></textarea>
         <div class="row" style="margin-top:8px">
           <button id="copyConnectBtn">接続一式をコピー</button>
-          <span class="muted" id="copyConnectMsg"></span>
         </div>
-        <p class="muted" style="margin-top:8px">※キーはこの画面でしか表示されません。閉じる前に必ずコピーしてください。他の人に渡さないでください。</p>
+        <p class="muted" style="margin-top:8px">※キーはこの画面でしか表示されません。コピーするとこの表示は消えます。他の人に渡さないでください。</p>
       </div>
+      <div class="muted" id="copyConnectMsg" style="margin-top:8px"></div>
       <div id="keyList" style="margin-top:8px"></div>
     </div>
   </section>
@@ -9917,14 +9917,21 @@ $("issueKeyBtn").onclick = async () => {
 
 $("copyConnectBtn").onclick = async () => {
   const text = $("newKey").value;
+  let copied = false;
   try {
     await navigator.clipboard.writeText(text);
-    $("copyConnectMsg").textContent = "コピーしました。あなたのAIにそのまま貼って送ってください。";
+    copied = true;
   } catch(e) {
     $("newKey").select();
-    document.execCommand("copy");
-    $("copyConnectMsg").textContent = "コピーしました。あなたのAIにそのまま貼って送ってください。";
+    copied = document.execCommand("copy");
   }
+  if (!copied) {
+    $("copyConnectMsg").textContent = "コピーできませんでした。上の文を選んでコピーしてください。";
+    return;
+  }
+  $("newKey").value = "";
+  $("newKeyBox").classList.add("hidden");
+  $("copyConnectMsg").textContent = "コピーしました。接続一式の表示は消えました。あなたのAIにそのまま貼って送ってください。";
 };
 
 function escapeHtml(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
