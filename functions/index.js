@@ -54,12 +54,17 @@ function sha256(s) {
 
 async function authenticate(req) {
   const m = (req.headers.authorization || "").match(/^Bearer\s+(dxk_[A-Za-z0-9]+)$/);
-  if (!m) return null;
+  if (!m) { console.warn("api auth failed: authorization format mismatch"); return null; }
   const keySnap = await db.doc(`apiKeys/${sha256(m[1])}`).get();
-  if (!keySnap.exists || keySnap.data().revoked) return null;
+  if (!keySnap.exists) { console.warn("api auth failed: api key document not found"); return null; }
+  if (keySnap.data().revoked) { console.warn("api auth failed: api key revoked"); return null; }
   const uid = keySnap.data().uid;
   const userSnap = await db.doc(`users/${uid}`).get();
-  if (!userSnap.exists || userSnap.data().apiEnabled !== true) return null;
+  if (!userSnap.exists) { console.warn("api auth failed: user document not found"); return null; }
+  if (userSnap.data().apiEnabled !== true) {
+    console.warn(`api auth failed: apiEnabled is not true (type=${typeof userSnap.data().apiEnabled})`);
+    return null;
+  }
   keySnap.ref.update({ lastUsedAt: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
   return uid;
 }
