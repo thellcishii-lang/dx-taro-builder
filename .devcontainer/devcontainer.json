@@ -1,0 +1,1 @@
+{"image":"mcr.microsoft.com/devcontainers/javascript-node:22","name":"dx-taro-builder","postCreateCommand":"npm install -g firebase-tools"}
