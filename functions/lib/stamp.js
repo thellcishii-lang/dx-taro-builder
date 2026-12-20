@@ -53,6 +53,13 @@ const STAMP_OPTIONS = {
     priceYenExTax: null, priceYenInTax: null,
     priceLabel: "価格未定", priceEnv: "STRIPE_PRICE_ID_MENU",
   },
+  // 転送量追加50GB: サイト側の画像・動画転送枠（基本30GB/月）に50GBを合算する。
+  // フルセットには含めない（menu と同じ）。準備中。
+  transfer50: {
+    id: "transfer50", name: "転送量追加50GB", features: ["transfer"], comingSoon: true,
+    priceYenExTax: 2500, priceYenInTax: 2750,
+    priceLabel: "月額 2,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER50",
+  },
   full: {
     id: "full", name: "フルセット（スタンプ＋プッシュ通知＋クーポン＋チャット）", comingSoon: true,
     features: [...OPTION_FEATURES],
@@ -112,14 +119,14 @@ function resolveOptions(settings) {
 // 運営者自身など課金ゲート対象外（billingStatus が無い）アカウントは
 // ドッグフード用にフルセット相当（他のお店機能と同じ扱い）。
 function entitledFeatures(settings, ownerUser) {
-  const features = { stamp: false, push: false, coupon: false, chat: false, menu: false };
+  const features = { stamp: false, push: false, coupon: false, chat: false, menu: false, transfer: false };
   const options = resolveOptions(settings);
   for (const [id, entry] of Object.entries(options)) {
     if (entry.status !== "active") continue;
     for (const f of STAMP_OPTIONS[id].features) features[f] = true;
   }
   if (ownerUser && !("billingStatus" in ownerUser)) {
-    for (const f of [...OPTION_FEATURES, "menu"]) features[f] = true;
+    for (const f of [...OPTION_FEATURES, "menu", "transfer"]) features[f] = true;
   }
   return features;
 }
@@ -128,14 +135,14 @@ function hasFeature(settings, ownerUser, feature) {
 }
 // features引数の正規化。旧コードの段文字列（"stamp" / "full"）も受け付ける。
 function normalizeFeatures(features) {
-  const out = { stamp: false, push: false, coupon: false, chat: false, menu: false };
+  const out = { stamp: false, push: false, coupon: false, chat: false, menu: false, transfer: false };
   if (typeof features === "string") {
     const o = stampOption(features);
     if (o) for (const f of o.features) out[f] = true;
     return out;
   }
   if (features && typeof features === "object") {
-    for (const f of [...OPTION_FEATURES, "menu"]) out[f] = features[f] === true;
+    for (const f of [...OPTION_FEATURES, "menu", "transfer"]) out[f] = features[f] === true;
   }
   return out;
 }

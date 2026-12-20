@@ -27,6 +27,8 @@ const contactStore = require("./lib/contact-store");
 const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
+const mediaLib = require("./lib/media-usage");
+const mediaUsageStore = require("./lib/media-usage-store");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
@@ -173,7 +175,7 @@ async function handleImageUpload(uid, siteId, body, uploadedBy) {
   if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、画像をアップロードできません。" } };
   const v = imagesLib.validateUpload(body);
   if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
-  return imageStore.uploadImage(admin, db, siteId, v.value, uploadedBy, isoTime);
+  return imageStore.uploadImage(admin, db, siteId, v.value, uploadedBy, isoTime, siteSnap.data());
 }
 
 // 画像編集の保存。編集そのものはコンソールの編集画面（ブラウザ）かAI自身の道具で行い、
@@ -187,7 +189,7 @@ async function handleImageEdit(uid, siteId, imageId, body, editedBy) {
   if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、編集した画像を保存できません。" } };
   const v = imageEditLib.validateEdit(body);
   if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
-  return imageStore.saveEditedImage(admin, db, siteId, imageId, v.value, editedBy, isoTime);
+  return imageStore.saveEditedImage(admin, db, siteId, imageId, v.value, editedBy, isoTime, siteSnap.data());
 }
 
 // PDF読み込み（サイト用・店舗用、画像一覧とは別）。実体は Firebase Storage、
@@ -215,7 +217,7 @@ async function handleVideoUpload(uid, siteId, body, uploadedBy) {
   if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、動画をアップロードできません。" } };
   const v = videosLib.validateUpload(body);
   if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
-  return videoStore.uploadVideo(admin, db, siteId, v.value, uploadedBy, isoTime);
+  return videoStore.uploadVideo(admin, db, siteId, v.value, uploadedBy, isoTime, siteSnap.data());
 }
 
 // 動画編集の保存。編集そのものはAI自身の道具で行い、
@@ -229,13 +231,13 @@ async function handleVideoEdit(uid, siteId, videoId, body, editedBy) {
   if (blocked) return { status: 403, body: { error: "billing_inactive", message: "ご契約が有効でないため、編集した動画を保存できません。" } };
   const v = videoEditLib.validateEdit(body);
   if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
-  return videoStore.saveEditedVideo(admin, db, siteId, videoId, v.value, editedBy, isoTime);
+  return videoStore.saveEditedVideo(admin, db, siteId, videoId, v.value, editedBy, isoTime, siteSnap.data());
 }
 
 // 動画一覧・フォルダの経路。コンソール（IDトークン）とAI窓口（dxk_）で共通で、
 // rest は ["videos", ...] か ["video-folders", ...]。合わなければ null。
 // フォルダ作成の課金ゲートはAI窓口だけ（画像・PDFと同じ）。
-async function routeVideos(uid, siteId, rest, method, body, uploadedBy) {
+async function routeVideos(uid, siteId, rest, method, body, uploadedBy, siteData) {
   if (rest[0] === "videos") {
     if (rest.length === 1 && method === "GET") {
       return { status: 200, body: await videoStore.listVideosAndFolders(db, siteId, isoTime) };
@@ -246,7 +248,7 @@ async function routeVideos(uid, siteId, rest, method, body, uploadedBy) {
     if (rest.length === 2 && method === "PATCH") {
       const v = videosLib.validateVideoPatch(body);
       if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
-      return videoStore.patchVideo(admin, db, siteId, rest[1], v.value, isoTime);
+      return videoStore.patchVideo(admin, db, siteId, rest[1], v.value, isoTime, siteData);
     }
     if (rest.length === 2 && method === "DELETE") {
       const ok = await videoStore.deleteVideo(admin, db, siteId, rest[1]);
@@ -377,6 +379,41 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
     }
   }
+  // 公開ページ表示の転送量計上（公開・認証なし）。view.html が描画前に呼ぶ。
+  // POST /api/v1/public/sites/{siteId}/media-transfer { path }
+  // ページに使われているサイト用画像・動画の合計サイズを近似で月次計上し、
+  // 枠（基本30GB/月＋追加50GBパック）を超えていたら stopped: true を返す
+  // （view.html はその場合、画像・動画URLを外して描画する）。
+  if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "public" && seg0[3] === "sites"
+      && seg0.length === 6 && seg0[5] === "media-transfer") {
+    res.set("Access-Control-Allow-Origin", "*");
+    res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.set("Access-Control-Allow-Headers", "Content-Type");
+    if (req.method === "OPTIONS") return res.status(204).send("");
+    if (req.method !== "POST") return send(404, { error: "not_found" });
+    try {
+      const siteId = seg0[4];
+      const siteSnap = await db.doc(`sites/${siteId}`).get();
+      if (!siteSnap.exists || siteSnap.data().status !== "published"
+          || (siteSnap.data().kind || "production") === "trial") {
+        return send(404, { error: "site_not_found" });
+      }
+      const pagePath = typeof (req.body || {}).path === "string" ? req.body.path : "/";
+      const vSnap = await db.collection(`sites/${siteId}/versions`)
+        .orderBy("publishedAt", "desc").limit(1).get();
+      const pages = vSnap.empty ? [] : (vSnap.docs[0].data().pages || []);
+      const norm = (x) => { const v = x || "/"; return v.length > 1 && v.endsWith("/") ? v.slice(0, -1) : v; };
+      const page = pages.find((pg) => norm(pg.path) === norm(pagePath))
+        || (norm(pagePath) === "/" ? pages[0] : null);
+      const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
+      const result = await mediaUsageStore.recordPublicView(
+        admin, db, siteId, siteSnap.data(), page ? (page.html || "") : "", norm(pagePath), ip);
+      return send(200, result);
+    } catch (e) {
+      console.error(e);
+      return send(500, { error: "internal", message: "転送量の計上に失敗しました。" });
+    }
+  }
   // お問い合わせフォームの受付（公開・認証なし）。
   // POST /api/v1/public/sites/{siteId}/contact { name, email, subject?, message, website?（honeypot） }
   // 独自ドメインのサイトからも送れるよう CORS を開ける。
@@ -463,7 +500,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
   // フォルダは scope でどちらの一覧のものかを持つ。
   if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
       && (seg0[5] === "images" || seg0[5] === "image-folders" || seg0[5] === "pdfs" || seg0[5] === "pdf-folders"
-        || seg0[5] === "videos" || seg0[5] === "video-folders")
+        || seg0[5] === "videos" || seg0[5] === "video-folders" || seg0[5] === "media-usage")
       && (seg0.length === 6 || seg0.length === 7
         || (seg0.length === 8 && (seg0[5] === "images" || seg0[5] === "videos") && (seg0[7] === "edit" || seg0[7] === "data")))) {
     try {
@@ -476,9 +513,12 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         return send(404, { error: "site_not_found", message: "サイトが見つかりません。" });
       }
       const body0 = req.body || {};
+      if (seg0[5] === "media-usage" && seg0.length === 6 && req.method === "GET") {
+        return send(200, await mediaUsageStore.getUsage(db, siteId, siteSnap.data()));
+      }
       if (seg0[5] === "images") {
         if (seg0.length === 6 && req.method === "GET") {
-          return send(200, await imageStore.listImagesAndFolders(db, siteId, isoTime));
+          return send(200, await imageStore.listImagesAndFolders(db, siteId, isoTime, admin));
         }
         if (seg0.length === 6 && req.method === "POST") {
           const result = await handleImageUpload(decoded.uid, siteId, body0, "console");
@@ -487,7 +527,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         if (seg0.length === 7 && req.method === "PATCH") {
           const v = imagesLib.validateImagePatch(body0);
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
-          const result = await imageStore.patchImage(admin, db, siteId, seg0[6], v.value, isoTime);
+          const result = await imageStore.patchImage(admin, db, siteId, seg0[6], v.value, isoTime, siteSnap.data());
           return send(result.status, result.body);
         }
         if (seg0.length === 7 && req.method === "DELETE") {
@@ -523,7 +563,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           return folder ? send(200, folder) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
         }
         if (seg0.length === 7 && req.method === "DELETE") {
-          const ok = await imageStore.deleteFolder(db, siteId, seg0[6]);
+          const ok = await imageStore.deleteFolder(db, siteId, seg0[6], admin, isoTime);
           return ok ? send(200, { ok: true }) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
         }
       }
@@ -569,7 +609,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         }
       }
       if (seg0[5] === "videos" || seg0[5] === "video-folders") {
-        const result = await routeVideos(decoded.uid, siteId, seg0.slice(5), req.method, body0, "console");
+        const result = await routeVideos(decoded.uid, siteId, seg0.slice(5), req.method, body0, "console", siteSnap.data());
         if (result) return send(result.status, result.body);
       }
       return send(404, { error: "not_found" });
@@ -963,7 +1003,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         for (const d of snap.docs) {
           const c = await db.collection(`sites/${d.id}/pages`).count().get();
           const kind = trialLib.kindOf(d.data());
-          list.push({ id: d.id, name: d.data().name, status: d.data().status, kind, industry: industries.migrateIndustryId(d.data().industry), industryName: industries.industryName(d.data().industry), industryPreset: industries.industryPresetLabel(d.data().industry), gaMeasurementId: d.data().gaMeasurementId || null, gscVerificationCode: d.data().gscVerificationCode || null, pages: c.data().count, publicUrl: kind === "trial" ? null : `https://dx-taro.web.app/s/${d.id}/` });
+          list.push({ id: d.id, name: d.data().name, status: d.data().status, kind, industry: industries.migrateIndustryId(d.data().industry), industryName: industries.industryName(d.data().industry), industryPreset: industries.industryPresetLabel(d.data().industry), videoEnabled: mediaLib.videoEnabledOf(d.data()), gaMeasurementId: d.data().gaMeasurementId || null, gscVerificationCode: d.data().gscVerificationCode || null, pages: c.data().count, publicUrl: kind === "trial" ? null : `https://dx-taro.web.app/s/${d.id}/` });
         }
         const limits = await planLimits(uid);
         return send(200, { sites: list, usage: trialLib.usage(list), limits: { maxSites: limits.maxSites, trialSites: limits.trialSites, maxPages: limits.maxPages } });
@@ -1008,7 +1048,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       // ユーザーが渡した値だけ設定する。null・空文字で解除。公開ページの
       // head へは配信時だけタグが入る）。
       if (r.length === 2 && req.method === "PATCH") {
-        if (!("industry" in body) && !("kind" in body) && !("gaMeasurementId" in body) && !("gscVerificationCode" in body)) return send(400, { error: "patch_empty", message: "industry / kind / gaMeasurementId / gscVerificationCode のどれかを送ってください。" });
+        if (!("industry" in body) && !("kind" in body) && !("gaMeasurementId" in body) && !("gscVerificationCode" in body) && !("videoEnabled" in body)) return send(400, { error: "patch_empty", message: "industry / kind / gaMeasurementId / gscVerificationCode / videoEnabled のどれかを送ってください。" });
         const blocked = await billingBlockedStatus(uid);
         if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、変更できません。" });
         const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
@@ -1042,6 +1082,16 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           patch.gaMeasurementId = v.value;
           result.gaMeasurementId = v.value;
         }
+        if ("videoEnabled" in body) {
+          if (typeof body.videoEnabled !== "boolean") return send(400, { error: "video_enabled_invalid", message: "videoEnabled は true（動画オン・画像枠100MB）か false（動画オフ・画像枠300MB）で送ってください。" });
+          if (body.videoEnabled === false) {
+            const vidSnap = await db.collection(`sites/${r[1]}/videos`).get();
+            const siteVids = mediaLib.siteVideosOf(vidSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            if (siteVids.length) return send(409, { error: "video_in_use", message: `サイト用動画が${siteVids.length}本あるため動画をオフにできません。先に動画を削除してください。` });
+          }
+          patch.videoEnabled = body.videoEnabled;
+          result.videoEnabled = body.videoEnabled;
+        }
         if ("gscVerificationCode" in body) {
           const v = analyticsLib.normalizeGscVerificationCode(body.gscVerificationCode);
           if (!v.ok) return send(400, { error: v.code, message: v.message });
@@ -1050,6 +1100,11 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         }
         await siteRef.update(patch);
         return send(200, result);
+      }
+
+      // GET /api/v1/sites/:id/media-usage — サイト側の画像・動画容量と転送量。
+      if (r.length === 3 && r[2] === "media-usage" && req.method === "GET") {
+        return send(200, await mediaUsageStore.getUsage(db, r[1], siteSnap.data()));
       }
 
       // 画像（サイト用一覧・店舗用一覧・商品写真）とフォルダ。
@@ -1069,7 +1124,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
             || (r.length === 5 && r[2] === "images" && (r[4] === "edit" || r[4] === "data")))) {
         if (r[2] === "images") {
           if (r.length === 3 && req.method === "GET") {
-            return send(200, await imageStore.listImagesAndFolders(db, r[1], isoTime));
+            return send(200, await imageStore.listImagesAndFolders(db, r[1], isoTime, admin));
           }
           if (r.length === 3 && req.method === "POST") {
             const result = await handleImageUpload(uid, r[1], body, "ai");
@@ -1078,7 +1133,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           if (r.length === 4 && req.method === "PATCH") {
             const v = imagesLib.validateImagePatch(body);
             if (!v.ok) return send(422, { error: "validation", messages: v.errors });
-            const result = await imageStore.patchImage(admin, db, r[1], r[3], v.value, isoTime);
+            const result = await imageStore.patchImage(admin, db, r[1], r[3], v.value, isoTime, siteSnap.data());
             return send(result.status, result.body);
           }
           if (r.length === 4 && req.method === "DELETE") {
@@ -1114,7 +1169,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
             return folder ? send(200, folder) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
           }
           if (r.length === 4 && req.method === "DELETE") {
-            const ok = await imageStore.deleteFolder(db, r[1], r[3]);
+            const ok = await imageStore.deleteFolder(db, r[1], r[3], admin, isoTime);
             return ok ? send(200, { ok: true }) : send(404, { error: "folder_not_found", message: "フォルダが見つかりません。" });
           }
         }
@@ -1191,7 +1246,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       if ((r[2] === "videos" || r[2] === "video-folders")
           && (r.length === 3 || r.length === 4
             || (r.length === 5 && r[2] === "videos" && (r[4] === "edit" || r[4] === "data")))) {
-        const result = await routeVideos(uid, r[1], r.slice(2), req.method, body, "ai");
+        const result = await routeVideos(uid, r[1], r.slice(2), req.method, body, "ai", siteSnap.data());
         if (result) return send(result.status, result.body);
         return send(404, { error: "not_found" });
       }

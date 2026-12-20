@@ -9,6 +9,7 @@ const crypto = require("crypto");
 const images = require("./images");
 const imageEdit = require("./image-edit");
 const numbering = require("./numbering");
+const media = require("./media-usage");
 
 function bucketName() {
   return process.env.STORAGE_BUCKET || "dx-taro.firebasestorage.app";
@@ -32,16 +33,28 @@ async function listFolders(db, siteId, isoTime, imageList) {
 
 // 一覧とフォルダをまとめて返す（コンソール・AI窓口共通）。
 // 画像には番号（label: フォルダ内は A-1、未分類はただの数字）が付く。
-async function listImagesAndFolders(db, siteId, isoTime) {
-  const list = await listImages(db, siteId, isoTime);
+async function listImagesAndFolders(db, siteId, isoTime, admin) {
+  let list = await listImages(db, siteId, isoTime);
+  // サイト用画像は必ずフォルダに入れる（フォルダ外の画像がサイトに出る状態を無くす）。
+  // 既存の未分類サイト用画像は、一覧を読むときに既定フォルダへ寄せる。
+  if (admin && list.some((i) => i.scope === "site" && !i.folderId)) {
+    const folderId = await ensureSiteFolder(admin, db, siteId, isoTime);
+    const batch = db.batch();
+    for (const img of list.filter((i) => i.scope === "site" && !i.folderId)) {
+      batch.update(db.doc(`sites/${siteId}/images/${img.id}`), { folderId });
+      img.folderId = folderId;
+    }
+    await batch.commit();
+    list = await listImages(db, siteId, isoTime);
+  }
   const folders = await listFolders(db, siteId, isoTime, list);
   const labeled = numbering.assignLabels(list, folders);
   return { images: labeled.items, folders: labeled.folders };
 }
 
 // 1件だけ返すときも番号付きで返す（一覧を読み直して該当分を取る）。
-async function labeledImage(db, siteId, imageId, isoTime) {
-  const { images: list } = await listImagesAndFolders(db, siteId, isoTime);
+async function labeledImage(db, siteId, imageId, isoTime, admin) {
+  const { images: list } = await listImagesAndFolders(db, siteId, isoTime, admin);
   return list.find((i) => i.id === imageId) || null;
 }
 
@@ -56,6 +69,35 @@ async function checkFolder(db, siteId, folderId, scope) {
     return { ok: false, status: 422, body: { error: "folder_scope_mismatch", message: "そのフォルダは別の一覧（サイト用／店舗用）のものです。" } };
   }
   return { ok: true };
+}
+
+// サイト用画像の既定フォルダ（先頭のサイト用フォルダ。無ければ作る）。
+async function ensureSiteFolder(admin, db, siteId, isoTime, excludeFolderId) {
+  const folders = await listFolders(db, siteId, isoTime, []);
+  const existing = folders.find((f) => f.scope === "site" && f.id !== excludeFolderId);
+  if (existing) return existing.id;
+  const created = await createFolder(admin, db, siteId, { name: "", scope: "site" }, isoTime);
+  return created.body && created.body.id ? created.body.id : null;
+}
+
+// サイト用画像の容量チェック（動画オン100MB／オフ300MB）。
+// 店舗用は別枠（明日以降）で、従来の50枚上限を店舗用だけに残す。
+async function checkImageCapacity(db, siteId, siteData, purpose, addBytes, excludeImageId) {
+  const list = await listImages(db, siteId, null);
+  if (images.scopeForPurpose(purpose) === "site") {
+    const current = media.bytesOf(media.siteImagesOf(list).filter((i) => i.id !== excludeImageId));
+    const cap = media.imageCapBytes(media.videoEnabledOf(siteData));
+    if (!media.fits(current, addBytes, cap)) {
+      return { status: 409, body: { error: "image_capacity_full",
+        message: `画像フォルダがいっぱいです（サイト用画像 ${media.formatBytes(current)} / ${media.formatBytes(cap)}）。不要な画像を削除するか、動画をオフにすると画像枠が300MBになります。` } };
+    }
+    return null;
+  }
+  const shopCount = list.filter((i) => i.scope === "shop" && i.id !== excludeImageId).length;
+  if (shopCount >= images.MAX_IMAGES_PER_SITE) {
+    return { status: 409, body: { error: "image_limit", message: `店舗用画像は${images.MAX_IMAGES_PER_SITE}枚までです。不要な画像を削除してください。` } };
+  }
+  return null;
 }
 
 async function createFolder(admin, db, siteId, value, isoTime) {
@@ -88,13 +130,19 @@ async function renameFolder(admin, db, siteId, folderId, name, isoTime) {
   return folders.find((f) => f.id === folderId) || null;
 }
 
-// フォルダ削除。中身の画像は消さず未分類（folderId: null）に戻す。
-async function deleteFolder(db, siteId, folderId) {
+// フォルダ削除。中身の画像は消さない。店舗用は未分類（folderId: null）に戻し、
+// サイト用は別のサイト用フォルダ（無ければ既定フォルダを作る）へ移す。
+async function deleteFolder(db, siteId, folderId, admin, isoTime) {
   const ref = db.doc(`sites/${siteId}/imageFolders/${folderId}`);
-  if (!(await ref.get()).exists) return false;
+  const folderSnap = await ref.get();
+  if (!folderSnap.exists) return false;
   const snap = await db.collection(`sites/${siteId}/images`).where("folderId", "==", folderId).get();
+  let destFolderId = null;
+  if (admin && (folderSnap.data().scope || "site") === "site" && snap.docs.length) {
+    destFolderId = await ensureSiteFolder(admin, db, siteId, isoTime, folderId);
+  }
   const batch = db.batch();
-  snap.docs.forEach((d) => batch.update(d.ref, { folderId: null }));
+  snap.docs.forEach((d) => batch.update(d.ref, { folderId: destFolderId }));
   batch.delete(ref);
   await batch.commit();
   return true;
@@ -102,7 +150,7 @@ async function deleteFolder(db, siteId, folderId) {
 
 // 画像の移動（folderId）・名前変更・一覧移動（purpose site ⇄ shop）。
 // 一覧を移すときはフォルダを外して未分類にする（別一覧のフォルダには入れない）。
-async function patchImage(admin, db, siteId, imageId, value, isoTime) {
+async function patchImage(admin, db, siteId, imageId, value, isoTime, siteData) {
   const ref = db.doc(`sites/${siteId}/images/${imageId}`);
   const snap = await ref.get();
   if (!snap.exists) {
@@ -114,6 +162,10 @@ async function patchImage(admin, db, siteId, imageId, value, isoTime) {
     if ((current.purpose || "site") === "shop-item") {
       return { status: 422, body: { error: "validation", messages: ["商品写真は一覧を移動できません。"] } };
     }
+    if (value.purpose !== (current.purpose || "site")) {
+      const capError = await checkImageCapacity(db, siteId, siteData, value.purpose, Number(current.size) || 0, imageId);
+      if (capError) return capError;
+    }
     patch.purpose = value.purpose;
     patch.folderId = null;
     patch.itemId = null;
@@ -124,6 +176,12 @@ async function patchImage(admin, db, siteId, imageId, value, isoTime) {
     if (!check.ok) return check;
     patch.folderId = value.folderId;
   }
+  // サイト用画像はフォルダ外に置かない（未分類指定・一覧移動でも既定フォルダへ）。
+  const nextPurpose = patch.purpose || current.purpose || "site";
+  const nextFolderId = "folderId" in patch ? patch.folderId : (current.folderId ?? null);
+  if (images.scopeForPurpose(nextPurpose) === "site" && !nextFolderId) {
+    patch.folderId = await ensureSiteFolder(admin, db, siteId, isoTime);
+  }
   if ("name" in value) patch.name = value.name;
   await ref.update(patch);
   return { status: 200, body: await labeledImage(db, siteId, imageId, isoTime) };
@@ -131,10 +189,12 @@ async function patchImage(admin, db, siteId, imageId, value, isoTime) {
 
 // value は images.validateUpload の結果。uploadedBy: "console" | "ai"。
 // purpose が shop-item のときは商品の imageUrl にも設定する（商品が無ければ 404 相当）。
-async function uploadImage(admin, db, siteId, value, uploadedBy, isoTime) {
-  const countSnap = await db.collection(`sites/${siteId}/images`).count().get();
-  if (countSnap.data().count >= images.MAX_IMAGES_PER_SITE) {
-    return { status: 409, body: { error: "image_limit", message: `画像は1サイト${images.MAX_IMAGES_PER_SITE}枚までです。不要な画像を削除してください。` } };
+async function uploadImage(admin, db, siteId, value, uploadedBy, isoTime, siteData) {
+  const capError = await checkImageCapacity(db, siteId, siteData, value.purpose, value.size, null);
+  if (capError) return capError;
+  // サイト用画像は指定が無ければ既定フォルダへ自動で入れる。
+  if (images.scopeForPurpose(value.purpose) === "site" && !value.folderId) {
+    value = { ...value, folderId: await ensureSiteFolder(admin, db, siteId, isoTime) };
   }
   const folderCheck = await checkFolder(db, siteId, value.folderId, images.scopeForPurpose(value.purpose));
   if (!folderCheck.ok) return folderCheck;
@@ -174,7 +234,7 @@ async function uploadImage(admin, db, siteId, value, uploadedBy, isoTime) {
   if (itemRef) {
     await itemRef.update({ imageUrl: url, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
   }
-  return { status: 201, body: await labeledImage(db, siteId, ref.id, isoTime) };
+  return { status: 201, body: await labeledImage(db, siteId, ref.id, isoTime, admin) };
 }
 
 // 編集画面・AIが元画像を取り出すためのデータ取得。
@@ -222,7 +282,7 @@ async function saveToStorage(admin, siteId, imageId, value) {
 //   商品写真なら imageUrl も追随させる。ページに貼った旧URLはそのまま旧画像を指すため、
 //   実体は消さずに残す）。
 // 商品写真（shop-item）はどちらの形でも商品の imageUrl を編集後のURLに付け替える。
-async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoTime) {
+async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoTime, siteData) {
   const ref = db.doc(`sites/${siteId}/images/${imageId}`);
   const snap = await ref.get();
   if (!snap.exists) {
@@ -233,6 +293,8 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
   const editRecord = { ...(value.edit || {}), editedBy, editedFrom: imageId };
 
   if (value.mode === "overwrite") {
+    const capError = await checkImageCapacity(db, siteId, siteData, current.purpose || "site", value.size, imageId);
+    if (capError) return capError;
     // キャッシュを避けるため実体は新しいパスに置き、控えの url/path を差し替える
     const { path, url } = await saveToStorage(admin, siteId, `${imageId}-${crypto.randomUUID().slice(0, 8)}`, value);
     await ref.update({
@@ -252,10 +314,8 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
     return { status: 200, body: await labeledImage(db, siteId, imageId, isoTime) };
   }
 
-  const countSnap = await db.collection(`sites/${siteId}/images`).count().get();
-  if (countSnap.data().count >= images.MAX_IMAGES_PER_SITE) {
-    return { status: 409, body: { error: "image_limit", message: `画像は1サイト${images.MAX_IMAGES_PER_SITE}枚までです。不要な画像を削除するか、上書き保存してください。` } };
-  }
+  const capError = await checkImageCapacity(db, siteId, siteData, current.purpose || "site", value.size, null);
+  if (capError) return capError;
   const newRef = db.collection(`sites/${siteId}/images`).doc();
   const { path, url } = await saveToStorage(admin, siteId, newRef.id, value);
   await newRef.set({
@@ -265,7 +325,8 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
     contentType: value.contentType,
     size: value.size,
     purpose: current.purpose || "site",
-    folderId: current.folderId ?? null,
+    folderId: current.folderId ?? (images.scopeForPurpose(current.purpose || "site") === "site"
+      ? await ensureSiteFolder(admin, db, siteId, isoTime) : null),
     itemId: current.itemId ?? null,
     uploadedBy: editedBy,
     lastEdit: editRecord,

@@ -222,6 +222,13 @@ service cloud.firestore {
       match /videoFolders/{docId} {
         allow read, write: if false;
       }
+      // サイト側メディアの月次転送量と二重計上防止の控え。Functions 経由のみ。
+      match /mediaUsage/{docId} {
+        allow read, write: if false;
+      }
+      match /mediaTransferSeen/{docId} {
+        allow read, write: if false;
+      }
     }
     // マイ書庫に保管中のサイト。sites とは別コレクションなので、
     // 5サイト・全200ページの上限には数えない。公開URLも持たない。

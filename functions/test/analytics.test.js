@@ -110,7 +110,7 @@ test("配信時注入: headにgtagと確認metaが入り、保存HTML自体は�
   const noHead = inject("<html><body>x</body></html>", { gaMeasurementId: GA });
   assert.ok(noHead.includes("<head>") && noHead.includes(GA));
   // view.html は siteSnap から読む
-  assert.match(view, /analyticsInject\(page\.html \|\| "", siteSnap\.data\(\)\)/);
+  assert.match(view, /analyticsInject\(pageHtml, siteSnap\.data\(\)\)/);
 });
 
 test("配信時注入: ページ側に既に同じID・同じ確認コードがあれば二重に入れない", () => {

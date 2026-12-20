@@ -69,6 +69,27 @@ else {
             if(f&&f.parentNode)f.parentNode.insertBefore(d,f);
             else if(document.body)document.body.appendChild(d);
           }catch(e){}})();<\/script>`;
+          // 転送量の計上と停止判定。枠（基本30GB/月＋追加50GBパック）を超えていたら、
+          // このサイトの画像・動画URLを外して描画する（保存HTMLは変えない）。
+          // 計上に失敗したら通常表示（サイトを止めない）。
+          let pageHtml = page.html || "";
+          try {
+            const tr = await fetch(`/api/v1/public/sites/${siteId}/media-transfer`, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ path: pagePath }),
+            });
+            const td = await tr.json().catch(() => ({}));
+            if (td && td.stopped) {
+              const marker = `sites%2F${siteId}%2F`;
+              const placeholder = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+              pageHtml = pageHtml
+                .replace(/(<img\b[^>]*?\bsrc\s*=\s*")([^"]*)(")/gi, (m, a, url, c) => url.includes(marker) ? a + placeholder + c : m)
+                .replace(/(<img\b[^>]*?\bsrc\s*=\s*')([^']*)(')/gi, (m, a, url, c) => url.includes(marker) ? a + placeholder + c : m)
+                .replace(/(<(?:video|source)\b[^>]*?\bsrc\s*=\s*")([^"]*)(")/gi, (m, a, url, c) => url.includes(marker) ? a + c : m)
+                .replace(/(<(?:video|source)\b[^>]*?\bsrc\s*=\s*')([^']*)(')/gi, (m, a, url, c) => url.includes(marker) ? a + c : m)
+                .replace(/url\(([^)]*)\)/gi, (m, url) => url.includes(marker) ? "none" : m);
+            }
+          } catch (e) { /* 計上失敗時は通常表示 */ }
           // アクセス解析・検索の設定（サイト設定「アクセス解析・検索の設定」）。
           // GA測定IDとSearch Console所有権確認コードが入っていれば、公開ページの
           // head に配信時だけタグを入れる（保存HTMLは変えないので、既存公開サイトも
@@ -97,7 +118,7 @@ else {
             if(htmlOpen) return html.slice(0, htmlOpen.index + htmlOpen[0].length) + "<head>" + head + "</head>" + html.slice(htmlOpen.index + htmlOpen[0].length);
             return head + html;
           };
-          const html = analyticsInject(page.html || "", siteSnap.data());
+          const html = analyticsInject(pageHtml, siteSnap.data());
           // 問い合わせチャット入口。出すかどうかは chat-widget.js がサーバーの
           // 公開設定で判定する（チャットオプション契約＋オン＋入口オンの時だけ出る）。
           const chatWidget = `<script src="/chat-widget.js" data-site-id="${siteId}" defer><\/script>`;

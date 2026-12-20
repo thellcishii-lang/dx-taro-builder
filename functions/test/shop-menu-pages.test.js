@@ -86,7 +86,7 @@ test("客席画面: 表紙からタップでめくり、右上切替、商品は
   assert.ok(manual.includes("現在は準備中・価格未定です（フルセットには含まれません）"));
 });
 
-test("画像・動画容量はサイト側とメニューページ側で合算（上限は現行のまま）", () => {
+test("画像・動画容量はサイト側とメニューページ側で合算表示（サイト側上限はMB）", () => {
   const usage = shop.summarizeMediaUsage(
     [{ url: "https://x/a.jpg", size: 100, purpose: "site" },
      { url: "https://x/b.jpg", size: 200, purpose: "shop" },
@@ -99,7 +99,7 @@ test("画像・動画容量はサイト側とメニューページ側で合算�
   assert.deepEqual(usage.videos, { total: 2, max: 10, bytes: 3000, maxBytes: null, byScope: { site: 1, shop: 1 }, byScopeBytes: { site: 1000, shop: 2000 }, menuUsed: 1, menuBytes: 2000 });
   assert.ok(index.includes("画像・動画はサイト側と合算です"));
   assert.ok(index.includes("うちメニューページ使用"));
-  assert.ok(index.includes("MB上限は検討中"));
+  assert.ok(index.includes("サイト側上限"));
   assert.ok(index.includes('id="shopMediaUsage"'));
   assert.ok(manual.includes("画像・動画の容量はサイト側とメニューページ側で合算"));
   // メニューページの動画欄
