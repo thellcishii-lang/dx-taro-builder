@@ -8,6 +8,7 @@ const fs = require("fs");
 const path = require("path");
 
 const functionsIndex = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
+const aiManual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
 
 test("認証失敗の理由が5種類とも返る", () => {
   for (const reason of ["bad_format", "key_not_found", "key_revoked", "user_not_found", "api_disabled"]) {
@@ -26,4 +27,13 @@ test("理由にもログにもキー値・ハッシュ・uidを出さない", ()
     functionsIndex.indexOf("// 課金ゲート"));
   assert.ok(!authBlock.includes("m[1]}"), "キー値を文字列に埋め込まない");
   assert.ok(!/console\.warn\([^)]*uid/.test(authBlock), "uidをログに出さない");
+});
+
+test("Authorizationが無い／形が合わない場合はx-api-keyでも認証できる", () => {
+  const authBlock = functionsIndex.slice(
+    functionsIndex.indexOf("async function authenticate(req)"),
+    functionsIndex.indexOf("// 課金ゲート"));
+  assert.ok(authBlock.includes('req.headers["x-api-key"]'));
+  assert.ok(authBlock.includes("const m = bearer || headerKey;"));
+  assert.ok(aiManual.includes("x-api-key: dxk_..."));
 });

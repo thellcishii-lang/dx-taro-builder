@@ -60,8 +60,12 @@ async function authenticate(req) {
     console.warn(`api auth failed: ${reason}`);
     return { uid: null, reason, message };
   };
-  const m = (req.headers.authorization || "").match(/^Bearer\s+(dxk_[A-Za-z0-9]+)$/);
-  if (!m) return fail("bad_format", "Authorizationヘッダーが「Bearer dxk_…」の形になっていません。");
+  const bearer = (req.headers.authorization || "").match(/^Bearer\s+(dxk_[A-Za-z0-9]+)$/);
+  const headerKey = typeof req.headers["x-api-key"] === "string"
+    ? req.headers["x-api-key"].trim().match(/^(dxk_[A-Za-z0-9]+)$/)
+    : null;
+  const m = bearer || headerKey;
+  if (!m) return fail("bad_format", "Authorizationヘッダーが「Bearer dxk_…」の形になっていないか、x-api-keyヘッダーにAPIキーが入っていません。");
   const keySnap = await db.doc(`apiKeys/${sha256(m[1])}`).get();
   if (!keySnap.exists) return fail("key_not_found", "このAPIキーは登録されていません。発行したアカウント／プロジェクトが違う可能性があります。");
   if (keySnap.data().revoked) return fail("key_revoked", "このAPIキーは無効化されています。新しいキーを発行してください。");

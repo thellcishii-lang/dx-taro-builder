@@ -15,7 +15,7 @@
 
 <h2>接続方法</h2>
 <p>ベースURL: <code>https://api.dx-taro.com/api/v1</code>（繋がらない場合は <code>https://dx-taro.web.app/api/v1</code>）</p>
-<p>すべてのリクエストにヘッダー <code>Authorization: Bearer dxk_...</code>（ユーザーが設定画面で発行したAPIキー）を付けてください。まず <code>GET /ping</code> で接続を確認してください。</p>
+<p>すべてのリクエストにヘッダー <code>Authorization: Bearer dxk_...</code>（ユーザーが設定画面で発行したAPIキー）を付けてください。Bearerが通らない環境では、代わりに <code>x-api-key: dxk_...</code> ヘッダーでも認証できます。まず <code>GET /ping</code> で接続を確認してください。</p>
 
 <h2>接続直後の迎え方と誘導</h2>
 <p>接続できたら、まず裏側で <code>GET /sites</code> と各サイトの進捗メモ（<code>GET /sites/{siteId}/memo</code>）を確認してから（下の「作法」1）、ユーザーへ最初の一言を返してください。確認の過程やAPIの細部を並べず、迎える言葉から入ります。台詞は丸暗記ではなく、この流れと温度感で、ユーザーの言葉に合わせて言い換えてください。</p>
