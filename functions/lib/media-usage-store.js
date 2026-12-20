@@ -4,6 +4,7 @@
 // どちらも Functions 経由のみ（firestore.rules でクライアント直接アクセス不可）。
 const crypto = require("crypto");
 const media = require("./media-usage");
+const imageStore = require("./image-store");
 
 async function transferBytesThisMonth(db, siteId, now = new Date()) {
   const month = media.monthKeyJst(now);
@@ -44,8 +45,17 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
     db.collection(`sites/${siteId}/videos`).get(),
     shopSettingsOf(db, siteId),
   ]);
+  let siteImages = media.siteImagesOf(imgSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  // このページで使われている既存画像に配信版が無ければ後付け生成する
+  // （1回の表示で最大10件。失敗しても通常表示する）。
+  const referenced = siteImages.filter((i) => typeof i.deliverySize !== "number"
+    && i.url && typeof pageHtml === "string" && pageHtml.includes(i.url)).slice(0, 10);
+  for (const img of referenced) {
+    const updated = await imageStore.ensureDeliveryVariant(admin, db, siteId, img.id, img).catch(() => null);
+    if (updated) siteImages = siteImages.map((i) => (i.id === img.id ? { ...i, ...updated } : i));
+  }
   const siteMedia = [
-    ...media.siteImagesOf(imgSnap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    ...siteImages,
     ...media.siteVideosOf(vidSnap.docs.map((d) => ({ id: d.id, ...d.data() }))),
   ];
   const bytes = media.referencedBytes(pageHtml, siteMedia);
@@ -76,6 +86,8 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
     month, bytes: total, capBytes: cap, extraPacks: packs,
     level: media.levelOf(total, cap), stopped: total > cap,
     countedBytes: bytes,
+    // 原画URL→配信版URL。view.html が描画前に差し替える。
+    replacements: media.deliveryReplacements(pageHtml, siteImages),
   };
 }
 

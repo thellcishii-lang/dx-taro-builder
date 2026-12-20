@@ -99,9 +99,27 @@ function referencedBytes(html, mediaList) {
   const text = typeof html === "string" ? html : "";
   let total = 0;
   for (const m of mediaList || []) {
-    if (m && m.url && text.includes(m.url)) total += Number(m.size) > 0 ? Number(m.size) : 0;
+    if (!m) continue;
+    // 画像は配信版（長辺1600px・目安200〜300KB）のサイズで数える。
+    // 配信版が無い既存画像は、公開ページ表示時に後付け生成されて
+    // URLが差し替わるので、その分も deliverySize で数える。
+    const size = Number(m.deliverySize) > 0 ? Number(m.deliverySize)
+      : (Number(m.size) > 0 ? Number(m.size) : 0);
+    if ((m.url && text.includes(m.url)) || (m.deliveryUrl && text.includes(m.deliveryUrl))) total += size;
   }
   return total;
+}
+// 公開ページHTMLの原画URL→配信版URLの差し替え表（既存ページを直さなくても
+// 配信版が出るように、view.html が描画前に置き換える）。
+function deliveryReplacements(html, mediaList) {
+  const text = typeof html === "string" ? html : "";
+  const out = {};
+  for (const m of mediaList || []) {
+    if (m && m.url && m.deliveryUrl && m.url !== m.deliveryUrl && text.includes(m.url)) {
+      out[m.url] = m.deliveryUrl;
+    }
+  }
+  return out;
 }
 // 転送停止時、公開ページHTMLからこのサイトの画像・動画URLを外す（view.html の
 // インライン実装と同じ規則。保存HTMLは変えない）。
@@ -135,5 +153,5 @@ module.exports = {
   TRANSFER_WARN_RATIO,
   videoEnabledOf, imageCapBytes, transferCapBytes, extraPacksOf,
   bytesOf, siteImagesOf, siteVideosOf, levelOf, usageShape, fits,
-  monthKeyJst, referencedBytes, stripSiteMedia, formatBytes,
+  monthKeyJst, referencedBytes, deliveryReplacements, stripSiteMedia, formatBytes,
 };

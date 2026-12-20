@@ -10,6 +10,7 @@ const images = require("./images");
 const imageEdit = require("./image-edit");
 const numbering = require("./numbering");
 const media = require("./media-usage");
+const delivery = require("./image-delivery");
 
 function bucketName() {
   return process.env.STORAGE_BUCKET || "dx-taro.firebasestorage.app";
@@ -46,6 +47,15 @@ async function listImagesAndFolders(db, siteId, isoTime, admin) {
     }
     await batch.commit();
     list = await listImages(db, siteId, isoTime);
+  }
+  // 既存画像の配信版を後付け生成する（1回の一覧で最大5件。全部は一気にやらない）。
+  if (admin) {
+    const missing = list.filter((i) => i.deliverySize === null).slice(0, 5);
+    for (const img of missing) {
+      const snap = await db.doc(`sites/${siteId}/images/${img.id}`).get().catch(() => null);
+      if (snap && snap.exists) await ensureDeliveryVariant(admin, db, siteId, img.id, snap.data()).catch(() => {});
+    }
+    if (missing.length) list = await listImages(db, siteId, isoTime);
   }
   const folders = await listFolders(db, siteId, isoTime, list);
   const labeled = numbering.assignLabels(list, folders);
@@ -206,22 +216,15 @@ async function uploadImage(admin, db, siteId, value, uploadedBy, isoTime, siteDa
     }
   }
   const ref = db.collection(`sites/${siteId}/images`).doc();
-  const path = images.storagePath(siteId, ref.id, value.ext);
-  const token = crypto.randomUUID();
-  const bucket = admin.storage().bucket(bucketName());
-  await bucket.file(path).save(value.buffer, {
-    contentType: value.contentType,
-    resumable: false,
-    metadata: {
-      cacheControl: "public, max-age=31536000, immutable",
-      metadata: { firebaseStorageDownloadTokens: token },
-    },
-  });
-  const url = images.downloadUrl(bucketName(), path, token);
+  const saved = await saveToStorage(admin, siteId, ref.id, value);
+  const { path, url } = saved;
   const data = {
     name: value.name,
     url,
     path,
+    deliveryUrl: saved.deliveryUrl,
+    deliveryPath: saved.deliveryPath,
+    deliverySize: saved.deliverySize,
     contentType: value.contentType,
     size: value.size,
     purpose: value.purpose,
@@ -232,7 +235,7 @@ async function uploadImage(admin, db, siteId, value, uploadedBy, isoTime, siteDa
   };
   await ref.set(data);
   if (itemRef) {
-    await itemRef.update({ imageUrl: url, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    await itemRef.update({ imageUrl: saved.deliveryUrl || url, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
   }
   return { status: 201, body: await labeledImage(db, siteId, ref.id, isoTime, admin) };
 }
@@ -261,18 +264,50 @@ async function getImageData(admin, db, siteId, imageId) {
   };
 }
 
-async function saveToStorage(admin, siteId, imageId, value) {
-  const path = images.storagePath(siteId, imageId, value.ext);
+async function saveFile(admin, path, buffer, contentType) {
   const token = crypto.randomUUID();
-  await admin.storage().bucket(bucketName()).file(path).save(value.buffer, {
-    contentType: value.contentType,
+  await admin.storage().bucket(bucketName()).file(path).save(buffer, {
+    contentType,
     resumable: false,
     metadata: {
       cacheControl: "public, max-age=31536000, immutable",
       metadata: { firebaseStorageDownloadTokens: token },
     },
   });
-  return { path, url: images.downloadUrl(bucketName(), path, token) };
+  return images.downloadUrl(bucketName(), path, token);
+}
+
+// 原画を保存し、配信版（長辺1600px・目安200〜300KBのWebP）も生成して保存する。
+// 配信版が不要（既に小さい・GIF等）なら deliverySize に原画サイズを控えるだけ。
+async function saveToStorage(admin, siteId, imageId, value) {
+  const path = images.storagePath(siteId, imageId, value.ext);
+  const url = await saveFile(admin, path, value.buffer, value.contentType);
+  const variant = await delivery.makeDeliveryVariant(value.buffer, value.contentType);
+  if (!variant) return { path, url, deliveryUrl: null, deliveryPath: null, deliverySize: value.size };
+  const deliveryPath = images.storagePath(siteId, `${imageId}-web`, variant.ext);
+  const deliveryUrl = await saveFile(admin, deliveryPath, variant.buffer, variant.contentType);
+  return { path, url, deliveryUrl, deliveryPath, deliverySize: variant.size };
+}
+
+// 既存画像（配信版なし）に配信版を後付け生成する。
+// 商品写真なら商品の imageUrl も配信版に付け替える。
+async function ensureDeliveryVariant(admin, db, siteId, imageId, data) {
+  if (!data || typeof data.deliverySize === "number" || !data.path) return data;
+  const [buffer] = await admin.storage().bucket(bucketName()).file(data.path).download();
+  const variant = await delivery.makeDeliveryVariant(buffer, data.contentType || "");
+  const patch = variant
+    ? { deliveryPath: images.storagePath(siteId, `${imageId}-web`, variant.ext), deliverySize: variant.size }
+    : { deliveryUrl: null, deliveryPath: null, deliverySize: Number(data.size) || buffer.length };
+  if (variant) {
+    patch.deliveryUrl = await saveFile(admin, patch.deliveryPath, variant.buffer, variant.contentType);
+  }
+  await db.doc(`sites/${siteId}/images/${imageId}`).update(patch);
+  if (variant && data.purpose === "shop-item" && data.itemId) {
+    await db.doc(`sites/${siteId}/shopItems/${data.itemId}`)
+      .update({ imageUrl: patch.deliveryUrl, updatedAt: admin.firestore.FieldValue.serverTimestamp() })
+      .catch(() => {});
+  }
+  return { ...data, ...patch };
 }
 
 // 編集済み画像の保存。value は imageEdit.validateEdit の結果。
@@ -296,11 +331,15 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
     const capError = await checkImageCapacity(db, siteId, siteData, current.purpose || "site", value.size, imageId);
     if (capError) return capError;
     // キャッシュを避けるため実体は新しいパスに置き、控えの url/path を差し替える
-    const { path, url } = await saveToStorage(admin, siteId, `${imageId}-${crypto.randomUUID().slice(0, 8)}`, value);
+    const saved = await saveToStorage(admin, siteId, `${imageId}-${crypto.randomUUID().slice(0, 8)}`, value);
+    const { path, url } = saved;
     await ref.update({
       name: value.name || current.name || "画像",
       url,
       path,
+      deliveryUrl: saved.deliveryUrl,
+      deliveryPath: saved.deliveryPath,
+      deliverySize: saved.deliverySize,
       contentType: value.contentType,
       size: value.size,
       lastEdit: editRecord,
@@ -309,7 +348,7 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
     });
     if (current.purpose === "shop-item" && current.itemId) {
       await db.doc(`sites/${siteId}/shopItems/${current.itemId}`)
-        .update({ imageUrl: url, updatedAt: now }).catch(() => {});
+        .update({ imageUrl: saved.deliveryUrl || url, updatedAt: now }).catch(() => {});
     }
     return { status: 200, body: await labeledImage(db, siteId, imageId, isoTime) };
   }
@@ -317,11 +356,15 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
   const capError = await checkImageCapacity(db, siteId, siteData, current.purpose || "site", value.size, null);
   if (capError) return capError;
   const newRef = db.collection(`sites/${siteId}/images`).doc();
-  const { path, url } = await saveToStorage(admin, siteId, newRef.id, value);
+  const saved = await saveToStorage(admin, siteId, newRef.id, value);
+  const { path, url } = saved;
   await newRef.set({
     name: value.name || imageEdit.editedName(current.name),
     url,
     path,
+    deliveryUrl: saved.deliveryUrl,
+    deliveryPath: saved.deliveryPath,
+    deliverySize: saved.deliverySize,
     contentType: value.contentType,
     size: value.size,
     purpose: current.purpose || "site",
@@ -334,7 +377,7 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
   });
   if (current.purpose === "shop-item" && current.itemId) {
     await db.doc(`sites/${siteId}/shopItems/${current.itemId}`)
-      .update({ imageUrl: url, updatedAt: now }).catch(() => {});
+      .update({ imageUrl: saved.deliveryUrl || url, updatedAt: now }).catch(() => {});
   }
   return { status: 201, body: await labeledImage(db, siteId, newRef.id, isoTime) };
 }
@@ -343,9 +386,9 @@ async function deleteImage(admin, db, siteId, imageId) {
   const ref = db.doc(`sites/${siteId}/images/${imageId}`);
   const snap = await ref.get();
   if (!snap.exists) return false;
-  const path = snap.data().path;
-  if (path) {
-    await admin.storage().bucket(bucketName()).file(path).delete().catch(() => {});
+  const bucket = admin.storage().bucket(bucketName());
+  for (const path of [snap.data().path, snap.data().deliveryPath]) {
+    if (path) await bucket.file(path).delete().catch(() => {});
   }
   await ref.delete();
   return true;
@@ -354,5 +397,5 @@ async function deleteImage(admin, db, siteId, imageId) {
 module.exports = {
   bucketName, listImages, listFolders, listImagesAndFolders, checkFolder,
   createFolder, renameFolder, deleteFolder, patchImage, uploadImage, deleteImage,
-  getImageData, saveEditedImage,
+  getImageData, saveEditedImage, ensureDeliveryVariant,
 };

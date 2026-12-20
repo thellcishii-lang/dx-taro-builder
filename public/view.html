@@ -79,6 +79,12 @@ else {
               body: JSON.stringify({ path: pagePath }),
             });
             const td = await tr.json().catch(() => ({}));
+            // 画像は配信版（長辺1600px・目安200〜300KB）に差し替えて出す
+            if (td && td.replacements) {
+              for (const [from, to] of Object.entries(td.replacements)) {
+                pageHtml = pageHtml.split(from).join(to);
+              }
+            }
             if (td && td.stopped) {
               const marker = `sites%2F${siteId}%2F`;
               const placeholder = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";

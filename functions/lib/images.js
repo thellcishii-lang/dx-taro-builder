@@ -168,7 +168,12 @@ function imageShape(id, d, isoTime) {
   return {
     id,
     name: d.name || "",
-    url: d.url || "",
+    // url は配信版（長辺1600px・目安200〜300KB）があればそちら。
+    // ページ・商品に貼るのはこの url。原画は originalUrl / data 取得で取り出す。
+    url: d.deliveryUrl || d.url || "",
+    originalUrl: d.url || "",
+    deliveryUrl: d.deliveryUrl || null,
+    deliverySize: typeof d.deliverySize === "number" ? d.deliverySize : null,
     contentType: d.contentType || "",
     size: typeof d.size === "number" ? d.size : null,
     purpose: d.purpose || "site",
