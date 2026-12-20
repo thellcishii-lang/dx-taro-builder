@@ -712,6 +712,23 @@
   .shop-fun-btn:disabled{ opacity:.6; cursor:wait; }
   .shop-fun-howto{ border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:-2px 0 4px; background:#fff7ed; }
   .shop-fun-howto p{ margin:6px 0; }
+  /* 営業日カレンダー（定休曜日・臨時休業日）とコース管理 */
+  .closed-weekday-btns{ display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+  .closed-weekday-btn{ min-width:52px; padding:8px 10px; border-radius:10px; border:2px solid #94a3b8; background:#fff; color:#14213d; font-weight:800; }
+  .closed-weekday-btn.active{ border-color:#c0392b; background:#c0392b; color:#fff; }
+  .closed-date-chips{ display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+  .closed-date-chip{ display:inline-flex; gap:6px; align-items:center; border:1px solid #f0b4ac; background:#fdf0ee; color:#8f2b1f; border-radius:99px; padding:4px 6px 4px 12px; font-size:13px; font-weight:700; }
+  .closed-date-chip button{ padding:2px 8px; font-size:12px; border-radius:99px; background:#c0392b; }
+  .business-cal{ max-width:420px; margin-top:10px; }
+  .business-cal-head{ display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .business-cal-head strong{ flex:1; text-align:center; }
+  .business-cal-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+  .business-cal-grid .dow{ text-align:center; font-size:12px; font-weight:800; color:var(--muted); padding:4px 0; }
+  .business-cal-grid .day{ position:relative; aspect-ratio:1; display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:10px; font-weight:700; background:#fff; }
+  .business-cal-grid .day.other{ opacity:.35; }
+  .business-cal-grid .day.closed{ background:repeating-linear-gradient(45deg, transparent 0 6px, rgba(192,57,43,.14) 6px 12px); color:#c0392b; }
+  .business-cal-grid .day .mark{ position:absolute; right:4px; bottom:2px; font-size:10px; font-weight:900; color:#c0392b; }
+  .shop-course-row input[type="text"]{ min-width:0; }
   .shop-items-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:12px; }
   .shop-item-card{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
   .shop-item-card img{ width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#f1f5f9; }
@@ -1322,6 +1339,38 @@
             <div id="shopSmsLedger"></div>
           </div>
           <p class="muted" id="shopSmsAuthMsg"></p>
+        </div>
+        <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+          <p class="muted"><strong>営業日カレンダー:</strong> 定休曜日と臨時休業日を登録すると、その日は予約フォームで受け付けません（年末年始などもここで閉められます）。下のカレンダーで営業日と休みが見えます。</p>
+          <p class="muted" style="margin-bottom:0">定休曜日（押すと休みになります）</p>
+          <div class="closed-weekday-btns" id="shopClosedWeekdayBtns"></div>
+          <p class="muted" style="margin-bottom:0">臨時休業日</p>
+          <div class="row" style="margin-top:6px">
+            <input type="date" id="shopClosedDateInput" style="width:auto">
+            <button type="button" class="small ghost" id="shopClosedDateAddBtn">＋ 臨時休業日を追加</button>
+          </div>
+          <div class="closed-date-chips" id="shopClosedDateChips"></div>
+          <div class="business-cal">
+            <div class="business-cal-head">
+              <button type="button" class="small ghost" id="shopBusinessCalPrev" aria-label="前の月">←</button>
+              <strong id="shopBusinessCalTitle"></strong>
+              <button type="button" class="small ghost" id="shopBusinessCalNext" aria-label="次の月">→</button>
+            </div>
+            <div class="business-cal-grid" id="shopBusinessCalGrid"></div>
+            <p class="muted">「休」が付いた日は予約を受け付けません。変更したら「設定を保存」を押してください。</p>
+          </div>
+        </div>
+        <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+          <p class="muted"><strong>コース管理:</strong> 予約時に選ぶコース料理を登録できます。コース選択をONにすると、公開中のコースが予約フォームに出て、お客さんが選べます（選ばない予約もできます）。選ばれたコースは予約一覧・タイムライン・顧客台帳に出ます。</p>
+          <div class="shop-fun-btns">
+            <button type="button" class="shop-fun-btn" id="shopCourseToggle" aria-pressed="false">🍽 予約フォームでコース選択を有効にする<span class="state">オフ</span></button>
+          </div>
+          <div id="shopCourseRows"></div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="small ghost" id="shopCourseAddBtn">＋ コースを追加</button>
+            <span class="grow"></span>
+            <button class="orange shop-save-btn">設定を保存</button>
+          </div>
         </div>
       </div>
       <div class="shop-section" id="shopStaffSection">
@@ -3731,6 +3780,91 @@ function readStaffRows(){
     id: row.dataset.staffId || ("staff-" + Math.random().toString(36).slice(2, 10)),
     name: row.querySelector(".staff-name").value.trim(),
   })).filter(m => m.name);
+}
+// 営業日カレンダー: 定休曜日と臨時休業日。その日は予約を受け付けない。
+let shopClosedWeekdays = new Set();
+let shopClosedDates = new Set();
+let shopBusinessCalMonth = null; // YYYY-MM
+function shopClosedInfo(dateStr){
+  if(shopClosedDates.has(dateStr)) return true;
+  return shopClosedWeekdays.has(new Date(dateStr + "T00:00:00Z").getUTCDay());
+}
+function renderBusinessCalendar(){
+  const host = $("shopClosedWeekdayBtns");
+  if(!host) return;
+  host.innerHTML = "日月火水木金土".split("").map((label, d) =>
+    `<button type="button" class="closed-weekday-btn ${shopClosedWeekdays.has(d) ? "active" : ""}" data-closed-weekday="${d}" aria-pressed="${shopClosedWeekdays.has(d)}">${label}曜</button>`).join("");
+  host.querySelectorAll("[data-closed-weekday]").forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.closedWeekday);
+    if(shopClosedWeekdays.has(d)) shopClosedWeekdays.delete(d); else shopClosedWeekdays.add(d);
+    renderBusinessCalendar();
+  });
+  const dates = [...shopClosedDates].sort();
+  $("shopClosedDateChips").innerHTML = dates.length ? dates.map(ds =>
+    `<span class="closed-date-chip">${escapeHtml(ds)}<button type="button" data-closed-date-remove="${escapeHtml(ds)}">消す</button></span>`).join("")
+    : `<span class="muted">臨時休業日はまだありません。</span>`;
+  $("shopClosedDateChips").querySelectorAll("[data-closed-date-remove]").forEach(b => b.onclick = () => {
+    shopClosedDates.delete(b.dataset.closedDateRemove);
+    renderBusinessCalendar();
+  });
+  if(!shopBusinessCalMonth){
+    shopBusinessCalMonth = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date()).slice(0, 7);
+  }
+  const [y, m] = shopBusinessCalMonth.split("-").map(Number);
+  $("shopBusinessCalTitle").textContent = `${y}年${m}月`;
+  const first = new Date(Date.UTC(y, m - 1, 1));
+  const start = new Date(first.getTime() - first.getUTCDay() * 86400000);
+  $("shopBusinessCalGrid").innerHTML =
+    "日月火水木金土".split("").map(d => `<div class="dow">${d}</div>`).join("")
+    + Array.from({ length: 42 }, (_, i) => {
+      const d = new Date(start.getTime() + i * 86400000);
+      const ds = d.toISOString().slice(0, 10);
+      const closed = shopClosedInfo(ds);
+      return `<div class="day ${ds.slice(0, 7) !== shopBusinessCalMonth ? "other" : ""} ${closed ? "closed" : ""}">${d.getUTCDate()}${closed ? `<span class="mark">休</span>` : ""}</div>`;
+    }).join("");
+}
+function renderClosedSettings(settings){
+  shopClosedWeekdays = new Set((settings && settings.closedWeekdays) || []);
+  shopClosedDates = new Set((settings && settings.closedDates) || []);
+  renderBusinessCalendar();
+}
+// コース管理: 名前・価格・説明・公開/非公開。選択ONの時だけ予約フォームに出る。
+let shopCourseSelectionEnabled = false;
+function renderCourseToggle(){
+  const btn = $("shopCourseToggle");
+  if(!btn) return;
+  btn.classList.toggle("active", shopCourseSelectionEnabled);
+  btn.setAttribute("aria-pressed", String(shopCourseSelectionEnabled));
+  btn.querySelector(".state").textContent = shopCourseSelectionEnabled ? "オン" : "オフ";
+}
+function shopCourseRowHtml(course){
+  return `<div class="row shop-course-row" data-course-id="${escapeHtml(course.id || "")}" style="margin-top:6px;flex-wrap:wrap">
+    <input type="text" class="course-name" value="${escapeHtml(course.name || "")}" placeholder="例: 春のスペシャルコース" maxlength="50" style="width:220px">
+    <input type="number" class="course-price" min="0" max="1000000" value="${course.price ?? ""}" placeholder="価格（円）" style="width:110px">
+    <span class="muted">円</span>
+    <input type="text" class="course-description" value="${escapeHtml(course.description || "")}" placeholder="説明（任意・例: 全7品）" maxlength="300" style="width:220px">
+    <label class="muted" style="margin:0"><input type="checkbox" class="course-published" ${course.published !== false ? "checked" : ""}> 公開</label>
+    <button type="button" class="small ghost course-remove">このコースを消す</button>
+  </div>`;
+}
+function renderCourseRows(courses){
+  const rows = courses && courses.length ? courses : [{ id: "", name: "", price: "", description: "", published: true }];
+  $("shopCourseRows").innerHTML = rows.map(shopCourseRowHtml).join("");
+  document.querySelectorAll(".shop-course-row .course-remove").forEach(b => b.onclick = () => b.closest(".shop-course-row").remove());
+}
+function readCourseRows(){
+  return [...document.querySelectorAll(".shop-course-row")].map(row => ({
+    id: row.dataset.courseId || ("course-" + Math.random().toString(36).slice(2, 10)),
+    name: row.querySelector(".course-name").value.trim(),
+    price: parseInt(row.querySelector(".course-price").value, 10),
+    description: row.querySelector(".course-description").value.trim(),
+    published: row.querySelector(".course-published").checked,
+  })).filter(c => c.name);
+}
+function renderCourseSettings(settings){
+  shopCourseSelectionEnabled = !!(settings && settings.courseSelectionEnabled);
+  renderCourseToggle();
+  renderCourseRows((settings && settings.courses) || []);
 }
 function shopUrl(mode, extra = ""){ return `${location.origin}/shop.html?site=${currentSite.id}&mode=${mode}${extra}`; }
 // お店画面プレビュー: 中央モーダルで、左が色×配置の操作エリア、右が端末実寸の枠。
@@ -6306,6 +6440,8 @@ async function loadShopSettings(){
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderWindowRows(settings.reservationWindows || []);
     renderStaffRows(settings.staffMembers || []);
+    renderClosedSettings(settings);
+    renderCourseSettings(settings);
     shopCardDesign = resolveShopCardDesign(settings);
     $("connectStatus").textContent = CONNECT_LABELS[settings.connectStatus] || settings.connectStatus || "";
     renderShopUrls(settings);
@@ -6325,6 +6461,29 @@ $("shopStaffAddBtn").onclick = () => {
   const row = host.lastElementChild;
   row.querySelector(".staff-remove").onclick = () => row.remove();
   row.querySelector(".staff-name").focus();
+};
+$("shopClosedDateAddBtn").onclick = () => {
+  const v = $("shopClosedDateInput").value;
+  if(!v){ $("shopErr").textContent = "臨時休業日の日付を選んでください。"; return; }
+  shopClosedDates.add(v);
+  shopBusinessCalMonth = v.slice(0, 7);
+  renderBusinessCalendar();
+};
+const shiftBusinessCalMonth = delta => {
+  if(!shopBusinessCalMonth) renderBusinessCalendar();
+  const [y, m] = shopBusinessCalMonth.split("-").map(Number);
+  shopBusinessCalMonth = new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
+  renderBusinessCalendar();
+};
+$("shopBusinessCalPrev").onclick = () => shiftBusinessCalMonth(-1);
+$("shopBusinessCalNext").onclick = () => shiftBusinessCalMonth(1);
+$("shopCourseToggle").onclick = () => { shopCourseSelectionEnabled = !shopCourseSelectionEnabled; renderCourseToggle(); };
+$("shopCourseAddBtn").onclick = () => {
+  const host = $("shopCourseRows");
+  host.insertAdjacentHTML("beforeend", shopCourseRowHtml({ id: "", name: "", price: "", description: "", published: true }));
+  const row = host.lastElementChild;
+  row.querySelector(".course-remove").onclick = () => row.remove();
+  row.querySelector(".course-name").focus();
 };
 $("shopSeatTypeAddBtn").onclick = () => {
   const host = $("shopSeatTypeRows");
@@ -6357,6 +6516,10 @@ async function saveShopSettings(opts = {}){
       enabled: enableBySeatSave ? true : $("shopEnabled").checked,
       seats,
       staffMembers: readStaffRows(),
+      closedWeekdays: [...shopClosedWeekdays].sort((a, b) => a - b),
+      closedDates: [...shopClosedDates].sort(),
+      courses: readCourseRows(),
+      courseSelectionEnabled: shopCourseSelectionEnabled,
       reservationWindows: windows,
       // 色・配置は画面編集で選んで保存する。ここでは送らず、今の値を残す。
       ...shopCardDesign,
@@ -6365,6 +6528,8 @@ async function saveShopSettings(opts = {}){
     shopCurrentSeats = settings.seats || [];
     renderWindowRows(settings.reservationWindows || []);
     renderStaffRows(settings.staffMembers || []);
+    renderClosedSettings(settings);
+    renderCourseSettings(settings);
     renderSeatTypeRows(seatGroupsFromSeats(shopCurrentSeats));
     renderShopUrls(settings);
     $("shopErr").textContent = "";

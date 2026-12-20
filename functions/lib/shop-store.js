@@ -23,6 +23,11 @@ function settingsShape(d) {
   merged.seats = shop.resolveSeats(merged);
   // 担当スタッフ（指名ありタイプ）。不正な保存値は落として空にする。
   merged.staffMembers = shop.resolveStaffMembers(merged);
+  // 営業日カレンダー（定休曜日・臨時休業日）とコース（不正な保存値は落とす）
+  merged.closedWeekdays = shop.resolveClosedWeekdays(merged);
+  merged.closedDates = shop.resolveClosedDates(merged);
+  merged.courses = shop.resolveCourses(merged);
+  merged.courseSelectionEnabled = merged.courseSelectionEnabled === true;
   merged.tables = merged.seats.length;
   merged.orderTheme = shop.resolveTheme(shop.ORDER_THEMES, merged.orderTheme);
   merged.posTheme = shop.resolveTheme(shop.POS_THEMES, merged.posTheme);
@@ -79,7 +84,7 @@ function visitFunShape(id, d) {
     claimedAtMs: typeof d.claimedAtMs === "number" ? d.claimedAtMs : null, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 function reservationShape(id, d) {
-  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", email: d.email || "", seatId: d.seatId || null, seatName: d.seatName || null, note: d.note || "", status: d.status, staffId: d.staffId || null, staffName: d.staffName || null, staffAssigned: d.staffAssigned === true, smsVerified: d.smsVerified === true, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
+  return { id, date: d.date, time: d.time, endTime: d.endTime || null, partySize: d.partySize, name: d.name || "", phone: d.phone || "", email: d.email || "", seatId: d.seatId || null, seatName: d.seatName || null, note: d.note || "", status: d.status, staffId: d.staffId || null, staffName: d.staffName || null, courseId: d.courseId || null, courseName: d.courseName || null, coursePrice: Number.isInteger(d.coursePrice) ? d.coursePrice : null, staffAssigned: d.staffAssigned === true, smsVerified: d.smsVerified === true, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) };
 }
 
 async function getSite(db, siteId) {

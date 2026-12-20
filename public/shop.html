@@ -240,6 +240,9 @@
     border-radius:99px; background:var(--badge-bg); color:var(--text); font-size:11px; font-weight:900;
     display:flex; align-items:center; justify-content:center; }
   .cal-day.selected .cal-count{ background:#fff; color:var(--orange); }
+  .cal-day.closed{ background:repeating-linear-gradient(45deg, transparent 0 6px, rgba(192,57,43,.14) 6px 12px); color:#c0392b; }
+  .cal-day .cal-closed{ position:absolute; left:3px; bottom:3px; font-size:10px; font-weight:900; color:#c0392b; }
+  .cal-day.selected .cal-closed{ color:#fff; }
   .cal-help{ font-size:12px; color:var(--muted); margin-top:10px; line-height:1.7; }
   .reserve-date-head{ margin:16px 0 8px; font-size:15px; }
   /* 予約管理の表示切替（予約一覧／テーブル別タイムライン／顧客台帳） */
@@ -1237,6 +1240,8 @@ async function renderPreview() {
         <label>日付</label><input type="date" min="${today}" value="${today}">
         <label>時間</label><select>${settings.reservationWindows.map(w => `<option>${w.from}〜${w.to}</option>`).join("")}</select>
         <label>人数</label><input type="number" min="1" max="50" value="2">
+        ${settings.courseSelectionEnabled && (settings.courses || []).some(c => c.published) ? `<label>コース</label><select><option value="">コースを選ばない</option>${settings.courses.filter(c => c.published).map(c => `<option value="${esc(c.id)}">${esc(c.name)} ¥${Number(c.price).toLocaleString()}${c.description ? "（" + esc(c.description) + "）" : ""}</option>`).join("")}</select>` : ""}
+        ${(settings.closedWeekdays || []).length || (settings.closedDates || []).length ? `<p class="muted">定休日・臨時休業日は予約を受け付けていません${(settings.closedWeekdays || []).length ? `（定休: ${settings.closedWeekdays.map(d => "日月火水木金土"[d] + "曜日").join("・")}）` : ""}。</p>` : ""}
         ${(settings.staffMembers || []).length ? `<label>担当の指名</label><select><option value="">指名なし</option>${settings.staffMembers.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select>` : ""}
         <label>お名前</label><input maxlength="50">
         <label>電話番号</label><input type="tel">
@@ -1296,8 +1301,9 @@ async function renderPreview() {
       + Array.from({ length: 42 }, (_, i) => {
         const d = new Date(startDate.getTime() + i * 86400000);
         const ds = d.toISOString().slice(0, 10);
-        return `<button type="button" class="cal-day ${ds.slice(0, 7) !== today.slice(0, 7) ? "other" : ""} ${ds === today ? "today selected" : ""}" data-pv-act>
-          ${d.getUTCDate()}${ds === today ? `<span class="cal-count">2</span>` : ""}</button>`;
+        const pvClosed = (settings.closedDates || []).includes(ds) || (settings.closedWeekdays || []).includes(d.getUTCDay());
+        return `<button type="button" class="cal-day ${ds.slice(0, 7) !== today.slice(0, 7) ? "other" : ""} ${ds === today ? "today selected" : ""} ${pvClosed ? "closed" : ""}" data-pv-act>
+          ${d.getUTCDate()}${pvClosed ? `<span class="cal-closed">休</span>` : ""}${ds === today ? `<span class="cal-count">2</span>` : ""}</button>`;
       }).join("");
     $("app").innerHTML = previewBanner() + `
       <div class="reserve-manage">
@@ -1306,7 +1312,7 @@ async function renderPreview() {
             <span class="cal-title">${y}年${m}月</span>
             <button class="small ghost" data-pv-act>→</button><button class="small" data-pv-act>今日</button></div>
           <div class="cal-grid">${cells}</div>
-          <p class="cal-help">日にちを押すと、その日の予約が右に出ます。クリックしながら動かすと期間を選べ、Shiftで日にちを足せます。</p>
+          <p class="cal-help">日にちを押すと、その日の予約が右に出ます。クリックしながら動かすと期間を選べ、Shiftで日にちを足せます。「休」は定休日・臨時休業日です。</p>
           <h2 style="margin-top:16px;font-size:15px">予約枠ごとの残席</h2>
           <div class="slots">${settings.reservationWindows.map(w => `<span class="slot">${w.from}〜${w.to} 残り${w.seats}人</span>`).join("")}</div>
         </div>
@@ -1321,12 +1327,12 @@ async function renderPreview() {
           </div>
           <div style="margin-top:12px">
             <div class="order"><div class="row"><strong>${settings.reservationWindows[0].from}〜${settings.reservationWindows[0].to}</strong>
-              <span>山田 様・2名（サンプル）</span><span class="badge hot">予約済み</span></div>
+              <span>山田 様・2名（サンプル）</span><span class="badge hot">予約済み</span>${settings.courseSelectionEnabled && (settings.courses || []).some(c => c.published) ? `<span class="badge">${esc(settings.courses.find(c => c.published).name)}</span>` : ""}</div>
               <div class="row" style="margin-top:8px"><button class="small orange" data-pv-act>来店済みにする</button>
               <button class="small ghost" data-pv-act>キャンセル</button>
               <label class="muted" style="margin:0">テーブル <select style="width:auto"><option>未割当</option><option>テーブル1</option></select></label></div></div>
           </div>
-          <p class="muted" style="margin-top:12px">テーブル別タイムラインでは席ごとに時間軸で予約が並び、顧客台帳では名前・電話・メールと予約／来店の履歴が見られます（サンプル）。</p>
+          <p class="muted" style="margin-top:12px">テーブル別タイムラインでは席ごとに時間軸で予約が並び、顧客台帳では名前・電話・メールと予約／来店の履歴が見られます。定休日・臨時休業日はカレンダーに「休」と出て、予約フォームでは受け付けません。コースを選んだ予約にはコース名が出ます（サンプル）。</p>
           <p class="muted" id="pvDone"></p>
         </div>
       </div>`;
@@ -1774,6 +1780,8 @@ async function renderReserve() {
         <label>日付</label><input type="date" id="rDate" min="${today}" value="${today}">
         <label>時間</label><select id="rTime">${(info.reservationWindows && info.reservationWindows.length ? info.reservationWindows : (info.reservationSlots || []).map(t => ({ from: t, to: "" }))).map(w => `<option value="${w.from}" data-to="${w.to || ""}">${w.from}${w.to ? "〜" + w.to : ""}</option>`).join("")}</select>
         <label>人数</label><input type="number" id="rParty" min="1" max="50" value="2">
+        ${(info.courses || []).length ? `<label>コース</label><select id="rCourse"><option value="">コースを選ばない</option>${info.courses.map(c => `<option value="${esc(c.id)}">${esc(c.name)} ¥${Number(c.price).toLocaleString()}${c.description ? "（" + esc(c.description) + "）" : ""}</option>`).join("")}</select>` : ""}
+        <p class="muted" id="rClosedMsg"></p>
         ${(info.staffMembers || []).length ? `<label>担当の指名</label><select id="rStaff"><option value="">指名なし</option>${info.staffMembers.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select>
         <p class="muted" id="rStaffMsg">指名なしの1名予約は、空いている担当に割り当てられます。</p>` : ""}
         <label>お名前</label><input id="rName" maxlength="50">
@@ -1821,6 +1829,22 @@ async function renderReserve() {
       $("rDate").addEventListener("change", reloadStaffAvailability);
       $("rTime").addEventListener("change", refreshStaffOptions);
     }
+    // 営業日: 定休曜日・臨時休業日は受け付けない（サーバーでも拒否する）
+    const closedReason = dateStr => {
+      if (!dateStr) return "";
+      if ((info.closedDates || []).includes(dateStr)) return "その日は臨時休業のため、予約を受け付けていません。別の日をお選びください。";
+      const wd = new Date(dateStr + "T00:00:00Z").getUTCDay();
+      if ((info.closedWeekdays || []).includes(wd)) return `その日は定休日（${"日月火水木金土"[wd]}曜日）のため、予約を受け付けていません。別の日をお選びください。`;
+      return "";
+    };
+    const refreshClosed = () => {
+      const msg = closedReason($("rDate").value);
+      $("rClosedMsg").textContent = msg;
+      $("submitReserve").disabled = !!msg;
+      return msg;
+    };
+    $("rDate").addEventListener("change", refreshClosed);
+    refreshClosed();
     let smsVerificationId = null;
     if ($("rSmsSendBtn")) $("rSmsSendBtn").onclick = async () => {
       clearErr(); $("rSmsSendBtn").disabled = true;
@@ -1838,9 +1862,10 @@ async function renderReserve() {
         const r = await publicApi("reservations", { method: "POST", body: {
           date: $("rDate").value, time: $("rTime").value, endTime: $("rTime").selectedOptions[0]?.dataset.to || undefined, partySize: parseInt($("rParty").value, 10),
           staffId: $("rStaff") ? ($("rStaff").value || null) : null,
+          courseId: $("rCourse") ? ($("rCourse").value || null) : null,
           name: $("rName").value, phone: $("rPhone").value, email: $("rEmail").value.trim(), note: $("rNote").value,
           smsVerificationId, smsCode: $("rSmsCode") ? $("rSmsCode").value.trim() : undefined, ...stampCreds() } });
-        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様${r.staffName ? "・担当 " + r.staffName : ""}）。`
+        $("reserveDone").textContent = `ご予約を受け付けました（${r.date} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名様${r.courseName ? "・" + r.courseName : ""}${r.staffName ? "・担当 " + r.staffName : ""}）。`
           + (r.stamp && r.stamp.awarded
             ? (r.stamp.provisional
               ? `スタンプ仮押印 ${r.stamp.provisional}個（来店すると確定します）。`
@@ -1848,7 +1873,7 @@ async function renderReserve() {
             : "");
         reloadStaffAvailability();
       } catch (e) { showErr(e); }
-      $("submitReserve").disabled = false;
+      refreshClosed();
     };
   } catch (e) { showErr(e); }
 }
@@ -2762,7 +2787,8 @@ async function renderReserveManage() {
         <div class="cal-grid" id="calGrid"></div>
         <p class="cal-help">日にちを押すと、その日の予約が右に出ます。<br>
         クリックしながら動かすと、この日からこの日まで選べます。<br>
-        Shiftを押しながら押すと、日にちを足していけます。</p>
+        Shiftを押しながら押すと、日にちを足していけます。<br>
+        「休」は定休日・臨時休業日です（設定はサイト設定の予約欄）。</p>
         <div id="slotArea"></div>
       </div>
       <div class="card">
@@ -2796,8 +2822,10 @@ async function renderReserveManage() {
       .map((d, i) => `<div class="cal-dow ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${d}</div>`).join("")
       + monthDates(viewMonth).map(dateStr => {
         const count = monthCounts[dateStr] || 0;
-        return `<button type="button" class="cal-day ${dateStr.slice(0, 7) !== viewMonth ? "other" : ""} ${dateStr === today ? "today" : ""} ${selected.has(dateStr) ? "selected" : ""}" data-cal-date="${dateStr}" aria-pressed="${selected.has(dateStr)}">
-          ${Number(dateStr.slice(8, 10))}${count ? `<span class="cal-count">${count}</span>` : ""}</button>`;
+        const closed = (settings.closedDates || []).includes(dateStr)
+          || (settings.closedWeekdays || []).includes(new Date(dateStr + "T00:00:00Z").getUTCDay());
+        return `<button type="button" class="cal-day ${dateStr.slice(0, 7) !== viewMonth ? "other" : ""} ${dateStr === today ? "today" : ""} ${selected.has(dateStr) ? "selected" : ""} ${closed ? "closed" : ""}" data-cal-date="${dateStr}" aria-pressed="${selected.has(dateStr)}" ${closed ? `title="定休日・臨時休業日"` : ""}>
+          ${Number(dateStr.slice(8, 10))}${closed ? `<span class="cal-closed">休</span>` : ""}${count ? `<span class="cal-count">${count}</span>` : ""}</button>`;
       }).join("");
     $("calGrid").innerHTML = cells;
     $("calGrid").querySelectorAll("[data-cal-date]").forEach(btn => {
@@ -2876,6 +2904,7 @@ async function renderReserveManage() {
         <div class="order">
           <div class="row"><strong>${r.time}${r.endTime ? "〜" + r.endTime : ""}</strong><span>${esc(r.name)} 様・${r.partySize}名</span>
             <span class="badge ${r.status === "booked" ? "hot" : ""}">${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status]}</span>
+            ${r.courseName ? `<span class="badge">${esc(r.courseName)}${r.coursePrice != null ? " ¥" + Number(r.coursePrice).toLocaleString() : ""}</span>` : ""}
             ${r.staffName ? `<span class="badge">担当 ${esc(r.staffName)}${r.staffAssigned ? "（指名なし）" : ""}</span>` : ""}
             ${r.smsVerified ? `<span class="badge">SMS認証済み</span>` : ""}
             <span class="grow"></span><a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div>
@@ -2940,7 +2969,7 @@ async function renderReserveManage() {
             const from = toMin(r.time), to = r.endTime ? toMin(r.endTime) : from + 60;
             return `<div class="tl-block ${r.status === "arrived" ? "arrived" : ""} ${row.seatId ? "" : "unassigned"}"
               style="left:${pct(from)};width:${Math.max(4, (to - from) / span * 100).toFixed(2)}%"
-              title="${esc(r.time)}${r.endTime ? "〜" + esc(r.endTime) : ""} ${esc(r.name)} 様・${r.partySize}名">${r.time} ${esc(r.name)} 様・${r.partySize}名</div>`;
+              title="${esc(r.time)}${r.endTime ? "〜" + esc(r.endTime) : ""} ${esc(r.name)} 様・${r.partySize}名${r.courseName ? "・" + esc(r.courseName) : ""}">${r.time} ${esc(r.name)} 様・${r.partySize}名${r.courseName ? "・" + esc(r.courseName) : ""}</div>`;
           }).join("")}</div></div>`).join("")}
       </div></div>`;
     }).join("") || `<p class="muted">選んだ日の予約はありません。</p>`;
@@ -2980,7 +3009,7 @@ async function renderReserveManage() {
             <span class="badge">予約 ${c.count}回</span><span class="badge">来店 ${c.arrived}回</span>
             <span class="muted">最終 ${c.history[0] ? fmtDate(c.history[0].date) : ""}</span></summary>
           <div class="customer-history">${c.history.map(r =>
-            `${fmtDate(r.date)} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名${r.seatName ? "・" + esc(r.seatName) : ""}${r.staffName ? "・担当 " + esc(r.staffName) : ""}（${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status] || esc(r.status)}）${r.note ? " " + esc(r.note) : ""}`
+            `${fmtDate(r.date)} ${r.time}${r.endTime ? "〜" + r.endTime : ""}・${r.partySize}名${r.courseName ? "・" + esc(r.courseName) : ""}${r.seatName ? "・" + esc(r.seatName) : ""}${r.staffName ? "・担当 " + esc(r.staffName) : ""}（${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status] || esc(r.status)}）${r.note ? " " + esc(r.note) : ""}`
           ).join("<br>")}</div>
         </details>`).join("") || `<p class="muted">予約がまだありません。</p>`}</div>`;
     $("customerSearch").oninput = e => {
@@ -3022,14 +3051,14 @@ async function renderReserveManage() {
     const active = lastReservations.filter(r => r.status !== "cancelled");
     const rows = lastReservations.map(r => `<tr>
       <td>${esc(r.date)}</td><td>${esc(r.time)}${r.endTime ? "〜" + esc(r.endTime) : ""}</td>
-      <td>${esc(r.name)} 様</td><td>${r.partySize}名</td><td>${esc(r.staffName || "")}${r.staffAssigned ? "（指名なし）" : ""}</td><td>${esc(r.phone)}</td>
+      <td>${esc(r.name)} 様</td><td>${r.partySize}名</td><td>${esc(r.courseName || "")}</td><td>${esc(r.staffName || "")}${r.staffAssigned ? "（指名なし）" : ""}</td><td>${esc(r.phone)}</td>
       <td>${{ booked: "予約済み", arrived: "来店済み", cancelled: "キャンセル" }[r.status] || esc(r.status)}</td>
       <td>${esc(r.note || "")}</td></tr>`).join("");
     $("printArea").innerHTML = `<div class="reserve-print">
       <h2>${esc(siteName)} 予約一覧</h2>
       <p>${esc(lastLabel)}／${active.length}組・${active.reduce((sum, r) => sum + r.partySize, 0)}名（キャンセル除く）</p>
-      <table><thead><tr><th>日付</th><th>時間</th><th>お名前</th><th>人数</th><th>担当</th><th>電話</th><th>状態</th><th>備考</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="8">予約はありません。</td></tr>`}</tbody></table></div>`;
+      <table><thead><tr><th>日付</th><th>時間</th><th>お名前</th><th>人数</th><th>コース</th><th>担当</th><th>電話</th><th>状態</th><th>備考</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="9">予約はありません。</td></tr>`}</tbody></table></div>`;
     window.print();
   };
 

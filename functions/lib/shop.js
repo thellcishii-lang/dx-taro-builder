@@ -320,6 +320,10 @@ const DEFAULT_SETTINGS = {
   // お楽しみ機能のオン/オフ。コンソールの「当たり機能をつける」等のボタンで切り替える。
   // オフの間は設定欄・メニューバッジを出さず、抽選・クーポン発行もしない（商品側の設定は残る）。
   staffMembers: [], // 担当スタッフ [{id, name}]。指名ありタイプで登録すると予約フォームに指名が出る
+  closedWeekdays: [], // 定休曜日 [0=日..6=土]。その曜日は予約を受け付けない
+  closedDates: [], // 臨時休業日 ["YYYY-MM-DD"]。その日は予約を受け付けない
+  courses: [], // 予約コース [{id, name, price, description, published}]
+  courseSelectionEnabled: false, // 予約フォームでコース選択を出すか
   smsAuthEnabled: false, // 予約のSMS認証（一通8円・デポジット式。送信事業者設定後に有効）
   smsDepositBalance: 0, // SMS認証のデポジット残高（円）。サーバーだけが書く
   // 店員呼び出し: 客席モバイルオーダーの呼び出しボタン。押すと厨房・配膳・レジ・店員画面
@@ -512,6 +516,80 @@ function staffAvailability(settings, reservations) {
       remaining: seatsRemaining(inWindow, w.seats),
     };
   });
+}
+
+// 営業日カレンダー: 定休曜日（0=日..6=土）と臨時休業日（YYYY-MM-DD）。
+// その日は予約フォームで受け付けず、サーバー側でも拒否する。
+const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
+function validateClosedWeekdays(input) {
+  if (!Array.isArray(input) || input.length > 7 || !input.every(v => isInt(v) && v >= 0 && v <= 6)) {
+    return { ok: false, errors: ["定休曜日（closedWeekdays）は0（日）〜6（土）の整数の配列で送ってください。"] };
+  }
+  return { ok: true, value: [...new Set(input)].sort((a, b) => a - b), errors: [] };
+}
+function resolveClosedWeekdays(settings) {
+  const v = validateClosedWeekdays((settings && settings.closedWeekdays) || []);
+  return v.ok ? v.value : [];
+}
+const CLOSED_DATES_MAX = 366;
+function validateClosedDates(input) {
+  if (!Array.isArray(input) || input.length > CLOSED_DATES_MAX || !input.every(isValidDateStr)) {
+    return { ok: false, errors: [`臨時休業日（closedDates）は YYYY-MM-DD 形式の配列（${CLOSED_DATES_MAX}件まで）で送ってください。`] };
+  }
+  return { ok: true, value: [...new Set(input)].sort(), errors: [] };
+}
+function resolveClosedDates(settings) {
+  const v = validateClosedDates((settings && settings.closedDates) || []);
+  return v.ok ? v.value : [];
+}
+// その日がお休みか。reason: "weekday"（定休曜日）/ "date"（臨時休業日）。
+function closedDayInfo(settings, dateStr) {
+  if (!isValidDateStr(dateStr)) return { closed: false, reason: null };
+  if (resolveClosedDates(settings).includes(dateStr)) return { closed: true, reason: "date" };
+  const weekday = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+  if (resolveClosedWeekdays(settings).includes(weekday)) return { closed: true, reason: "weekday", weekday };
+  return { closed: false, reason: null, weekday };
+}
+function isClosedDay(settings, dateStr) { return closedDayInfo(settings, dateStr).closed; }
+
+// コース管理: 予約時に選ぶコース料理。名前・価格（税込・円）・説明・公開/非公開。
+// コース選択をONにした店だけ予約フォームに出る（公開中のコースだけ）。
+const COURSES_MAX = 50;
+function validateCourses(input) {
+  if (!Array.isArray(input) || input.length > COURSES_MAX) {
+    return { ok: false, errors: [`コース（courses）は0〜${COURSES_MAX}件の配列で送ってください。`] };
+  }
+  const courses = []; const ids = new Set(); const names = new Set(); const errors = [];
+  input.forEach((raw, i) => {
+    const r = raw && typeof raw === "object" ? raw : {};
+    const name = typeof r.name === "string" ? r.name.trim() : "";
+    let id = typeof r.id === "string" ? r.id.trim() : "";
+    if (!name || name.length > 50) { errors.push(`コース名は1〜50字で送ってください（${i + 1}件目）。`); return; }
+    if (names.has(name)) { errors.push(`コース名「${name}」が重複しています。`); return; }
+    if (!isInt(r.price) || r.price < 0 || r.price > 1000000) { errors.push(`コース「${name}」の価格（price）は0〜1,000,000の整数（円・税込）で送ってください。`); return; }
+    const description = r.description === undefined || r.description === null ? "" : r.description;
+    if (typeof description !== "string" || description.length > 300) { errors.push(`コース「${name}」の説明（description）は300字までで送ってください。`); return; }
+    if (r.published !== undefined && typeof r.published !== "boolean") { errors.push(`コース「${name}」の published は true / false で送ってください。`); return; }
+    if (!id) id = `course${i + 1}`;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { errors.push(`コースID（id）は英数字・-・_ で40字までです（${name}）。`); return; }
+    if (ids.has(id)) { errors.push(`コースID「${id}」が重複しています。`); return; }
+    ids.add(id); names.add(name);
+    courses.push({ id, name, price: r.price, description: description.trim(), published: r.published !== false });
+  });
+  return { ok: !errors.length, value: courses, errors };
+}
+function resolveCourses(settings) {
+  const v = validateCourses((settings && settings.courses) || []);
+  return v.ok ? v.value : [];
+}
+// お客さん画面に出す分。コース選択がONで、公開中のコースだけ。
+function publicCourses(settings) {
+  if (!settings || settings.courseSelectionEnabled !== true) return [];
+  return resolveCourses(settings).filter(c => c.published);
+}
+function findCourse(settings, courseId) {
+  if (typeof courseId !== "string" || !courseId) return null;
+  return resolveCourses(settings).find(c => c.id === courseId) || null;
 }
 
 // お楽しみ（当たり・ガチャ・クーポン）の有効期間。「今日だけ」「今週末まで」の日替わり用。
@@ -1093,6 +1171,25 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else out.staffMembers = v.value;
   }
+  if (b.closedWeekdays !== undefined) {
+    const v = validateClosedWeekdays(b.closedWeekdays);
+    if (!v.ok) errors.push(...v.errors);
+    else out.closedWeekdays = v.value;
+  }
+  if (b.closedDates !== undefined) {
+    const v = validateClosedDates(b.closedDates);
+    if (!v.ok) errors.push(...v.errors);
+    else out.closedDates = v.value;
+  }
+  if (b.courses !== undefined) {
+    const v = validateCourses(b.courses);
+    if (!v.ok) errors.push(...v.errors);
+    else out.courses = v.value;
+  }
+  if (b.courseSelectionEnabled !== undefined) {
+    if (typeof b.courseSelectionEnabled !== "boolean") errors.push("courseSelectionEnabled は true / false で送ってください。");
+    else out.courseSelectionEnabled = b.courseSelectionEnabled;
+  }
   if (b.seatsPerSlot !== undefined) {
     if (!isInt(b.seatsPerSlot) || b.seatsPerSlot < 1 || b.seatsPerSlot > 1000) errors.push("時間帯あたりの席数（seatsPerSlot）は1〜1000の整数で送ってください。");
     else out.seatsPerSlot = b.seatsPerSlot;
@@ -1212,7 +1309,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / closedWeekdays / closedDates / courses / courseSelectionEnabled / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -1295,6 +1392,12 @@ function validateReservation(body, settings, now = new Date()) {
     const limit = new Date(now.getTime() + 90 * 24 * 3600 * 1000);
     if (b.date < today) errors.push("過去の日付は予約できません。");
     else if (b.date > todayJst(limit)) errors.push("予約は90日先までです。");
+    else if (isClosedDay(settings, b.date)) {
+      const info = closedDayInfo(settings, b.date);
+      errors.push(info.reason === "weekday"
+        ? `その日は定休日（${WEEKDAY_LABELS[info.weekday]}曜日）のため、予約を受け付けていません。別の日をお選びください。`
+        : "その日は臨時休業のため、予約を受け付けていません。別の日をお選びください。");
+    }
     else value.date = b.date;
   }
   const windows = resolveReservationWindows(settings);
@@ -1328,6 +1431,13 @@ function validateReservation(body, settings, now = new Date()) {
     if (!member) errors.push("指名した担当が見つかりません。担当を選び直してください。");
     else { value.staffId = member.id; value.staffName = member.name; }
   } else { value.staffId = null; value.staffName = null; }
+  // コース選択。コース選択ONの店で公開中のコースだけ選べる（選択なしも可）。
+  // 名前と価格は控えとして残す（後でコースを変えても予約側で分かるように）。
+  if (b.courseId !== undefined && b.courseId !== null && b.courseId !== "") {
+    const course = settings && settings.courseSelectionEnabled === true ? findCourse(settings, b.courseId) : null;
+    if (!course || !course.published) errors.push("選んだコースは現在受け付けていません。コースを選び直してください。");
+    else { value.courseId = course.id; value.courseName = course.name; value.coursePrice = course.price; }
+  } else { value.courseId = null; value.courseName = null; value.coursePrice = null; }
   if (b.note !== undefined) {
     if (typeof b.note !== "string" || b.note.length > 300) errors.push("備考（note）は300字までです。");
     else value.note = b.note.trim();
@@ -1753,6 +1863,9 @@ module.exports = {
   validateTerminalReaderRegistration, buildTerminalLocationParams, buildTerminalReaderParams, terminalReaderShape,
   validateReservationWindows, resolveReservationWindows, reservationWindowLabel, reservationInWindow,
   validateStaffMembers, resolveStaffMembers, findStaffMember, staffAvailability,
+  WEEKDAY_LABELS, validateClosedWeekdays, resolveClosedWeekdays, validateClosedDates, resolveClosedDates,
+  closedDayInfo, isClosedDay,
+  COURSES_MAX, validateCourses, resolveCourses, publicCourses, findCourse,
   resolveSeats, findSeat, validateSeats, groupOrdersBySeat,
   NUMBER_SEAT_MAX, parseNumberSeat, resolveSeat,
   validateReceiptRequest, receiptNumber, buildReceipt,
