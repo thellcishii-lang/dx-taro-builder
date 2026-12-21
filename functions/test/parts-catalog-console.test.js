@@ -16,9 +16,9 @@ test("編集プレビューと大きいプレビューの下に書庫ボタン�
   }
 });
 
-test("部品はP-01〜P-15とP-32字体カタログ・P-33カードホバーで、動画URLは公開カタログのassets", () => {
+test("部品はP-01〜P-33の全33件で、動画URLは公開カタログのassets", () => {
   const ids = [...index.matchAll(/\["(P-\d\d)"/g)].map(m => m[1]);
-  assert.deepEqual(ids, [...Array.from({ length: 15 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`), "P-32", "P-33"]);
+  assert.deepEqual(ids, Array.from({ length: 33 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`));
   assert.ok(index.includes("https://dx-taro.com/parts/assets/"));
   // カード一覧ではなく、公開サイトをそのままフルで埋め込む
   assert.ok(index.includes('const PARTS_SITE_URL = "https://dx-taro.com/parts/?embed=1";'));
