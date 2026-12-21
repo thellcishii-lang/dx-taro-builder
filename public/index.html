@@ -9300,7 +9300,11 @@ const PARTS_CATALOG = [
   ["P-13","真ん中が大きくなる横スライド","横スライドで真ん中だけ大きく見える"],
   ["P-14","横スクラブ","縦スクロールで横へ進む"],
   ["P-15","右下・左下から交互に入る挿入","挿入が右下・左下から交互に入って重なる"],
-].map(([id, name, desc]) => ({ id, name, desc, videoUrl: `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4` }));
+  ["P-32","字体カタログ","h1・h2の見出し字体を、見出し文の実物で見比べて選べる（明朝・ゴシック・丸ゴシック・手書き風・英字）"],
+].map(([id, name, desc]) => ({ id, name, desc,
+  // 字体カタログは動画ではなく見本ページ（font-catalog.html）で見せる
+  videoUrl: id === "P-32" ? null : `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4`,
+  ...(id === "P-32" ? { url: "/font-catalog.html" } : {}) }));
 
 const PARTS_SITE_URL = "https://dx-taro.com/parts/?embed=1";
 // Base書庫も抽出表示で半分にならないよう、公開Baseページをそのままフルで出す。

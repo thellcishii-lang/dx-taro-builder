@@ -1,0 +1,43 @@
+// P-32「字体カタログ」の静的テスト。見本ページ・部品登録・ai-manualの
+// 字体一覧が揃っていることを確認する。実ネットワークには触らない。
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+
+const page = fs.readFileSync(path.join(__dirname, "../../public/font-catalog.html"), "utf8");
+const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
+
+const FONTS = [
+  "Shippori Mincho", "Zen Old Mincho", "Noto Serif JP",
+  "Noto Sans JP", "Zen Kaku Gothic New", "M PLUS 1p",
+  "Zen Maru Gothic", "M PLUS Rounded 1c",
+  "Klee One", "Yomogi", "Caveat",
+  "Playfair Display", "Cormorant Garamond", "EB Garamond",
+  "Montserrat", "Oswald", "Inter", "Bebas Neue", "Anton",
+];
+
+test("見本ページに見出し文と全字体が並び、クリックで貼るコードが出る", () => {
+  assert.ok(page.includes("P-32 字体カタログ"));
+  assert.ok(page.includes("MAKING IMAGINATION REAL"));
+  for (const f of FONTS) assert.ok(page.includes(`data-family="${f}"`), f);
+  for (const cat of ["明朝", "ゴシック", "丸ゴシック", "手書き風", "英字セリフ", "英字サンセリフ", "英字ディスプレイ"]) {
+    assert.ok(page.includes(cat), cat);
+  }
+  assert.ok(page.includes("fonts.googleapis.com/css2?family="));
+  assert.ok(page.includes("h1,h2{font-family:"));
+  assert.ok(page.includes("display=swap"));
+});
+
+test("部品カタログにP-32字体カタログが登録され、見本ページを指す", () => {
+  assert.ok(index.includes('["P-32","字体カタログ"'));
+  assert.ok(index.includes('url: "/font-catalog.html"'));
+});
+
+test("ai-manualにP-32の使い方と字体一覧がある", () => {
+  assert.ok(manual.includes("P-32「字体カタログ」"));
+  assert.ok(manual.includes("font-catalog.html"));
+  for (const f of FONTS) assert.ok(manual.includes(f), f);
+  assert.ok(manual.includes("使う字体だけ"));
+});

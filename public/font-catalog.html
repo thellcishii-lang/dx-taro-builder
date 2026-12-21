@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P-32 字体カタログ｜DX-taro じぶんでサイト作成</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Old+Mincho:wght@400;700;900&family=Noto+Serif+JP:wght@400;700&family=Noto+Sans+JP:wght@400;700&family=Zen+Kaku+Gothic+New:wght@500;700;900&family=M+PLUS+1p:wght@400;700;800&family=Zen+Maru+Gothic:wght@500;700;900&family=M+PLUS+Rounded+1c:wght@400;700;800&family=Klee+One:wght@400;600&family=Yomogi:wght@400&family=Caveat:wght@400;700&family=Playfair+Display:wght@400;700&family=Cormorant+Garamond:wght@400;600&family=EB+Garamond:wght@400;700&family=Montserrat:wght@400;700;800&family=Oswald:wght@400;600&family=Inter:wght@400;700&family=Bebas+Neue:wght@400&family=Anton:wght@400&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;background:#fff7eb;color:#222}
+header{padding:28px 20px 8px;max-width:960px;margin:auto}
+h1{font-size:26px;margin:0 0 8px} header p{margin:0;color:#555;line-height:1.7}
+main{max-width:960px;margin:auto;padding:12px 20px 140px}
+.cat{font-size:15px;margin:28px 0 10px;padding-left:10px;border-left:5px solid #f28c28}
+.card{background:#fff;border:2px solid #eee;border-radius:14px;padding:16px 18px;margin:0 0 12px;cursor:pointer}
+.card:hover,.card:focus{border-color:#f5c48a;outline:none}
+.card.selected{border-color:#f28c28;box-shadow:0 4px 18px rgba(242,140,40,.25)}
+.meta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px}
+.meta b{font-size:15px} .meta span{font-size:12.5px;color:#777}
+.sample-en{font-size:clamp(24px,5.4vw,44px);line-height:1.15;margin:4px 0;letter-spacing:.01em}
+.sample-jp{font-size:clamp(17px,3.4vw,26px);line-height:1.4;margin:4px 0}
+#bar{position:fixed;left:0;right:0;bottom:0;background:#222;color:#fff;padding:14px 20px;display:none}
+#bar.show{display:block} #bar .inner{max-width:960px;margin:auto}
+#bar b{color:#ffb25e} #snippet{white-space:pre-wrap;word-break:break-all;font-size:12px;background:#333;border-radius:8px;padding:10px;margin:10px 0}
+#copyBtn{background:#f28c28;color:#fff;border:0;border-radius:8px;padding:9px 18px;font-size:14px;cursor:pointer}
+</style></head><body>
+<header><h1>P-32 字体カタログ</h1>
+<p>h1・h2の見出し字体を選ぶ部品です。気に入った字体をクリックすると、ページに貼る読み込みタグとCSSが出ます。AIに「この字体で」と言えば、そのまま見出しに付けられます。字体はすべてGoogle Fontsの無料字体です。使う字体だけ読み込むので、ページは重くなりません。</p></header>
+<main>
+<h2 class="cat">明朝</h2>
+<article class="card" data-family="Shippori Mincho" data-weights="500;700" tabindex="0">
+<div class="meta"><b>Shippori Mincho</b><span>明朝／上品で落ち着いた明朝。和食・旅館・美容に</span></div>
+<p class="sample-en" style="font-family:'Shippori Mincho',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Shippori Mincho',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Zen Old Mincho" data-weights="400;700;900" tabindex="0">
+<div class="meta"><b>Zen Old Mincho</b><span>明朝／活版印刷のような味のある明朝</span></div>
+<p class="sample-en" style="font-family:'Zen Old Mincho',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Zen Old Mincho',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Noto Serif JP" data-weights="400;700" tabindex="0">
+<div class="meta"><b>Noto Serif JP</b><span>明朝／癖のない標準の明朝</span></div>
+<p class="sample-en" style="font-family:'Noto Serif JP',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Noto Serif JP',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<h2 class="cat">ゴシック</h2>
+<article class="card" data-family="Noto Sans JP" data-weights="400;700" tabindex="0">
+<div class="meta"><b>Noto Sans JP</b><span>ゴシック／癖のない標準のゴシック</span></div>
+<p class="sample-en" style="font-family:'Noto Sans JP',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Noto Sans JP',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Zen Kaku Gothic New" data-weights="500;700;900" tabindex="0">
+<div class="meta"><b>Zen Kaku Gothic New</b><span>ゴシック／少し丸みのある現代的なゴシック</span></div>
+<p class="sample-en" style="font-family:'Zen Kaku Gothic New',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Zen Kaku Gothic New',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="M PLUS 1p" data-weights="400;700;800" tabindex="0">
+<div class="meta"><b>M PLUS 1p</b><span>ゴシック／すっきりしたゴシック</span></div>
+<p class="sample-en" style="font-family:'M PLUS 1p',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'M PLUS 1p',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<h2 class="cat">丸ゴシック</h2>
+<article class="card" data-family="Zen Maru Gothic" data-weights="500;700;900" tabindex="0">
+<div class="meta"><b>Zen Maru Gothic</b><span>丸ゴシック／やわらかい丸ゴシック。子ども・カフェに</span></div>
+<p class="sample-en" style="font-family:'Zen Maru Gothic',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Zen Maru Gothic',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="M PLUS Rounded 1c" data-weights="400;700;800" tabindex="0">
+<div class="meta"><b>M PLUS Rounded 1c</b><span>丸ゴシック／丸みのある親しみやすいゴシック</span></div>
+<p class="sample-en" style="font-family:'M PLUS Rounded 1c',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'M PLUS Rounded 1c',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<h2 class="cat">手書き風</h2>
+<article class="card" data-family="Klee One" data-weights="400;600" tabindex="0">
+<div class="meta"><b>Klee One</b><span>手書き風／教科書体のような手書き風</span></div>
+<p class="sample-en" style="font-family:'Klee One',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Klee One',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Yomogi" data-weights="400" tabindex="0">
+<div class="meta"><b>Yomogi</b><span>手書き風／ゆるい手書き風</span></div>
+<p class="sample-en" style="font-family:'Yomogi',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Yomogi',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Caveat" data-weights="400;700" tabindex="0">
+<div class="meta"><b>Caveat</b><span>手書き風／英字の手書き風（筆記体）</span></div>
+<p class="sample-en" style="font-family:'Caveat',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Caveat',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<h2 class="cat">英字セリフ</h2>
+<article class="card" data-family="Playfair Display" data-weights="400;700" tabindex="0">
+<div class="meta"><b>Playfair Display</b><span>英字セリフ／高級感のある英字セリフ</span></div>
+<p class="sample-en" style="font-family:'Playfair Display',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Playfair Display',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Cormorant Garamond" data-weights="400;600" tabindex="0">
+<div class="meta"><b>Cormorant Garamond</b><span>英字セリフ／細く上品な英字セリフ</span></div>
+<p class="sample-en" style="font-family:'Cormorant Garamond',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Cormorant Garamond',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="EB Garamond" data-weights="400;700" tabindex="0">
+<div class="meta"><b>EB Garamond</b><span>英字セリフ／古典的な英字セリフ</span></div>
+<p class="sample-en" style="font-family:'EB Garamond',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'EB Garamond',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<h2 class="cat">英字サンセリフ</h2>
+<article class="card" data-family="Montserrat" data-weights="400;700;800" tabindex="0">
+<div class="meta"><b>Montserrat</b><span>英字サンセリフ／幾何学的な英字サンセリフ</span></div>
+<p class="sample-en" style="font-family:'Montserrat',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Montserrat',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Oswald" data-weights="400;600" tabindex="0">
+<div class="meta"><b>Oswald</b><span>英字サンセリフ／縦長の力強い英字サンセリフ</span></div>
+<p class="sample-en" style="font-family:'Oswald',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Oswald',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Inter" data-weights="400;700" tabindex="0">
+<div class="meta"><b>Inter</b><span>英字サンセリフ／読みやすい現代的な英字サンセリフ</span></div>
+<p class="sample-en" style="font-family:'Inter',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Inter',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<h2 class="cat">英字ディスプレイ</h2>
+<article class="card" data-family="Bebas Neue" data-weights="400" tabindex="0">
+<div class="meta"><b>Bebas Neue</b><span>英字ディスプレイ／縦長で大きな見出し向け</span></div>
+<p class="sample-en" style="font-family:'Bebas Neue',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Bebas Neue',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+<article class="card" data-family="Anton" data-weights="400" tabindex="0">
+<div class="meta"><b>Anton</b><span>英字ディスプレイ／太く力強い大きな見出し向け</span></div>
+<p class="sample-en" style="font-family:'Anton',serif">MAKING IMAGINATION REAL</p>
+<p class="sample-jp" style="font-family:'Anton',sans-serif">想像を、かたちに。毎日のおいしさを届けます</p>
+</article>
+</main>
+<div id="bar"><div class="inner"><div>選んだ字体: <b id="chosen"></b></div>
+<div id="snippet"></div><button id="copyBtn" type="button">貼るコードをコピー</button></div></div>
+<script>
+var bar=document.getElementById('bar');
+document.querySelectorAll('.card').forEach(function(card){
+  function pick(){
+    document.querySelectorAll('.card.selected').forEach(function(c){c.classList.remove('selected')});
+    card.classList.add('selected');
+    var f=card.dataset.family, w=card.dataset.weights;
+    var href='https://fonts.googleapis.com/css2?family='+f.replace(/ /g,'+')+':wght@'+w+'&display=swap';
+    document.getElementById('chosen').textContent=f;
+    document.getElementById('snippet').textContent=
+      '<link rel="preconnect" href="https://fonts.googleapis.com">\n'+
+      '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'+
+      '<link href="'+href+'" rel="stylesheet">\n'+
+      '<style>h1,h2{font-family:"'+f+'",sans-serif}</style>';
+    bar.classList.add('show');
+  }
+  card.addEventListener('click',pick);
+  card.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}});
+});
+document.getElementById('copyBtn').addEventListener('click',function(){
+  var t=document.getElementById('snippet').textContent;
+  if(navigator.clipboard) navigator.clipboard.writeText(t);
+  this.textContent='コピーしました';
+});
+</script></body></html>
