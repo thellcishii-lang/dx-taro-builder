@@ -1,39 +1,63 @@
-// サイト側の画像・動画容量と転送量（2026-12-20決定）。
-// 画像枠100MB、動画枠200MB（10本×20MB）。動画オフのサイトは動画枠200MBが
-// 画像に回って画像枠300MB。転送量は基本30GB/月、手前（80%）で赤く表示し、
-// 超えたら公開ページの画像・動画転送を止める。50GB追加（月額2,500円・税別、
-// オプション transfer50・準備中）を買うと枠が合算される（30+50=80GB）。
-// 店舗用（scope "shop"、モバイルオーダー側）は別枠で、ここでは数えない。
+// 画像・動画容量と転送量（2026-12-22決定）。
+// 1サイトあたり 画像・動画合計300MB（サイト用＋店舗用/POS合計、動画も枠内）
+// ／転送30GB/月。上位プランはプランのサイト数分をアカウント全体で合算する
+// （例: スタンダード3サイトなら900MB・90GB/月）。転送が足りなければ追加購入
+// （transfer30: 30GB 月1,800円税別／transfer100: 100GB 月4,500円税別、どちらも
+// 準備中・フルセットに含めない）。旧「画像100MB＋動画200MB、動画オフで300MB」
+// と旧transfer50（50GB・2,500円）は置き換え。既にtransfer50がactiveな契約は
+// 互換で50GB分を数える。動画のオン/オフ（videoEnabled）は枠に影響しない。
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
-const IMAGE_CAP_VIDEO_ON_BYTES = 100 * MB;
-const IMAGE_CAP_VIDEO_OFF_BYTES = 300 * MB;
-const VIDEO_CAP_BYTES = 200 * MB;
-const TRANSFER_BASE_BYTES = 30 * GB;
-const TRANSFER_PACK_BYTES = 50 * GB;
-const TRANSFER_PACK_PRICE_YEN_EX_TAX = 2500;
+const MEDIA_CAP_PER_SITE_BYTES = 300 * MB;
+const TRANSFER_PER_SITE_BYTES = 30 * GB;
+const TRANSFER_PACKS = [
+  { id: "transfer30", bytes: 30 * GB, priceYenExTax: 1800 },
+  { id: "transfer100", bytes: 100 * GB, priceYenExTax: 4500 },
+];
 const TRANSFER_WARN_RATIO = 0.8;
+// 旧定数の互換（他コード・テストが読む場合用）。枠判定には使わない。
+const IMAGE_CAP_VIDEO_ON_BYTES = MEDIA_CAP_PER_SITE_BYTES;
+const IMAGE_CAP_VIDEO_OFF_BYTES = MEDIA_CAP_PER_SITE_BYTES;
+const VIDEO_CAP_BYTES = MEDIA_CAP_PER_SITE_BYTES;
+const TRANSFER_BASE_BYTES = TRANSFER_PER_SITE_BYTES;
+const TRANSFER_PACK_BYTES = 30 * GB;
+const TRANSFER_PACK_PRICE_YEN_EX_TAX = 1800;
 
 function videoEnabledOf(siteData) {
-  // 未設定の既存サイトは動画オン（今まで通り動画を使える）。
   return !siteData || siteData.videoEnabled !== false;
 }
-function imageCapBytes(videoEnabled) {
-  return videoEnabled ? IMAGE_CAP_VIDEO_ON_BYTES : IMAGE_CAP_VIDEO_OFF_BYTES;
+function allowanceOf(siteAllowance) {
+  return Number.isInteger(siteAllowance) && siteAllowance > 0 ? siteAllowance : 1;
 }
-function transferCapBytes(extraPacks) {
-  const packs = Number.isInteger(extraPacks) && extraPacks > 0 ? extraPacks : 0;
-  return TRANSFER_BASE_BYTES + packs * TRANSFER_PACK_BYTES;
+function mediaCapBytes(siteAllowance) {
+  return MEDIA_CAP_PER_SITE_BYTES * allowanceOf(siteAllowance);
 }
-// 追加パック数: オプション transfer50 が active なら1。将来の複数購入・手動付与は
-// サイトドキュメントの transferExtraPacks（整数）でも足せる。
+function imageCapBytes() { return MEDIA_CAP_PER_SITE_BYTES; }
+function transferBaseBytes(siteAllowance) {
+  return TRANSFER_PER_SITE_BYTES * allowanceOf(siteAllowance);
+}
+function transferCapBytes(siteAllowance, extraBytes) {
+  const extra = Number(extraBytes) > 0 ? Number(extraBytes) : 0;
+  return transferBaseBytes(siteAllowance) + extra;
+}
+// 追加転送量（バイト）: オプション transfer30 / transfer100 が active ならその分。
+// 旧 transfer50 active は50GB、サイトドキュメントの transferExtraBytes（手動付与）と
+// 旧 transferExtraPacks（50GB×個数）も互換で数える。
+function extraTransferBytesOf(siteData, shopSettings) {
+  let bytes = 0;
+  const opts = (shopSettings && shopSettings.options) || {};
+  for (const pack of TRANSFER_PACKS) {
+    if (opts[pack.id] && opts[pack.id].status === "active") bytes += pack.bytes;
+  }
+  if (opts.transfer50 && opts.transfer50.status === "active") bytes += 50 * GB;
+  const manual = siteData && siteData.transferExtraBytes;
+  if (Number(manual) > 0) bytes += Number(manual);
+  const packs = siteData && siteData.transferExtraPacks;
+  if (Number.isInteger(packs) && packs > 0) bytes += packs * 50 * GB;
+  return bytes;
+}
 function extraPacksOf(siteData, shopSettings) {
-  let packs = 0;
-  const opt = shopSettings && shopSettings.options && shopSettings.options.transfer50;
-  if (opt && opt.status === "active") packs += 1;
-  const manual = siteData && siteData.transferExtraPacks;
-  if (Number.isInteger(manual) && manual > 0) packs += manual;
-  return packs;
+  return Math.round(extraTransferBytesOf(siteData, shopSettings) / GB);
 }
 function bytesOf(list) {
   return (list || []).reduce((a, x) => a + (Number(x && x.size) > 0 ? Number(x.size) : 0), 0);
@@ -49,37 +73,38 @@ function levelOf(bytes, capBytes) {
   if (capBytes > 0 && bytes / capBytes >= TRANSFER_WARN_RATIO) return "warn";
   return "ok";
 }
-function usageShape({ images, videos, videoEnabled, transferBytes, extraPacks, month }) {
-  const siteImages = siteImagesOf(images);
-  const siteVideos = siteVideosOf(videos);
-  const imgBytes = bytesOf(siteImages);
-  const imgCap = imageCapBytes(videoEnabled);
-  const vidBytes = bytesOf(siteVideos);
-  const packs = Number.isInteger(extraPacks) && extraPacks > 0 ? extraPacks : 0;
+function usageShape({ images, videos, transferBytes, extraTransferBytes, extraPacks, siteAllowance, month }) {
+  const allowance = allowanceOf(siteAllowance);
+  const cap = mediaCapBytes(allowance);
+  const imgBytes = bytesOf(images);
+  const vidBytes = bytesOf(videos);
+  const totalBytes = imgBytes + vidBytes;
+  const extra = Number(extraTransferBytes) > 0 ? Number(extraTransferBytes)
+    : (Number.isInteger(extraPacks) && extraPacks > 0 ? extraPacks * 50 * GB : 0);
   const tBytes = Number(transferBytes) > 0 ? Number(transferBytes) : 0;
-  const tCap = transferCapBytes(packs);
+  const tBase = transferBaseBytes(allowance);
+  const tCap = tBase + extra;
+  const part = (bytes, count) => ({
+    bytes, capBytes: cap, count,
+    full: totalBytes >= cap, level: levelOf(totalBytes, cap),
+  });
   return {
-    videoEnabled: videoEnabled !== false,
-    images: {
-      bytes: imgBytes, capBytes: imgCap, count: siteImages.length,
-      full: imgBytes >= imgCap, level: levelOf(imgBytes, imgCap),
-    },
-    videos: {
-      bytes: vidBytes, capBytes: VIDEO_CAP_BYTES, count: siteVideos.length,
-      full: vidBytes >= VIDEO_CAP_BYTES, level: levelOf(vidBytes, VIDEO_CAP_BYTES),
-    },
+    siteAllowance: allowance,
+    media: { bytes: totalBytes, capBytes: cap, count: (images || []).length + (videos || []).length,
+      full: totalBytes >= cap, level: levelOf(totalBytes, cap) },
+    images: part(imgBytes, (images || []).length),
+    videos: part(vidBytes, (videos || []).length),
     transfer: {
       month: month || null,
       bytes: tBytes,
-      baseBytes: TRANSFER_BASE_BYTES,
-      extraPacks: packs,
-      extraBytes: packs * TRANSFER_PACK_BYTES,
+      baseBytes: tBase,
+      extraBytes: extra,
+      extraPacks: Math.round(extra / GB),
       capBytes: tCap,
       ratio: tCap > 0 ? tBytes / tCap : 0,
       level: levelOf(tBytes, tCap),
       stopped: tBytes > tCap,
-      packBytes: TRANSFER_PACK_BYTES,
-      packPriceYenExTax: TRANSFER_PACK_PRICE_YEN_EX_TAX,
+      packs: TRANSFER_PACKS.map((p) => ({ ...p })),
     },
   };
 }
@@ -148,10 +173,12 @@ function formatBytes(bytes) {
 
 module.exports = {
   MB, GB,
+  MEDIA_CAP_PER_SITE_BYTES, TRANSFER_PER_SITE_BYTES, TRANSFER_PACKS,
   IMAGE_CAP_VIDEO_ON_BYTES, IMAGE_CAP_VIDEO_OFF_BYTES, VIDEO_CAP_BYTES,
   TRANSFER_BASE_BYTES, TRANSFER_PACK_BYTES, TRANSFER_PACK_PRICE_YEN_EX_TAX,
   TRANSFER_WARN_RATIO,
-  videoEnabledOf, imageCapBytes, transferCapBytes, extraPacksOf,
+  videoEnabledOf, imageCapBytes, mediaCapBytes, transferBaseBytes,
+  transferCapBytes, extraPacksOf, extraTransferBytesOf, allowanceOf,
   bytesOf, siteImagesOf, siteVideosOf, levelOf, usageShape, fits,
   monthKeyJst, referencedBytes, deliveryReplacements, stripSiteMedia, formatBytes,
 };

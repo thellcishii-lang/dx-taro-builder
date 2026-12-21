@@ -70,7 +70,7 @@ else {
             if(f&&f.parentNode)f.parentNode.insertBefore(d,f);
             else if(document.body)document.body.appendChild(d);
           }catch(e){}})();<\/script>`;
-          // 転送量の計上と停止判定。枠（基本30GB/月＋追加50GBパック）を超えていたら、
+          // 転送量の計上と停止判定。枠（1サイト30GB/月×サイト数＋追加分）を超えていたら、
           // このサイトの画像・動画URLを外して描画する（保存HTMLは変えない）。
           // 計上に失敗したら通常表示（サイトを止めない）。
           let pageHtml = page.html || "";

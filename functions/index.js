@@ -240,7 +240,7 @@ async function handleVideoEdit(uid, siteId, videoId, body, editedBy) {
 async function routeVideos(uid, siteId, rest, method, body, uploadedBy, siteData) {
   if (rest[0] === "videos") {
     if (rest.length === 1 && method === "GET") {
-      return { status: 200, body: await videoStore.listVideosAndFolders(db, siteId, isoTime) };
+      return { status: 200, body: await videoStore.listVideosAndFolders(db, siteId, isoTime, admin) };
     }
     if (rest.length === 1 && method === "POST") {
       return handleVideoUpload(uid, siteId, body, uploadedBy);
@@ -284,7 +284,7 @@ async function routeVideos(uid, siteId, rest, method, body, uploadedBy, siteData
       return folder ? { status: 200, body: folder } : { status: 404, body: { error: "folder_not_found", message: "フォルダが見つかりません。" } };
     }
     if (rest.length === 2 && method === "DELETE") {
-      const ok = await videoStore.deleteFolder(db, siteId, rest[1]);
+      const ok = await videoStore.deleteFolder(db, siteId, rest[1], admin, isoTime);
       return ok ? { status: 200, body: { ok: true } } : { status: 404, body: { error: "folder_not_found", message: "フォルダが見つかりません。" } };
     }
   }
@@ -382,7 +382,7 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
   // 公開ページ表示の転送量計上（公開・認証なし）。view.html が描画前に呼ぶ。
   // POST /api/v1/public/sites/{siteId}/media-transfer { path }
   // ページに使われているサイト用画像・動画の合計サイズを近似で月次計上し、
-  // 枠（基本30GB/月＋追加50GBパック）を超えていたら stopped: true を返す
+  // 枠（1サイト30GB/月×サイト数＋追加分、アカウント合算）を超えていたら stopped: true を返す
   // （view.html はその場合、画像・動画URLを外して描画する）。
   if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "public" && seg0[3] === "sites"
       && seg0.length === 6 && seg0[5] === "media-transfer") {
@@ -1083,12 +1083,8 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
           result.gaMeasurementId = v.value;
         }
         if ("videoEnabled" in body) {
-          if (typeof body.videoEnabled !== "boolean") return send(400, { error: "video_enabled_invalid", message: "videoEnabled は true（動画オン・画像枠100MB）か false（動画オフ・画像枠300MB）で送ってください。" });
-          if (body.videoEnabled === false) {
-            const vidSnap = await db.collection(`sites/${r[1]}/videos`).get();
-            const siteVids = mediaLib.siteVideosOf(vidSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-            if (siteVids.length) return send(409, { error: "video_in_use", message: `サイト用動画が${siteVids.length}本あるため動画をオフにできません。先に動画を削除してください。` });
-          }
+          // 互換で受けるだけ。枠は画像・動画合計300MB/サイトで、オン/オフで変わらない。
+          if (typeof body.videoEnabled !== "boolean") return send(400, { error: "video_enabled_invalid", message: "videoEnabled は true か false で送ってください（容量枠には影響しません）。" });
           patch.videoEnabled = body.videoEnabled;
           result.videoEnabled = body.videoEnabled;
         }

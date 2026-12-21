@@ -63,7 +63,9 @@ test("画面・説明書・ルール・窓口に2一覧・フォルダ・メニ�
   assert.ok(index.includes('id="shopImagesList"'));
   assert.ok(index.includes("フォルダを作る"));
   assert.ok(index.includes("data-image-folder")); // フォルダへ移動
-  assert.ok(index.includes("未分類に戻ります")); // フォルダ削除で中身は残る
+  assert.ok(index.includes("別のフォルダへ移ります")); // フォルダ削除で中身は残る
+  assert.ok(index.includes("使われている場所")); // 使用箇所表示
+  assert.ok(index.includes("✏️ 画像を編集")); // 画像編集画面への入口
   assert.ok(index.includes("メニュー表作成"));
   assert.ok(index.includes("メニュー表を作る（印刷）"));
   assert.ok(index.includes("shopItemImage(i)")); // 商品一覧・メニュー表は画像付き
@@ -86,5 +88,6 @@ test("画面・説明書・ルール・窓口に2一覧・フォルダ・メニ�
 
   const store = fs.readFileSync(path.join(root, "functions", "lib", "image-store.js"), "utf8");
   assert.ok(store.includes("deleteFolder"));
-  assert.ok(store.includes("folderId: null")); // 削除で未分類に戻す
+  assert.ok(store.includes("ensureFolder")); // 自動でフォルダへ入れる
+  assert.ok(store.includes("usedIn")); // 使用箇所
 });

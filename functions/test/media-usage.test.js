@@ -7,19 +7,18 @@ const stamp = require("../lib/stamp");
 
 const MB = media.MB, GB = media.GB;
 
-test("容量枠: 画像100MB・動画200MB、動画オフで画像300MB", () => {
-  assert.equal(media.IMAGE_CAP_VIDEO_ON_BYTES, 100 * MB);
-  assert.equal(media.IMAGE_CAP_VIDEO_OFF_BYTES, 300 * MB);
-  assert.equal(media.VIDEO_CAP_BYTES, 200 * MB);
-  assert.equal(media.imageCapBytes(true), 100 * MB);
-  assert.equal(media.imageCapBytes(false), 300 * MB);
-  assert.equal(media.videoEnabledOf({}), true); // 未設定はオン
-  assert.equal(media.videoEnabledOf({ videoEnabled: false }), false);
-  assert.equal(media.fits(90 * MB, 10 * MB, 100 * MB), true);
-  assert.equal(media.fits(90 * MB, 11 * MB, 100 * MB), false);
+test("容量枠: 1サイト300MB・転送30GB/月、サイト数分を合算", () => {
+  assert.equal(media.MEDIA_CAP_PER_SITE_BYTES, 300 * MB);
+  assert.equal(media.TRANSFER_PER_SITE_BYTES, 30 * GB);
+  assert.equal(media.mediaCapBytes(1), 300 * MB);
+  assert.equal(media.mediaCapBytes(3), 900 * MB);
+  assert.equal(media.transferCapBytes(1, 0), 30 * GB);
+  assert.equal(media.transferCapBytes(3, 0), 90 * GB);
+  assert.equal(media.fits(290 * MB, 10 * MB, 300 * MB), true);
+  assert.equal(media.fits(290 * MB, 11 * MB, 300 * MB), false);
 });
 
-test("使用量: サイト用だけ数え、店舗用は別枠", () => {
+test("使用量: サイト用＋店舗用＋動画をアカウント全体で合算", () => {
   const usage = media.usageShape({
     images: [
       { size: 60 * MB, purpose: "site" },
@@ -30,41 +29,42 @@ test("使用量: サイト用だけ数え、店舗用は別枠", () => {
       { size: 150 * MB, scope: "site" },
       { size: 100 * MB, scope: "shop" },
     ],
-    videoEnabled: true, transferBytes: 0, extraPacks: 0, month: "2026-12",
+    siteAllowance: 3, transferBytes: 0, month: "2026-12",
   });
-  assert.equal(usage.images.bytes, 60 * MB);
-  assert.equal(usage.images.count, 1);
-  assert.equal(usage.videos.bytes, 150 * MB);
-  assert.equal(usage.videos.level, "ok");
-  const off = media.usageShape({ images: [], videos: [], videoEnabled: false, transferBytes: 0 });
-  assert.equal(off.images.capBytes, 300 * MB);
+  assert.equal(usage.images.bytes, 120 * MB);
+  assert.equal(usage.images.count, 3);
+  assert.equal(usage.videos.bytes, 250 * MB);
+  assert.equal(usage.media.bytes, 370 * MB);
+  assert.equal(usage.media.capBytes, 900 * MB);
+  assert.equal(usage.media.level, "ok");
 });
 
-test("転送量: 基本30GB、80%でwarn、超えると停止、50GB追加で合算80GB", () => {
-  assert.equal(media.TRANSFER_BASE_BYTES, 30 * GB);
-  assert.equal(media.transferCapBytes(0), 30 * GB);
-  assert.equal(media.transferCapBytes(1), 80 * GB);
+test("転送量: 80%でwarn、超えると停止、追加30/100GBで合算", () => {
   assert.equal(media.levelOf(23 * GB, 30 * GB), "ok");
   assert.equal(media.levelOf(24 * GB, 30 * GB), "warn"); // 80%
-  assert.equal(media.levelOf(30 * GB, 30 * GB), "warn");
   assert.equal(media.levelOf(30 * GB + 1, 30 * GB), "over");
-  const stopped = media.usageShape({ images: [], videos: [], videoEnabled: true, transferBytes: 31 * GB, extraPacks: 0 });
+  const stopped = media.usageShape({ images: [], videos: [], transferBytes: 31 * GB });
   assert.equal(stopped.transfer.stopped, true);
-  const withPack = media.usageShape({ images: [], videos: [], videoEnabled: true, transferBytes: 31 * GB, extraPacks: 1 });
-  assert.equal(withPack.transfer.capBytes, 80 * GB);
+  const withPack = media.usageShape({ images: [], videos: [], transferBytes: 31 * GB, extraTransferBytes: 30 * GB });
+  assert.equal(withPack.transfer.capBytes, 60 * GB);
   assert.equal(withPack.transfer.stopped, false);
-  // 追加パックはオプション transfer50 active で1つ
-  assert.equal(media.extraPacksOf({}, { options: { transfer50: { status: "active" } } }), 1);
-  assert.equal(media.extraPacksOf({}, { options: { transfer50: { status: "cancelled" } } }), 0);
-  assert.equal(media.extraPacksOf({ transferExtraPacks: 2 }, {}), 2);
+  assert.equal(media.extraTransferBytesOf({}, { options: { transfer30: { status: "active" } } }), 30 * GB);
+  assert.equal(media.extraTransferBytesOf({}, { options: { transfer100: { status: "active" } } }), 100 * GB);
+  assert.equal(media.extraTransferBytesOf({}, { options: { transfer30: { status: "cancelled" } } }), 0);
+  // 旧transfer50 activeは互換で50GB
+  assert.equal(media.extraTransferBytesOf({}, { options: { transfer50: { status: "active" } } }), 50 * GB);
 });
 
-test("転送量追加50GBオプション: 2,500円・準備中・フルセットに含めない", () => {
-  const o = stamp.STAMP_OPTIONS.transfer50;
-  assert.equal(o.priceYenExTax, 2500);
-  assert.equal(o.priceYenInTax, 2750);
-  assert.equal(o.comingSoon, true);
-  assert.deepEqual(o.features, ["transfer"]);
+test("転送量追加オプション: 30GB 1,800円／100GB 4,500円・準備中・フルセットに含めない", () => {
+  const a = stamp.STAMP_OPTIONS.transfer30;
+  assert.equal(a.priceYenExTax, 1800);
+  assert.equal(a.priceYenInTax, 1980);
+  assert.equal(a.comingSoon, true);
+  const b = stamp.STAMP_OPTIONS.transfer100;
+  assert.equal(b.priceYenExTax, 4500);
+  assert.equal(b.priceYenInTax, 4950);
+  assert.equal(b.comingSoon, true);
+  assert.equal(stamp.STAMP_OPTIONS.transfer50, undefined);
   assert.ok(!stamp.STAMP_OPTIONS.full.features.includes("transfer"));
   assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 5300); // バラ合計には入れない
 });
@@ -94,14 +94,15 @@ test("画面・公開ページ・説明書・窓口に容量と転送量があ�
   assert.ok(index.includes('id="mediaUsageCard"'));
   assert.ok(index.includes("画像・動画の容量と転送量"));
   assert.ok(index.includes("media-usage"));
-  assert.ok(index.includes("転送量追加50GB 月額2,500円（税別・準備中）"));
-  assert.ok(index.includes("動画をオフにする（画像枠300MB）"));
+  assert.ok(index.includes("転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）"));
+  assert.ok(index.includes("使われている場所"));
+  assert.ok(index.includes("✏️ 画像を編集"));
   const view = fs.readFileSync(path.join(root, "public", "view.html"), "utf8");
   assert.ok(view.includes("media-transfer"));
   assert.ok(view.includes("td.stopped"));
   const manual = fs.readFileSync(path.join(root, "public", "ai-manual.html"), "utf8");
   assert.ok(manual.includes("GET    /sites/{siteId}/media-usage"));
-  assert.ok(manual.includes("基本30GB/月"));
+  assert.ok(manual.includes("転送30GB/月"));
   const api = fs.readFileSync(path.join(root, "functions", "index.js"), "utf8");
   assert.ok(api.includes('"media-transfer"'));
   assert.ok(api.includes('"media-usage"'));
@@ -109,8 +110,8 @@ test("画面・公開ページ・説明書・窓口に容量と転送量があ�
   const rules = fs.readFileSync(path.join(root, "firestore.rules"), "utf8");
   assert.ok(rules.includes("match /mediaUsage/{docId}"));
   const imageStore = fs.readFileSync(path.join(root, "functions", "lib", "image-store.js"), "utf8");
-  assert.ok(imageStore.includes("画像フォルダがいっぱいです"));
-  assert.ok(imageStore.includes("ensureSiteFolder"));
+  assert.ok(imageStore.includes("imageUsage"));
+  assert.ok(imageStore.includes("ensureFolder"));
   const videoStore = fs.readFileSync(path.join(root, "functions", "lib", "video-store.js"), "utf8");
-  assert.ok(videoStore.includes("動画フォルダがいっぱいです"));
+  assert.ok(videoStore.includes("mediaAccount.checkCapacity"));
 });

@@ -1017,7 +1017,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         }
         if (rest.length === 2 && rest[1] === "option-checkout" && req.method === "POST") {
           const option = stampLib.stampOption(body.option || body.tier);
-          if (!option) return send(422, { error: "validation", messages: ["option は stamp（月額500円・税別）/ push（月額1,500円・税別）/ coupon（クーポン11・月額1,800円・税別）/ chat（月額1,500円・税別）/ menu（メニューページ・価格未定・準備中）/ transfer50（転送量追加50GB・月額2,500円・税別・準備中）/ full（月額3,800円・税別）で送ってください。"] });
+          if (!option) return send(422, { error: "validation", messages: ["option は stamp（月額500円・税別）/ push（月額1,500円・税別）/ coupon（クーポン11・月額1,800円・税別）/ chat（月額1,500円・税別）/ menu（メニューページ・価格未定・準備中）/ transfer30（転送量追加30GB・月額1,800円・税別・準備中）/ transfer100（転送量追加100GB・月額4,500円・税別・準備中）/ full（月額3,800円・税別）で送ってください。"] });
           if (option.comingSoon) {
             return send(409, { error: "option_coming_soon",
               message: `${option.name}は準備中です。開始後に申し込めるようになります。` });
@@ -1025,7 +1025,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           if (contracted[option.id] && contracted[option.id].status === "active") {
             return send(409, { error: "option_already_active", message: `${option.name}は既に契約中です。` });
           }
-          if (option.id !== "full" && option.id !== "menu" && option.id !== "transfer50" && contracted.full && contracted.full.status === "active") {
+          if (option.id !== "full" && option.id !== "menu" && !option.features.includes("transfer") && contracted.full && contracted.full.status === "active") {
             return send(409, { error: "option_already_active", message: "フルセット契約中なので、バラのオプションは不要です。" });
           }
           const stripe = stripeClient();

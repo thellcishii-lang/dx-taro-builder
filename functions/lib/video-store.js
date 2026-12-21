@@ -3,7 +3,7 @@
 // 一覧は画像・PDFとは別に、サイトごとに2つ（サイト用 scope "site" / 店舗用 scope "shop"）で、
 // フォルダは sites/{siteId}/videoFolders/{folderId} に scope 付きで持つ。
 // 動画側の folderId（null は未分類）で分ける。フォルダを消しても動画は消えず、
-// 未分類に戻る。AI窓口はこの控えを読んで、url の動画を取り出して編集し、
+// 別のフォルダへ移る。AI窓口はこの控えを読んで、url の動画を取り出して編集し、
 // 編集済みを新しい動画／上書きで保存できる（画像編集と同じ作法）。
 const crypto = require("crypto");
 const videos = require("./videos");
@@ -11,6 +11,7 @@ const videoEdit = require("./video-edit");
 const numbering = require("./numbering");
 const { bucketName } = require("./image-store");
 const media = require("./media-usage");
+const mediaAccount = require("./media-account");
 
 async function listVideos(db, siteId, isoTime) {
   const snap = await db.collection(`sites/${siteId}/videos`).get();
@@ -28,9 +29,32 @@ async function listFolders(db, siteId, isoTime, videoList) {
     a.scope.localeCompare(b.scope) || numbering.compareCodes(a.code, b.code));
 }
 
-// 動画には番号（label: フォルダ内は A-1、未分類はただの数字）が付く。
-async function listVideosAndFolders(db, siteId, isoTime) {
-  const list = await listVideos(db, siteId, isoTime);
+async function ensureFolder(admin, db, siteId, scope, isoTime, excludeFolderId) {
+  const folders = await listFolders(db, siteId, isoTime, []);
+  const existing = folders.find((f) => f.scope === scope && f.id !== excludeFolderId);
+  if (existing) return existing.id;
+  const created = await createFolder(admin, db, siteId, { name: "", scope }, isoTime);
+  return created.body && created.body.id ? created.body.id : null;
+}
+
+// 動画には番号（label: フォルダ内は A-1）が付く。未分類の既存動画は
+// 一覧を読むときにその一覧の既定フォルダへ寄せる（admin があるとき）。
+async function listVideosAndFolders(db, siteId, isoTime, admin) {
+  let list = await listVideos(db, siteId, isoTime);
+  if (admin && list.some((v) => !v.folderId)) {
+    const batch = db.batch();
+    for (const scope of ["site", "shop"]) {
+      const targets = list.filter((v) => (v.scope || "site") === scope && !v.folderId);
+      if (!targets.length) continue;
+      const folderId = await ensureFolder(admin, db, siteId, scope, isoTime);
+      for (const v of targets) {
+        batch.update(db.doc(`sites/${siteId}/videos/${v.id}`), { folderId });
+        v.folderId = folderId;
+      }
+    }
+    await batch.commit();
+    list = await listVideos(db, siteId, isoTime);
+  }
   const folders = await listFolders(db, siteId, isoTime, list);
   const labeled = numbering.assignLabels(list, folders);
   return { videos: labeled.items, folders: labeled.folders };
@@ -84,13 +108,18 @@ async function renameFolder(admin, db, siteId, folderId, name, isoTime) {
   return folders.find((f) => f.id === folderId) || null;
 }
 
-// フォルダ削除。中身の動画は消さず未分類（folderId: null）に戻す。
-async function deleteFolder(db, siteId, folderId) {
+// フォルダ削除。中身の動画は消さず、同じ一覧の別のフォルダへ移す。
+async function deleteFolder(db, siteId, folderId, admin, isoTime) {
   const ref = db.doc(`sites/${siteId}/videoFolders/${folderId}`);
-  if (!(await ref.get()).exists) return false;
+  const folderSnap = await ref.get();
+  if (!folderSnap.exists) return false;
   const snap = await db.collection(`sites/${siteId}/videos`).where("folderId", "==", folderId).get();
+  let destFolderId = null;
+  if (admin && snap.docs.length) {
+    destFolderId = await ensureFolder(admin, db, siteId, folderSnap.data().scope || "site", isoTime, folderId);
+  }
   const batch = db.batch();
-  snap.docs.forEach((d) => batch.update(d.ref, { folderId: null }));
+  snap.docs.forEach((d) => batch.update(d.ref, { folderId: destFolderId }));
   batch.delete(ref);
   await batch.commit();
   return true;
@@ -107,10 +136,6 @@ async function patchVideo(admin, db, siteId, videoId, value, isoTime, siteData) 
   const current = snap.data();
   const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
   if ("scope" in value) {
-    if (value.scope !== (current.scope || "site")) {
-      const capError = await checkVideoCapacity(db, siteId, siteData, value.scope, Number(current.size) || 0, videoId);
-      if (capError) return capError;
-    }
     patch.scope = value.scope;
     patch.folderId = null;
   }
@@ -120,6 +145,9 @@ async function patchVideo(admin, db, siteId, videoId, value, isoTime, siteData) 
     if (!check.ok) return check;
     patch.folderId = value.folderId;
   }
+  const nextScope = patch.scope || current.scope || "site";
+  const nextFolderId = "folderId" in patch ? patch.folderId : (current.folderId ?? null);
+  if (!nextFolderId) patch.folderId = await ensureFolder(admin, db, siteId, nextScope, isoTime);
   if ("name" in value) patch.name = value.name;
   await ref.update(patch);
   return { status: 200, body: await labeledVideo(db, siteId, videoId, isoTime) };
@@ -139,37 +167,20 @@ async function saveToStorage(admin, siteId, videoId, value) {
   return { path, url: videos.downloadUrl(bucketName(), path, token) };
 }
 
-// サイト用動画の容量チェック（200MB・10本まで。動画オフのサイトは受け付けない）。
-// 店舗用は別枠（明日以降）で、従来の10件上限を店舗用だけに残す。
+// 動画の容量チェック。枠はアカウント全体で合算（1サイト300MB×サイト数、
+// 画像＋動画・サイト用＋店舗用の合計）。1件20MBまでの上限は検証側にある。
 async function checkVideoCapacity(db, siteId, siteData, scope, addBytes, excludeVideoId) {
-  const list = await listVideos(db, siteId, null);
-  if (scope === "site") {
-    if (!media.videoEnabledOf(siteData)) {
-      return { status: 409, body: { error: "video_disabled",
-        message: "動画はオフです。動画を使う場合は、画像・動画の容量欄で動画をオンにしてください（画像枠は100MBになります）。" } };
-    }
-    const siteList = media.siteVideosOf(list).filter((v) => v.id !== excludeVideoId);
-    if (siteList.length >= videos.MAX_VIDEOS_PER_SITE) {
-      return { status: 409, body: { error: "video_limit", message: `サイト用動画は${videos.MAX_VIDEOS_PER_SITE}本までです。不要な動画を削除してください。` } };
-    }
-    const current = media.bytesOf(siteList);
-    if (!media.fits(current, addBytes, media.VIDEO_CAP_BYTES)) {
-      return { status: 409, body: { error: "video_capacity_full",
-        message: `動画フォルダがいっぱいです（サイト用動画 ${media.formatBytes(current)} / ${media.formatBytes(media.VIDEO_CAP_BYTES)}）。不要な動画を削除するか、短く切ってください。` } };
-    }
-    return null;
-  }
-  const shopCount = list.filter((v) => v.scope === "shop" && v.id !== excludeVideoId).length;
-  if (shopCount >= videos.MAX_VIDEOS_PER_SITE) {
-    return { status: 409, body: { error: "video_limit", message: `店舗用動画は${videos.MAX_VIDEOS_PER_SITE}件までです。不要な動画を削除してください。` } };
-  }
-  return null;
+  return mediaAccount.checkCapacity(db, siteId, siteData, addBytes,
+    excludeVideoId ? { siteId, videoId: excludeVideoId } : null);
 }
 
 // value は videos.validateUpload の結果。uploadedBy: "console" | "ai"。
 async function uploadVideo(admin, db, siteId, value, uploadedBy, isoTime, siteData) {
   const capError = await checkVideoCapacity(db, siteId, siteData, value.scope, value.size, null);
   if (capError) return capError;
+  if (!value.folderId) {
+    value = { ...value, folderId: await ensureFolder(admin, db, siteId, value.scope, isoTime) };
+  }
   const folderCheck = await checkFolder(db, siteId, value.folderId, value.scope);
   if (!folderCheck.ok) return folderCheck;
   const ref = db.collection(`sites/${siteId}/videos`).doc();
@@ -266,7 +277,7 @@ async function saveEditedVideo(admin, db, siteId, videoId, value, editedBy, isoT
     width: value.width ?? null,
     height: value.height ?? null,
     scope: current.scope || "site",
-    folderId: current.folderId ?? null,
+    folderId: current.folderId ?? await ensureFolder(admin, db, siteId, current.scope || "site", isoTime),
     uploadedBy: editedBy,
     lastEdit: editRecord,
     createdAt: now,

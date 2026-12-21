@@ -1230,11 +1230,10 @@
 
     <div class="card" id="mediaUsageCard">
       <h2>画像・動画の容量と転送量</h2>
-      <p class="muted">サイト用画像は100MBまで、サイト用動画は200MB（10本×20MB）までです。動画をオフにすると、動画枠200MBが画像に回って画像は300MBまで使えます。画像は保存は元のまま、公開ページやモバイルオーダーで出す時に長辺1600px・目安200〜300KBに縮めた版が使われ、最初に見える1枚以外は遅延読み込みで、下まで見ない人の分は転送されません。公開ページの画像・動画の転送量は基本30GB/月までで、近づくと赤くなり、超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。転送量追加50GB（月額2,500円・税別）は準備中です。買うと枠が合算されます（30GB＋50GB＝80GB）。</p>
+      <p class="muted">画像・動画は合計300MBまでです（1サイト分。サイト用＋店舗用/POS＋動画の合計で、上位プランはサイト数分をアカウント全体で合算します）。各画像カードの「✏️ 画像を編集」から、切り抜き・回転・明るさなどを編集できます。画像は自動でフォルダに入り、カードに「使われている場所」が出ます。画像は保存は元のまま、公開ページやモバイルオーダーで出す時に長辺1600px・目安200〜300KBに縮めた版が使われ、最初に見える1枚以外は遅延読み込みで、下まで見ない人の分は転送されません。転送量は1サイト30GB/月まで（サイト数分を合算）で、近づくと赤くなり、超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。転送量追加30GB（月額1,800円・税別）／100GB（月額4,500円・税別）は準備中です。買うと枠が合算されます。</p>
       <div id="mediaUsageBody"><p class="muted">使用量を読み込んでいます…</p></div>
       <div class="row" style="margin-top:12px">
-        <button type="button" class="ghost" id="videoEnabledToggle">動画をオフにする（画像枠300MB）</button>
-        <button type="button" class="ghost" disabled id="transferPackBtn">転送量追加50GB 月額2,500円（税別・準備中）</button>
+        <button type="button" class="ghost" disabled id="transferPackBtn">転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</button>
         <span class="muted" id="mediaUsageMsg"></span>
       </div>
     </div>
@@ -1684,7 +1683,7 @@
       <p class="muted">スタンプ・プッシュ通知・クーポン11・チャット・メニューページは、サイト毎の別料金オプションです（現在すべて準備中です）。</p>
       <div class="shop-section" id="shopStampSection">
         <h3>オプション（スタンプ・通知・クーポン11・チャット・メニューページ）</h3>
-        <p class="muted">サイト毎の別料金オプションです。スタンプ 月額500円（税別・準備中）／プッシュ通知 月額1,500円（税別・準備中）／クーポン11 月額1,800円（税別・準備中）／チャット 月額1,500円（税別・準備中）／メニューページ 価格未定（準備中・フルセットには含まれません）／転送量追加50GB 月額2,500円（税別・準備中・フルセットには含まれません）。バラで全部付けると合計5,300円（税別）ですが、フルセットなら月額3,800円（税別・準備中）で1,500円引きです（現在すべて準備中で、開始後に申し込めます）。必要なものだけ単体でも契約できます（例: チャットだけ、クーポン11だけ）。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
+        <p class="muted">サイト毎の別料金オプションです。スタンプ 月額500円（税別・準備中）／プッシュ通知 月額1,500円（税別・準備中）／クーポン11 月額1,800円（税別・準備中）／チャット 月額1,500円（税別・準備中）／メニューページ 価格未定（準備中・フルセットには含まれません）／転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中・フルセットには含まれません）。バラで全部付けると合計5,300円（税別）ですが、フルセットなら月額3,800円（税別・準備中）で1,500円引きです（現在すべて準備中で、開始後に申し込めます）。必要なものだけ単体でも契約できます（例: チャットだけ、クーポン11だけ）。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="row" id="stampOptionBtns"></div>
         <div id="stampBody" class="hidden">
@@ -4173,8 +4172,7 @@ function renderMenuEditChrome(){
 }
 
 // 画像・動画の使用量はサイト側とメニューページ側で合算して見る。
-// サイト側の上限は画像100MB（動画オフ300MB）・動画200MB（10本まで）。
-// 店舗用（モバイルオーダー側）の枠は別で、ここでは合算表示だけする。
+// 枠はアカウント全体で1サイト300MB×サイト数（画像＋動画・サイト用＋店舗用）。
 async function loadMediaUsage(){
   const st = shopPreviewState;
   const host = $("shopMediaUsage");
@@ -4188,19 +4186,16 @@ async function loadMediaUsage(){
     const imgs = imgData.images || [], vids = vidData.videos || [];
     const menuImageUrls = new Set(st.menuPages.map(p => p.imageUrl).filter(Boolean));
     const menuVideoUrls = new Set(st.menuPages.map(p => p.videoUrl).filter(Boolean));
-    // 使用量はMBで出す。サイト側の上限は画像100MB（動画オフ300MB）・動画200MB。
-    const MEDIA_MAX_BYTES = { images: 100 * 1024 * 1024, videos: 200 * 1024 * 1024 };
     const bytesOf = list => list.reduce((a, x) => a + (Number(x.size) > 0 ? Number(x.size) : 0), 0);
     const mb = bytes => (bytes / 1024 / 1024).toFixed(1) + "MB";
-    const cap = (kind) => `（サイト側上限 ${mb(MEDIA_MAX_BYTES[kind])}）`;
     const imgSiteList = imgs.filter(x => imageScopeOf(x) === "site");
     const imgShopList = imgs.filter(x => imageScopeOf(x) !== "site");
     const vidSiteList = vids.filter(x => x.scope !== "shop");
     const vidShopList = vids.filter(x => x.scope === "shop");
     host.textContent =
-      `画像・動画はサイト側と合算です。画像 合算 ${mb(bytesOf(imgs))}${cap("images", imgs.length, 50, "枚")}`
+      `画像・動画はアカウント全体で合算です（1サイト300MB×サイト数）。画像 合算 ${mb(bytesOf(imgs))}`
       + `（サイト用${mb(bytesOf(imgSiteList))}・店舗用${mb(bytesOf(imgShopList))}、うちメニューページ使用${mb(bytesOf(imgs.filter(x => menuImageUrls.has(x.url))))}）／`
-      + `動画 合算 ${mb(bytesOf(vids))}${cap("videos")}`
+      + `動画 合算 ${mb(bytesOf(vids))}`
       + `（サイト用${mb(bytesOf(vidSiteList))}・店舗用${mb(bytesOf(vidShopList))}、うちメニューページ使用${mb(bytesOf(vids.filter(x => menuVideoUrls.has(x.url))))}）。`
       + `メニューページの写真・動画も同じ枠を使います。`;
   }catch(_){ /* 使用量が取れなくても編集は止めない */ }
@@ -5032,8 +5027,8 @@ window.addEventListener("dragover", (e) => { if([...(e.dataTransfer?.types || []
 window.addEventListener("drop", (e) => { if([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
 
 // 画像一覧はサイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
-// フォルダはA、B、C…と自動で付き、中の画像はA-1、A-2…、未分類はただの数字。
-// フォルダ削除で中身は未分類に戻る。
+// フォルダはA、B、C…と自動で付き、中の画像はA-1、A-2…。画像は自動でフォルダに入る。
+// フォルダ削除で中身は別のフォルダへ移る。
 let imageData = { images: [], folders: [] };
 const imageFolderSel = { site: "all", shop: "all" }; // all / none（未分類）/ フォルダID
 async function imageApi(path, { method = "GET", body = null } = {}){
@@ -5066,7 +5061,7 @@ function renderImageList(scope, hostId){
   const selFolder = folders.find(f => f.id === sel);
   host.innerHTML = `
     <div class="image-folder-row">
-      ${chip("all", "全部", all.length)}${chip("none", "未分類", all.filter(i => !i.folderId).length)}${folderBtns}
+      ${chip("all", "全部", all.length)}${folderBtns}
       <button type="button" class="small ghost" data-folder-add>＋ フォルダを作る</button>
       ${selFolder ? `<button type="button" class="small ghost" data-folder-rename="${escapeHtml(selFolder.id)}">フォルダ名を変える</button>
       <button type="button" class="small ghost" data-folder-delete="${escapeHtml(selFolder.id)}" style="color:#c0392b">フォルダを削除</button>` : ""}
@@ -5076,13 +5071,13 @@ function renderImageList(scope, hostId){
         <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.name)}" loading="lazy">
         <div class="body">${img.label ? `<span class="item-label">${escapeHtml(img.label)}</span>` : ""}<div class="nm">${escapeHtml(img.name)}</div>
         <div class="muted" style="font-size:11px">${img.purpose === "shop-item" ? "商品写真" : scope === "shop" ? "店舗用" : "サイト用"}</div>
+        <div class="muted" style="font-size:11px;margin-top:4px">使われている場所: ${(img.usedIn && img.usedIn.length) ? img.usedIn.map(u => escapeHtml(u.label)).join("、") : "まだ使われていません"}</div>
         <label style="display:block;font-size:11px;margin-top:6px">フォルダ
           <select data-image-folder="${escapeHtml(img.id)}" style="width:100%">
-            <option value=""${!img.folderId ? " selected" : ""}>未分類</option>
             ${folders.map(f => `<option value="${escapeHtml(f.id)}"${img.folderId === f.id ? " selected" : ""}>${escapeHtml(folderDisplayName(f))}</option>`).join("")}
           </select></label>
         <div class="row" style="margin-top:6px">
-          <button type="button" class="small ghost" data-image-edit="${escapeHtml(img.id)}">✏️ 編集</button>
+          <button type="button" class="small ghost" data-image-edit="${escapeHtml(img.id)}">✏️ 画像を編集</button>
           <button type="button" class="small ghost" data-image-copy="${escapeHtml(img.url)}">URLをコピー</button>
           <button type="button" class="small ghost" data-image-delete="${escapeHtml(img.id)}" style="color:#c0392b">削除</button>
         </div></div>
@@ -5109,7 +5104,7 @@ function renderImageList(scope, hostId){
     catch(e){ alert(e.message); }
   });
   host.querySelectorAll("[data-folder-delete]").forEach(b => b.onclick = async () => {
-    if(!confirm("このフォルダを削除しますか？中の画像は消えず、未分類に戻ります。")) return;
+    if(!confirm("このフォルダを削除しますか？中の画像は消えず、別のフォルダへ移ります。")) return;
     try{
       await imageApi(`image-folders/${b.dataset.folderDelete}`, { method: "DELETE" });
       imageFolderSel[scope] = "all";
@@ -5137,7 +5132,7 @@ function renderImageList(scope, hostId){
     catch(e){ alert(e.message); b.disabled = false; }
   });
 }
-// 画像・動画の容量と転送量インジケーター（サイト側のみ。店舗用は別枠）。
+// 画像・動画の容量と転送量インジケーター（アカウント合算）。
 let mediaUsageData = null;
 function mediaBytesText(bytes){
   const n = Number(bytes) || 0, MB = 1024 * 1024, GB = 1024 * MB;
@@ -5159,24 +5154,19 @@ function renderMediaUsage(){
   const host = $("mediaUsageBody");
   if(!host || !mediaUsageData) return;
   const d = mediaUsageData, t = d.transfer;
+  const allowance = d.siteAllowance || 1;
   const transferNote = t.stopped
     ? "転送量の上限を超えたため、公開ページで画像・動画が出なくなっています。翌月1日に戻ります。"
     : t.level === "warn"
       ? "転送量の上限に近づいています。超えると公開ページで画像・動画が出なくなります。"
-      : `今月（${t.month || ""}）の公開ページの画像・動画転送量です。基本30GB${t.extraPacks ? `＋追加${t.extraPacks * 50}GB（合算）` : ""}まで使えます。`;
+      : `今月（${t.month || ""}）のアカウント全体の転送量です。1サイト30GB×${allowance}サイト分${t.extraBytes ? `＋追加${mediaBytesText(t.extraBytes)}` : ""}まで使えます。`;
   host.innerHTML =
-    mediaUsageRow(`サイト用画像（${d.images.count}枚）`, d.images,
-      d.images.full ? "画像フォルダがいっぱいです。不要な画像を削除してください。" : "")
-    + mediaUsageRow(`サイト用動画（${d.videos.count}本）`, d.videos,
-      d.videoEnabled ? (d.videos.full ? "動画フォルダがいっぱいです。不要な動画を削除してください。" : "")
-        : "動画はオフです（画像枠300MB）。")
+    mediaUsageRow(`画像・動画 合計（アカウント全体・画像${d.images.count}枚／動画${d.videos.count}本）`, d.media,
+      d.media.full ? "画像・動画フォルダがいっぱいです。不要な画像・動画を削除してください。" : `1サイト300MB×${allowance}サイト分を合算しています（サイト用＋店舗用/POS＋動画）。`)
     + mediaUsageRow("転送量（今月）", t, transferNote);
-  const toggle = $("videoEnabledToggle");
-  if(toggle) toggle.textContent = d.videoEnabled
-    ? "動画をオフにする（画像枠300MB）" : "動画をオンにする（画像枠100MB）";
   const packBtn = $("transferPackBtn");
-  if(packBtn && t.extraPacks > 0){
-    packBtn.textContent = `転送量追加50GB（契約中・合算${mediaBytesText(t.capBytes)}）`;
+  if(packBtn && t.extraBytes > 0){
+    packBtn.textContent = `転送量追加 契約中（追加${mediaBytesText(t.extraBytes)}・合算${mediaBytesText(t.capBytes)}）`;
   }
 }
 async function loadMediaUsageCard(){
@@ -5189,25 +5179,6 @@ async function loadMediaUsageCard(){
     if(host) host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`;
   }
 }
-$("videoEnabledToggle").onclick = async () => {
-  if(!currentSite || !mediaUsageData) return;
-  const next = !mediaUsageData.videoEnabled;
-  if(!next && mediaUsageData.videos.count > 0){
-    $("mediaUsageMsg").textContent = `サイト用動画が${mediaUsageData.videos.count}本あるため、動画をオフにできません。先に動画を削除してください。`;
-    return;
-  }
-  const btn = $("videoEnabledToggle");
-  btn.disabled = true;
-  try{
-    await updateDoc(doc(db, "sites", currentSite.id), { videoEnabled: next, updatedAt: serverTimestamp() });
-    currentSite.videoEnabled = next;
-    $("mediaUsageMsg").textContent = next
-      ? "動画をオンにしました（画像枠100MB）。"
-      : "動画をオフにしました（画像枠300MB）。";
-    await loadMediaUsageCard();
-  }catch(e){ $("mediaUsageMsg").textContent = "保存できませんでした: " + e.message; }
-  finally{ btn.disabled = false; }
-};
 async function loadSiteImages(){
   if(!currentSite) return;
   try{
@@ -5721,8 +5692,8 @@ setupFileDropZone($("shopPdfsDrop"), { accept: isPdfDropFile, msgId: "shopPdfMsg
   onFiles: (files) => handlePdfFiles(files, { scope: "shop", msgId: "shopPdfMsg" }) });
 
 // 動画一覧は画像・PDFとは別に、サイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
-// フォルダはA、B、C…と自動で付き、中の動画はA-1、A-2…、未分類はただの数字。
-// フォルダ削除で中身は未分類に戻る。読み込んだ動画はAIが取り出して編集できる。
+// フォルダはA、B、C…と自動で付き、中の動画はA-1、A-2…。動画は自動でフォルダに入る。
+// フォルダ削除で中身は別のフォルダへ移る。読み込んだ動画はAIが取り出して編集できる。
 // mp4 / webm / mov、1件20MBまで。
 let videoData = { videos: [], folders: [] };
 const videoFolderSel = { site: "all", shop: "all" }; // all / none（未分類）/ フォルダID
@@ -5755,7 +5726,7 @@ function renderVideoList(scope, hostId){
   const selFolder = folders.find(f => f.id === sel);
   host.innerHTML = `
     <div class="image-folder-row">
-      ${chip("all", "全部", all.length)}${chip("none", "未分類", all.filter(v => !v.folderId).length)}${folderBtns}
+      ${chip("all", "全部", all.length)}${folderBtns}
       <button type="button" class="small ghost" data-video-folder-add>＋ フォルダを作る</button>
       ${selFolder ? `<button type="button" class="small ghost" data-video-folder-rename="${escapeHtml(selFolder.id)}">フォルダ名を変える</button>
       <button type="button" class="small ghost" data-video-folder-delete="${escapeHtml(selFolder.id)}" style="color:#c0392b">フォルダを削除</button>` : ""}
@@ -5767,7 +5738,6 @@ function renderVideoList(scope, hostId){
         <div class="muted" style="font-size:11px">${scope === "shop" ? "店舗用" : "サイト用"}${videoDurationText(video.durationSec) ? "・" + videoDurationText(video.durationSec) : ""}${video.size ? "・" + pdfSizeText(video.size) : ""}</div>
         <label style="display:block;font-size:11px;margin-top:6px">フォルダ
           <select data-video-folder="${escapeHtml(video.id)}" style="width:100%">
-            <option value=""${!video.folderId ? " selected" : ""}>未分類</option>
             ${folders.map(f => `<option value="${escapeHtml(f.id)}"${video.folderId === f.id ? " selected" : ""}>${escapeHtml(folderDisplayName(f))}</option>`).join("")}
           </select></label>
         <div class="row" style="margin-top:6px">
@@ -5799,7 +5769,7 @@ function renderVideoList(scope, hostId){
     catch(e){ alert(e.message); }
   });
   host.querySelectorAll("[data-video-folder-delete]").forEach(b => b.onclick = async () => {
-    if(!confirm("このフォルダを削除しますか？中の動画は消えず、未分類に戻ります。")) return;
+    if(!confirm("このフォルダを削除しますか？中の動画は消えず、別のフォルダへ移ります。")) return;
     try{
       await videoApi(`video-folders/${b.dataset.videoFolderDelete}`, { method: "DELETE" });
       videoFolderSel[scope] = "all";
@@ -6650,11 +6620,11 @@ function renderStampSection(){
   const priceNote = "バラ合計5,300円（税別）のところ、フルセットは月額3,800円（税別）で1,500円引き。サイト毎の契約です。現在すべて準備中です（開始後に申し込めます）。";
   $("stampPlanState").innerHTML = activeOptions.length
     ? `契約中: <strong>${activeOptions.map(o => escapeHtml(o.name)).join("・")}</strong>。下で設定して使えます。${priceNote}`
-    : `別料金オプションです。<strong>スタンプ 月額500円（税別・準備中）</strong>／<strong>プッシュ通知 月額1,500円（税別・準備中）</strong>／<strong>クーポン11 月額1,800円（税別・準備中）</strong>／<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>メニューページ 価格未定（準備中）</strong>／<strong>転送量追加50GB 月額2,500円（税別・準備中）</strong>／<strong>フルセット 月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
+    : `別料金オプションです。<strong>スタンプ 月額500円（税別・準備中）</strong>／<strong>プッシュ通知 月額1,500円（税別・準備中）</strong>／<strong>クーポン11 月額1,800円（税別・準備中）</strong>／<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>メニューページ 価格未定（準備中）</strong>／<strong>転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</strong>／<strong>フルセット 月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
   const fullActive = activeOptions.some(o => o.id === "full");
   $("stampOptionBtns").innerHTML = (d.options || []).map(o => {
     if(o.active) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（契約中）</button>`;
-    if(fullActive && o.id !== "menu" && o.id !== "transfer50") return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（フルセットに含まれています）</button>`;
+    if(fullActive && o.id !== "menu" && !(o.features || []).includes("transfer")) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（フルセットに含まれています）</button>`;
     if(o.comingSoon) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
     if(!o.checkoutConfigured) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
     return `<button type="button" class="orange" data-stamp-option="${o.id}">${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}で申し込む</button>`;

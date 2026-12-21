@@ -53,12 +53,17 @@ const STAMP_OPTIONS = {
     priceYenExTax: null, priceYenInTax: null,
     priceLabel: "価格未定", priceEnv: "STRIPE_PRICE_ID_MENU",
   },
-  // 転送量追加50GB: サイト側の画像・動画転送枠（基本30GB/月）に50GBを合算する。
-  // フルセットには含めない（menu と同じ）。準備中。
-  transfer50: {
-    id: "transfer50", name: "転送量追加50GB", features: ["transfer"], comingSoon: true,
-    priceYenExTax: 2500, priceYenInTax: 2750,
-    priceLabel: "月額 2,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER50",
+  // 転送量追加: 転送枠（1サイト30GB/月×サイト数、アカウント合算）に足す。
+  // フルセットには含めない（menu と同じ）。準備中。旧transfer50は置き換え。
+  transfer30: {
+    id: "transfer30", name: "転送量追加30GB", features: ["transfer"], comingSoon: true,
+    priceYenExTax: 1800, priceYenInTax: 1980,
+    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER30",
+  },
+  transfer100: {
+    id: "transfer100", name: "転送量追加100GB", features: ["transfer"], comingSoon: true,
+    priceYenExTax: 4500, priceYenInTax: 4950,
+    priceLabel: "月額 4,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER100",
   },
   full: {
     id: "full", name: "フルセット（スタンプ＋プッシュ通知＋クーポン＋チャット）", comingSoon: true,

@@ -43,12 +43,12 @@ test("アップロード検証: 不正なものは弾く", () => {
   assert.equal(images.validateUpload({ contentType: "image/jpeg", dataBase64: b64(big) }).ok, false);
 });
 
-test("画像の上限はサイト用100MB（動画オフ300MB）・店舗用50枚", () => {
+test("画像の上限はアカウント合算300MB/サイト×サイト数", () => {
   assert.equal(images.MAX_IMAGES_PER_SITE, 50); // 店舗用の枚数上限
   const root = path.join(__dirname, "..", "..");
   const manual = fs.readFileSync(path.join(root, "public", "ai-manual.html"), "utf8");
-  assert.ok(manual.includes("サイト用画像は合計100MBまでです"));
-  assert.ok(manual.includes("動画をオフにすると300MBまで"));
+  assert.ok(manual.includes("画像・動画はアカウント全体で合計300MBまでです"));
+  assert.ok(manual.includes("usedIn"));
   assert.ok(!manual.includes("1サイト50枚までです"));
 });
 

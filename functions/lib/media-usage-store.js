@@ -5,6 +5,7 @@
 const crypto = require("crypto");
 const media = require("./media-usage");
 const imageStore = require("./image-store");
+const mediaAccount = require("./media-account");
 
 async function transferBytesThisMonth(db, siteId, now = new Date()) {
   const month = media.monthKeyJst(now);
@@ -12,27 +13,20 @@ async function transferBytesThisMonth(db, siteId, now = new Date()) {
   return { month, bytes: snap.exists && Number(snap.data().bytes) > 0 ? Number(snap.data().bytes) : 0 };
 }
 
-async function shopSettingsOf(db, siteId) {
-  const snap = await db.doc(`sites/${siteId}/shopSettings/current`).get();
-  return snap.exists ? snap.data() : {};
-}
-
-// コンソール・AI窓口向けの使用量（画像・動画は一覧の控えから集計）。
+// コンソール・AI窓口向けの使用量（アカウント全体で合算。枠は1サイト
+// 300MB・転送30GB/月 × プランのサイト数）。
 async function getUsage(db, siteId, siteData, now = new Date()) {
-  const [imgSnap, vidSnap, settings, transfer] = await Promise.all([
-    db.collection(`sites/${siteId}/images`).get(),
-    db.collection(`sites/${siteId}/videos`).get(),
-    shopSettingsOf(db, siteId),
-    transferBytesThisMonth(db, siteId, now),
+  const ctx = await mediaAccount.accountContext(db, siteId, siteData);
+  const [{ images, videos, extraTransferBytes }, transfers] = await Promise.all([
+    mediaAccount.accountMedia(db, ctx),
+    Promise.all(ctx.siteIds.map((sid) => transferBytesThisMonth(db, sid, now))),
   ]);
-  const images = imgSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const videos = vidSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   return media.usageShape({
     images, videos,
-    videoEnabled: media.videoEnabledOf(siteData),
-    transferBytes: transfer.bytes,
-    extraPacks: media.extraPacksOf(siteData, settings),
-    month: transfer.month,
+    siteAllowance: ctx.siteAllowance,
+    transferBytes: transfers.reduce((a, t) => a + t.bytes, 0),
+    extraTransferBytes,
+    month: media.monthKeyJst(now),
   });
 }
 
@@ -40,12 +34,11 @@ async function getUsage(db, siteId, siteData, now = new Date()) {
 // 10分に1回まで（ブラウザキャッシュで再読み込みしても転送はほぼ無いため）。
 // 戻り値は計上後の使用量で、stopped なら view.html が画像・動画を外して出す。
 async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath, ip, now = new Date()) {
-  const [imgSnap, vidSnap, settings] = await Promise.all([
+  const [imgSnap, vidSnap] = await Promise.all([
     db.collection(`sites/${siteId}/images`).get(),
     db.collection(`sites/${siteId}/videos`).get(),
-    shopSettingsOf(db, siteId),
   ]);
-  let siteImages = media.siteImagesOf(imgSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  let siteImages = imgSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   // このページで使われている既存画像に配信版が無ければ後付け生成する
   // （1回の表示で最大10件。失敗しても通常表示する）。
   const referenced = siteImages.filter((i) => typeof i.deliverySize !== "number"
@@ -56,7 +49,7 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
   }
   const siteMedia = [
     ...siteImages,
-    ...media.siteVideosOf(vidSnap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    ...vidSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
   ];
   const bytes = media.referencedBytes(pageHtml, siteMedia);
   const month = media.monthKeyJst(now);
@@ -78,12 +71,17 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
       }, { merge: true });
     }
   }
-  const snap = await usageRef.get();
-  const total = snap.exists && Number(snap.data().bytes) > 0 ? Number(snap.data().bytes) : 0;
-  const packs = media.extraPacksOf(siteData, settings);
-  const cap = media.transferCapBytes(packs);
+  // 停止判定はアカウント全体の合算（枠は1サイト30GB/月×サイト数＋追加分）。
+  const ctx = await mediaAccount.accountContext(db, siteId, siteData);
+  const [{ extraTransferBytes }, transfers] = await Promise.all([
+    mediaAccount.accountMedia(db, ctx),
+    Promise.all(ctx.siteIds.map((sid) => transferBytesThisMonth(db, sid, now))),
+  ]);
+  const total = transfers.reduce((a, t) => a + t.bytes, 0);
+  const cap = media.transferCapBytes(ctx.siteAllowance, extraTransferBytes);
   return {
-    month, bytes: total, capBytes: cap, extraPacks: packs,
+    month, bytes: total, capBytes: cap,
+    siteAllowance: ctx.siteAllowance, extraTransferBytes,
     level: media.levelOf(total, cap), stopped: total > cap,
     countedBytes: bytes,
     // 原画URL→配信版URL。view.html が描画前に差し替える。

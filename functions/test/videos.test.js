@@ -146,7 +146,7 @@ test("画面・説明書・ルール・窓口に動画一覧と編集保存が�
   assert.match(manual, /videos\/\{videoId\}\/data/);
   assert.match(manual, /videos\/\{videoId\}\/edit/);
   assert.match(manual, /動画編集/);
-  assert.match(manual, /サイト用は合計200MB・10本まで/);
+  assert.match(manual, /容量は画像と合わせてアカウント全体300MB/);
   const rules = fs.readFileSync(path.join(root, "firestore.rules"), "utf8");
   assert.match(rules, /match \/videos\/\{docId\} \{\s+allow read, write: if false;/);
   assert.match(rules, /match \/videoFolders\/\{docId\} \{\s+allow read, write: if false;/);

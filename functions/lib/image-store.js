@@ -2,8 +2,8 @@
 // sites/{siteId}/images/{imageId}（クライアント直接アクセス不可、Functions のみ）。
 // 一覧はサイトごとに2つ（サイト用 scope "site" / 店舗用 scope "shop"）で、
 // フォルダは sites/{siteId}/imageFolders/{folderId} に scope 付きで持つ。
-// 画像側の folderId（null は未分類）で分ける。フォルダを消しても画像は消えず、
-// 未分類に戻る。AI窓口はこの控えを読んで「アップロード済みの画像」を把握し、
+// 画像側の folderId で分ける。画像は自動でフォルダに入り、フォルダを消しても
+// 画像は消えず別のフォルダへ移る。AI窓口はこの控えを読んで「アップロード済みの画像」を把握し、
 // url をページや商品 imageUrl に使う。
 const crypto = require("crypto");
 const images = require("./images");
@@ -11,6 +11,7 @@ const imageEdit = require("./image-edit");
 const numbering = require("./numbering");
 const media = require("./media-usage");
 const delivery = require("./image-delivery");
+const mediaAccount = require("./media-account");
 
 function bucketName() {
   return process.env.STORAGE_BUCKET || "dx-taro.firebasestorage.app";
@@ -36,14 +37,19 @@ async function listFolders(db, siteId, isoTime, imageList) {
 // 画像には番号（label: フォルダ内は A-1、未分類はただの数字）が付く。
 async function listImagesAndFolders(db, siteId, isoTime, admin) {
   let list = await listImages(db, siteId, isoTime);
-  // サイト用画像は必ずフォルダに入れる（フォルダ外の画像がサイトに出る状態を無くす）。
-  // 既存の未分類サイト用画像は、一覧を読むときに既定フォルダへ寄せる。
-  if (admin && list.some((i) => i.scope === "site" && !i.folderId)) {
-    const folderId = await ensureSiteFolder(admin, db, siteId, isoTime);
+  // 画像は必ずフォルダに入れる（サイト用・店舗用とも。フォルダ外の画像が
+  // サイトやPOSに出る状態を無くす）。既存の未分類は一覧を読むときに
+  // その一覧の既定フォルダへ寄せる。
+  if (admin && list.some((i) => !i.folderId)) {
     const batch = db.batch();
-    for (const img of list.filter((i) => i.scope === "site" && !i.folderId)) {
-      batch.update(db.doc(`sites/${siteId}/images/${img.id}`), { folderId });
-      img.folderId = folderId;
+    for (const scope of ["site", "shop"]) {
+      const targets = list.filter((i) => i.scope === scope && !i.folderId);
+      if (!targets.length) continue;
+      const folderId = await ensureFolder(admin, db, siteId, scope, isoTime);
+      for (const img of targets) {
+        batch.update(db.doc(`sites/${siteId}/images/${img.id}`), { folderId });
+        img.folderId = folderId;
+      }
     }
     await batch.commit();
     list = await listImages(db, siteId, isoTime);
@@ -59,7 +65,77 @@ async function listImagesAndFolders(db, siteId, isoTime, admin) {
   }
   const folders = await listFolders(db, siteId, isoTime, list);
   const labeled = numbering.assignLabels(list, folders);
+  const usage = await imageUsage(db, siteId, labeled.items).catch(() => ({}));
+  for (const img of labeled.items) img.usedIn = usage[img.id] || [];
   return { images: labeled.items, folders: labeled.folders };
+}
+
+// 何がどこに使われているか: このサイトのページHTML・商品写真・
+// MY書庫（保管中のページ／サイトのページ）・メニューページ設定から、
+// 画像URL（原画・配信版）の参照を拾う。戻り値は { imageId: [{kind,label}] }。
+async function imageUsage(db, siteId, imageList) {
+  const byUrl = new Map();
+  for (const img of imageList || []) {
+    for (const url of [img.url, img.originalUrl]) {
+      if (url) byUrl.set(url, img.id);
+    }
+  }
+  const usage = {};
+  const add = (id, entry) => {
+    if (!usage[id]) usage[id] = [];
+    if (!usage[id].some((e) => e.kind === entry.kind && e.label === entry.label)) usage[id].push(entry);
+  };
+  const scanHtml = (html, entry) => {
+    if (typeof html !== "string" || !html) return;
+    for (const [url, id] of byUrl) if (html.includes(url)) add(id, entry);
+  };
+  const siteSnap = await db.doc(`sites/${siteId}`).get().catch(() => null);
+  const ownerId = siteSnap && siteSnap.exists ? siteSnap.data().ownerId : null;
+  const [pagesSnap, itemsSnap, settingsSnap] = await Promise.all([
+    db.collection(`sites/${siteId}/pages`).get().catch(() => null),
+    db.collection(`sites/${siteId}/shopItems`).get().catch(() => null),
+    db.doc(`sites/${siteId}/shopSettings/current`).get().catch(() => null),
+  ]);
+  if (pagesSnap) for (const d of pagesSnap.docs) {
+    const pg = d.data();
+    scanHtml(pg.html, { kind: "page", label: `ページ「${pg.title || pg.path || "/"}」` });
+  }
+  if (itemsSnap) for (const d of itemsSnap.docs) {
+    const item = d.data();
+    if (item.imageUrl && byUrl.has(item.imageUrl)) {
+      add(byUrl.get(item.imageUrl), { kind: "shop-item", label: `商品「${item.name || ""}」` });
+    }
+  }
+  for (const img of imageList || []) {
+    if (img.purpose === "shop-item" && img.itemId && itemsSnap) {
+      const item = itemsSnap.docs.find((d) => d.id === img.itemId);
+      if (item) add(img.id, { kind: "shop-item", label: `商品「${item.data().name || ""}」` });
+    }
+  }
+  const menuPages = settingsSnap && settingsSnap.exists ? settingsSnap.data().menuPages : null;
+  if (Array.isArray(menuPages)) for (const mp of menuPages) {
+    if (mp && mp.imageUrl && byUrl.has(mp.imageUrl)) {
+      add(byUrl.get(mp.imageUrl), { kind: "menu", label: `メニューページ「${mp.title || mp.id || ""}」` });
+    }
+  }
+  if (ownerId) {
+    const [archPages, archSites] = await Promise.all([
+      db.collection("archivedPages").where("ownerId", "==", ownerId).get().catch(() => null),
+      db.collection("archivedSites").where("ownerId", "==", ownerId).get().catch(() => null),
+    ]);
+    if (archPages) for (const d of archPages.docs) {
+      const pg = d.data();
+      scanHtml(pg.html, { kind: "archive", label: `MY書庫「${pg.name || pg.title || pg.path || ""}」` });
+    }
+    if (archSites) for (const d of archSites.docs) {
+      const pages = await db.collection(`archivedSites/${d.id}/pages`).get().catch(() => null);
+      if (!pages) continue;
+      for (const pd of pages.docs) {
+        scanHtml(pd.data().html, { kind: "archive", label: `MY書庫「${d.data().name || ""}」` });
+      }
+    }
+  }
+  return usage;
 }
 
 // 1件だけ返すときも番号付きで返す（一覧を読み直して該当分を取る）。
@@ -81,33 +157,23 @@ async function checkFolder(db, siteId, folderId, scope) {
   return { ok: true };
 }
 
-// サイト用画像の既定フォルダ（先頭のサイト用フォルダ。無ければ作る）。
-async function ensureSiteFolder(admin, db, siteId, isoTime, excludeFolderId) {
+// 既定フォルダ（その一覧の先頭フォルダ。無ければ作る）。サイト用・店舗用共通。
+async function ensureFolder(admin, db, siteId, scope, isoTime, excludeFolderId) {
   const folders = await listFolders(db, siteId, isoTime, []);
-  const existing = folders.find((f) => f.scope === "site" && f.id !== excludeFolderId);
+  const existing = folders.find((f) => f.scope === scope && f.id !== excludeFolderId);
   if (existing) return existing.id;
-  const created = await createFolder(admin, db, siteId, { name: "", scope: "site" }, isoTime);
+  const created = await createFolder(admin, db, siteId, { name: "", scope }, isoTime);
   return created.body && created.body.id ? created.body.id : null;
 }
+async function ensureSiteFolder(admin, db, siteId, isoTime, excludeFolderId) {
+  return ensureFolder(admin, db, siteId, "site", isoTime, excludeFolderId);
+}
 
-// サイト用画像の容量チェック（動画オン100MB／オフ300MB）。
-// 店舗用は別枠（明日以降）で、従来の50枚上限を店舗用だけに残す。
+// 画像の容量チェック。枠はアカウント全体で合算（1サイト300MB×サイト数、
+// サイト用＋店舗用/POS＋動画の合計）。差し替えは自分を除いて見る。
 async function checkImageCapacity(db, siteId, siteData, purpose, addBytes, excludeImageId) {
-  const list = await listImages(db, siteId, null);
-  if (images.scopeForPurpose(purpose) === "site") {
-    const current = media.bytesOf(media.siteImagesOf(list).filter((i) => i.id !== excludeImageId));
-    const cap = media.imageCapBytes(media.videoEnabledOf(siteData));
-    if (!media.fits(current, addBytes, cap)) {
-      return { status: 409, body: { error: "image_capacity_full",
-        message: `画像フォルダがいっぱいです（サイト用画像 ${media.formatBytes(current)} / ${media.formatBytes(cap)}）。不要な画像を削除するか、動画をオフにすると画像枠が300MBになります。` } };
-    }
-    return null;
-  }
-  const shopCount = list.filter((i) => i.scope === "shop" && i.id !== excludeImageId).length;
-  if (shopCount >= images.MAX_IMAGES_PER_SITE) {
-    return { status: 409, body: { error: "image_limit", message: `店舗用画像は${images.MAX_IMAGES_PER_SITE}枚までです。不要な画像を削除してください。` } };
-  }
-  return null;
+  return mediaAccount.checkCapacity(db, siteId, siteData, addBytes,
+    excludeImageId ? { siteId, imageId: excludeImageId } : null);
 }
 
 async function createFolder(admin, db, siteId, value, isoTime) {
@@ -140,16 +206,16 @@ async function renameFolder(admin, db, siteId, folderId, name, isoTime) {
   return folders.find((f) => f.id === folderId) || null;
 }
 
-// フォルダ削除。中身の画像は消さない。店舗用は未分類（folderId: null）に戻し、
-// サイト用は別のサイト用フォルダ（無ければ既定フォルダを作る）へ移す。
+// フォルダ削除。中身の画像は消さない。同じ一覧の別のフォルダ
+// （無ければ既定フォルダを作る）へ移す。
 async function deleteFolder(db, siteId, folderId, admin, isoTime) {
   const ref = db.doc(`sites/${siteId}/imageFolders/${folderId}`);
   const folderSnap = await ref.get();
   if (!folderSnap.exists) return false;
   const snap = await db.collection(`sites/${siteId}/images`).where("folderId", "==", folderId).get();
   let destFolderId = null;
-  if (admin && (folderSnap.data().scope || "site") === "site" && snap.docs.length) {
-    destFolderId = await ensureSiteFolder(admin, db, siteId, isoTime, folderId);
+  if (admin && snap.docs.length) {
+    destFolderId = await ensureFolder(admin, db, siteId, folderSnap.data().scope || "site", isoTime, folderId);
   }
   const batch = db.batch();
   snap.docs.forEach((d) => batch.update(d.ref, { folderId: destFolderId }));
@@ -186,11 +252,11 @@ async function patchImage(admin, db, siteId, imageId, value, isoTime, siteData) 
     if (!check.ok) return check;
     patch.folderId = value.folderId;
   }
-  // サイト用画像はフォルダ外に置かない（未分類指定・一覧移動でも既定フォルダへ）。
+  // 画像はフォルダ外に置かない（未分類指定・一覧移動でも既定フォルダへ）。
   const nextPurpose = patch.purpose || current.purpose || "site";
   const nextFolderId = "folderId" in patch ? patch.folderId : (current.folderId ?? null);
-  if (images.scopeForPurpose(nextPurpose) === "site" && !nextFolderId) {
-    patch.folderId = await ensureSiteFolder(admin, db, siteId, isoTime);
+  if (!nextFolderId) {
+    patch.folderId = await ensureFolder(admin, db, siteId, images.scopeForPurpose(nextPurpose), isoTime);
   }
   if ("name" in value) patch.name = value.name;
   await ref.update(patch);
@@ -202,9 +268,9 @@ async function patchImage(admin, db, siteId, imageId, value, isoTime, siteData) 
 async function uploadImage(admin, db, siteId, value, uploadedBy, isoTime, siteData) {
   const capError = await checkImageCapacity(db, siteId, siteData, value.purpose, value.size, null);
   if (capError) return capError;
-  // サイト用画像は指定が無ければ既定フォルダへ自動で入れる。
-  if (images.scopeForPurpose(value.purpose) === "site" && !value.folderId) {
-    value = { ...value, folderId: await ensureSiteFolder(admin, db, siteId, isoTime) };
+  // 画像は指定が無ければ既定フォルダへ自動で入れる（サイト用・店舗用とも）。
+  if (!value.folderId) {
+    value = { ...value, folderId: await ensureFolder(admin, db, siteId, images.scopeForPurpose(value.purpose), isoTime) };
   }
   const folderCheck = await checkFolder(db, siteId, value.folderId, images.scopeForPurpose(value.purpose));
   if (!folderCheck.ok) return folderCheck;
@@ -368,8 +434,8 @@ async function saveEditedImage(admin, db, siteId, imageId, value, editedBy, isoT
     contentType: value.contentType,
     size: value.size,
     purpose: current.purpose || "site",
-    folderId: current.folderId ?? (images.scopeForPurpose(current.purpose || "site") === "site"
-      ? await ensureSiteFolder(admin, db, siteId, isoTime) : null),
+    folderId: current.folderId
+      ?? await ensureFolder(admin, db, siteId, images.scopeForPurpose(current.purpose || "site"), isoTime),
     itemId: current.itemId ?? null,
     uploadedBy: editedBy,
     lastEdit: editRecord,
@@ -397,5 +463,5 @@ async function deleteImage(admin, db, siteId, imageId) {
 module.exports = {
   bucketName, listImages, listFolders, listImagesAndFolders, checkFolder,
   createFolder, renameFolder, deleteFolder, patchImage, uploadImage, deleteImage,
-  getImageData, saveEditedImage, ensureDeliveryVariant,
+  getImageData, saveEditedImage, ensureDeliveryVariant, imageUsage, ensureFolder,
 };
