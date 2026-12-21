@@ -15,17 +15,26 @@ async function accountContext(db, siteId, siteData) {
   const ownerId = data && data.ownerId ? data.ownerId : null;
   if (!ownerId) return { ownerId: null, siteIds: [siteId], siteAllowance: 1, sites: { [siteId]: data } };
   const [sitesSnap, userSnap] = await Promise.all([
-    db.collection("sites").where("ownerId", "==", ownerId).get(),
+    // 全サイト一覧が読めなくても、このサイト単独で判定して止めない
+    db.collection("sites").where("ownerId", "==", ownerId).get().catch(() => null),
     db.doc(`users/${ownerId}`).get().catch(() => null),
   ]);
   const sites = {};
-  for (const d of sitesSnap.docs) sites[d.id] = d.data();
+  if (sitesSnap) for (const d of sitesSnap.docs) sites[d.id] = d.data();
   if (!sites[siteId]) sites[siteId] = data;
   const limits = plans.limitsForUser(userSnap && userSnap.exists ? userSnap.data() : null);
+  const planAllowance = media.allowanceOf(limits && limits.maxSites);
+  // 試作サイトも使用量には入るので、枠も実サイト数分まで数える
+  // （上限はプランのサイト数＋試作枠。既存の多サイトアカウントを
+  // 合算化でいきなり締め出さないため）。
+  const trialSites = Number.isInteger(limits && limits.trialSites) && limits.trialSites > 0
+    ? limits.trialSites : 0;
+  const siteAllowance = Math.max(planAllowance,
+    Math.min(Object.keys(sites).length, planAllowance + trialSites));
   return {
     ownerId,
     siteIds: Object.keys(sites),
-    siteAllowance: media.allowanceOf(limits && limits.maxSites),
+    siteAllowance,
     sites,
   };
 }
@@ -36,13 +45,14 @@ async function accountMedia(db, ctx) {
   const videos = [];
   let extraTransferBytes = 0;
   await Promise.all(ctx.siteIds.map(async (sid) => {
+    // 1サイト分の読み取り失敗でアップロード全体を落とさない
     const [imgSnap, vidSnap, settingsSnap] = await Promise.all([
-      db.collection(`sites/${sid}/images`).get(),
-      db.collection(`sites/${sid}/videos`).get(),
+      db.collection(`sites/${sid}/images`).get().catch(() => null),
+      db.collection(`sites/${sid}/videos`).get().catch(() => null),
       db.doc(`sites/${sid}/shopSettings/current`).get().catch(() => null),
     ]);
-    for (const d of imgSnap.docs) images.push({ id: d.id, siteId: sid, ...d.data() });
-    for (const d of vidSnap.docs) videos.push({ id: d.id, siteId: sid, ...d.data() });
+    if (imgSnap) for (const d of imgSnap.docs) images.push({ id: d.id, siteId: sid, ...d.data() });
+    if (vidSnap) for (const d of vidSnap.docs) videos.push({ id: d.id, siteId: sid, ...d.data() });
     extraTransferBytes += media.extraTransferBytesOf(
       ctx.sites[sid], settingsSnap && settingsSnap.exists ? settingsSnap.data() : {});
   }));

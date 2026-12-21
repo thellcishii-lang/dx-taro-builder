@@ -30,11 +30,16 @@ async function listFolders(db, siteId, isoTime, videoList) {
 }
 
 async function ensureFolder(admin, db, siteId, scope, isoTime, excludeFolderId) {
-  const folders = await listFolders(db, siteId, isoTime, []);
-  const existing = folders.find((f) => f.scope === scope && f.id !== excludeFolderId);
-  if (existing) return existing.id;
-  const created = await createFolder(admin, db, siteId, { name: "", scope }, isoTime);
-  return created.body && created.body.id ? created.body.id : null;
+  // 作れなくても null（未分類）で進める。振り分けでアップロードを落とさない
+  try {
+    const folders = await listFolders(db, siteId, isoTime, []);
+    const existing = folders.find((f) => f.scope === scope && f.id !== excludeFolderId);
+    if (existing) return existing.id;
+    const created = await createFolder(admin, db, siteId, { name: "", scope }, isoTime);
+    return created.body && created.body.id ? created.body.id : null;
+  } catch {
+    return null;
+  }
 }
 
 // 動画には番号（label: フォルダ内は A-1）が付く。未分類の既存動画は
@@ -42,18 +47,26 @@ async function ensureFolder(admin, db, siteId, scope, isoTime, excludeFolderId) 
 async function listVideosAndFolders(db, siteId, isoTime, admin) {
   let list = await listVideos(db, siteId, isoTime);
   if (admin && list.some((v) => !v.folderId)) {
-    const batch = db.batch();
-    for (const scope of ["site", "shop"]) {
-      const targets = list.filter((v) => (v.scope || "site") === scope && !v.folderId);
-      if (!targets.length) continue;
-      const folderId = await ensureFolder(admin, db, siteId, scope, isoTime);
-      for (const v of targets) {
-        batch.update(db.doc(`sites/${siteId}/videos/${v.id}`), { folderId });
-        v.folderId = folderId;
+    // 寄せに失敗しても一覧・アップロードは止めない（次回の一覧で再試行）
+    try {
+      const updates = [];
+      for (const scope of ["site", "shop"]) {
+        const targets = list.filter((v) => (v.scope || "site") === scope && !v.folderId);
+        if (!targets.length) continue;
+        const folderId = await ensureFolder(admin, db, siteId, scope, isoTime);
+        if (!folderId) continue;
+        for (const v of targets) updates.push({ v, folderId });
       }
-    }
-    await batch.commit();
-    list = await listVideos(db, siteId, isoTime);
+      for (let i = 0; i < updates.length; i += 400) {
+        const batch = db.batch();
+        for (const { v, folderId } of updates.slice(i, i + 400)) {
+          batch.update(db.doc(`sites/${siteId}/videos/${v.id}`), { folderId });
+          v.folderId = folderId;
+        }
+        await batch.commit();
+      }
+      if (updates.length) list = await listVideos(db, siteId, isoTime);
+    } catch { /* 未分類のまま返す */ }
   }
   const folders = await listFolders(db, siteId, isoTime, list);
   const labeled = numbering.assignLabels(list, folders);

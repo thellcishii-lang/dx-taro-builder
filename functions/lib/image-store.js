@@ -41,18 +41,27 @@ async function listImagesAndFolders(db, siteId, isoTime, admin) {
   // サイトやPOSに出る状態を無くす）。既存の未分類は一覧を読むときに
   // その一覧の既定フォルダへ寄せる。
   if (admin && list.some((i) => !i.folderId)) {
-    const batch = db.batch();
-    for (const scope of ["site", "shop"]) {
-      const targets = list.filter((i) => i.scope === scope && !i.folderId);
-      if (!targets.length) continue;
-      const folderId = await ensureFolder(admin, db, siteId, scope, isoTime);
-      for (const img of targets) {
-        batch.update(db.doc(`sites/${siteId}/images/${img.id}`), { folderId });
-        img.folderId = folderId;
+    // 寄せに失敗しても一覧・アップロードは止めない（次回の一覧で再試行）
+    try {
+      const updates = [];
+      for (const scope of ["site", "shop"]) {
+        const targets = list.filter((i) => i.scope === scope && !i.folderId);
+        if (!targets.length) continue;
+        const folderId = await ensureFolder(admin, db, siteId, scope, isoTime);
+        if (!folderId) continue;
+        for (const img of targets) updates.push({ img, folderId });
       }
-    }
-    await batch.commit();
-    list = await listImages(db, siteId, isoTime);
+      // Firestore の batch 上限（500件）を超えないよう分けて書く
+      for (let i = 0; i < updates.length; i += 400) {
+        const batch = db.batch();
+        for (const { img, folderId } of updates.slice(i, i + 400)) {
+          batch.update(db.doc(`sites/${siteId}/images/${img.id}`), { folderId });
+          img.folderId = folderId;
+        }
+        await batch.commit();
+      }
+      if (updates.length) list = await listImages(db, siteId, isoTime);
+    } catch { /* 未分類のまま返す */ }
   }
   // 既存画像の配信版を後付け生成する（1回の一覧で最大5件。全部は一気にやらない）。
   if (admin) {
@@ -87,6 +96,8 @@ async function imageUsage(db, siteId, imageList) {
   };
   const scanHtml = (html, entry) => {
     if (typeof html !== "string" || !html) return;
+    // 画像URLは Storage のURL。含まないページは全URL走査を省く
+    if (!html.includes("firebasestorage.googleapis.com")) return;
     for (const [url, id] of byUrl) if (html.includes(url)) add(id, entry);
   };
   const siteSnap = await db.doc(`sites/${siteId}`).get().catch(() => null);
@@ -139,9 +150,16 @@ async function imageUsage(db, siteId, imageList) {
 }
 
 // 1件だけ返すときも番号付きで返す（一覧を読み直して該当分を取る）。
+// 保存済みの画像の応答組み立てで失敗して「操作に失敗しました」にしない
+// （再試行で二重登録になるため）。一覧が読めなければ単体で返す。
 async function labeledImage(db, siteId, imageId, isoTime, admin) {
-  const { images: list } = await listImagesAndFolders(db, siteId, isoTime, admin);
-  return list.find((i) => i.id === imageId) || null;
+  try {
+    const { images: list } = await listImagesAndFolders(db, siteId, isoTime, admin);
+    const found = list.find((i) => i.id === imageId);
+    if (found) return found;
+  } catch { /* 単体取得に倒す */ }
+  const snap = await db.doc(`sites/${siteId}/images/${imageId}`).get().catch(() => null);
+  return snap && snap.exists ? images.imageShape(imageId, snap.data(), isoTime) : null;
 }
 
 // folderId がその一覧（scope）のフォルダか確かめる。null は未分類で常に可。
@@ -158,12 +176,18 @@ async function checkFolder(db, siteId, folderId, scope) {
 }
 
 // 既定フォルダ（その一覧の先頭フォルダ。無ければ作る）。サイト用・店舗用共通。
+// 作れなくても null（未分類）で進める。フォルダ振り分けで
+// アップロード自体を失敗させない。
 async function ensureFolder(admin, db, siteId, scope, isoTime, excludeFolderId) {
-  const folders = await listFolders(db, siteId, isoTime, []);
-  const existing = folders.find((f) => f.scope === scope && f.id !== excludeFolderId);
-  if (existing) return existing.id;
-  const created = await createFolder(admin, db, siteId, { name: "", scope }, isoTime);
-  return created.body && created.body.id ? created.body.id : null;
+  try {
+    const folders = await listFolders(db, siteId, isoTime, []);
+    const existing = folders.find((f) => f.scope === scope && f.id !== excludeFolderId);
+    if (existing) return existing.id;
+    const created = await createFolder(admin, db, siteId, { name: "", scope }, isoTime);
+    return created.body && created.body.id ? created.body.id : null;
+  } catch {
+    return null;
+  }
 }
 async function ensureSiteFolder(admin, db, siteId, isoTime, excludeFolderId) {
   return ensureFolder(admin, db, siteId, "site", isoTime, excludeFolderId);
