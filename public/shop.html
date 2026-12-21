@@ -950,7 +950,7 @@ function menuItemImage(item, preview = false) {
   // プレビューで画像が無い品目は料理写真、本番はイラスト。写真が読めなければイラストに落とす。
   const src = item.imageUrl || (preview ? SAMPLE_FOOD_PHOTOS[sampleFoodKind(item)] : sampleFoodImage(item));
   const fallback = preview && !item.imageUrl ? ` onerror="this.onerror=null;this.src='${sampleFoodImage(item)}'"` : "";
-  return `<img class="menu-img" src="${esc(src)}" alt="${esc(item.name)}" loading="lazy"${fallback}>`;
+  return `<img class="menu-img" src="${esc(src)}" alt="${esc(item.name)}" loading="lazy" decoding="async"${fallback}>`;
 }
 
 /* ---------- メニューページ（オプション・準備中） ----------
@@ -978,7 +978,7 @@ function menuBookHtml(pages, items, siteName, preview = false) {
       return `<section class="menu-page${page.baseId === "cover" ? " menu-page-cover" : ""}${idx === 0 ? "" : " hidden"}"
         data-menu-page="${idx}" aria-label="${esc(menuPageLabel(idx))}">
         ${page.videoUrl ? `<video class="menu-page-video" src="${esc(page.videoUrl)}" autoplay muted loop playsinline></video>`
-          : page.imageUrl ? `<img class="menu-page-img" src="${esc(page.imageUrl)}" alt="">` : ""}
+          : page.imageUrl ? `<img class="menu-page-img" src="${esc(page.imageUrl)}" alt="" loading="${idx === 0 ? "eager" : "lazy"}">` : ""}
         <h2>${esc(heading)}</h2>
         ${page.body ? `<div class="menu-page-body">${esc(page.body)}</div>` : ""}
         ${pageItems.length ? `<div class="menu-grid">${pageItems.map(i => menuBookItemHtml(i, items, preview)).join("")}</div>` : ""}

@@ -1228,7 +1228,7 @@
 
     <div class="card" id="mediaUsageCard">
       <h2>画像・動画の容量と転送量</h2>
-      <p class="muted">サイト用画像は100MBまで、サイト用動画は200MB（10本×20MB）までです。動画をオフにすると、動画枠200MBが画像に回って画像は300MBまで使えます。画像は保存は元のまま、公開ページやモバイルオーダーで出す時に長辺1600px・目安200〜300KBに縮めた版が使われます。公開ページの画像・動画の転送量は基本30GB/月までで、近づくと赤くなり、超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。転送量追加50GB（月額2,500円・税別）は準備中です。買うと枠が合算されます（30GB＋50GB＝80GB）。</p>
+      <p class="muted">サイト用画像は100MBまで、サイト用動画は200MB（10本×20MB）までです。動画をオフにすると、動画枠200MBが画像に回って画像は300MBまで使えます。画像は保存は元のまま、公開ページやモバイルオーダーで出す時に長辺1600px・目安200〜300KBに縮めた版が使われ、最初に見える1枚以外は遅延読み込みで、下まで見ない人の分は転送されません。公開ページの画像・動画の転送量は基本30GB/月までで、近づくと赤くなり、超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。転送量追加50GB（月額2,500円・税別）は準備中です。買うと枠が合算されます（30GB＋50GB＝80GB）。</p>
       <div id="mediaUsageBody"><p class="muted">使用量を読み込んでいます…</p></div>
       <div class="row" style="margin-top:12px">
         <button type="button" class="ghost" id="videoEnabledToggle">動画をオフにする（画像枠300MB）</button>
@@ -2438,6 +2438,7 @@ import { initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from "firebase/auth";
 import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
+import { lazyImageHtml } from "./lazy-images.js";
 
 // サイト/ページ上限はプラン別。billingStatus が無いレガシーアカウントはプロ相当（5/200）。
 const PLAN_LIMITS = { light: [1, 30, 1], standard: [3, 120, 1], pro: [5, 200, 3], promax: [20, 1000, 5], ec: [5, 200, 3] }; // [本番サイト, 全ページ, 試作]
@@ -5928,7 +5929,7 @@ function shopItemTableCell(item, key){
   if(!item) return "";
   switch(key){
     case "category": return escapeHtml(item.category || "");
-    case "image": return `<img src="${escapeHtml(shopItemImage(item))}" alt="">`;
+    case "image": return `<img src="${escapeHtml(shopItemImage(item))}" alt="" loading="lazy">`;
     case "name": return escapeHtml(item.name || "");
     case "price": return "¥" + Number(item.price || 0).toLocaleString("ja-JP");
     case "unit": return escapeHtml(item.unit || "");
@@ -8088,6 +8089,7 @@ function previewHtml(html){
     });
   })();<\/script>`;
   let out = String(html || "").replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, "");
+  out = lazyImageHtml(out); // 公開ページと同じ遅延読み込み（最初に見える1枚以外 lazy）
   out = out.replace(/<base\b[^>]*>/gi, "");
   // 旧Base採用ページは、公開Base一覧の上部backbar分（top:48〜50px）を
   // 前提にしたstickyヘッダーを持つ。backbarの無いプレビューでは

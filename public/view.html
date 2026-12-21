@@ -21,6 +21,7 @@
 import { initializeApp } from "firebase/app";
 import { getFirestore, doc, getDoc, collection, query, orderBy, limit, getDocs } from "firebase/firestore";
 import { firebaseConfig } from "/firebase-config.js";
+import { lazyImageHtml } from "/lazy-images.js";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -96,6 +97,9 @@ else {
                 .replace(/url\(([^)]*)\)/gi, (m, url) => url.includes(marker) ? "none" : m);
             }
           } catch (e) { /* 計上失敗時は通常表示 */ }
+          // 画像の遅延読み込み: 最初に見える1枚以外は loading="lazy"（保存HTMLは変えない）。
+          // 下まで見ない人の分は転送されない。転送量の計上は表示時一括の近似のまま。
+          pageHtml = lazyImageHtml(pageHtml);
           // アクセス解析・検索の設定（サイト設定「アクセス解析・検索の設定」）。
           // GA測定IDとSearch Console所有権確認コードが入っていれば、公開ページの
           // head に配信時だけタグを入れる（保存HTMLは変えないので、既存公開サイトも
