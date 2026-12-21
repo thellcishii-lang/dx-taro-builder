@@ -32,7 +32,7 @@ test("見本ページに見出し文と全字体が並び、クリックで貼�
 
 test("部品カタログにP-32字体カタログが登録され、見本ページを指す", () => {
   assert.ok(index.includes('["P-32","字体カタログ"'));
-  assert.ok(index.includes('url: "/font-catalog.html"'));
+  assert.ok(index.includes('"/font-catalog.html"'));
 });
 
 test("ai-manualにP-32の使い方と字体一覧がある", () => {

@@ -62,9 +62,9 @@ test("部品カタログはカード一覧でなく公開サイトをそのま�
   assert.ok(index.includes("partsSite: true"));
   assert.ok(index.includes('"dx-taro-part-selected"'));
   assert.ok(!index.includes('class="cp-video"'));
-  // 全16部品（P-01〜P-15＋P-32字体カタログ）に説明がある（selectedPart照合用カタログ）
+  // 全17部品（P-01〜P-15＋P-32字体カタログ＋P-33カードホバー）に説明がある（selectedPart照合用カタログ）
   const descs = index.match(/\["P-\d\d","[^"]+","[^"]+"\]/g) || [];
-  assert.equal(descs.length, 16);
+  assert.equal(descs.length, 17);
 });
 
 test("Base書庫一覧は開かなくてもサムネイル・キャッチ・説明・タグで中身が分かる", () => {

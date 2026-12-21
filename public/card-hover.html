@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P-33 カードホバー｜DX-taro じぶんでサイト作成</title>
+<style>
+body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;background:#fff7eb;color:#222}
+header{padding:28px 20px 8px;max-width:960px;margin:auto}
+h1{font-size:26px;margin:0 0 8px} header p{margin:0;color:#555;line-height:1.7}
+main{max-width:960px;margin:auto;padding:12px 20px 60px}
+.cat{font-size:15px;margin:28px 0 10px;padding-left:10px;border-left:5px solid #f28c28}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}
+/* ---- P-33 カードホバー本体（世界の餃子川越店の商品ボックスと同じ動き） ---- */
+.card{background:#fff;border:1px solid #ead9c2;border-radius:20px;overflow:hidden;box-shadow:0 6px 18px rgba(90,40,10,.10);transition:transform .3s ease,box-shadow .3s ease}
+.card .ph{overflow:hidden}
+.card .ph>img,.card .ph>.img{display:block;width:100%;height:210px;object-fit:cover;transition:transform .45s ease}
+@media (hover:hover) and (pointer:fine){
+  .card:hover{transform:translateY(-8px) scale(1.015);box-shadow:0 22px 40px rgba(90,40,10,.22)}
+  .card:hover .ph>img,.card:hover .ph>.img{transform:scale(1.08)}
+}
+.card:active{transform:scale(.98)}
+@media (prefers-reduced-motion:reduce){
+  .card,.card .ph>img,.card .ph>.img{transition:none}
+  .card:hover,.card:hover .ph>img,.card:hover .ph>.img{transform:none}
+}
+/* ---- ここまで ---- */
+.card .body{padding:20px 22px 24px}
+.card .country{color:#c0392b;font-weight:900;font-size:12px;letter-spacing:.16em}
+.card h3{font-size:19px;line-height:1.4;margin:4px 0 0}
+.card p{font-size:14px;color:#6b4a33;margin:8px 0 0;line-height:1.7}
+.img{display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.92);font-size:30px;font-weight:900;letter-spacing:.08em;text-shadow:0 2px 12px rgba(0,0,0,.35)}
+.g1{background:linear-gradient(135deg,#e8833a,#b44a12)}
+.g2{background:linear-gradient(135deg,#7ba05b,#3f6428)}
+.g3{background:linear-gradient(135deg,#c0392b,#7c1d12)}
+.g4{background:linear-gradient(135deg,#d9a441,#96660f)}
+#snippet{white-space:pre-wrap;word-break:break-all;font-size:12.5px;background:#222;color:#f5e9d6;border-radius:10px;padding:14px;margin:10px 0;line-height:1.7}
+#copyBtn{background:#f28c28;color:#fff;border:0;border-radius:8px;padding:9px 18px;font-size:14px;cursor:pointer}
+.note{color:#555;line-height:1.8;font-size:14px}
+</style></head><body>
+<header><h1>P-33 カードホバー</h1>
+<p>マウスを当てるとカードがふわっと浮いて、中の画像も少しアップする部品です（世界の餃子川越店の商品ボックスと同じ動き）。商品・メニュー・事例などのカード一覧に付けると、押せそうな感じと高級感が出ます。下のカードにマウスを当ててみてください。AIに「カードにこの動き付けて」と言えば、そのまま付けられます。</p></header>
+<main>
+<h2 class="cat">見本（マウスを当ててみてください）</h2>
+<div class="grid">
+<article class="card"><div class="ph"><div class="img g1">揚げ餃子</div></div>
+<div class="body"><span class="country">日本の餃子</span><h3>揚げ餃子</h3><p>皮はパリッと、中はジューシー。ビールのお供に。</p></div></article>
+<article class="card"><div class="ph"><div class="img g2">水餃子</div></div>
+<div class="body"><span class="country">中国の餃子</span><h3>水餃子</h3><p>もちもちの皮に、野菜の甘みが詰まっています。</p></div></article>
+<article class="card"><div class="ph"><div class="img g3">焼き餃子</div></div>
+<div class="body"><span class="country">定番</span><h3>焼き餃子</h3><p>羽根つきで香ばしく。店の看板メニューです。</p></div></article>
+<article class="card"><div class="ph"><div class="img g4">蒸し餃子</div></div>
+<div class="body"><span class="country">点心</span><h3>蒸し餃子</h3><p>蒸したてをそのまま。肉汁があふれます。</p></div></article>
+</div>
+
+<h2 class="cat">貼るコード（CSS）</h2>
+<p class="note">カードの画像は <code>&lt;div class="ph"&gt;&lt;img …&gt;&lt;/div&gt;</code> のように、はみ出しを切る箱（.ph）で包んでください。包まないと拡大した画像がカードからはみ出します。</p>
+<pre id="snippet">.card{border-radius:20px;overflow:hidden;box-shadow:0 6px 18px rgba(90,40,10,.10);transition:transform .3s ease,box-shadow .3s ease}
+.card .ph{overflow:hidden}
+.card .ph&gt;img{display:block;width:100%;height:210px;object-fit:cover;transition:transform .45s ease}
+@media (hover:hover) and (pointer:fine){
+  .card:hover{transform:translateY(-8px) scale(1.015);box-shadow:0 22px 40px rgba(90,40,10,.22)}
+  .card:hover .ph&gt;img{transform:scale(1.08)}
+}
+.card:active{transform:scale(.98)}
+@media (prefers-reduced-motion:reduce){
+  .card,.card .ph&gt;img{transition:none}
+  .card:hover,.card:hover .ph&gt;img{transform:none}
+}</pre>
+<button id="copyBtn" type="button">CSSをコピー</button>
+<p class="note">スマホではマウスが無いのでホバーは効かず、タップした瞬間に少し沈む（scale(.98)）だけです。浮き具合（-8px）・画像のアップ具合（1.08）・速さ（.3s／.45s）は、言葉で言えば変えられます。動きを減らす設定（prefers-reduced-motion）の端末では自動で止まります。</p>
+</main>
+<script>
+document.getElementById("copyBtn").addEventListener("click", async (e) => {
+  const text = document.getElementById("snippet").textContent;
+  try { await navigator.clipboard.writeText(text); e.target.textContent = "コピーしました"; }
+  catch { e.target.textContent = "コピーできませんでした"; }
+  setTimeout(() => { e.target.textContent = "CSSをコピー"; }, 2000);
+});
+</script>
+</body></html>

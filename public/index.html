@@ -9284,6 +9284,7 @@ function updatePublicUrl(){
 // カラーはポップアップ側だけに効く。閉じると道具は編集プレビューに戻る。
 // 指定した場所と試し色は preview-state の reference に残り、AIが
 // 「ここのこの感じ」を読める。試し色は表示だけで、どこにも保存しない。
+const SAMPLE_PAGE_PARTS = { "P-32": "/font-catalog.html", "P-33": "/card-hover.html" };
 const PARTS_CATALOG = [
   ["P-01","スクラブヒーロー","スクロールで動画が進み、最後の画がトップになる"],
   ["P-02","寄り続けるヒーロー","トップ画像がゆっくり寄り続ける"],
@@ -9301,10 +9302,11 @@ const PARTS_CATALOG = [
   ["P-14","横スクラブ","縦スクロールで横へ進む"],
   ["P-15","右下・左下から交互に入る挿入","挿入が右下・左下から交互に入って重なる"],
   ["P-32","字体カタログ","h1・h2の見出し字体を、見出し文の実物で見比べて選べる（明朝・ゴシック・丸ゴシック・手書き風・英字）"],
+  ["P-33","カードホバー","マウスを当てるとカードが浮いて、中の画像も少しアップする"],
 ].map(([id, name, desc]) => ({ id, name, desc,
-  // 字体カタログは動画ではなく見本ページ（font-catalog.html）で見せる
-  videoUrl: id === "P-32" ? null : `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4`,
-  ...(id === "P-32" ? { url: "/font-catalog.html" } : {}) }));
+  // 字体カタログとカードホバーは動画ではなく見本ページで見せる
+  videoUrl: SAMPLE_PAGE_PARTS[id] ? null : `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4`,
+  ...(SAMPLE_PAGE_PARTS[id] ? { url: SAMPLE_PAGE_PARTS[id] } : {}) }));
 
 const PARTS_SITE_URL = "https://dx-taro.com/parts/?embed=1";
 // Base書庫も抽出表示で半分にならないよう、公開Baseページをそのままフルで出す。
