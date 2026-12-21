@@ -28,6 +28,10 @@ test("画面操作: コンソールが全actionを実行し、古い指示は再
   assert.match(consoleHtml, /AI_COMMAND_SECTIONS/);
   assert.match(consoleHtml, /ai-command-highlight/);
   assert.match(consoleHtml, /Date\.now\(\) - ms > 120000/);
+  // AIが作った直後で手元の一覧に無いページは、読み直してから切り替える
+  assert.match(consoleHtml, /!currentPages\.some\(p => p\.id === d\.pageId\)/);
+  // 後から来た新しい指示を、読み込み待ちの古い指示で上書きしない
+  assert.match(consoleHtml, /const superseded = \(\) =>/);
 });
 
 test("画面操作: 説明書に全部AIができることと安全範囲がある", () => {

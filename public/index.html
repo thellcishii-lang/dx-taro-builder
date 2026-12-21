@@ -8584,19 +8584,30 @@ const AI_COMMAND_SECTIONS = {
   "options": ["pos", "options", "shopStampSection"],
 };
 async function executePreviewCommand(d){
+  // 後から新しい指示が来たら、読み込み待ちの古い指示で画面を上書きしない
+  const superseded = () => d.nonce && lastPreviewCommandNonce && d.nonce !== lastPreviewCommandNonce;
   if(d.action === "open-site-list"){
     if(largePreviewOpen) closeLargePreview();
     stopPagesListener();
     await loadSites();
+    if(superseded()) return;
     show("sitesView");
     window.scrollTo({ top: 0, behavior: "smooth" });
     return;
   }
   if(!currentSite || currentSite.id !== d.siteId){
     await loadSites();
+    if(superseded()) return;
     await openSite(d.siteId);
   }
+  if(superseded()) return;
   if(!currentSite || currentSite.id !== d.siteId) return;
+  // AIが作った直後のページは手元のページ一覧にまだ無いことがある。
+  // setPreviewは無いページを黙って無視するので、先に読み直してから切り替える。
+  if(d.pageId && !currentPages.some(p => p.id === d.pageId)){
+    await loadPages();
+    if(superseded()) return;
+  }
   switch(d.action){
     case "open-large-preview":
       if(d.pageId) setPreview(d.pageId);
