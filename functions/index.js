@@ -1662,6 +1662,12 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
         await pageRef.update(patch);
         return send(200, { ok: true });
       }
+      if (r[2] === "pages" && r.length === 4 && req.method === "DELETE") {
+        const pageRef = db.doc(`sites/${r[1]}/pages/${r[3]}`);
+        if (!(await pageRef.get()).exists) return send(404, { error: "page_not_found", message: "ページが見つかりません。" });
+        await pageRef.delete();
+        return send(200, { ok: true });
+      }
       if (r[2] === "publish" && r.length === 3 && req.method === "POST") {
         if (trialLib.isTrial(siteSnap.data())) {
           return send(409, { error: "trial_site", message: "試作サイトは公開できません。本番に昇格してから公開してください（PATCH /sites/{id} に kind: \"production\"）。" });
