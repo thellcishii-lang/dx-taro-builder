@@ -63,3 +63,16 @@ test("ai-manualにP-32の使い方と字体一覧がある", () => {
   assert.ok(manual.includes("商用利用"));
   assert.ok(manual.includes("ライセンス"));
 });
+
+test("字体見本はコンソールとAI指示から開ける（到達不能防止）", () => {
+  const fn = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
+  // AI指示 open-part-sample がサーバー・コンソール両方にある
+  assert.ok(fn.includes('"open-part-sample": { part: ["P-32", "P-33"] }'));
+  assert.ok(index.includes('case "open-part-sample":'));
+  assert.ok(index.includes("async function openPartSample(partId)"));
+  // 部品選択後の詳細バーから見本を全部開くボタンが出る
+  assert.ok(index.includes("libraryPartSampleBtn"));
+  assert.ok(index.includes("の見本を全部開く"));
+  // ai-manual がURL案内でなく直接開くよう指示する
+  assert.ok(manual.includes('"action": "open-part-sample", "part": "P-32"'));
+});

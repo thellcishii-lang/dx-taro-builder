@@ -9184,6 +9184,11 @@ async function executePreviewCommand(d){
       if(d.library === "base") await openLibraryBase(d.itemId, d.variant === "scrub");
       else await openLibraryMy(d.kind || "page", d.itemId);
       break;
+    case "open-part-sample":
+      // P-32字体カタログ（全67種）等の見本ページを直接開く
+      if(d.pageId) setPreview(d.pageId);
+      await openPartSample(d.part);
+      break;
     case "library-back":
       if(libraryPopupOpen()) await openLibrary(libraryKind);
       break;
@@ -10274,7 +10279,19 @@ function renderLibraryDetailBar(){
   // 部品カタログ: 選択した部品名は出さない。細い1行に説明文だけ小さく。
   if(d.partsSite){
     bar.classList.add("slim");
-    bar.innerHTML = `<span class="muted library-parts-note">サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります</span>`;
+    // P-32字体カタログ等、見本ページがある部品はここから全見本を開ける。
+    // 公開部品ページのP-32は一部だけなので、見本ページへの導線が無いと
+    // 全67種にコンソールから到達できない。
+    const sampleBtn = (selectedPart && SAMPLE_PAGE_PARTS[selectedPart.id] && !d.partSample)
+      ? `<button type="button" class="small orange" id="libraryPartSampleBtn">${escapeHtml(selectedPart.id)} ${escapeHtml(selectedPart.name)}の見本を全部開く</button>`
+      : (d.partSample
+        ? `<button type="button" class="small ghost" id="libraryPartSampleBackBtn">部品カタログに戻る</button>`
+        : "");
+    bar.innerHTML = sampleBtn + `<span class="muted library-parts-note">サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります</span>`;
+    const sb = $("libraryPartSampleBtn");
+    if(sb) sb.onclick = () => openPartSample(selectedPart.id);
+    const bb = $("libraryPartSampleBackBtn");
+    if(bb) bb.onclick = () => { void openLibrary("parts"); };
     return;
   }
   bar.classList.remove("slim");
@@ -10448,6 +10465,34 @@ function openLibraryPartsSite(){
   renderLibraryDetailBar();
   showLibraryDetailBar();
   loadLibraryDetailPage();
+  sendPickMode();
+  updateRangeLayers();
+  schedulePreviewStateWrite();
+}
+
+// 見本ページのある部品（P-32字体カタログ／P-33カードホバー）を
+// 書庫ポップアップの中で開く。AIの open-part-sample からも使う。
+async function openPartSample(partId){
+  const part = PARTS_CATALOG.find(x => x.id === partId);
+  if(!part || !SAMPLE_PAGE_PARTS[partId]) return;
+  if(!libraryPopupOpen() || libraryKind !== "parts") await openLibrary("parts");
+  selectedPart = { ...part };
+  reference = { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
+    pageTitle: null, pagePath: null, variant: null };
+  libraryDetail = { partsSite: true, partSample: partId, pages: null, pageIndex: 0, variant: null };
+  resetReferenceSelection();
+  $("libraryList").classList.add("hidden");
+  $("libraryDetail").classList.remove("hidden");
+  $("libraryPartStage").classList.add("hidden");
+  $("libraryPartStage").innerHTML = "";
+  const fresh = freshPreviewFrame($("libraryFrame"));
+  auxPreviewLoadExpected.libraryFrame = true;
+  fresh.setAttribute("sandbox", "allow-scripts allow-modals allow-same-origin");
+  fresh.classList.remove("hidden");
+  // キャッシュで古い見本が出ないよう毎回付け替える
+  fresh.src = SAMPLE_PAGE_PARTS[partId] + "?v=" + Date.now().toString(36);
+  renderLibraryDetailBar();
+  showLibraryDetailBar();
   sendPickMode();
   updateRangeLayers();
   schedulePreviewStateWrite();
