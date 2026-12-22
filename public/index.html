@@ -8603,7 +8603,7 @@ window.addEventListener("message", e => {
     selectedPart = { ...part };
     reference = { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
       pageTitle: null, pagePath: null, variant: null };
-    // 見本ページのある部品（P-32字体カタログ全71種／P-33）は、押したら
+    // 見本ページのある部品（P-32字体カタログ全79種／P-33）は、押したら
     // そのまま全見本を開く。公開ページ側は一部だけの表示で、詳細バーの
     // 「見本を全部開く」ボタンはアンカー移動のスクロールでバーごと
     // 仕舞われてしまい、押した人は少ない表示のままになるため。
@@ -9208,7 +9208,7 @@ async function executePreviewCommand(d){
       else await openLibraryMy(d.kind || "page", d.itemId);
       break;
     case "open-part-sample":
-      // P-32字体カタログ（全71種）等の見本ページを直接開く
+      // P-32字体カタログ（全79種）等の見本ページを直接開く
       if(d.pageId) setPreview(d.pageId);
       await openPartSample(d.part);
       break;
@@ -10012,7 +10012,7 @@ const PARTS_CATALOG = [
   ["P-30","縦に流れる画像帯","写真が縦の列になって流れ続ける"],
   ["P-31","写真で回る商品スクラブ","実物の写真8枚をスクロールで切り替えて、商品が1回転して見える"],
   // 文字・操作感（P-32〜P-33）
-  ["P-32","字体カタログ","h1・h2の見出し字体を、見出し文の実物で見比べて選べる（明朝・筆・ゴシック・丸ゴシック・手書き風・ポップ・等幅・英字・ステンシル、全71種。ここに無い字体もAIに頼めば大抵出来ます）"],
+  ["P-32","字体カタログ","h1・h2の見出し字体を、見出し文の実物で見比べて選べる（明朝・筆・ゴシック・丸ゴシック・手書き風・ポップ・等幅・英字・ステンシル・CAPITALS、全79種。ここに無い字体もAIに頼めば大抵出来ます）"],
   ["P-33","カードホバー","マウスを当てるとカードが浮いて、中の画像も少しアップする"],
 ].map(([id, name, desc]) => ({ id, name, desc,
   // 字体カタログとカードホバーは動画ではなく見本ページで見せる

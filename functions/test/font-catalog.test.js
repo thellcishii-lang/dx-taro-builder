@@ -33,14 +33,17 @@ const FONTS = [
   "Raleway", "Archivo", "Bebas Neue",
   "Anton", "Dancing Script", "Great Vibes",
   "Pacifico", "Stardos Stencil", "Saira Stencil One",
-  "Black Ops One", "Bigshot One",
+  "Black Ops One", "Bigshot One", "Cinzel Decorative",
+  "Alegreya SC", "IM Fell English SC", "Alfa Slab One",
+  "Bowlby One SC", "Bungee", "Graduate",
+  "Rye",
 ];
 
 test("見本ページに見出し文と全字体が並び、クリックで貼るコードが出る", () => {
   assert.ok(page.includes("P-32 字体カタログ"));
   assert.ok(page.includes("MAKING IMAGINATION REAL"));
   for (const f of FONTS) assert.ok(page.includes(`data-family="${f}"`), f);
-  for (const cat of ["明朝", "筆・和風", "ゴシック", "丸ゴシック", "手書き風", "ポップ・ディスプレイ", "等幅", "英字セリフ", "英字サンセリフ", "英字ディスプレイ・筆記体", "英字ステンシル"]) {
+  for (const cat of ["明朝", "筆・和風", "ゴシック", "丸ゴシック", "手書き風", "ポップ・ディスプレイ", "等幅", "英字セリフ", "英字サンセリフ", "英字ディスプレイ・筆記体", "英字ステンシル", "英字CAPITALS"]) {
     assert.ok(page.includes(cat), cat);
   }
   assert.ok(page.includes("fonts.googleapis.com/css2?family="));
