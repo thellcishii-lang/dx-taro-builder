@@ -7,6 +7,8 @@
 //   2. Stripe Checkout で決済。
 //   3. POST /billing/webhook       checkout.session.completed で users を有効化し、
 //                                  ③利用開始メールを送る。以後のイベントで契約状態を同期。
+//   4. POST /billing/reconcile     webhookが届かなかった場合の照合。コンソール表示時に
+//                                  pending を Stripe 側と照合し、支払い済みなら有効化する。
 //
 // users/{uid}.billingStatus: pending / active / suspended / cancelled
 //   ※ billingStatus フィールド自体が無いアカウントは「レガシー（申し込み経由でない）」
@@ -25,6 +27,7 @@ const cancelLib = require("./lib/cancel");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
 const signupRetry = require("./lib/signup-retry");
+const reconcileLib = require("./lib/billing-reconcile");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -288,43 +291,139 @@ async function handleCheckoutCompleted(session) {
     });
     return;
   }
-  if (app.status === "completed") return; // Webhook の再送に対して冪等にする
+  await activateApplication(appRef, app, {
+    customerId: session.customer || null,
+    subscriptionId: session.subscription || null,
+    amountTotal: session.amount_total,
+    currency: session.currency,
+  });
+}
+
+// 申込の有効化（webhook と照合フォールバック共通）。
+// 途中失敗しても再実行で直せるよう冪等にする:
+//   申込 completed でも users が active でなければ再処理する
+//   （以前は completed で早期returnし、users更新前に落ちると pending のまま詰んだ）。
+//   利用開始メール・運営通知は activationMailSentAt を立てて二重送信を防ぐ。
+async function activateApplication(appRef, app, payment) {
+  const userSnap = await db().doc(`users/${app.uid}`).get();
+  const user = userSnap.exists ? userSnap.data() : null;
+  if (!reconcileLib.activationNeeded(app, user)) return false;
 
   const now = admin.firestore.FieldValue.serverTimestamp();
   await appRef.update({
     status: "completed",
-    stripeCustomerId: session.customer || null,
-    stripeSubscriptionId: session.subscription || null,
-    completedAt: now,
+    stripeCustomerId: payment.customerId || app.stripeCustomerId || null,
+    stripeSubscriptionId: payment.subscriptionId || app.stripeSubscriptionId || null,
+    completedAt: app.completedAt || now,
     updatedAt: now,
   });
   const userPatch = {
     billingStatus: "active",
-    stripeCustomerId: session.customer || null,
-    stripeSubscriptionId: session.subscription || null,
-    contractedAt: now,
+    stripeCustomerId: payment.customerId || app.stripeCustomerId || null,
+    stripeSubscriptionId: payment.subscriptionId || app.stripeSubscriptionId || null,
   };
+  if (!(user && user.contractedAt)) userPatch.contractedAt = now;
   // プロマックス年内契約特典（2026年内契約はずっと25サイト）を契約時点で記録する
-  if (app.plan === "promax") {
+  if (app.plan === "promax" && !(user && user.promaxEarlyContractBonus === true)) {
     userPatch.promaxEarlyContractBonus = plans.isPromaxEarlyContractDate(Date.now());
   }
   await db().doc(`users/${app.uid}`).update(userPatch);
 
-  const plan = plans.getPlan(app.plan);
-  // ③ 決済完了・利用開始メール
-  await mail.sendMail(mail.activatedMail({ ...app, planName: plan ? plan.name : app.plan, industryName: industries.industryName(app.industry) }));
-
-  // 運営者への決済完了・利用開始通知（info@dx-taro.com と everyone.s.ishii@gmail.com）。
-  // 上の status==="completed" チェックで Webhook 再送時の二重通知は防いでいる。
-  // 失敗しても有効化処理は止めない（notifyOperator 内で握りつぶす）。
-  await mail.notifyOperator("activated", {
-    ...app,
-    planName: plan ? plan.name : app.plan,
-    industryName: industries.industryName(app.industry),
-    applicationId: appRef.id,
-    amountLabel: mail.formatAmount(session.amount_total, session.currency),
-  });
+  if (!app.activationMailSentAt) {
+    const plan = plans.getPlan(app.plan);
+    // ③ 決済完了・利用開始メール
+    await mail.sendMail(mail.activatedMail({ ...app, planName: plan ? plan.name : app.plan, industryName: industries.industryName(app.industry) }));
+    // 運営者への決済完了・利用開始通知（失敗しても有効化処理は止めない）。
+    await mail.notifyOperator("activated", {
+      ...app,
+      planName: plan ? plan.name : app.plan,
+      industryName: industries.industryName(app.industry),
+      applicationId: appRef.id,
+      amountLabel: mail.formatAmount(payment.amountTotal, payment.currency),
+    });
+    await appRef.update({ activationMailSentAt: admin.firestore.FieldValue.serverTimestamp() });
+  }
   console.log(`[billing] activated: application=${appRef.id} uid=${app.uid}`);
+  return true;
+}
+
+// POST /billing/reconcile — ログイン/コンソール表示時の照合フォールバック。
+// pending のままなのに Stripe 側では支払い済み（webhook未着・失敗）なら有効化する。
+async function handleReconcile(req, res) {
+  const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+  if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(m[1]);
+  } catch (_) {
+    return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+  }
+  const userSnap = await db().doc(`users/${decoded.uid}`).get();
+  if (!userSnap.exists) return send(200, { ok: true, billingStatus: null });
+  const user = userSnap.data();
+  if (user.billingStatus !== "pending") {
+    return send(200, { ok: true, billingStatus: user.billingStatus || null });
+  }
+  const stripe = stripeClient();
+  if (!stripe) return send(200, { ok: true, billingStatus: "pending", reconciled: false });
+
+  // 最新の未決済申込（再申込で superseded になったものは除く）
+  let appRef = null;
+  let app = null;
+  if (user.applicationId) {
+    const snap = await db().doc(`applications/${user.applicationId}`).get();
+    if (snap.exists && snap.data().status === "pending") { appRef = snap.ref; app = snap.data(); }
+  }
+  if (!app) {
+    const snap = await db().collection("applications")
+      .where("uid", "==", decoded.uid).where("status", "==", "pending").get();
+    if (!snap.empty) { appRef = snap.docs[0].ref; app = snap.docs[0].data(); }
+  }
+  if (!app) return send(200, { ok: true, billingStatus: "pending", reconciled: false });
+
+  let payment = null;
+  // 1) 申込に控えた Checkout セッションを照合
+  if (app.stripeCheckoutSessionId) {
+    try {
+      const session = await stripe.checkout.sessions.retrieve(app.stripeCheckoutSessionId);
+      if (reconcileLib.sessionPaid(session)) {
+        payment = {
+          customerId: session.customer || null,
+          subscriptionId: session.subscription || null,
+          amountTotal: session.amount_total,
+          currency: session.currency,
+        };
+      } else if (session.subscription) {
+        const sub = await stripe.subscriptions.retrieve(session.subscription);
+        if (reconcileLib.subscriptionActive(sub)) {
+          payment = { customerId: sub.customer || session.customer || null, subscriptionId: sub.id };
+        }
+      }
+    } catch (e) {
+      console.error("[billing] reconcile session retrieve failed", e && e.message);
+    }
+  }
+  // 2) セッションIDが控えられていない等の場合、メール→顧客→契約をたどる。
+  //    本人の申込（metadata の uid / applicationId 一致）の契約だけを対象にする。
+  if (!payment && user.email) {
+    try {
+      const customers = await stripe.customers.list({ email: user.email, limit: 10 });
+      for (const customer of customers.data) {
+        const subs = await stripe.subscriptions.list({ customer: customer.id, status: "all", limit: 10 });
+        const sub = subs.data.find((s) => reconcileLib.subscriptionActive(s)
+          && reconcileLib.subscriptionBelongsTo(s, decoded.uid, appRef.id));
+        if (sub) { payment = { customerId: customer.id, subscriptionId: sub.id }; break; }
+      }
+    } catch (e) {
+      console.error("[billing] reconcile customer search failed", e && e.message);
+    }
+  }
+  if (!payment) return send(200, { ok: true, billingStatus: "pending", reconciled: false });
+
+  await activateApplication(appRef, app, payment);
+  console.log(`[billing] reconciled pending -> active: uid=${decoded.uid} application=${appRef.id}`);
+  return send(200, { ok: true, billingStatus: "active", reconciled: true });
 }
 
 function billingStatusForSubscription(status) {
@@ -688,6 +787,7 @@ exports.billing = onRequest({ region: "asia-northeast1", secrets: BILLING_SECRET
     if (req.method === "GET" && req.path.endsWith("/plans")) return await handlePlans(req, res);
     if (req.method === "POST" && req.path.endsWith("/signup")) return await handleSignup(req, res);
     if (req.method === "POST" && req.path.endsWith("/webhook")) return await handleWebhook(req, res);
+    if (req.method === "POST" && req.path.endsWith("/reconcile")) return await handleReconcile(req, res);
     if (req.method === "POST" && req.path.endsWith("/cancel-request")) return await handleCancelRequest(req, res);
     if (req.method === "POST" && req.path.endsWith("/cancel-info")) return await handleCancelInfo(req, res);
     if (req.method === "POST" && req.path.endsWith("/cancel-confirm")) return await handleCancelConfirm(req, res);

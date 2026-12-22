@@ -2656,7 +2656,21 @@ onAuthStateChanged(auth, async u => {
 const BILLING_LABELS = { pending: "お支払い待ち", active: "契約中", suspended: "停止中", cancelled: "解約済み" };
 async function loadBilling(){
   billingRestricted = false;
-  const snap = await getDoc(doc(db, "users", user.uid));
+  let snap = await getDoc(doc(db, "users", user.uid));
+  // お支払い待ちのままなら、決済完了の通知が届いていないだけかもしれない。
+  // Stripe側と照合して、支払い済みなら有効化してから読み直す。
+  if(snap.exists() && snap.data().billingStatus === "pending"){
+    try{
+      const token = await user.getIdToken();
+      const res = await fetch("/billing/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: "{}",
+      });
+      const data = await res.json().catch(() => ({}));
+      if(data.reconciled) snap = await getDoc(doc(db, "users", user.uid));
+    }catch(e){ console.error(e); }
+  }
   const d = snap.exists() ? snap.data() : {};
   userIndustry = migrateIndustryId(d.industry);
   userPlan = ("billingStatus" in d) ? (d.plan || "pro") : "pro";
@@ -3734,7 +3748,11 @@ async function renderShopSmsAuth(){
     const { smsAuth, ledger } = await shopApi("sms-auth");
     $("shopSmsAuthState").textContent =
       `デポジット残高 ${smsAuth.depositBalance.toLocaleString("ja-JP")}円（あと${smsAuth.remainingMessages}通送れます。一通8円）`
-      + (smsAuth.providerConfigured ? "" : "。送信事業者の設定が終わるまでは、予約フォームに認証は出ません（設定後に有効になります）。");
+      + (smsAuth.providerConfigured ? "" : "。SMS認証は準備中です。送信の設定が終わるまでは、デポジットは入れられません。");
+    // 送信事業者が未設定の間は購入できない（準備中）
+    $("shopSmsDepositBtn").disabled = !smsAuth.providerConfigured;
+    $("shopSmsDepositBtn").textContent = smsAuth.providerConfigured ? "デポジットを入れる" : "準備中";
+    $("shopSmsDepositAmount").disabled = !smsAuth.providerConfigured;
     $("shopSmsLedger").innerHTML = (ledger || []).length
       ? `<p class="muted" style="margin:10px 0 4px">最近の増減</p>` + ledger.slice(0, 8).map(l =>
           `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">

@@ -633,6 +633,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         });
       }
       if (rest[0] === "sms-auth" && rest.length === 2 && rest[1] === "deposit-checkout" && req.method === "POST") {
+        // 送信事業者が未設定の間は買えない（「買ったのに送れない」を防ぐ。準備中扱い）
+        if (!smsProviderConfigured()) {
+          return send(503, { error: "sms_provider_not_configured", message: "SMS認証は準備中です。送信の設定が終わるまで、デポジットは入れられません。" });
+        }
         const v = smsAuth.validateSmsDepositAmount(body.amount);
         if (!v.ok) return send(422, { error: "validation", messages: v.errors });
         const stripe = stripeClient();
