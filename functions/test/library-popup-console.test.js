@@ -62,7 +62,7 @@ test("部品カタログはカード一覧でなく公開サイトをそのま�
   assert.ok(index.includes("partsSite: true"));
   assert.ok(index.includes('"dx-taro-part-selected"'));
   assert.ok(!index.includes('class="cp-video"'));
-  // 全32部品（P-32字体は別枠）に説明がある（selectedPart照合用カタログ）
+  // 全32部品（字体は別枠）に説明がある（selectedPart照合用カタログ）
   const descs = index.match(/\["P-\d\d","[^"]+","[^"]+"\]/g) || [];
   assert.equal(descs.length, 32);
 });

@@ -55,7 +55,7 @@ test("見本ページに見出し文と全字体が並び、クリックで貼�
 });
 
 test("字体カタログは部品番号を持たない別枠で、部品カタログ上部に出る", () => {
-  // 部品一覧の中のP-32ではなく、別枠として上部（詳細バー）に常に出る
+  // 部品一覧の中ではなく、別枠として上部（詳細バー）に常に出る
   assert.ok(!index.includes('["P-32","字体カタログ"'));
   assert.ok(index.includes('const SAMPLE_PAGE_PARTS = { "font": "/font-catalog.html", "P-33": "/card-hover.html" };'));
   assert.ok(index.includes("FONT_CATALOG_PART"));
@@ -77,7 +77,7 @@ test("ai-manualに別枠字体カタログの使い方と字体一覧がある",
 test("字体見本はコンソールとAI指示から開ける（到達不能防止）", () => {
   const fn = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
   // AI指示 open-part-sample がサーバー・コンソール両方にある
-  assert.ok(fn.includes('"open-part-sample": { part: ["font", "P-32", "P-33"] }'));
+  assert.ok(fn.includes('"open-part-sample": { part: ["font", "P-33"] }'));
   assert.ok(index.includes('case "open-part-sample":'));
   assert.ok(index.includes("async function openPartSample(partId)"));
   // 部品選択後の詳細バーから見本を全部開くボタンが出る
@@ -88,7 +88,7 @@ test("字体見本はコンソールとAI指示から開ける（到達不能防
 });
 
 test("字体カタログ別枠のクリックで「リンク先を開きません」にならない", () => {
-  // ページ内アンカー（旧#p32含む）はリンク先遷移として扱わない。
+  // ページ内アンカーはリンク先遷移として扱わない。
   // 埋め込み側が止めた場合でも、見本ページのある部品は全部開く。
   assert.ok(index.includes('if(href.startsWith("#"))'));
   assert.ok(index.includes("SAMPLE_PAGE_PARTS[partId]"));

@@ -8587,10 +8587,9 @@ window.addEventListener("message", e => {
     // ページ内アンカー（部品一覧の #p33 等）はリンク先遷移ではない。
     // 埋め込み側が止めてしまった場合（旧キャッシュ）でも「開きません」と
     // 出さず、見本ページのあるもの（字体カタログ別枠／P-33）は全部開く。
-    // 旧 #p32 も字体カタログとして受ける。
     if(href.startsWith("#")){
       let partId = href.slice(1).toUpperCase().replace(/^P(\d+)$/, "P-$1");
-      if(partId === "P-32" || partId === "FONT-CATALOG") partId = "font";
+      if(partId === "FONT-CATALOG") partId = "font";
       if(fromLibrary && libraryDetail && libraryDetail.partsSite && SAMPLE_PAGE_PARTS[partId]){
         void openPartSample(partId);
       }
@@ -8603,8 +8602,8 @@ window.addEventListener("message", e => {
     // 部品カタログはサイト（dx-taro.com/parts/）をそのまま埋め込む。
     // 中で部品・動画をクリックしたら、番号を照合して selectedPart に入れる。
     if(e.origin !== "https://dx-taro.com") return;
-    // 字体カタログは部品番号を持たない別枠。旧P-32通知もここで受ける。
-    if(e.data.id === "font" || e.data.id === "P-32"){
+    // 字体カタログは部品番号を持たない別枠。
+    if(e.data.id === "font"){
       if(!libraryDetail || !libraryDetail.partsSite) return;
       void openPartSample("font");
       return;
@@ -10528,9 +10527,7 @@ function openLibraryPartsSite(){
 
 // 見本ページのあるもの（字体カタログ別枠／P-33カードホバー）を
 // 書庫ポップアップの中で開く。AIの open-part-sample からも使う。
-// 旧指定 "P-32" は字体カタログとして受ける。
 async function openPartSample(partId){
-  if(partId === "P-32") partId = "font";
   const part = partId === "font" ? FONT_CATALOG_PART
     : PARTS_CATALOG.find(x => x.id === partId);
   if(!part || !SAMPLE_PAGE_PARTS[partId]) return;
