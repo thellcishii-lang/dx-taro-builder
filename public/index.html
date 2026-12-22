@@ -750,8 +750,15 @@
   .shop-item-form{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:0 12px; align-items:end; }
   .shop-item-form label{ margin-top:10px; }
   /* 画像（サイトの素材）: アップロードした写真の一覧。AIが url を読んでページに使う */
-  .site-images-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-top:10px; }
-  .site-image-card{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
+  /* 画像・PDF・動画の一覧は普段しまっておく。見出しに件数と開閉ボタン、アップロードだけ常に見える */
+  .media-list-head{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .media-list-head h2, .media-list-head h4{ margin:0; }
+  .media-count{ display:inline-block; background:#eef2f7; color:#334155; border-radius:999px; padding:2px 10px; font-size:12.5px; font-weight:800; }
+  .media-list-toggle{ margin-left:auto; }
+  .media-list-body{ margin-top:4px; }
+  .site-images-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:12px; margin-top:10px; align-items:start; }
+  .site-image-card{ border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; min-width:0; }
+  .site-image-card .row{ flex-wrap:wrap; }
   .site-image-card img{ width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#f1f5f9; }
   .site-image-card video{ width:100%; aspect-ratio:16/9; object-fit:contain; display:block; background:#0f172a; }
   .site-image-card .body{ padding:8px 10px; }
@@ -1196,36 +1203,36 @@
     </div>
 
     <div class="card file-drop-zone" id="siteImagesCard" data-drop-label="ここに画像をドロップして読み込む">
-      <h2>サイト用画像一覧（サイトの素材）</h2>
-      <p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。各画像の「✏️ 編集」で切り抜き・回転・明るさ・サイズを変えられます（AIに「A-1を明るくして」と頼んでも編集できます）。お店用の写真は、「POS」の店舗用画像一覧にあります。</p>
+      <div class="media-list-head"><h2>サイト用画像一覧（サイトの素材）</h2><span class="media-count" id="siteImagesCount"></span><button type="button" class="small ghost media-list-toggle" data-media-toggle="siteImagesBody" aria-expanded="false" aria-controls="siteImagesBody">一覧を開く ▾</button></div>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteImageFile">＋ 画像をアップロード</label>
         <input type="file" id="siteImageFile" accept="image/*" multiple class="hidden">
         <span class="muted drop-hint">ここに画像をドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="siteImageMsg"></span>
       </div>
-      <div id="siteImagesList"><p class="muted">画像を読み込んでいます…</p></div>
+      <div id="siteImagesBody" class="media-list-body hidden"><p class="muted">サイトに使う写真をここにアップロードしてください。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。アップロードした画像は、あなたのAIが読んでページに使えます。AIに「A-1の写真でトップページ作って」「写真をフォルダ分けして」と番号で話しかけてください。各画像の「✏️ 画像を編集」で切り抜き・回転・明るさ・サイズを変えられます（AIに「A-1を明るくして」と頼んでも編集できます）。お店用の写真は、「POS」の店舗用画像一覧にあります。</p>
+      <div id="siteImagesList"><p class="muted">画像を読み込んでいます…</p></div></div>
     </div>
 
     <div class="card file-drop-zone" id="sitePdfsCard" data-drop-label="ここにPDFをドロップして読み込む">
-      <h2>サイト用PDF一覧（資料）</h2>
-      <p class="muted">サイト作りの資料になるPDF（会社案内、料金表、チラシなど）をここに読み込んでください。画像とは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。読み込んだPDFは、あなたのAIが資料として読めます。AIに「A-1のPDFを読んでトップページ作って」「PDFをフォルダ分けして」と番号で話しかけてください。お店用のPDFは、「POS」の店舗用PDF一覧にあります。1件10MBまでです。</p>
+      <div class="media-list-head"><h2>サイト用PDF一覧（資料）</h2><span class="media-count" id="sitePdfsCount"></span><button type="button" class="small ghost media-list-toggle" data-media-toggle="sitePdfsBody" aria-expanded="false" aria-controls="sitePdfsBody">一覧を開く ▾</button></div>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="sitePdfFile">＋ PDFを読み込む</label>
         <input type="file" id="sitePdfFile" accept="application/pdf,.pdf" multiple class="hidden">
         <span class="muted drop-hint">ここにPDFをドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="sitePdfMsg"></span>
       </div>
-      <div id="sitePdfsList"><p class="muted">PDFを読み込んでいます…</p></div>
+      <div id="sitePdfsBody" class="media-list-body hidden"><p class="muted">サイト作りの資料になるPDF（会社案内、料金表、チラシなど）をここに読み込んでください。画像とは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。読み込んだPDFは、あなたのAIが資料として読めます。AIに「A-1のPDFを読んでトップページ作って」「PDFをフォルダ分けして」と番号で話しかけてください。お店用のPDFは、「POS」の店舗用PDF一覧にあります。1件10MBまでです。</p>
+      <div id="sitePdfsList"><p class="muted">PDFを読み込んでいます…</p></div></div>
     </div>
 
     <div class="card file-drop-zone" id="siteVideosCard" data-drop-label="ここに動画をドロップして読み込む">
-      <h2>サイト用動画一覧</h2>
-      <p class="muted">サイトに使う動画をここにアップロードしてください。画像・PDFとは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。アップロードした動画は、あなたのAIが取り出して編集できます。AIに「A-1の動画を短く切って」「A-1をトップページで再生して」「動画をフォルダ分けして」と番号で話しかけてください。お店用の動画は、「POS」の店舗用動画一覧にあります。mp4・webm・movで、1件20MBまでです（長い動画は短く切るか圧縮してください。サイトで確実に再生できるのはmp4です）。</p>
+      <div class="media-list-head"><h2>サイト用動画一覧</h2><span class="media-count" id="siteVideosCount"></span><button type="button" class="small ghost media-list-toggle" data-media-toggle="siteVideosBody" aria-expanded="false" aria-controls="siteVideosBody">一覧を開く ▾</button></div>
       <div class="row">
         <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="siteVideoFile">＋ 動画をアップロード</label>
         <input type="file" id="siteVideoFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" multiple class="hidden">
         <span class="muted drop-hint">ここに動画をドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="siteVideoMsg"></span>
       </div>
-      <div id="siteVideosList"><p class="muted">動画を読み込んでいます…</p></div>
+      <div id="siteVideosBody" class="media-list-body hidden"><p class="muted">サイトに使う動画をここにアップロードしてください。画像・PDFとは別の一覧で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。アップロードした動画は、あなたのAIが取り出して編集できます。AIに「A-1の動画を短く切って」「A-1をトップページで再生して」「動画をフォルダ分けして」と番号で話しかけてください。お店用の動画は、「POS」の店舗用動画一覧にあります。mp4・webm・movで、1件20MBまでです（長い動画は短く切るか圧縮してください。サイトで確実に再生できるのはmp4です）。</p>
+      <div id="siteVideosList"><p class="muted">動画を読み込んでいます…</p></div></div>
     </div>
 
     <div class="card" id="mediaUsageCard">
@@ -1595,34 +1602,34 @@
           <p class="muted" id="shopFunMsg"></p>
         </div>
         <div class="file-drop-zone" id="shopImagesDrop" data-drop-label="ここに画像をドロップして読み込む" style="padding:4px 8px 10px;margin:14px -8px 0">
-        <h4 style="margin:22px 0 4px">店舗用画像一覧</h4>
-        <p class="muted">お店で使う写真の一覧です。商品の写真もここに入ります。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。AIに「店舗の写真をフォルダ分けして」「A-1の写真をラーメンに付けて」と番号で頼めます。各画像の「✏️ 編集」で切り抜き・回転・明るさ・サイズを変えられます。</p>
+        <div class="media-list-head" style="margin-top:22px"><h4>店舗用画像一覧</h4><span class="media-count" id="shopImagesCount"></span><button type="button" class="small ghost media-list-toggle" data-media-toggle="shopImagesBody" aria-expanded="false" aria-controls="shopImagesBody">一覧を開く ▾</button></div>
         <div class="row">
           <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopImageFile">＋ 店舗の画像をアップロード</label>
           <input type="file" id="shopImageFile" accept="image/*" multiple class="hidden">
           <span class="muted drop-hint">ここに画像をドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="shopImageMsg"></span>
         </div>
-        <div id="shopImagesList"><p class="muted">画像を読み込んでいます…</p></div>
+        <div id="shopImagesBody" class="media-list-body hidden"><p class="muted">お店で使う写真の一覧です。商品の写真もここに入ります。フォルダを作るとA、B、C…と名前が付き、中の画像にはA-1、A-2…と番号が付きます（フォルダに入れていない画像は、ただの数字です）。AIに「店舗の写真をフォルダ分けして」「A-1の写真をラーメンに付けて」と番号で頼めます。各画像の「✏️ 画像を編集」で切り抜き・回転・明るさ・サイズを変えられます。</p>
+        <div id="shopImagesList"><p class="muted">画像を読み込んでいます…</p></div></div>
         </div>
         <div class="file-drop-zone" id="shopPdfsDrop" data-drop-label="ここにPDFをドロップして読み込む" style="padding:4px 8px 10px;margin:14px -8px 0">
-        <h4 style="margin:22px 0 4px">店舗用PDF一覧</h4>
-        <p class="muted">お店の資料になるPDF（メニュー表、仕入れ表、案内など）の一覧です。画像とは別で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。AIに「A-1のPDFを読んでメニュー登録して」「PDFをフォルダ分けして」と番号で頼めます。1件10MBまでです。</p>
+        <div class="media-list-head" style="margin-top:22px"><h4>店舗用PDF一覧</h4><span class="media-count" id="shopPdfsCount"></span><button type="button" class="small ghost media-list-toggle" data-media-toggle="shopPdfsBody" aria-expanded="false" aria-controls="shopPdfsBody">一覧を開く ▾</button></div>
         <div class="row">
           <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopPdfFile">＋ 店舗のPDFを読み込む</label>
           <input type="file" id="shopPdfFile" accept="application/pdf,.pdf" multiple class="hidden">
           <span class="muted drop-hint">ここにPDFをドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="shopPdfMsg"></span>
         </div>
-        <div id="shopPdfsList"><p class="muted">PDFを読み込んでいます…</p></div>
+        <div id="shopPdfsBody" class="media-list-body hidden"><p class="muted">お店の資料になるPDF（メニュー表、仕入れ表、案内など）の一覧です。画像とは別で、フォルダを作るとA、B、C…と名前が付き、中のPDFにはA-1、A-2…と番号が付きます（フォルダに入れていないPDFは、ただの数字です）。AIに「A-1のPDFを読んでメニュー登録して」「PDFをフォルダ分けして」と番号で頼めます。1件10MBまでです。</p>
+        <div id="shopPdfsList"><p class="muted">PDFを読み込んでいます…</p></div></div>
         </div>
         <div class="file-drop-zone" id="shopVideosDrop" data-drop-label="ここに動画をドロップして読み込む" style="padding:4px 8px 10px;margin:14px -8px 0">
-        <h4 style="margin:22px 0 4px">店舗用動画一覧</h4>
-        <p class="muted">お店で使う動画の一覧です。画像・PDFとは別で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。AIに「A-1の動画を短く切って」「店舗の動画をフォルダ分けして」と番号で頼めます。mp4・webm・movで、1件20MBまでです。</p>
+        <div class="media-list-head" style="margin-top:22px"><h4>店舗用動画一覧</h4><span class="media-count" id="shopVideosCount"></span><button type="button" class="small ghost media-list-toggle" data-media-toggle="shopVideosBody" aria-expanded="false" aria-controls="shopVideosBody">一覧を開く ▾</button></div>
         <div class="row">
           <label class="orange" style="display:inline-block;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:800" for="shopVideoFile">＋ 店舗の動画をアップロード</label>
           <input type="file" id="shopVideoFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" multiple class="hidden">
           <span class="muted drop-hint">ここに動画をドラッグ＆ドロップしても読み込めます。</span><span class="muted" id="shopVideoMsg"></span>
         </div>
-        <div id="shopVideosList"><p class="muted">動画を読み込んでいます…</p></div>
+        <div id="shopVideosBody" class="media-list-body hidden"><p class="muted">お店で使う動画の一覧です。画像・PDFとは別で、フォルダを作るとA、B、C…と名前が付き、中の動画にはA-1、A-2…と番号が付きます（フォルダに入れていない動画は、ただの数字です）。AIに「A-1の動画を短く切って」「店舗の動画をフォルダ分けして」と番号で頼めます。mp4・webm・movで、1件20MBまでです。</p>
+        <div id="shopVideosList"><p class="muted">動画を読み込んでいます…</p></div></div>
         </div>
         <h4 style="margin:22px 0 4px">メニュー表作成</h4>
         <p class="muted">商品一覧（画像付き）から、印刷用のメニュー表を作れます。カテゴリごとに並びます。中身はAIに頼んで整えられます（例:「メニュー表作って。カテゴリ分けて、写真も付けて」）。整ったら下のボタンで印刷画面を開いてください。</p>
@@ -5026,6 +5033,29 @@ const isVideoDropFile = (file) => ["video/mp4", "video/webm", "video/quicktime",
 window.addEventListener("dragover", (e) => { if([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
 window.addEventListener("drop", (e) => { if([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
 
+// 画像・PDF・動画の一覧は普段しまっておく（初期状態は閉じる）。
+// 見出しのボタンで開閉し、アップロード直後とAIの画面案内では自動で開く。
+function setMediaListOpen(bodyId, open){
+  const body = $(bodyId);
+  if(!body) return;
+  body.classList.toggle("hidden", !open);
+  document.querySelectorAll(`[data-media-toggle="${bodyId}"]`).forEach(b => {
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+    b.textContent = open ? "一覧を閉じる ▴" : "一覧を開く ▾";
+  });
+}
+function openMediaList(bodyId){ setMediaListOpen(bodyId, true); }
+function setMediaCount(countId, count, unit){
+  const el = $(countId);
+  if(el) el.textContent = `${count}${unit}`;
+}
+document.querySelectorAll("[data-media-toggle]").forEach(b => {
+  b.onclick = () => {
+    const body = $(b.dataset.mediaToggle);
+    if(body) setMediaListOpen(b.dataset.mediaToggle, body.classList.contains("hidden"));
+  };
+});
+
 // 画像一覧はサイトごとに2つ: サイト用（編集タブ）と店舗用（お店機能）。
 // フォルダはA、B、C…と自動で付き、中の画像はA-1、A-2…。画像は自動でフォルダに入る。
 // フォルダ削除で中身は別のフォルダへ移る。
@@ -5053,6 +5083,7 @@ function renderImageList(scope, hostId){
   if(!host) return;
   const folders = imageData.folders.filter(f => f.scope === scope);
   const all = imageData.images.filter(img => imageScopeOf(img) === scope);
+  setMediaCount(scope === "shop" ? "shopImagesCount" : "siteImagesCount", all.length, "枚");
   const sel = imageFolderSel[scope];
   const list = sel === "all" ? all : all.filter(img => sel === "none" ? !img.folderId : img.folderId === sel);
   const chip = (value, label, count) =>
@@ -5203,9 +5234,10 @@ async function handleImageFiles(files, { purpose, scope, msgId }){
   for(const file of files){
     if(msg) msg.textContent = `アップロードしています…（${done + 1}/${files.length}）`;
     try{ await uploadImageFile(file, { purpose, folderId }); done++; }
-    catch(err){ if(msg) msg.textContent = err.message; loadSiteImages(); return; }
+    catch(err){ if(msg) msg.textContent = err.message; if(done) openMediaList(scope === "shop" ? "shopImagesBody" : "siteImagesBody"); loadSiteImages(); return; }
   }
   if(msg) msg.textContent = `${done}枚アップロードしました。AIに「アップロードした写真を使って」と話しかけてください。`;
+  openMediaList(scope === "shop" ? "shopImagesBody" : "siteImagesBody");
   loadSiteImages();
 }
 $("siteImageFile").onchange = async (e) => {
@@ -5559,6 +5591,7 @@ function renderPdfList(scope, hostId){
   if(!host) return;
   const folders = pdfData.folders.filter(f => f.scope === scope);
   const all = pdfData.pdfs.filter(pdf => (pdf.scope || "site") === scope);
+  setMediaCount(scope === "shop" ? "shopPdfsCount" : "sitePdfsCount", all.length, "件");
   const sel = pdfFolderSel[scope];
   const list = sel === "all" ? all : all.filter(pdf => sel === "none" ? !pdf.folderId : pdf.folderId === sel);
   const chip = (value, label, count) =>
@@ -5671,9 +5704,10 @@ async function handlePdfFiles(files, { scope, msgId }){
         scope, folderId,
       } });
       done++;
-    }catch(err){ if(msg) msg.textContent = err.message; loadSitePdfs(); return; }
+    }catch(err){ if(msg) msg.textContent = err.message; if(done) openMediaList(scope === "shop" ? "shopPdfsBody" : "sitePdfsBody"); loadSitePdfs(); return; }
   }
   if(msg) msg.textContent = `${done}件読み込みました。AIに「アップロードしたPDFを読んで」と話しかけてください。`;
+  openMediaList(scope === "shop" ? "shopPdfsBody" : "sitePdfsBody");
   loadSitePdfs();
 }
 $("sitePdfFile").onchange = async (e) => {
@@ -5718,6 +5752,7 @@ function renderVideoList(scope, hostId){
   if(!host) return;
   const folders = videoData.folders.filter(f => f.scope === scope);
   const all = videoData.videos.filter(video => (video.scope || "site") === scope);
+  setMediaCount(scope === "shop" ? "shopVideosCount" : "siteVideosCount", all.length, "本");
   const sel = videoFolderSel[scope];
   const list = sel === "all" ? all : all.filter(video => sel === "none" ? !video.folderId : video.folderId === sel);
   const chip = (value, label, count) =>
@@ -5860,9 +5895,10 @@ async function handleVideoFiles(files, { scope, msgId }){
         scope, folderId, ...meta,
       } });
       done++;
-    }catch(err){ if(msg) msg.textContent = err.message; loadSiteVideos(); return; }
+    }catch(err){ if(msg) msg.textContent = err.message; if(done) openMediaList(scope === "shop" ? "shopVideosBody" : "siteVideosBody"); loadSiteVideos(); return; }
   }
   if(msg) msg.textContent = `${done}件読み込みました。AIに「アップロードした動画を編集して」と話しかけてください。`;
+  openMediaList(scope === "shop" ? "shopVideosBody" : "siteVideosBody");
   loadSiteVideos();
 }
 $("siteVideoFile").onchange = async (e) => {
@@ -8626,6 +8662,8 @@ async function executePreviewCommand(d){
       requestAnimationFrame(() => {
         const el = $(target[2]);
         if(!el) return;
+        const mediaBody = el.querySelector(".media-list-body");
+        if(mediaBody) openMediaList(mediaBody.id);
         el.scrollIntoView({ behavior: "smooth", block: "start" });
         el.classList.add("ai-command-highlight");
         setTimeout(() => el.classList.remove("ai-command-highlight"), 2600);
