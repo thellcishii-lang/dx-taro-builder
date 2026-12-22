@@ -24,6 +24,7 @@ const smsAuth = require("./lib/sms-auth");
 const cancelLib = require("./lib/cancel");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
+const signupRetry = require("./lib/signup-retry");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -55,6 +56,8 @@ function validateSignup(body) {
     // 引き継ぎ希望（任意）: まる八の市町村ページURL等。先着1店の管理は運営側で行う。
     claimUrl: String(body.claimUrl || "").trim().slice(0, 300) || null,
     agreedToTerms: body.agreedToTerms === true || body.agreedToTerms === "true",
+    // 未決済（pending）の前回申込をやり直す承諾。申込画面の誘導で承諾した時だけ true。
+    retryPending: body.retryPending === true || body.retryPending === "true",
   };
   if (data.claimUrl && !/^https:\/\/dx-taro\.com\//.test(data.claimUrl) && !data.claimUrl.startsWith("お母さんのライスカレー") && !data.claimUrl.startsWith("世界の餃子")) {
     errors.push("引き継ぎ希望には、引き継ぎたいページのURL（https://dx-taro.com/…）を書いてください。");
@@ -103,22 +106,52 @@ async function handleSignup(req, res) {
     return send(422, { error: "plan_unavailable", messages: ["選択されたプランは現在お申し込みを受け付けておりません。"] });
   }
 
-  // 既にアカウントがあるメールアドレスは受け付けない
+  // 既にアカウントがあるメールアドレスの扱い:
+  //   未決済（pending）の前回申込が残っている場合は、申込画面で
+  //   「再度申し込みし直しますか？」と誘導し、承諾（retryPending）で
+  //   Checkout を再発行する。決済済み等は従来通り受け付けない。
+  //   再申込でもパスワードは変更しない（理由は lib/signup-retry.js）。
+  let existingUid = null;
   try {
-    await admin.auth().getUserByEmail(data.email);
-    return send(409, { error: "email_in_use", message: "このメールアドレスは既に登録されています。ログインしてご利用ください。" });
+    const existing = await admin.auth().getUserByEmail(data.email);
+    existingUid = existing.uid;
   } catch (e) {
     if (e.code !== "auth/user-not-found") throw e;
   }
+  let retrying = false;
+  if (existingUid) {
+    const userSnap = await db().doc(`users/${existingUid}`).get();
+    const kind = signupRetry.classifyExistingUser(userSnap.exists ? userSnap.data() : null);
+    if (kind !== "pending_retry") {
+      return send(409, { error: "email_in_use", message: "このメールアドレスは既に登録されています。ログインしてご利用ください。" });
+    }
+    if (!data.retryPending) {
+      return send(409, { error: "pending_application", canRetry: true, message: signupRetry.PENDING_RETRY_MESSAGE });
+    }
+    retrying = true;
+  }
 
   const plan = plans.getPlan(data.plan);
-  const userRecord = await admin.auth().createUser({
-    email: data.email,
-    password: data.password,
-    displayName: data.contactName,
-  });
-  const uid = userRecord.uid;
+  let uid = existingUid;
+  if (!retrying) {
+    const userRecord = await admin.auth().createUser({
+      email: data.email,
+      password: data.password,
+      displayName: data.contactName,
+    });
+    uid = userRecord.uid;
+  }
   const now = admin.firestore.FieldValue.serverTimestamp();
+
+  if (retrying) {
+    // 前回の未決済申込は無効化し、今回の申込だけを有効にする
+    // （申込履歴として、どれが最新の申込か分かるように）。
+    const prev = await db().collection("applications")
+      .where("uid", "==", uid).where("status", "==", "pending").get();
+    const batch = db().batch();
+    prev.docs.forEach((d) => batch.update(d.ref, { status: "superseded", updatedAt: now }));
+    await batch.commit();
+  }
 
   const appRef = db().collection("applications").doc();
   const application = {
@@ -137,7 +170,7 @@ async function handleSignup(req, res) {
     updatedAt: now,
   };
   await appRef.set(application);
-  await db().doc(`users/${uid}`).set({
+  const userFields = {
     email: data.email,
     companyName: data.companyName,
     contactName: data.contactName,
@@ -151,9 +184,13 @@ async function handleSignup(req, res) {
     applicationId: appRef.id,
     stripeCustomerId: null,
     stripeSubscriptionId: null,
-    apiEnabled: false,
-    createdAt: now,
-  });
+  };
+  if (retrying) {
+    // apiEnabled / createdAt 等の既存項目は残す
+    await db().doc(`users/${uid}`).update(userFields);
+  } else {
+    await db().doc(`users/${uid}`).set({ ...userFields, apiEnabled: false, createdAt: now });
+  }
 
   const appView = { ...application, planName: plan.name, industryName: industries.industryName(data.industry) };
   // ① 申し込み受付メール

@@ -90,6 +90,12 @@
       </label>
 
       <button type="submit" id="submitBtn">申し込む</button>
+      <div class="notice hidden" id="retryNotice">
+        <div id="retryMessage"></div>
+        <p class="muted" style="margin:8px 0 0">申し込みし直すと、お支払いの手続きからやり直せます。パスワードは前回お申し込み時のものがそのまま有効です（お忘れの場合は、ログイン画面から再設定できます）。</p>
+        <button type="button" id="retryBtn">再度申し込みし直す</button>
+        <button type="button" id="retryCancelBtn" style="background:#fff; color:var(--text); border:1px solid var(--line); margin-top:10px">やめる</button>
+      </div>
       <div class="err" id="formErr"></div>
       <div class="ok hidden" id="formOk"></div>
     </form>
@@ -171,13 +177,23 @@
     document.getElementById("canceledNotice").classList.remove("hidden");
   }
 
-  document.getElementById("signupForm").addEventListener("submit", async (e) => {
+  document.getElementById("signupForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    submitSignup(false);
+  });
+  // 未決済の前回申込がある場合の誘導。「再度申し込みし直す」で承諾して再送する。
+  document.getElementById("retryBtn").addEventListener("click", () => submitSignup(true));
+  document.getElementById("retryCancelBtn").addEventListener("click", () => {
+    document.getElementById("retryNotice").classList.add("hidden");
+  });
+
+  async function submitSignup(retryPending) {
     const btn = document.getElementById("submitBtn");
     const errBox = document.getElementById("formErr");
     const okBox = document.getElementById("formOk");
     errBox.textContent = "";
     okBox.classList.add("hidden");
+    document.getElementById("retryNotice").classList.add("hidden");
     const planInput = document.querySelector('input[name="plan"]:checked');
     if (!planInput) {
       errBox.textContent = "プランを選択してください。";
@@ -204,9 +220,18 @@
           industry: industry || null,
           claimUrl: document.getElementById("claimUrl").value.trim() || null,
           agreedToTerms: document.getElementById("agreedToTerms").checked,
+          retryPending: retryPending === true,
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (!res.ok && data.error === "pending_application" && data.canRetry) {
+        // 未決済の前回申込が残っている。「再度申し込みし直しますか？」と誘導する。
+        document.getElementById("retryMessage").textContent = data.message || "";
+        document.getElementById("retryNotice").classList.remove("hidden");
+        btn.disabled = false;
+        btn.textContent = "申し込む";
+        return;
+      }
       if (!res.ok) {
         const msgs = (data.messages && data.messages.length) ? data.messages.join("\n") : (data.message || "お申し込みに失敗しました。しばらくしてからもう一度お試しください。");
         throw new Error(msgs);
@@ -224,7 +249,7 @@
       btn.disabled = false;
       btn.textContent = "申し込む";
     }
-  });
+  }
 </script>
 <script>
 // パスワード欄の目のマーク: 押すと見える／もう一度押すと隠れる
