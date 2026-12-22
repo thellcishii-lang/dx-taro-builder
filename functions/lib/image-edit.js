@@ -25,6 +25,9 @@ function cleanEditMeta(edit) {
   // 色調（色相を回す角度。-180〜180度、0が元の色）
   const hue = num(edit.hue, -180, 180);
   if (hue !== null) meta.hue = Math.round(hue);
+  // 透明度（0〜100%、100が不透明）
+  const opacity = num(edit.opacity, 0, 100);
+  if (opacity !== null) meta.opacity = Math.round(opacity);
   if (edit.crop && typeof edit.crop === "object") {
     const x = num(edit.crop.x, 0, 1);
     const y = num(edit.crop.y, 0, 1);
@@ -67,6 +70,7 @@ function cleanEditMeta(edit) {
         if (v !== null) layer[key] = Math.round(v);
       }
       const lh = num(raw.hue, -180, 180); if (lh !== null) layer.hue = Math.round(lh);
+      const lo = num(raw.opacity, 0, 100); if (lo !== null) layer.opacity = Math.round(lo);
       const lr = num(raw.rotate, -360, 360); if (lr !== null) layer.rotate = Math.round(lr);
       if (layer.imageId || layer.label || layer.name) layers.push(layer);
     }

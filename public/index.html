@@ -887,6 +887,7 @@
   .image-edit-stage canvas{ max-width:100%; max-height:52vh; display:block; touch-action:none; cursor:crosshair; }
   .image-edit-crop{ position:absolute; border:2px solid #ff5a00; box-shadow:0 0 0 9999px rgba(11,30,58,.45); pointer-events:none; }
   /* AIに「ここ」を指定する範囲は青枠（切り抜きのオレンジと見分ける） */
+  .image-edit-handle-tip{ position:absolute; z-index:3; pointer-events:none; background:#14213d; color:#fff; font-size:12.5px; font-weight:800; padding:5px 10px; border-radius:99px; transform:translate(-50%,-150%); white-space:nowrap; box-shadow:0 4px 14px rgba(11,30,58,.35); }
   .image-edit-crop.ai-selection{ border-color:#2563eb; box-shadow:0 0 0 9999px rgba(37,99,235,.18); }
   .image-edit-tools{ display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px 22px; margin-top:16px; }
   .image-edit-tools label{ font-size:12px; font-weight:800; color:#5a6a7a; display:block; margin:0 0 5px; }
@@ -2143,6 +2144,7 @@
     <div class="image-edit-stage" id="imageEditStage">
       <canvas id="imageEditCanvas"></canvas>
       <div class="image-edit-crop hidden" id="imageEditCropBox"></div>
+      <div class="image-edit-handle-tip hidden" id="imageEditHandleTip"></div>
     </div>
     <div class="muted" id="imageEditSize" style="margin-top:8px"></div>
     <div class="image-edit-tools">
@@ -2189,6 +2191,8 @@
         <input type="range" id="imageEditSaturation" min="0" max="200" value="100">
         <label>色調（回す） <span id="imageEditHueVal">0°</span></label>
         <input type="range" id="imageEditHue" min="-180" max="180" value="0">
+        <label>透明度 <span id="imageEditOpacityVal">100%</span></label>
+        <input type="range" id="imageEditOpacity" min="0" max="100" value="100">
       </div>
       <div>
         <label>画像を載せる（レイヤー）</label>
@@ -5290,10 +5294,10 @@ let imageEditState = null;
 let imageEditSelectionShare = null;
 function imageEditDefaults(){
   return { rotate: 0, flipHorizontal: false, brightness: 100, contrast: 100, saturation: 100,
-    hue: 0, crop: null, selection: null, mode: "crop", aspect: "free", width: null,
+    hue: 0, opacity: 100, crop: null, selection: null, mode: "crop", aspect: "free", width: null,
     layers: [], selectedLayerKey: null, colorTarget: "all" };
 }
-// レイヤー1枚: { key, img, bitmap, x, y, width（土台の横幅に対する割合）, brightness, contrast, saturation, hue }
+// レイヤー1枚: { key, img, bitmap, x, y, width（土台の横幅に対する割合）, brightness, contrast, saturation, hue, opacity }
 // x/y は回転後の土台画像に対する割合。高さは元の縦横比から決まる。
 let imageEditLayerSeq = 0;
 function imageEditSelectedLayer(){
@@ -5322,6 +5326,7 @@ function imageEditCompositeCanvas(rotated){
     const r = imageEditLayerRect(layer, rotated.width, rotated.height);
     ctx.save();
     ctx.filter = imageEditFilterOf(layer);
+    ctx.globalAlpha = (layer.opacity ?? 100) / 100;
     const cx = (r.x + r.width / 2) * rotated.width;
     const cy = (r.y + r.height / 2) * rotated.height;
     ctx.translate(cx, cy);
@@ -5344,7 +5349,7 @@ function shareImageEditSelection(){
     // AIに「ここ」と指定した範囲（回転後の画像に対する割合 0〜1）。無ければ null
     selection: s.selection,
     crop: s.crop,
-    hue: s.hue, brightness: s.brightness, contrast: s.contrast, saturation: s.saturation,
+    hue: s.hue, brightness: s.brightness, contrast: s.contrast, saturation: s.saturation, opacity: s.opacity,
     rotate: s.rotate,
   };
   schedulePreviewStateWrite();
@@ -5427,10 +5432,12 @@ function syncImageEditControls(){
   $("imageEditContrast").value = color.contrast;
   $("imageEditSaturation").value = color.saturation;
   $("imageEditHue").value = color.hue;
+  $("imageEditOpacity").value = color.opacity ?? 100;
   $("imageEditBrightnessVal").textContent = color.brightness + "%";
   $("imageEditContrastVal").textContent = color.contrast + "%";
   $("imageEditSaturationVal").textContent = color.saturation + "%";
   $("imageEditHueVal").textContent = color.hue + "°";
+  $("imageEditOpacityVal").textContent = (color.opacity ?? 100) + "%";
   $("imageEditColorTargetBtns").querySelectorAll("[data-color-target]").forEach(b => {
     b.classList.toggle("active", b.dataset.colorTarget === s.colorTarget);
     if(b.dataset.colorTarget === "layer") b.disabled = !layer;
@@ -5454,7 +5461,7 @@ function syncImageEditControls(){
   $("imageEditRangeHint").textContent = s.mode === "ai"
     ? "ドラッグした範囲（青枠）がAIへの「ここ」の指定になります。範囲を選んで、AIに「ここを明るくして」と話しかけてください。"
     : s.mode === "layer"
-    ? "載せた画像をドラッグして動かせます。大きさは「選んだレイヤーの大きさ」で変えられます。"
+    ? "載せた画像をドラッグして動かせます。角の丸で拡大縮小、上の丸（↻）で回転できます。丸にマウスを載せると説明が出ます。"
     : "ドラッグした範囲が切り抜かれて保存されます。";
   $("imageEditWidth").value = s.width || "";
   $("imageEditAspectBtns").querySelectorAll("[data-aspect]").forEach(b =>
@@ -5496,7 +5503,9 @@ function renderImageEditPreview(){
   const ctx = canvas.getContext("2d");
   const composite = imageEditCompositeCanvas(rotated);
   ctx.filter = imageEditFilterOf(s);
+  ctx.globalAlpha = (s.opacity ?? 100) / 100;
   ctx.drawImage(composite, 0, 0, canvas.width, canvas.height);
+  ctx.globalAlpha = 1;
   ctx.filter = "none";
   // 選んでいるレイヤーの枠（保存には入らない）
   const selLayer = imageEditSelectedLayer();
@@ -5519,6 +5528,11 @@ function renderImageEditPreview(){
       ctx.fillStyle = "#fff"; ctx.fill();
       ctx.strokeStyle = "#ff5a00"; ctx.stroke();
     }
+    // 上の丸には回転マークを描いて「回る」ことが見て分かるようにする
+    ctx.fillStyle = "#ff5a00";
+    ctx.font = `800 ${Math.round(handleR * 1.5)}px sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("↻", c.rotateHandle.x * canvas.width, c.rotateHandle.y * canvas.height + 1);
   }
   const out = imageEditOutputSize(rotated.width, rotated.height);
   $("imageEditSize").textContent =
@@ -5603,6 +5617,34 @@ function positionImageEditCropBox(){
   canvas.addEventListener("pointermove", (e) => {
     const s = imageEditState;
     if(!s) return;
+    // ハンドルにマウスを載せたら「回るよ／大きさが変わるよ」の説明とカーソルを出す
+    if(!layerDrag && !start){
+      const tip = $("imageEditHandleTip");
+      let label = null, cursor = "", tipPt = null;
+      if(s.mode === "layer" && s.rotatedSize){
+        const pt = pos(e);
+        const sel = imageEditSelectedLayer();
+        if(sel && sel.bitmap){
+          const c = imageEditLayerCorners(sel, s.rotatedSize.width, s.rotatedSize.height);
+          const near = (h) => Math.hypot((pt.x - h.x) * pt.rect.width, (pt.y - h.y) * pt.rect.height) <= 18;
+          if(near(c.rotateHandle)){ label = "↻ ドラッグで回るよ"; cursor = "grab"; tipPt = c.rotateHandle; }
+          else if([c.tl, c.tr, c.br, c.bl].some(near)){ label = "↔ ドラッグで大きさが変わるよ"; cursor = "nwse-resize"; tipPt = pt; }
+          else if(imageEditPointInLayer(sel, pt, s.rotatedSize.width, s.rotatedSize.height)){ cursor = "move"; }
+        }
+      }
+      canvas.style.cursor = cursor;
+      if(label && tipPt){
+        const stage = $("imageEditStage");
+        const cRect = canvas.getBoundingClientRect();
+        const sRect = stage.getBoundingClientRect();
+        tip.textContent = label;
+        tip.style.left = (cRect.left - sRect.left + tipPt.x * cRect.width) + "px";
+        tip.style.top = (cRect.top - sRect.top + tipPt.y * cRect.height) + "px";
+        tip.classList.remove("hidden");
+      } else {
+        tip.classList.add("hidden");
+      }
+    }
     if(layerDrag && s.rotatedSize){
       const pt = pos(e);
       const rotW = s.rotatedSize.width, rotH = s.rotatedSize.height;
@@ -5651,7 +5693,8 @@ function positionImageEditCropBox(){
     else if(s.mode === "crop") s.crop = rect;
     renderImageEditPreview();
   });
-  const end = () => { if(start) shareImageEditSelection(); start = null; layerDrag = null; };
+  const end = () => { if(start) shareImageEditSelection(); start = null; layerDrag = null; $("imageEditHandleTip").classList.add("hidden"); };
+  canvas.addEventListener("pointerleave", () => { $("imageEditHandleTip").classList.add("hidden"); canvas.style.cursor = ""; });
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
 })();
@@ -5713,7 +5756,7 @@ $("imageEditLayerAddBtn").onclick = async () => {
     const height = width * rotW * (bitmap.height / bitmap.width) / rotH;
     const layer = { key: "layer-" + (++imageEditLayerSeq), img, bitmap,
       x: (1 - width) / 2, y: Math.max(0, (1 - height) / 2), width, rotate: 0,
-      brightness: 100, contrast: 100, saturation: 100, hue: 0 };
+      brightness: 100, contrast: 100, saturation: 100, hue: 0, opacity: 100 };
     s.layers.push(layer);
     s.selectedLayerKey = layer.key;
     s.mode = "layer";
@@ -5794,7 +5837,7 @@ $("imageEditFlipBtn").onclick = () => {
   imageEditState.flipHorizontal = !imageEditState.flipHorizontal;
   renderImageEditPreview();
 };
-for(const [id, key] of [["imageEditBrightness", "brightness"], ["imageEditContrast", "contrast"], ["imageEditSaturation", "saturation"], ["imageEditHue", "hue"]]){
+for(const [id, key] of [["imageEditBrightness", "brightness"], ["imageEditContrast", "contrast"], ["imageEditSaturation", "saturation"], ["imageEditHue", "hue"], ["imageEditOpacity", "opacity"]]){
   $(id).oninput = (e) => {
     if(!imageEditState) return;
     const target = imageEditState.colorTarget === "layer" ? imageEditSelectedLayer() : imageEditState;
@@ -5840,9 +5883,10 @@ async function saveImageEdit(mode){
     const ctx = canvas.getContext("2d");
     const composite = imageEditCompositeCanvas(rotated);
     ctx.filter = imageEditFilterOf(s);
+    ctx.globalAlpha = (s.opacity ?? 100) / 100;
     ctx.drawImage(composite, cropPx.x, cropPx.y, cropPx.width, cropPx.height, 0, 0, out.width, out.height);
     // PNGの元画像・レイヤー合成（透過がありうる）はPNG、それ以外はJPEG（写真向けに軽くする）
-    const keepPng = (s.img.contentType || "") === "image/png" || s.layers.length > 0;
+    const keepPng = (s.img.contentType || "") === "image/png" || s.layers.length > 0 || (s.opacity ?? 100) < 100;
     const blob = await new Promise(resolve => canvas.toBlob(resolve, keepPng ? "image/png" : "image/jpeg", 0.9));
     if(!blob) throw new Error("画像の変換に失敗しました。");
     const dataUrl = await new Promise((resolve, reject) => {
@@ -5859,14 +5903,14 @@ async function saveImageEdit(mode){
         dataBase64: String(dataUrl).split(",")[1] || "",
         edit: {
           rotate: s.rotate, flipHorizontal: s.flipHorizontal,
-          brightness: s.brightness, contrast: s.contrast, saturation: s.saturation, hue: s.hue,
+          brightness: s.brightness, contrast: s.contrast, saturation: s.saturation, hue: s.hue, opacity: s.opacity,
           crop: s.crop, selection: s.selection, width: out.width, height: out.height,
           layers: s.layers.map(layer => ({
             imageId: layer.img.id, label: layer.img.label || null,
             name: layer.img.name || "", scope: layer.img.scope || "site",
             x: layer.x, y: layer.y, width: layer.width, rotate: layer.rotate || 0,
             brightness: layer.brightness, contrast: layer.contrast,
-            saturation: layer.saturation, hue: layer.hue,
+            saturation: layer.saturation, hue: layer.hue, opacity: layer.opacity ?? 100,
           })),
         },
       },
