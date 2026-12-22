@@ -10,24 +10,43 @@ const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "
 const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
 
 const FONTS = [
-  "Shippori Mincho", "Zen Old Mincho", "Noto Serif JP",
-  "Noto Sans JP", "Zen Kaku Gothic New", "M PLUS 1p",
-  "Zen Maru Gothic", "M PLUS Rounded 1c",
-  "Klee One", "Yomogi", "Caveat",
-  "Playfair Display", "Cormorant Garamond", "EB Garamond",
-  "Montserrat", "Oswald", "Inter", "Bebas Neue", "Anton",
+  "Shippori Mincho", "Shippori Mincho B1", "Zen Old Mincho",
+  "Noto Serif JP", "Kaisei Decol", "Kaisei Opti",
+  "Kaisei Tokumin", "Hina Mincho", "Sawarabi Mincho",
+  "Zen Antique", "Shippori Antique", "Yuji Syuku",
+  "Yuji Boku", "Yuji Mai", "Kaisei HarunoUmi",
+  "Zen Antique Soft", "Noto Sans JP", "Zen Kaku Gothic New",
+  "Zen Kaku Gothic Antique", "M PLUS 1p", "M PLUS 1",
+  "M PLUS 2", "BIZ UDPGothic", "Kosugi",
+  "Sawarabi Gothic", "IBM Plex Sans JP", "Zen Maru Gothic",
+  "M PLUS Rounded 1c", "Kiwi Maru", "Kosugi Maru",
+  "Klee One", "Yomogi", "Zen Kurenaido",
+  "Hachi Maru Pop", "Yusei Magic", "Caveat",
+  "Mochiy Pop One", "RocknRoll One", "Reggae One",
+  "Rampart One", "DotGothic16", "Train One",
+  "Darumadrop One", "Cherry Bomb One", "Bagel Fat One",
+  "Slackside One", "M PLUS 1 Code", "IBM Plex Mono",
+  "Space Mono", "Playfair Display", "Cormorant Garamond",
+  "EB Garamond", "Lora", "Cinzel",
+  "Marcellus", "Libre Baskerville", "Montserrat",
+  "Oswald", "Inter", "Poppins",
+  "Raleway", "Archivo", "Bebas Neue",
+  "Anton", "Dancing Script", "Great Vibes",
+  "Pacifico",
 ];
 
 test("見本ページに見出し文と全字体が並び、クリックで貼るコードが出る", () => {
   assert.ok(page.includes("P-32 字体カタログ"));
   assert.ok(page.includes("MAKING IMAGINATION REAL"));
   for (const f of FONTS) assert.ok(page.includes(`data-family="${f}"`), f);
-  for (const cat of ["明朝", "ゴシック", "丸ゴシック", "手書き風", "英字セリフ", "英字サンセリフ", "英字ディスプレイ"]) {
+  for (const cat of ["明朝", "筆・和風", "ゴシック", "丸ゴシック", "手書き風", "ポップ・ディスプレイ", "等幅", "英字セリフ", "英字サンセリフ", "英字ディスプレイ・筆記体"]) {
     assert.ok(page.includes(cat), cat);
   }
   assert.ok(page.includes("fonts.googleapis.com/css2?family="));
   assert.ok(page.includes("h1,h2{font-family:"));
   assert.ok(page.includes("display=swap"));
+  assert.ok(page.includes("ここに無い字体も、AIに頼めば大抵の字体は出来ます"));
+  assert.ok(page.includes("IntersectionObserver"));
 });
 
 test("部品カタログにP-32字体カタログが登録され、見本ページを指す", () => {
@@ -40,4 +59,7 @@ test("ai-manualにP-32の使い方と字体一覧がある", () => {
   assert.ok(manual.includes("font-catalog.html"));
   for (const f of FONTS) assert.ok(manual.includes(f), f);
   assert.ok(manual.includes("使う字体だけ"));
+  assert.ok(manual.includes("カタログに無い字体を頼まれたら"));
+  assert.ok(manual.includes("商用利用"));
+  assert.ok(manual.includes("ライセンス"));
 });
