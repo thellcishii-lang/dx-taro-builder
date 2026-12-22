@@ -8,9 +8,21 @@ const consoleHtml = fs.readFileSync(path.join(__dirname, "../../public/index.htm
 const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
 
 const ACTIONS = [
-  "open-large-preview", "close-large-preview", "open-site-list", "switch-tab",
-  "switch-shop-pane", "open-page", "set-device", "open-library", "close-library",
-  "open-image-editor", "close-image-editor", "scroll-to",
+  "open-large-preview", "close-large-preview", "open-site-list", "open-site",
+  "open-create-site", "close-create-site", "open-cancel-confirm", "close-cancel-confirm",
+  "switch-tab", "switch-shop-pane", "open-page", "open-page-editor", "close-page-editor",
+  "open-my-archive-chooser", "close-my-archive-chooser",
+  "open-base-list", "close-base-list", "open-base-detail", "close-base-detail",
+  "set-device", "open-library", "open-library-item", "library-back", "close-library",
+  "open-image-editor", "close-image-editor",
+  "open-shop-screen", "close-shop-screen", "open-shop-card", "close-shop-card",
+  "open-items-preview", "close-items-preview",
+  "open-analytics-history", "close-analytics-result", "set-analytics-range",
+  "open-chat-thread", "close-chat-thread",
+  "open-archive", "open-archive-preview", "close-archive-preview",
+  "set-media-list", "set-shop-sections", "set-preview-tool", "set-page-tree",
+  "set-trial-color", "reset-trial-color", "clear-selection", "focus-field",
+  "close-all-overlays", "reload-console", "scroll-to",
 ];
 
 test("画面操作: APIが全actionを受け付け、値を検証する", () => {
@@ -52,4 +64,55 @@ test("画面操作: 画像編集画面をimageId/labelで直接開ける", () =>
   assert.match(consoleHtml, /case "close-image-editor"/);
   assert.match(manual, /open-image-editor/);
   assert.match(manual, /ボタンを押すよう案内せず/);
+});
+
+test("画面操作: フルコンシェルジュの検証と安全範囲", () => {
+  // ID指定・色の検証
+  assert.match(api, /open-library-item には itemId/);
+  assert.match(api, /open-chat-thread には customerId/);
+  assert.match(api, /open-base-detail には baseId/);
+  assert.match(api, /set-trial-color には color/);
+  assert.match(api, /screen: \["order", "kitchen", "serve", "staff", "pos", "reserve", "reserve-manage"\]/);
+  // scroll-to の新セクションと折りたたみを開く処理
+  for (const sec of ["media-usage", "shop-images", "chat", "billing", "archive", "ai-window"])
+    assert.ok(api.includes(`"${sec}"`), sec);
+  assert.match(consoleHtml, /function aiScrollToEl/);
+  assert.match(consoleHtml, /setShopSectionOpen\(section, true\)/);
+  assert.match(consoleHtml, /function aiCloseAllOverlays/);
+  // 実行系は含めない
+  assert.doesNotMatch(api, /"delete-site-now"|"execute-cancel"|"charge"/);
+  assert.match(manual, /フルコンシェルジュ/);
+  assert.match(manual, /ボタンを押すよう案内したりせず/);
+});
+
+test("先回りチェック: readiness が不足を返し、説明書に作法がある", () => {
+  const { readinessCheck } = require("../lib/readiness");
+  const empty = readinessCheck({ site: {}, pages: [] });
+  assert.equal(empty.missing[0].id, "no-pages");
+  const shop = readinessCheck({
+    site: { kind: "production" },
+    pages: [{ title: "トップ", path: "/", html: "<p>ようこそ</p>" }],
+    contact: { enabled: true, notifyEmail: "" },
+    shop: { enabled: true, reservationWindows: [{ from: "17:00", to: "19:00", seats: 10 }], seats: [] },
+  });
+  const ids = shop.missing.map((m) => m.id);
+  for (const id of ["tokushoho", "privacy", "terms", "cancel-policy", "hours", "address", "contact-notify", "seats"])
+    assert.ok(ids.includes(id), id);
+  assert.equal(shop.missing.find((m) => m.id === "tokushoho").severity, "must");
+  const done = readinessCheck({
+    site: { kind: "production", gaMeasurementId: "G-X" },
+    pages: [
+      { title: "トップ", path: "/", html: "営業時間 9-18 定休日 月曜 住所 〒123-4567 問い合わせ キャンセル" },
+      { title: "特定商取引法に基づく表記", path: "/tokushoho/", html: "" },
+      { title: "プライバシーポリシー", path: "/privacy/", html: "" },
+      { title: "利用規約", path: "/terms/", html: "" },
+    ],
+    contact: { enabled: true, notifyEmail: "info@example.com" },
+    shop: { enabled: true, reservationWindows: [{}], seats: [{ id: "c1", name: "カウンター1" }] },
+  });
+  assert.deepEqual(done.missing, []);
+  assert.match(api, /r\[2\] === "readiness"/);
+  assert.match(manual, /GET \/sites\/\{siteId\}\/readiness/);
+  assert.match(manual, /これも作る必要ありますね/);
+  assert.match(manual, /推測で法務ページの中身を埋めない/);
 });

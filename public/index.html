@@ -1086,7 +1086,7 @@
       <div class="err" id="archiveErr"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="aiWindowCard">
       <h2>AI-DXシステム（AI窓口）</h2>
       <p class="muted">あなたのAIに、APIキーと説明書のURLを渡すと、AIがサイトを作れるようになります。</p>
       <label class="row" style="gap:8px; margin-top:10px"><input type="checkbox" id="apiEnabled" style="width:auto"> AI窓口をONにする</label>
@@ -8573,6 +8573,7 @@ const AI_COMMAND_SECTIONS = {
   "images": ["edit", null, "siteImagesCard"],
   "pdfs": ["edit", null, "sitePdfsCard"],
   "videos": ["edit", null, "siteVideosCard"],
+  "media-usage": ["edit", null, "mediaUsageCard"],
   "versions": ["edit", null, "versionList"],
   "domain": ["settings", null, "domainCard"],
   "contact": ["settings", null, "contactCard"],
@@ -8588,19 +8589,110 @@ const AI_COMMAND_SECTIONS = {
   "qr": ["pos", "pos", "shopQrSection"],
   "seats": ["pos", "pos", "shopSeatSection"],
   "items": ["pos", "pos", "shopItemsSection"],
+  "shop-images": ["pos", "pos", "shopImagesDrop"],
+  "shop-pdfs": ["pos", "pos", "shopPdfsDrop"],
+  "shop-videos": ["pos", "pos", "shopVideosDrop"],
   "card-payment": ["pos", "pos", "shopConnectSection"],
   "options": ["pos", "options", "shopStampSection"],
+  "chat": ["pos", "options", "chatBlock"],
+  "billing": ["sites", null, "billingCard"],
+  "archive": ["sites", null, "archiveCard"],
+  "ai-window": ["sites", null, "aiWindowCard"],
 };
+const AI_MEDIA_LISTS = {
+  "site-images": ["edit", null, "siteImagesBody"],
+  "site-pdfs": ["edit", null, "sitePdfsBody"],
+  "site-videos": ["edit", null, "siteVideosBody"],
+  "shop-images": ["pos", "pos", "shopImagesBody"],
+  "shop-pdfs": ["pos", "pos", "shopPdfsBody"],
+  "shop-videos": ["pos", "pos", "shopVideosBody"],
+};
+const AI_FOCUS_FIELDS = {
+  "site-name": [null, null, "createSiteName"],
+  "page-title": ["edit", null, "pgTitle"],
+  "domain-desired": ["settings", null, "domainDesired"],
+  "domain-candidate": ["settings", null, "domainCandidate"],
+  "contact-email": ["settings", null, "contactNotifyEmail"],
+  "ga-id": ["settings", null, "gaMeasurementId"],
+  "gsc-code": ["settings", null, "gscVerificationCode"],
+  "chat-reply": ["pos", "options", "chatReplyText"],
+};
+// 対象へ移動して光らせる共通処理。折りたたみ（店舗セクション・メディア一覧）は開いてから出す。
+function aiScrollToEl(tab, pane, elId){
+  if(largePreviewOpen) closeLargePreview();
+  if(tab === "sites"){
+    show("sitesView");
+  }else{
+    show("siteView");
+    if(tab) setSiteTab(tab);
+    if(pane) setShopPane(pane);
+  }
+  requestAnimationFrame(() => {
+    const el = $(elId);
+    if(!el) return;
+    const section = el.closest(".shop-section");
+    if(section) setShopSectionOpen(section, true);
+    el.querySelectorAll(".media-list-body").forEach(b => openMediaList(b.id));
+    if(el.classList.contains("media-list-body")) openMediaList(el.id);
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.classList.add("ai-command-highlight");
+    setTimeout(() => el.classList.remove("ai-command-highlight"), 2600);
+  });
+}
+function aiCloseAllOverlays(){
+  if(libraryPopupOpen()) closeLibraryPopup();
+  if(largePreviewOpen) closeLargePreview();
+  if(imageEditState) closeImageEditor();
+  closeShopPreview();
+  closeShopCardPanel();
+  closeCreateSiteModal();
+  $("shopItemsPreviewOverlay").classList.add("hidden");
+  $("cancelConfirmModal").classList.add("hidden");
+  $("baseConfirmModal").classList.add("hidden");
+}
 async function executePreviewCommand(d){
   // 後から新しい指示が来たら、読み込み待ちの古い指示で画面を上書きしない
   const superseded = () => d.nonce && lastPreviewCommandNonce && d.nonce !== lastPreviewCommandNonce;
   if(d.action === "open-site-list"){
-    if(largePreviewOpen) closeLargePreview();
+    aiCloseAllOverlays();
     stopPagesListener();
     await loadSites();
     if(superseded()) return;
     show("sitesView");
     window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  // サイトを開かなくてもできる表示操作（一覧側の画面・モーダル・再読み込み）
+  if(d.action === "reload-console"){ location.reload(); return; }
+  if(d.action === "close-all-overlays"){ aiCloseAllOverlays(); return; }
+  if(d.action === "close-create-site"){ closeCreateSiteModal(); return; }
+  if(d.action === "close-cancel-confirm"){ $("cancelConfirmModal").classList.add("hidden"); return; }
+  if(d.action === "open-create-site" || d.action === "open-cancel-confirm" || d.action === "open-archive"){
+    aiCloseAllOverlays();
+    await loadSites();
+    if(superseded()) return;
+    show("sitesView");
+    if(d.action === "open-create-site") openCreateSiteModal(d.kind || undefined);
+    else if(d.action === "open-cancel-confirm") $("cancelConfirmModal").classList.remove("hidden");
+    else {
+      if(d.tab){
+        const btn = document.querySelector(`[data-archive-tab="${d.tab}"]`);
+        if(btn) btn.click();
+      }
+      aiScrollToEl("sites", null, "archiveCard");
+    }
+    return;
+  }
+  if(d.action === "open-archive-preview" || d.action === "close-archive-preview"){
+    if(d.action === "close-archive-preview"){
+      closeArchivedPagePreview(); closePartPreview(); return;
+    }
+    aiCloseAllOverlays();
+    await loadSites();
+    if(superseded()) return;
+    show("sitesView");
+    if(d.kind === "part") previewPart(d.itemId);
+    else previewArchivedPage(d.itemId);
     return;
   }
   if(!currentSite || currentSite.id !== d.siteId){
@@ -8675,22 +8767,191 @@ async function executePreviewCommand(d){
     case "close-image-editor":
       if(imageEditState) closeImageEditor();
       break;
+    case "open-site":
+      aiCloseAllOverlays();
+      show("siteView");
+      setSiteTab("edit");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      break;
+    case "open-page-editor":
+      if(largePreviewOpen) closeLargePreview();
+      show("siteView");
+      setSiteTab("edit");
+      editPage(d.pageId || null);
+      break;
+    case "close-page-editor":
+      $("editorCard").classList.add("hidden");
+      break;
+    case "open-my-archive-chooser":
+      if(largePreviewOpen) closeLargePreview();
+      show("siteView");
+      setSiteTab("edit");
+      if($("editorCard").classList.contains("hidden")) editPage(d.pageId || null);
+      await openMyArchiveChooser();
+      break;
+    case "close-my-archive-chooser":
+      $("myArchiveChooser").classList.add("hidden");
+      break;
+    case "open-base-list":
+      aiCloseAllOverlays();
+      await openBaseList({ mode: d.mode === "single" ? "single" : "whole", siteId: currentSite.id, pageId: d.pageId || null });
+      break;
+    case "close-base-list":
+      show(baseContext && baseContext.mode === "single" ? "siteView" : "sitesView");
+      break;
+    case "open-base-detail":
+      if($("baseView").classList.contains("hidden")){
+        await openBaseList({ mode: "whole", siteId: currentSite.id });
+        if(superseded()) return;
+      }
+      await selectBase(d.baseId, { scrub: d.variant === "scrub" });
+      break;
+    case "close-base-detail":
+      $("baseDetailBackBtn").click();
+      break;
+    case "open-library-item":
+      if(d.pageId) setPreview(d.pageId);
+      await openLibrary(d.library);
+      if(superseded()) return;
+      if(d.library === "base") await openLibraryBase(d.itemId, d.variant === "scrub");
+      else await openLibraryMy(d.kind || "page", d.itemId);
+      break;
+    case "library-back":
+      if(libraryPopupOpen()) await openLibrary(libraryKind);
+      break;
+    case "open-shop-screen": {
+      aiCloseAllOverlays();
+      show("siteView");
+      setSiteTab("pos");
+      const titles = { order: "モバイルオーダー画面編集", kitchen: "キッチンディスプレイ編集",
+        serve: "配膳画面プレビュー", staff: "店員用オーダープレビュー", pos: "POSレジ画面編集",
+        reserve: "予約フォームプレビュー", "reserve-manage": "予約管理プレビュー" };
+      let extra = "";
+      if(d.screen === "order"){
+        const seat = (shopLastSettings && shopLastSettings.seats && shopLastSettings.seats[0]) || null;
+        extra = seat ? `&seat=${encodeURIComponent(seat.id)}` : "&seat=n1";
+      }
+      openShopPreview(titles[d.screen] || "プレビュー", shopUrl(d.screen, extra), "");
+      break;
+    }
+    case "close-shop-screen":
+      closeShopPreview();
+      break;
+    case "open-shop-card":
+      show("siteView");
+      setSiteTab("pos");
+      setShopPane("pos");
+      await openShopCardPanel(d.view === "print");
+      break;
+    case "close-shop-card":
+      closeShopCardPanel();
+      break;
+    case "open-items-preview":
+      show("siteView");
+      setSiteTab("pos");
+      setShopPane("pos");
+      await $("shopItemsPreviewBtn").onclick();
+      break;
+    case "close-items-preview":
+      $("shopItemsPreviewOverlay").classList.add("hidden");
+      break;
+    case "open-analytics-history":
+      aiScrollToEl("settings", null, "shopAnalyticsSection");
+      showShopAnalyticsHistory();
+      break;
+    case "close-analytics-result":
+      $("shopAnalyticsResult").classList.add("hidden");
+      break;
+    case "set-analytics-range": {
+      aiScrollToEl("settings", null, "shopAnalyticsSection");
+      const btn = document.querySelector(`[data-analytics-range="${d.range}"]`);
+      if(btn) btn.click();
+      break;
+    }
+    case "open-chat-thread":
+      aiScrollToEl("pos", "options", "chatBlock");
+      await openChatThread(d.customerId);
+      break;
+    case "close-chat-thread":
+      chatCurrentCustomerId = null;
+      $("chatThreadDetail").classList.add("hidden");
+      break;
+    case "set-media-list": {
+      const target = AI_MEDIA_LISTS[d.list];
+      if(!target) return;
+      if(d.state === "open") aiScrollToEl(target[0], target[1], target[2]);
+      else setMediaListOpen(target[2], false);
+      break;
+    }
+    case "set-shop-sections":
+      document.querySelectorAll(".shop-section").forEach(sec =>
+        setShopSectionOpen(sec, d.state === "open"));
+      break;
+    case "set-preview-tool":
+      if(!largePreviewOpen) openLargePreview();
+      if(d.tool === "pick"){ setRangeMode(false); setPickMode(true); }
+      else if(d.tool === "range"){ setPickMode(false); setRangeMode(true); }
+      else if(d.tool === "color"){
+        $("colorPopup").classList.add("show");
+        $("colorModeBtn").className = "orange small";
+        $("colorModeBtn").setAttribute("aria-pressed", "true");
+        updateColorUI();
+      }else{
+        setPickMode(false); setRangeMode(false);
+        $("colorPopup").classList.remove("show");
+        $("colorModeBtn").className = "ghost small";
+        $("colorModeBtn").setAttribute("aria-pressed", "false");
+      }
+      break;
+    case "set-page-tree":
+      if(!largePreviewOpen) openLargePreview();
+      setLargePageTreeOpen(d.state === "open");
+      break;
+    case "set-trial-color": {
+      if(!largePreviewOpen) openLargePreview();
+      if(d.mode) colorMode = d.mode;
+      const hsl = hexToHsl(d.color);
+      colorHue = hsl.h; colorSat = hsl.s; colorLight = Math.round(hsl.l); exactColor = d.color;
+      $("colorLight").value = String(colorLight);
+      updateColorUI();
+      applyPickedColor();
+      break;
+    }
+    case "reset-trial-color":
+      $("resetTrialBtn").click();
+      break;
+    case "clear-selection":
+      clearSelectionState();
+      break;
+    case "focus-field": {
+      const target = AI_FOCUS_FIELDS[d.field];
+      if(!target) return;
+      if(d.field === "site-name"){
+        aiCloseAllOverlays();
+        await loadSites();
+        if(superseded()) return;
+        show("sitesView");
+        openCreateSiteModal();
+      }else if(d.field === "page-title"){
+        if(largePreviewOpen) closeLargePreview();
+        show("siteView");
+        setSiteTab("edit");
+        if($("editorCard").classList.contains("hidden")) editPage(d.pageId || null);
+      }else{
+        aiScrollToEl(target[0], target[1], target[2]);
+      }
+      setTimeout(() => { const el = $(target[2]); if(el) el.focus(); }, 450);
+      break;
+    }
     case "scroll-to": {
       const target = AI_COMMAND_SECTIONS[d.section];
       if(!target) return;
-      if(largePreviewOpen) closeLargePreview();
-      show("siteView");
-      setSiteTab(target[0]);
-      if(target[1]) setShopPane(target[1]);
-      requestAnimationFrame(() => {
-        const el = $(target[2]);
-        if(!el) return;
-        const mediaBody = el.querySelector(".media-list-body");
-        if(mediaBody) openMediaList(mediaBody.id);
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
-        el.classList.add("ai-command-highlight");
-        setTimeout(() => el.classList.remove("ai-command-highlight"), 2600);
-      });
+      if(target[0] === "sites"){
+        aiCloseAllOverlays();
+        await loadSites();
+        if(superseded()) return;
+      }
+      aiScrollToEl(target[0], target[1], target[2]);
       break;
     }
   }

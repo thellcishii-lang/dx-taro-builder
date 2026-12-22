@@ -24,6 +24,7 @@ const menuSheetLib = require("./lib/menu-sheet");
 const contactLib = require("./lib/contact");
 const analyticsLib = require("./lib/analytics");
 const contactStore = require("./lib/contact-store");
+const readinessLib = require("./lib/readiness");
 const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
@@ -1547,23 +1548,68 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       // 削除・解約・課金などの実行はここでは行わない（画面を開いて見せる所まで）。
       // 指示は users/{uid}/previewCommand へ置き、コンソールが2分以内のものだけ実行する。
       if (r[2] === "preview-command" && r.length === 3 && req.method === "POST") {
+        // フルコンシェルジュ: コンソールの表示操作は全部ここからできる。
+        // 開く/閉じる/切り替え/移動/試し表示まで。削除・解約・課金・発行・送信などの
+        // 実行は含めない（画面を開いて見せる所まで。実行はユーザーの明示指示と通常手順）。
         const COMMANDS = {
           "open-large-preview": {},
           "close-large-preview": {},
           "open-site-list": {},
+          "open-site": {},
+          "open-create-site": { kind: ["production", "trial"] },
+          "close-create-site": {},
+          "open-cancel-confirm": {},
+          "close-cancel-confirm": {},
           "switch-tab": { tab: ["edit", "settings", "pos"] },
           "switch-shop-pane": { pane: ["pos", "options"] },
           "open-page": {},
+          "open-page-editor": {},
+          "close-page-editor": {},
+          "open-my-archive-chooser": {},
+          "close-my-archive-chooser": {},
+          "open-base-list": { mode: ["whole", "single"] },
+          "close-base-list": {},
+          "open-base-detail": { variant: ["normal", "scrub"] },
+          "close-base-detail": {},
           "set-device": { device: ["pc", "tablet", "phone"], orientation: ["portrait", "landscape"] },
           "open-library": { library: ["base", "parts", "my"] },
+          "open-library-item": { library: ["base", "my"], kind: ["site", "page", "stored-part"], variant: ["normal", "scrub"] },
+          "library-back": {},
           "close-library": {},
           "open-image-editor": { scope: ["site", "shop"] },
           "close-image-editor": {},
-          "scroll-to": { section: ["pages", "preview", "images", "pdfs", "videos", "versions",
+          "open-shop-screen": { screen: ["order", "kitchen", "serve", "staff", "pos", "reserve", "reserve-manage"] },
+          "close-shop-screen": {},
+          "open-shop-card": { view: ["design", "print"] },
+          "close-shop-card": {},
+          "open-items-preview": {},
+          "close-items-preview": {},
+          "open-analytics-history": {},
+          "close-analytics-result": {},
+          "set-analytics-range": { range: ["today", "week", "month"] },
+          "open-chat-thread": {},
+          "close-chat-thread": {},
+          "open-archive": { tab: ["site", "page"] },
+          "open-archive-preview": { kind: ["page", "part"] },
+          "close-archive-preview": {},
+          "set-media-list": { list: ["site-images", "site-pdfs", "site-videos", "shop-images", "shop-pdfs", "shop-videos"], state: ["open", "closed"] },
+          "set-shop-sections": { state: ["open", "closed"] },
+          "set-preview-tool": { tool: ["pick", "range", "color", "none"] },
+          "set-page-tree": { state: ["open", "closed"] },
+          "set-trial-color": { mode: ["whole", "part"] },
+          "reset-trial-color": {},
+          "clear-selection": {},
+          "focus-field": { field: ["site-name", "page-title", "domain-desired", "domain-candidate", "contact-email", "ga-id", "gsc-code", "chat-reply"] },
+          "close-all-overlays": {},
+          "reload-console": {},
+          "scroll-to": { section: ["pages", "preview", "images", "pdfs", "videos", "media-usage", "versions",
             "domain", "contact", "analytics-settings", "shop-toggle", "industry", "reservation",
             "staff", "analytics", "site-kind", "delete-site", "screen-edit", "qr", "seats",
-            "items", "card-payment", "options"] },
+            "items", "shop-images", "shop-pdfs", "shop-videos", "card-payment", "options", "chat",
+            "billing", "archive", "ai-window"] },
         };
+        // 省略できる項目（省略時の既定はコンソール側）
+        const OPTIONAL_FIELDS = new Set(["orientation", "kind", "mode", "variant", "view", "tab"]);
         const action = body && typeof body.action === "string" ? body.action : "";
         if (!Object.prototype.hasOwnProperty.call(COMMANDS, action)) {
           return send(422, { error: "validation", messages: [`action は ${Object.keys(COMMANDS).join(" / ")} のどれかです。`] });
@@ -1572,8 +1618,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         for (const [name, allowed] of Object.entries(COMMANDS[action])) {
           const v = body[name];
           if (v == null) {
-            // orientation と画像編集の scope は任意（scope 省略時は両一覧を探す）
-            if (name !== "orientation" && !(action === "open-image-editor" && name === "scope")) return send(422, { error: "validation", messages: [`${name} が必要です（${allowed.join(" / ")}）。`] });
+            if (!OPTIONAL_FIELDS.has(name) && !(action === "open-image-editor" && name === "scope")) return send(422, { error: "validation", messages: [`${name} が必要です（${allowed.join(" / ")}）。`] });
             fields[name] = null;
           } else if (!allowed.includes(v)) {
             return send(422, { error: "validation", messages: [`${name} は ${allowed.join(" / ")} のどれかです。`] });
@@ -1608,6 +1653,33 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           imageLabel = hits[0].label || null;
           imageScope = hits[0].scope || "site";
         }
+        // ID指定の表示操作（書庫の項目・チャット相手・Base詳細・試し色）
+        const strField = (name) => {
+          const v = body[name] == null ? "" : String(body[name]).trim();
+          return v && v.length <= 200 ? v : null;
+        };
+        const itemId = strField("itemId");
+        const customerId = strField("customerId");
+        const baseId = strField("baseId");
+        let color = null;
+        if (action === "open-library-item" && !itemId) {
+          return send(422, { error: "validation", messages: ["open-library-item には itemId が必要です（BaseのID、またはMY書庫の項目ID。MY書庫は kind: site / page / stored-part も付けてください）。"] });
+        }
+        if (action === "open-archive-preview" && !itemId) {
+          return send(422, { error: "validation", messages: ["open-archive-preview には itemId が必要です。"] });
+        }
+        if (action === "open-chat-thread" && !customerId) {
+          return send(422, { error: "validation", messages: ["open-chat-thread には customerId が必要です。"] });
+        }
+        if (action === "open-base-detail" && !baseId) {
+          return send(422, { error: "validation", messages: ["open-base-detail には baseId が必要です。"] });
+        }
+        if (action === "set-trial-color") {
+          color = strField("color");
+          if (!color || !/^#[0-9a-fA-F]{6}$/.test(color)) {
+            return send(422, { error: "validation", messages: ["set-trial-color には color（#rrggbb）が必要です。試し表示だけで、保存はされません。"] });
+          }
+        }
         await db.doc(`users/${uid}/previewCommand/current`).set({
           action,
           siteId: r[1],
@@ -1615,11 +1687,36 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           imageId,
           imageLabel,
           imageScope,
+          itemId,
+          customerId,
+          baseId,
+          color,
           ...fields,
           nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
           requestedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        return send(200, { ok: true, action, siteId: r[1], pageId, imageId, imageLabel, imageScope, ...fields });
+        return send(200, { ok: true, action, siteId: r[1], pageId, imageId, imageLabel, imageScope, itemId, customerId, baseId, color, ...fields });
+      }
+
+      // GET /api/v1/sites/:id/readiness
+      // フルコンシェルジュの先回りチェック。法務ページ・基本情報・導線などの
+      // 不足を既存ページと設定から判定して返すだけ（作成・公開はしない）。
+      if (r[2] === "readiness" && r.length === 3 && req.method === "GET") {
+        const siteSnap = await db.doc(`sites/${r[1]}`).get();
+        const site = siteSnap.exists ? siteSnap.data() : {};
+        const [pagesSnap, contactSnap, shopSnap] = await Promise.all([
+          db.collection(`sites/${r[1]}/pages`).get(),
+          db.doc(`sites/${r[1]}/contactSettings/current`).get(),
+          db.doc(`sites/${r[1]}/shopSettings/current`).get(),
+        ]);
+        const result = readinessLib.readinessCheck({
+          site: { name: site.name, status: site.status, kind: site.kind, industry: site.industry,
+            gaMeasurementId: site.gaMeasurementId || null, gscVerificationCode: site.gscVerificationCode || null },
+          pages: pagesSnap.docs.map(d => ({ title: d.data().title, path: d.data().path, html: d.data().html })),
+          contact: contactSnap.exists ? contactSnap.data() : null,
+          shop: shopSnap.exists ? shopSnap.data() : null,
+        });
+        return send(200, { siteId: r[1], ...result });
       }
 
       // GET / PUT /api/v1/sites/:id/memo
