@@ -86,7 +86,7 @@ test("部品一覧のP-32クリックで「リンク先を開きません」に�
   assert.ok(index.includes("void openPartSample(partId)"));
   // 部品選択時は詳細バーを必ず出して「見本を全部開く」に気付けるようにする
   const selected = index.slice(index.indexOf('"dx-taro-part-selected"'));
-  assert.ok(selected.slice(0, 900).includes("showLibraryDetailBar()"));
+  assert.ok(selected.slice(0, 1600).includes("showLibraryDetailBar()"));
 });
 
 test("P-32/P-33を押すと詳細バーのボタンを探さず直接全見本が開く", () => {
@@ -96,8 +96,13 @@ test("P-32/P-33を押すと詳細バーのボタンを探さず直接全見本�
   const selected = index.slice(index.indexOf('"dx-taro-part-selected"'));
   const handler = selected.slice(0, selected.indexOf('"dx-taro-base-nav"'));
   assert.ok(handler.includes("SAMPLE_PAGE_PARTS[part.id]"));
-  assert.ok(handler.includes("libraryDetail.partSample !== part.id"));
+  // partSample が同じでも開き直す（中身が部品カタログに戻っていると
+  // ここで止まって二度と開かなくなる詰み状態の防止、2026-12-22）
+  assert.ok(!handler.includes("libraryDetail.partSample !== part.id"));
   assert.ok(handler.includes("void openPartSample(part.id)"));
+  // 想定外loadのガード復元で全見本が部品カタログに上書きされない
+  assert.ok(index.includes("if(d.partSample){"));
+  assert.ok(index.includes("src.includes(SAMPLE_PAGE_PARTS[d.partSample])"));
   // 全見本表示中は詳細バーにその旨と戻るボタンが出る
   assert.ok(index.includes("の見本を全部表示中"));
   assert.ok(index.includes("libraryPartSampleBackBtn"));

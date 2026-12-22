@@ -8607,7 +8607,9 @@ window.addEventListener("message", e => {
     // そのまま全見本を開く。公開ページ側は一部だけの表示で、詳細バーの
     // 「見本を全部開く」ボタンはアンカー移動のスクロールでバーごと
     // 仕舞われてしまい、押した人は少ない表示のままになるため。
-    if(SAMPLE_PAGE_PARTS[part.id] && libraryDetail.partSample !== part.id){
+    // partSample が既に同じ部品でも開き直す。ガード復元等で中身が
+    // 部品カタログに戻っていると、ここで止まって二度と開かなくなるため。
+    if(SAMPLE_PAGE_PARTS[part.id]){
       void openPartSample(part.id);
       return;
     }
@@ -10380,6 +10382,17 @@ function loadLibraryDetailPage(){
     return;
   }
   if(d.partsSite){
+    // 全見本表示中は、想定外loadのガード復元でも部品カタログへ戻さない。
+    // freshPreviewFrame直後のabout:blank loadが想定フラグを消費すると、
+    // 見本ページのloadが想定外扱いになり、ここで上書きされてしまう。
+    if(d.partSample){
+      const frame = $("libraryFrame");
+      const src = frame.getAttribute("src") || "";
+      // 既に見本ページを読み込み中／表示中なら何もしない（復元ループ防止）。
+      // 中身が部品カタログ等に戻っているときだけ開き直す。
+      if(!src.includes(SAMPLE_PAGE_PARTS[d.partSample])) void openPartSample(d.partSample);
+      return;
+    }
     $("libraryPartStage").classList.add("hidden");
     $("libraryPartStage").innerHTML = "";
     const frame = $("libraryFrame");
