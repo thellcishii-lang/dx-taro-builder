@@ -87,7 +87,7 @@ test("画面・説明書・窓口に画像編集がある", () => {
   const index = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
   assert.ok(index.includes('id="imageEditOverlay"')); // 編集モーダル
   assert.ok(index.includes("data-image-edit")); // 各画像の編集ボタン
-  assert.ok(index.includes("✏️ 編集"));
+  assert.ok(index.includes("✏️ 画像を編集"));
   assert.ok(index.includes("openImageEditor"));
   assert.ok(index.includes("切り抜きの形")); // 切り抜き
   assert.ok(index.includes("imageEditRotateRightBtn")); // 回転

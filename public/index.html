@@ -8652,6 +8652,29 @@ async function executePreviewCommand(d){
     case "close-library":
       closeLibraryPopup();
       break;
+    case "open-image-editor": {
+      // AIが画像編集画面自体を開く（「A-1を出して」で編集プレビューまで出す）
+      if(largePreviewOpen) closeLargePreview();
+      if(libraryPopupOpen()) closeLibraryPopup();
+      show("siteView");
+      let img = imageData.images.find(i => i.id === d.imageId);
+      if(!img){
+        await loadSiteImages();
+        if(superseded()) return;
+        img = imageData.images.find(i => i.id === d.imageId)
+          || imageData.images.find(i => i.label === d.imageLabel
+            && (!d.imageScope || imageScopeOf(i) === d.imageScope));
+      }
+      if(!img) return;
+      const scope = imageScopeOf(img);
+      setSiteTab(scope === "shop" ? "pos" : "edit");
+      openMediaList(scope === "shop" ? "shopImagesBody" : "siteImagesBody");
+      await openImageEditor(img);
+      break;
+    }
+    case "close-image-editor":
+      if(imageEditState) closeImageEditor();
+      break;
     case "scroll-to": {
       const target = AI_COMMAND_SECTIONS[d.section];
       if(!target) return;

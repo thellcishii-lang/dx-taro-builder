@@ -1557,6 +1557,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           "set-device": { device: ["pc", "tablet", "phone"], orientation: ["portrait", "landscape"] },
           "open-library": { library: ["base", "parts", "my"] },
           "close-library": {},
+          "open-image-editor": { scope: ["site", "shop"] },
+          "close-image-editor": {},
           "scroll-to": { section: ["pages", "preview", "images", "pdfs", "videos", "versions",
             "domain", "contact", "analytics-settings", "shop-toggle", "industry", "reservation",
             "staff", "analytics", "site-kind", "delete-site", "screen-edit", "qr", "seats",
@@ -1570,7 +1572,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         for (const [name, allowed] of Object.entries(COMMANDS[action])) {
           const v = body[name];
           if (v == null) {
-            if (name !== "orientation") return send(422, { error: "validation", messages: [`${name} が必要です（${allowed.join(" / ")}）。`] });
+            // orientation と画像編集の scope は任意（scope 省略時は両一覧を探す）
+            if (name !== "orientation" && !(action === "open-image-editor" && name === "scope")) return send(422, { error: "validation", messages: [`${name} が必要です（${allowed.join(" / ")}）。`] });
             fields[name] = null;
           } else if (!allowed.includes(v)) {
             return send(422, { error: "validation", messages: [`${name} は ${allowed.join(" / ")} のどれかです。`] });
@@ -1584,15 +1587,39 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           const pageSnap = await db.doc(`sites/${r[1]}/pages/${pageId}`).get();
           if (!pageSnap.exists) return send(404, { error: "page_not_found", message: "ページが見つかりません。" });
         }
+        // 画像編集画面を開く: imageId か label（A-1等）で指定。label は
+        // サイト用/店舗用で重なることがあるので scope で区別し、省略時は両方探す。
+        let imageId = null, imageLabel = null, imageScope = null;
+        if (action === "open-image-editor") {
+          const wantId = body.imageId == null ? "" : String(body.imageId).trim();
+          const wantLabel = body.label == null ? "" : String(body.label).trim();
+          if (!wantId && !wantLabel) {
+            return send(422, { error: "validation", messages: ["open-image-editor には imageId か label（例: A-1）が必要です。"] });
+          }
+          const { images } = await imageStore.listImagesAndFolders(db, r[1], isoTime, admin);
+          const hits = images.filter((img) =>
+            (wantId ? img.id === wantId : img.label === wantLabel)
+            && (!fields.scope || img.scope === fields.scope));
+          if (!hits.length) return send(404, { error: "image_not_found", message: "画像が見つかりません。一覧で番号（label）を確認してください。" });
+          if (hits.length > 1) {
+            return send(422, { error: "image_ambiguous", message: `label「${wantLabel}」はサイト用と店舗用の両方にあります。scope: "site" か "shop" を付けてください。` });
+          }
+          imageId = hits[0].id;
+          imageLabel = hits[0].label || null;
+          imageScope = hits[0].scope || "site";
+        }
         await db.doc(`users/${uid}/previewCommand/current`).set({
           action,
           siteId: r[1],
           pageId,
+          imageId,
+          imageLabel,
+          imageScope,
           ...fields,
           nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
           requestedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        return send(200, { ok: true, action, siteId: r[1], pageId, ...fields });
+        return send(200, { ok: true, action, siteId: r[1], pageId, imageId, imageLabel, imageScope, ...fields });
       }
 
       // GET / PUT /api/v1/sites/:id/memo
