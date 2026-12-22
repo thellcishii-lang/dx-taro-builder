@@ -77,3 +77,14 @@ test("字体見本はコンソールとAI指示から開ける（到達不能防
   // ai-manual がURL案内でなく直接開くよう指示する
   assert.ok(manual.includes('"action": "open-part-sample", "part": "P-32"'));
 });
+
+test("部品一覧のP-32クリックで「リンク先を開きません」にならない", () => {
+  // ページ内アンカー（#p32）はリンク先遷移として扱わない。
+  // 埋め込み側が止めた場合でも、見本ページのある部品は全部開く。
+  assert.ok(index.includes('if(href.startsWith("#"))'));
+  assert.ok(index.includes("SAMPLE_PAGE_PARTS[partId]"));
+  assert.ok(index.includes("void openPartSample(partId)"));
+  // 部品選択時は詳細バーを必ず出して「見本を全部開く」に気付けるようにする
+  const selected = index.slice(index.indexOf('"dx-taro-part-selected"'));
+  assert.ok(selected.slice(0, 900).includes("showLibraryDetailBar()"));
+});
