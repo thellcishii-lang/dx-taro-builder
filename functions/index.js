@@ -362,7 +362,9 @@ async function handleSiteContactSubmit(req) {
   return { status: 201, body: { ok: true, message: "お問い合わせを受け付けました。" } };
 }
 
-exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
+// memory 512MiB: 画像5MB・動画20MBのbase64受け取り＋sharp配信版生成で
+// 既定256MiBだと大きいファイルで落ちうるため。
+exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
   const seg0 = req.path.split("/").filter(Boolean);
@@ -615,7 +617,13 @@ exports.api = onRequest({ region: "asia-northeast1", secrets: [INFOMAIL_USER, IN
       return send(404, { error: "not_found" });
     } catch (e) {
       console.error(e);
-      return send(500, { error: "internal", message: "画像・PDF・動画の操作に失敗しました。" });
+      // 理由をそのままコンソールに出す（汎用文言だけだと原因が分からない。
+      // 例: Storageバケット未作成）。認証済みの所有者向けなので詳細を返してよい。
+      const reason = String((e && e.message) || e || "").slice(0, 500);
+      return send(500, {
+        error: (e && e.code) || "internal",
+        message: e && e.expose ? reason : `画像・PDF・動画の操作に失敗しました。（理由: ${reason}）`,
+      });
     }
   }
   const auth = await authenticate(req);

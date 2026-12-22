@@ -12,6 +12,7 @@ const numbering = require("./numbering");
 const media = require("./media-usage");
 const delivery = require("./image-delivery");
 const mediaAccount = require("./media-account");
+const storageBucket = require("./storage-bucket");
 
 function bucketName() {
   return process.env.STORAGE_BUCKET || "dx-taro.firebasestorage.app";
@@ -341,7 +342,8 @@ async function getImageData(admin, db, siteId, imageId) {
   if (!d.path) {
     return { status: 404, body: { error: "image_not_found", message: "画像の実体が見つかりません。" } };
   }
-  const [buffer] = await admin.storage().bucket(bucketName()).file(d.path).download();
+  const bucket = await storageBucket.resolveBucket(admin);
+  const [buffer] = await bucket.file(d.path).download();
   return {
     status: 200,
     body: {
@@ -356,7 +358,8 @@ async function getImageData(admin, db, siteId, imageId) {
 
 async function saveFile(admin, path, buffer, contentType) {
   const token = crypto.randomUUID();
-  await admin.storage().bucket(bucketName()).file(path).save(buffer, {
+  const bucket = await storageBucket.resolveBucket(admin);
+  await bucket.file(path).save(buffer, {
     contentType,
     resumable: false,
     metadata: {
@@ -364,7 +367,7 @@ async function saveFile(admin, path, buffer, contentType) {
       metadata: { firebaseStorageDownloadTokens: token },
     },
   });
-  return images.downloadUrl(bucketName(), path, token);
+  return images.downloadUrl(bucket.name, path, token);
 }
 
 // 原画を保存し、配信版（長辺1600px・目安200〜300KBのWebP）も生成して保存する。
@@ -383,7 +386,8 @@ async function saveToStorage(admin, siteId, imageId, value) {
 // 商品写真なら商品の imageUrl も配信版に付け替える。
 async function ensureDeliveryVariant(admin, db, siteId, imageId, data) {
   if (!data || typeof data.deliverySize === "number" || !data.path) return data;
-  const [buffer] = await admin.storage().bucket(bucketName()).file(data.path).download();
+  const bucket = await storageBucket.resolveBucket(admin);
+  const [buffer] = await bucket.file(data.path).download();
   const variant = await delivery.makeDeliveryVariant(buffer, data.contentType || "");
   const patch = variant
     ? { deliveryPath: images.storagePath(siteId, `${imageId}-web`, variant.ext), deliverySize: variant.size }
@@ -476,8 +480,8 @@ async function deleteImage(admin, db, siteId, imageId) {
   const ref = db.doc(`sites/${siteId}/images/${imageId}`);
   const snap = await ref.get();
   if (!snap.exists) return false;
-  const bucket = admin.storage().bucket(bucketName());
-  for (const path of [snap.data().path, snap.data().deliveryPath]) {
+  const bucket = await storageBucket.resolveBucket(admin).catch(() => null);
+  if (bucket) for (const path of [snap.data().path, snap.data().deliveryPath]) {
     if (path) await bucket.file(path).delete().catch(() => {});
   }
   await ref.delete();

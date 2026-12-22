@@ -9,7 +9,7 @@ const crypto = require("crypto");
 const videos = require("./videos");
 const videoEdit = require("./video-edit");
 const numbering = require("./numbering");
-const { bucketName } = require("./image-store");
+const storageBucket = require("./storage-bucket");
 const media = require("./media-usage");
 const mediaAccount = require("./media-account");
 
@@ -169,7 +169,8 @@ async function patchVideo(admin, db, siteId, videoId, value, isoTime, siteData) 
 async function saveToStorage(admin, siteId, videoId, value) {
   const path = videos.storagePath(siteId, videoId, value.ext);
   const token = crypto.randomUUID();
-  await admin.storage().bucket(bucketName()).file(path).save(value.buffer, {
+  const bucket = await storageBucket.resolveBucket(admin);
+  await bucket.file(path).save(value.buffer, {
     contentType: value.contentType,
     resumable: false,
     metadata: {
@@ -177,7 +178,7 @@ async function saveToStorage(admin, siteId, videoId, value) {
       metadata: { firebaseStorageDownloadTokens: token },
     },
   });
-  return { path, url: videos.downloadUrl(bucketName(), path, token) };
+  return { path, url: videos.downloadUrl(bucket.name, path, token) };
 }
 
 // 動画の容量チェック。枠はアカウント全体で合算（1サイト300MB×サイト数、
@@ -227,7 +228,8 @@ async function getVideoData(admin, db, siteId, videoId) {
   if (!d.path) {
     return { status: 404, body: { error: "video_not_found", message: "動画の実体が見つかりません。" } };
   }
-  const [buffer] = await admin.storage().bucket(bucketName()).file(d.path).download();
+  const bucket = await storageBucket.resolveBucket(admin);
+  const [buffer] = await bucket.file(d.path).download();
   return {
     status: 200,
     body: {
@@ -304,7 +306,8 @@ async function deleteVideo(admin, db, siteId, videoId) {
   if (!snap.exists) return false;
   const path = snap.data().path;
   if (path) {
-    await admin.storage().bucket(bucketName()).file(path).delete().catch(() => {});
+    const bucket = await storageBucket.resolveBucket(admin).catch(() => null);
+    if (bucket) await bucket.file(path).delete().catch(() => {});
   }
   await ref.delete();
   return true;

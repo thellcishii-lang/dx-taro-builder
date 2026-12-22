@@ -10,6 +10,8 @@ Firebase プロジェクト `dx-taro` 用の管理画面（土台）。
    （apiKey などは公開してよい設定値です。そのままチャットに貼って大丈夫です）
 2. 左メニュー「構築 → Authentication」→ メール/パスワードを有効にする
 3. 左メニュー「構築 → Firestore Database」→ データベースを作成する（本番環境モードで開始）
+4. 左メニュー「構築 → Storage」→「始める」で有効化する（画像・PDF・動画の保存先。
+   バケット名は `dx-taro.firebasestorage.app` になる。これが無いとアップロードだけ失敗する）
 
 ## デプロイ（ターミナル / Codespaces）
 

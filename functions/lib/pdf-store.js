@@ -7,7 +7,7 @@
 const crypto = require("crypto");
 const pdfs = require("./pdfs");
 const numbering = require("./numbering");
-const { bucketName } = require("./image-store");
+const storageBucket = require("./storage-bucket");
 
 async function listPdfs(db, siteId, isoTime) {
   const snap = await db.collection(`sites/${siteId}/pdfs`).get();
@@ -129,7 +129,7 @@ async function uploadPdf(admin, db, siteId, value, uploadedBy, isoTime) {
   const ref = db.collection(`sites/${siteId}/pdfs`).doc();
   const path = pdfs.storagePath(siteId, ref.id);
   const token = crypto.randomUUID();
-  const bucket = admin.storage().bucket(bucketName());
+  const bucket = await storageBucket.resolveBucket(admin);
   await bucket.file(path).save(value.buffer, {
     contentType: value.contentType,
     resumable: false,
@@ -138,7 +138,7 @@ async function uploadPdf(admin, db, siteId, value, uploadedBy, isoTime) {
       metadata: { firebaseStorageDownloadTokens: token },
     },
   });
-  const url = pdfs.downloadUrl(bucketName(), path, token);
+  const url = pdfs.downloadUrl(bucket.name, path, token);
   const data = {
     name: value.name,
     url,
@@ -160,7 +160,8 @@ async function deletePdf(admin, db, siteId, pdfId) {
   if (!snap.exists) return false;
   const path = snap.data().path;
   if (path) {
-    await admin.storage().bucket(bucketName()).file(path).delete().catch(() => {});
+    const bucket = await storageBucket.resolveBucket(admin).catch(() => null);
+    if (bucket) await bucket.file(path).delete().catch(() => {});
   }
   await ref.delete();
   return true;
