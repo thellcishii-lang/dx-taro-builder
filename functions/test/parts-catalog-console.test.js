@@ -16,9 +16,10 @@ test("編集プレビューと大きいプレビューの下に書庫ボタン�
   }
 });
 
-test("部品はP-01〜P-33の全33件で、動画URLは公開カタログのassets", () => {
+test("部品はP-32を除く全32件で、動画URLは公開カタログのassets", () => {
+  // 字体カタログは部品番号を持たない別枠（上部に出す）なので数に入らない
   const ids = [...index.matchAll(/\["(P-\d\d)"/g)].map(m => m[1]);
-  assert.deepEqual(ids, Array.from({ length: 33 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`));
+  assert.deepEqual(ids, Array.from({ length: 33 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`).filter(id => id !== "P-32"));
   assert.ok(index.includes("https://dx-taro.com/parts/assets/"));
   // カード一覧ではなく、公開サイトをそのままフルで埋め込む
   assert.ok(index.includes('const PARTS_SITE_URL = "https://dx-taro.com/parts/?embed=1";'));

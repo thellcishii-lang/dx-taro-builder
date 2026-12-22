@@ -1574,7 +1574,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           "set-device": { device: ["pc", "tablet", "phone"], orientation: ["portrait", "landscape"] },
           "open-library": { library: ["base", "parts", "my"] },
           "open-library-item": { library: ["base", "my"], kind: ["site", "page", "stored-part"], variant: ["normal", "scrub"] },
-          "open-part-sample": { part: ["P-32", "P-33"] },
+          "open-part-sample": { part: ["font", "P-32", "P-33"] },
           "library-back": {},
           "close-library": {},
           "open-image-editor": { scope: ["site", "shop"] },

@@ -1,4 +1,4 @@
-// P-32「字体カタログ」の静的テスト。見本ページ・部品登録・ai-manualの
+// 別枠「字体カタログ」の静的テスト。見本ページ・別枠登録・ai-manualの
 // 字体一覧が揃っていることを確認する。実ネットワークには触らない。
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -40,7 +40,8 @@ const FONTS = [
 ];
 
 test("見本ページに見出し文と全字体が並び、クリックで貼るコードが出る", () => {
-  assert.ok(page.includes("P-32 字体カタログ"));
+  assert.ok(page.includes("字体カタログ（別枠・全79種）"));
+  assert.ok(!page.includes("P-32"));
   assert.ok(page.includes("MAKING IMAGINATION REAL"));
   for (const f of FONTS) assert.ok(page.includes(`data-family="${f}"`), f);
   for (const cat of ["明朝", "筆・和風", "ゴシック", "丸ゴシック", "手書き風", "ポップ・ディスプレイ", "等幅", "英字セリフ", "英字サンセリフ", "英字ディスプレイ・筆記体", "英字ステンシル", "英字CAPITALS"]) {
@@ -53,13 +54,18 @@ test("見本ページに見出し文と全字体が並び、クリックで貼�
   assert.ok(page.includes("IntersectionObserver"));
 });
 
-test("部品カタログにP-32字体カタログが登録され、見本ページを指す", () => {
-  assert.ok(index.includes('["P-32","字体カタログ"'));
-  assert.ok(index.includes('"/font-catalog.html"'));
+test("字体カタログは部品番号を持たない別枠で、部品カタログ上部に出る", () => {
+  // 部品一覧の中のP-32ではなく、別枠として上部（詳細バー）に常に出る
+  assert.ok(!index.includes('["P-32","字体カタログ"'));
+  assert.ok(index.includes('const SAMPLE_PAGE_PARTS = { "font": "/font-catalog.html", "P-33": "/card-hover.html" };'));
+  assert.ok(index.includes("FONT_CATALOG_PART"));
+  assert.ok(index.includes('id="libraryFontCatalogBtn"'));
+  assert.ok(index.includes("字体カタログ 全79種"));
+  assert.ok(index.includes('openPartSample("font")'));
 });
 
-test("ai-manualにP-32の使い方と字体一覧がある", () => {
-  assert.ok(manual.includes("P-32「字体カタログ」"));
+test("ai-manualに別枠字体カタログの使い方と字体一覧がある", () => {
+  assert.ok(manual.includes("「字体カタログ」は部品番号を持たない別枠"));
   assert.ok(manual.includes("font-catalog.html"));
   for (const f of FONTS) assert.ok(manual.includes(f), f);
   assert.ok(manual.includes("使う字体だけ"));
@@ -71,18 +77,18 @@ test("ai-manualにP-32の使い方と字体一覧がある", () => {
 test("字体見本はコンソールとAI指示から開ける（到達不能防止）", () => {
   const fn = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
   // AI指示 open-part-sample がサーバー・コンソール両方にある
-  assert.ok(fn.includes('"open-part-sample": { part: ["P-32", "P-33"] }'));
+  assert.ok(fn.includes('"open-part-sample": { part: ["font", "P-32", "P-33"] }'));
   assert.ok(index.includes('case "open-part-sample":'));
   assert.ok(index.includes("async function openPartSample(partId)"));
   // 部品選択後の詳細バーから見本を全部開くボタンが出る
   assert.ok(index.includes("libraryPartSampleBtn"));
   assert.ok(index.includes("の見本を全部開く"));
   // ai-manual がURL案内でなく直接開くよう指示する
-  assert.ok(manual.includes('"action": "open-part-sample", "part": "P-32"'));
+  assert.ok(manual.includes('"action": "open-part-sample", "part": "font"'));
 });
 
-test("部品一覧のP-32クリックで「リンク先を開きません」にならない", () => {
-  // ページ内アンカー（#p32）はリンク先遷移として扱わない。
+test("字体カタログ別枠のクリックで「リンク先を開きません」にならない", () => {
+  // ページ内アンカー（旧#p32含む）はリンク先遷移として扱わない。
   // 埋め込み側が止めた場合でも、見本ページのある部品は全部開く。
   assert.ok(index.includes('if(href.startsWith("#"))'));
   assert.ok(index.includes("SAMPLE_PAGE_PARTS[partId]"));
@@ -92,8 +98,8 @@ test("部品一覧のP-32クリックで「リンク先を開きません」に�
   assert.ok(selected.slice(0, 1600).includes("showLibraryDetailBar()"));
 });
 
-test("P-32/P-33を押すと詳細バーのボタンを探さず直接全見本が開く", () => {
-  // 公開ページのP-32は一部だけの表示。詳細バーの「見本を全部開く」は
+test("字体別枠/P-33を押すと詳細バーのボタンを探さず直接全見本が開く", () => {
+  // 公開ページ上部の字体別枠は一部だけの表示。詳細バーの「見本を全部開く」は
   // アンカー移動のスクロールでバーごと仕舞われ、押しても少ない表示の
   // ままだった（2026-12-22）。選択通知でそのまま全見本を開く。
   const selected = index.slice(index.indexOf('"dx-taro-part-selected"'));
