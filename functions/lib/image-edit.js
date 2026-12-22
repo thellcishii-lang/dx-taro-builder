@@ -47,6 +47,31 @@ function cleanEditMeta(edit) {
   if (outWidth !== null) meta.width = Math.round(outWidth);
   const outHeight = num(edit.height, 1, 8000);
   if (outHeight !== null) meta.height = Math.round(outHeight);
+  // レイヤー合成の控え: 載せた画像（下から順）と位置・大きさ・そのレイヤーだけの色味。
+  // x/y/width は回転後の土台画像に対する割合（width は土台の横幅に対する割合、高さは元の縦横比）。
+  // 全体の色味は上の brightness 等。最大20枚。
+  if (Array.isArray(edit.layers)) {
+    const layers = [];
+    for (const raw of edit.layers.slice(0, 20)) {
+      if (!raw || typeof raw !== "object") continue;
+      const layer = {};
+      if (typeof raw.imageId === "string" && raw.imageId.trim()) layer.imageId = raw.imageId.trim().slice(0, 100);
+      if (typeof raw.label === "string" && raw.label.trim()) layer.label = raw.label.trim().slice(0, 30);
+      if (typeof raw.name === "string" && raw.name.trim()) layer.name = raw.name.trim().slice(0, 200);
+      if (raw.scope === "site" || raw.scope === "shop") layer.scope = raw.scope;
+      const lx = num(raw.x, -2, 2); if (lx !== null) layer.x = lx;
+      const ly = num(raw.y, -2, 2); if (ly !== null) layer.y = ly;
+      const lw = num(raw.width, 0.01, 4); if (lw !== null) layer.width = lw;
+      for (const key of ["brightness", "contrast", "saturation"]) {
+        const v = num(raw[key], 0, 300);
+        if (v !== null) layer[key] = Math.round(v);
+      }
+      const lh = num(raw.hue, -180, 180); if (lh !== null) layer.hue = Math.round(lh);
+      const lr = num(raw.rotate, -360, 360); if (lr !== null) layer.rotate = Math.round(lr);
+      if (layer.imageId || layer.label || layer.name) layers.push(layer);
+    }
+    if (layers.length) meta.layers = layers;
+  }
   if (typeof edit.note === "string" && edit.note.trim()) meta.note = edit.note.trim().slice(0, 500);
   return Object.keys(meta).length ? meta : null;
 }

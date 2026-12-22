@@ -159,7 +159,7 @@ test("画面・説明書・窓口に色調・AI指定・枝番がある", () => 
   const index = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
   assert.ok(index.includes("imageEditHue")); // 色調スライダー
   assert.ok(index.includes("色調（回す）"));
-  assert.ok(index.includes("hue-rotate(${s.hue}deg)")); // 見ながら変わる
+  assert.ok(index.includes("hue-rotate(${o.hue}deg)")); // 色調フィルタ（全体・レイヤー共通） // 見ながら変わる
   assert.ok(index.includes('data-image-edit-mode="ai"')); // AIに「ここ」を指定
   assert.ok(index.includes("shareImageEditSelection")); // preview-state へ共有
   assert.ok(index.includes("imageEdit: imageEditSelectionShare"));
@@ -175,4 +175,48 @@ test("画面・説明書・窓口に色調・AI指定・枝番がある", () => 
 
   const store = fs.readFileSync(path.join(root, "functions", "lib", "image-store.js"), "utf8");
   assert.ok(store.includes("editBranch")); // 上書きで枝番を進める
+});
+
+test("レイヤー合成の控え（layers）", () => {
+  const meta = imageEdit.cleanEditMeta({
+    brightness: 110, // 全体の色味
+    layers: [
+      { imageId: "abc", label: "A-2", name: "切り抜き.png", scope: "site",
+        x: 0.25, y: 0.1, width: 0.5, rotate: 15,
+        brightness: 120, contrast: 100, saturation: 90, hue: -20 },
+      { label: "B-1", x: -0.2, y: 0, width: 99, rotate: 999, brightness: 999 },
+      { x: 0, y: 0, width: 0.5 }, // 画像の特定が無いものは落とす
+      "junk",
+    ],
+  });
+  assert.deepEqual(meta, {
+    brightness: 110,
+    layers: [
+      { imageId: "abc", label: "A-2", name: "切り抜き.png", scope: "site",
+        x: 0.25, y: 0.1, width: 0.5, brightness: 120, contrast: 100, saturation: 90, hue: -20, rotate: 15 },
+      { label: "B-1", x: -0.2, y: 0, width: 4, brightness: 300, rotate: 360 },
+    ],
+  });
+  assert.equal(imageEdit.cleanEditMeta({ layers: [] }), null);
+});
+
+test("画面・説明書にレイヤー合成がある", () => {
+  const root = path.join(__dirname, "..", "..");
+  const index = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
+  assert.ok(index.includes("画像を載せる（レイヤー）"));
+  assert.ok(index.includes('id="imageEditLayerSelect"'));
+  assert.ok(index.includes('id="imageEditLayerAddBtn"'));
+  assert.ok(index.includes('data-image-edit-mode="layer"')); // レイヤーを動かす
+  assert.ok(index.includes('data-color-target="layer"')); // 選んだレイヤーだけ色味
+  assert.ok(index.includes('id="imageEditLayerSize"')); // 大きさスライダー
+  assert.ok(index.includes('id="imageEditLayerAngle"')); // 角度スライダー
+  assert.ok(index.includes("imageEditCompositeCanvas")); // 合成
+  assert.ok(index.includes("imageEditLayerCorners")); // 回転ハンドル・角
+  assert.ok(index.includes('"rotate"')); // 回転ドラッグ
+  assert.ok(index.includes('"resize"')); // 拡大縮小ドラッグ
+  assert.ok(index.includes("layers: s.layers.map")); // 保存の控え
+
+  const manual = fs.readFileSync(path.join(root, "public", "ai-manual.html"), "utf8");
+  assert.ok(manual.includes("レイヤー合成:"));
+  assert.ok(manual.includes("edit.layers"));
 });
