@@ -8603,8 +8603,16 @@ window.addEventListener("message", e => {
     selectedPart = { ...part };
     reference = { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
       pageTitle: null, pagePath: null, variant: null };
+    // 見本ページのある部品（P-32字体カタログ全71種／P-33）は、押したら
+    // そのまま全見本を開く。公開ページ側は一部だけの表示で、詳細バーの
+    // 「見本を全部開く」ボタンはアンカー移動のスクロールでバーごと
+    // 仕舞われてしまい、押した人は少ない表示のままになるため。
+    if(SAMPLE_PAGE_PARTS[part.id] && libraryDetail.partSample !== part.id){
+      void openPartSample(part.id);
+      return;
+    }
     renderLibraryDetailBar();
-    // スクロールで仕舞われたままだと「見本を全部開く」ボタンに気付けない
+    // スクロールで仕舞われたままだと詳細バーに気付けない
     showLibraryDetailBar();
     schedulePreviewStateWrite();
     return;
@@ -10292,15 +10300,17 @@ function renderLibraryDetailBar(){
   // 部品カタログ: 選択した部品名は出さない。細い1行に説明文だけ小さく。
   if(d.partsSite){
     bar.classList.add("slim");
-    // P-32字体カタログ等、見本ページがある部品はここから全見本を開ける。
-    // 公開部品ページのP-32は一部だけなので、見本ページへの導線が無いと
-    // 全71種にコンソールから到達できない。
+    // P-32字体カタログ等、見本ページがある部品は押すと直接全見本が開く
+    // （part-selected ハンドラー）。このボタンは戻った後などの予備の導線。
     const sampleBtn = (selectedPart && SAMPLE_PAGE_PARTS[selectedPart.id] && !d.partSample)
       ? `<button type="button" class="small orange" id="libraryPartSampleBtn">${escapeHtml(selectedPart.id)} ${escapeHtml(selectedPart.name)}の見本を全部開く</button>`
       : (d.partSample
         ? `<button type="button" class="small ghost" id="libraryPartSampleBackBtn">部品カタログに戻る</button>`
         : "");
-    bar.innerHTML = sampleBtn + `<span class="muted library-parts-note">サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります</span>`;
+    const note = d.partSample
+      ? `${escapeHtml(d.partSample)}の見本を全部表示中。気に入ったものをAIに「これ付けて」と言えば伝わります`
+      : "サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります";
+    bar.innerHTML = sampleBtn + `<span class="muted library-parts-note">${note}</span>`;
     const sb = $("libraryPartSampleBtn");
     if(sb) sb.onclick = () => openPartSample(selectedPart.id);
     const bb = $("libraryPartSampleBackBtn");

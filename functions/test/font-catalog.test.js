@@ -88,3 +88,17 @@ test("部品一覧のP-32クリックで「リンク先を開きません」に�
   const selected = index.slice(index.indexOf('"dx-taro-part-selected"'));
   assert.ok(selected.slice(0, 900).includes("showLibraryDetailBar()"));
 });
+
+test("P-32/P-33を押すと詳細バーのボタンを探さず直接全見本が開く", () => {
+  // 公開ページのP-32は一部だけの表示。詳細バーの「見本を全部開く」は
+  // アンカー移動のスクロールでバーごと仕舞われ、押しても少ない表示の
+  // ままだった（2026-12-22）。選択通知でそのまま全見本を開く。
+  const selected = index.slice(index.indexOf('"dx-taro-part-selected"'));
+  const handler = selected.slice(0, selected.indexOf('"dx-taro-base-nav"'));
+  assert.ok(handler.includes("SAMPLE_PAGE_PARTS[part.id]"));
+  assert.ok(handler.includes("libraryDetail.partSample !== part.id"));
+  assert.ok(handler.includes("void openPartSample(part.id)"));
+  // 全見本表示中は詳細バーにその旨と戻るボタンが出る
+  assert.ok(index.includes("の見本を全部表示中"));
+  assert.ok(index.includes("libraryPartSampleBackBtn"));
+});
