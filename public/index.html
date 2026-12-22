@@ -238,9 +238,6 @@
   @media (prefers-reduced-motion: reduce){ .library-detail-bar{ transition:none; } }
   /* 部品カタログは細い1行だけ（選択名は出さず、説明文を小さく1行に） */
   .library-detail-bar.slim{ flex-wrap:nowrap; padding:3px 10px; min-height:0; }
-  .library-font-entry{ flex:none; background:#241c11; color:#f3ead8; border:1.5px solid #9a7422; border-radius:999px; padding:4px 14px; font-weight:900; font-size:12.5px; letter-spacing:.04em; cursor:pointer; }
-  .library-font-entry:hover{ background:#3a2d18; }
-  .library-font-entry .en{ color:#e8b34b; font-size:10px; letter-spacing:.22em; margin-left:6px; }
   .library-parts-note{ font-size:11px; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   .library-stage{ position:relative; flex:1; min-height:0; background:#fff; }
   iframe.library-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
@@ -8584,9 +8581,9 @@ window.addEventListener("message", e => {
   }
   if(e.data.type === PREVIEW_NAV_MESSAGE){
     const href = e.data.href || "";
-    // ページ内アンカー（部品一覧の #p33 等）はリンク先遷移ではない。
+    // ページ内アンカー（部品一覧の #p32 等）はリンク先遷移ではない。
     // 埋め込み側が止めてしまった場合（旧キャッシュ）でも「開きません」と
-    // 出さず、見本ページのあるもの（字体カタログ別枠／P-33）は全部開く。
+    // 出さず、見本ページのあるもの（字体カタログ別枠／P-32）は全部開く。
     if(href.startsWith("#")){
       let partId = href.slice(1).toUpperCase().replace(/^P(\d+)$/, "P-$1");
       if(partId === "FONT-CATALOG") partId = "font";
@@ -8613,7 +8610,7 @@ window.addEventListener("message", e => {
     selectedPart = { ...part };
     reference = { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
       pageTitle: null, pagePath: null, variant: null };
-    // 見本ページのある部品（P-33）は、押したらそのまま全見本を開く。
+    // 見本ページのある部品（P-32）は、押したらそのまま全見本を開く。
     // 公開ページ側は一部だけの表示で、詳細バーの
     // 「見本を全部開く」ボタンはアンカー移動のスクロールでバーごと
     // 仕舞われてしまい、押した人は少ない表示のままになるため。
@@ -9984,8 +9981,8 @@ function updatePublicUrl(){
 // カラーはポップアップ側だけに効く。閉じると道具は編集プレビューに戻る。
 // 指定した場所と試し色は preview-state の reference に残り、AIが
 // 「ここのこの感じ」を読める。試し色は表示だけで、どこにも保存しない。
-// 字体カタログは部品番号を持たない別枠（"font"）。P-33だけ部品。
-const SAMPLE_PAGE_PARTS = { "font": "/font-catalog.html", "P-33": "/card-hover.html" };
+// 字体カタログは部品番号を持たない別枠（"font"）。P-32だけ部品。
+const SAMPLE_PAGE_PARTS = { "font": "/font-catalog.html", "P-32": "/card-hover.html" };
 const FONT_CATALOG_PART = { id: "font", name: "字体カタログ",
   desc: "部品カタログとは別枠。h1・h2の見出し字体を、見出し文の実物で見比べて選べる（明朝・筆・ゴシック・丸ゴシック・手書き風・ポップ・等幅・英字・ステンシル・CAPITALS、全79種。ここに無い字体もAIに頼めば大抵出来ます）",
   videoUrl: null, url: SAMPLE_PAGE_PARTS.font };
@@ -10025,8 +10022,8 @@ const PARTS_CATALOG = [
   ["P-29","横に流れる画像帯","写真が1段の帯になって横へ流れ続ける"],
   ["P-30","縦に流れる画像帯","写真が縦の列になって流れ続ける"],
   ["P-31","写真で回る商品スクラブ","実物の写真8枚をスクロールで切り替えて、商品が1回転して見える"],
-  // 文字・操作感（P-33。字体カタログは番号なしの別枠で上部に出す）
-  ["P-33","カードホバー","マウスを当てるとカードが浮いて、中の画像も少しアップする"],
+  // 文字・操作感（P-32。字体カタログは番号なしの別枠で上部に出す）
+  ["P-32","カードホバー","マウスを当てるとカードが浮いて、中の画像も少しアップする"],
 ].map(([id, name, desc]) => ({ id, name, desc,
   // カードホバーは動画ではなく見本ページで見せる
   videoUrl: SAMPLE_PAGE_PARTS[id] ? null : `https://dx-taro.com/parts/assets/${id.toLowerCase().replace("-", "")}.mp4`,
@@ -10315,25 +10312,18 @@ function renderLibraryDetailBar(){
   // 部品カタログ: 選択した部品名は出さない。細い1行に説明文だけ小さく。
   if(d.partsSite){
     bar.classList.add("slim");
-    // 字体カタログは部品番号を持たない別枠として、部品カタログの
-    // 上部（このバー）に常に出す。押すと全79種の見本がそのまま開く。
-    // 下までスクロールして一部だけの見本に辿り着く形にはしない。
-    const fontBtn = d.partSample === "font" ? ""
-      : `<button type="button" class="library-font-entry" id="libraryFontCatalogBtn">字体カタログ 全79種<span class="en">FONT CATALOG</span></button>`;
-    const sampleBtn = (selectedPart && SAMPLE_PAGE_PARTS[selectedPart.id] && selectedPart.id !== "font" && !d.partSample)
-      ? `<button type="button" class="small orange" id="libraryPartSampleBtn">${escapeHtml(selectedPart.id)} ${escapeHtml(selectedPart.name)}の見本を全部開く</button>`
-      : (d.partSample
-        ? `<button type="button" class="small ghost" id="libraryPartSampleBackBtn">部品カタログに戻る</button>`
-        : "");
+    // 字体カタログへの入口は、埋め込み部品カタログ上部の字体枠の
+    // 「全79種の見本を見る」リンク1つだけ（このバーには出さない。
+    // 入口が複数あると、開いた後に戻る導線と二重になって迷うため）。
+    // 見本表示中は「部品カタログに戻る」を1つだけ出す。
+    const sampleBtn = d.partSample
+      ? `<button type="button" class="small ghost" id="libraryPartSampleBackBtn">部品カタログに戻る</button>`
+      : "";
     const sampleName = d.partSample === "font" ? "字体カタログ" : d.partSample;
     const note = d.partSample
       ? `${escapeHtml(sampleName)}の見本を全部表示中。気に入ったものをAIに「これ付けて」と言えば伝わります`
       : "サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります";
-    bar.innerHTML = fontBtn + sampleBtn + `<span class="muted library-parts-note">${note}</span>`;
-    const fb = $("libraryFontCatalogBtn");
-    if(fb) fb.onclick = () => { void openPartSample("font"); };
-    const sb = $("libraryPartSampleBtn");
-    if(sb) sb.onclick = () => openPartSample(selectedPart.id);
+    bar.innerHTML = sampleBtn + `<span class="muted library-parts-note">${note}</span>`;
     const bb = $("libraryPartSampleBackBtn");
     if(bb) bb.onclick = () => { void openLibrary("parts"); };
     return;
@@ -10525,7 +10515,7 @@ function openLibraryPartsSite(){
   schedulePreviewStateWrite();
 }
 
-// 見本ページのあるもの（字体カタログ別枠／P-33カードホバー）を
+// 見本ページのあるもの（字体カタログ別枠／P-32カードホバー）を
 // 書庫ポップアップの中で開く。AIの open-part-sample からも使う。
 async function openPartSample(partId){
   const part = partId === "font" ? FONT_CATALOG_PART

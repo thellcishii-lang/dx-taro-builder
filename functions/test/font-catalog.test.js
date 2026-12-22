@@ -54,13 +54,17 @@ test("見本ページに見出し文と全字体が並び、クリックで貼�
   assert.ok(page.includes("IntersectionObserver"));
 });
 
-test("字体カタログは部品番号を持たない別枠で、部品カタログ上部に出る", () => {
-  // 部品一覧の中ではなく、別枠として上部（詳細バー）に常に出る
+test("字体カタログは部品番号を持たない別枠で、入口は字体枠のリンク1つ", () => {
+  // P-32はカードホバー（字体は番号なし別枠）
   assert.ok(!index.includes('["P-32","字体カタログ"'));
-  assert.ok(index.includes('const SAMPLE_PAGE_PARTS = { "font": "/font-catalog.html", "P-33": "/card-hover.html" };'));
+  assert.ok(index.includes('["P-32","カードホバー"'));
+  assert.ok(index.includes('const SAMPLE_PAGE_PARTS = { "font": "/font-catalog.html", "P-32": "/card-hover.html" };'));
   assert.ok(index.includes("FONT_CATALOG_PART"));
-  assert.ok(index.includes('id="libraryFontCatalogBtn"'));
-  assert.ok(index.includes("字体カタログ 全79種"));
+  // 入口が複数あると戻る導線と二重になって迷うため、コンソールの
+  // 詳細バーには字体ボタンを出さない（入口は埋め込み部品カタログ
+  // 上部の字体枠リンク1つ、2026-12-22）
+  assert.ok(!index.includes("libraryFontCatalogBtn"));
+  assert.ok(!index.includes("libraryPartSampleBtn"));
   assert.ok(index.includes('openPartSample("font")'));
 });
 
@@ -77,12 +81,12 @@ test("ai-manualに別枠字体カタログの使い方と字体一覧がある",
 test("字体見本はコンソールとAI指示から開ける（到達不能防止）", () => {
   const fn = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
   // AI指示 open-part-sample がサーバー・コンソール両方にある
-  assert.ok(fn.includes('"open-part-sample": { part: ["font", "P-33"] }'));
+  assert.ok(fn.includes('"open-part-sample": { part: ["font", "P-32"] }'));
   assert.ok(index.includes('case "open-part-sample":'));
   assert.ok(index.includes("async function openPartSample(partId)"));
-  // 部品選択後の詳細バーから見本を全部開くボタンが出る
-  assert.ok(index.includes("libraryPartSampleBtn"));
-  assert.ok(index.includes("の見本を全部開く"));
+  // 見本表示中は詳細バーに「部品カタログに戻る」が1つだけ出る
+  assert.equal(index.split('id="libraryPartSampleBackBtn"').length - 1, 1);
+  assert.ok(index.includes("部品カタログに戻る"));
   // ai-manual がURL案内でなく直接開くよう指示する
   assert.ok(manual.includes('"action": "open-part-sample", "part": "font"'));
 });
@@ -98,10 +102,9 @@ test("字体カタログ別枠のクリックで「リンク先を開きませ�
   assert.ok(selected.slice(0, 1600).includes("showLibraryDetailBar()"));
 });
 
-test("字体別枠/P-33を押すと詳細バーのボタンを探さず直接全見本が開く", () => {
-  // 公開ページ上部の字体別枠は一部だけの表示。詳細バーの「見本を全部開く」は
-  // アンカー移動のスクロールでバーごと仕舞われ、押しても少ない表示の
-  // ままだった（2026-12-22）。選択通知でそのまま全見本を開く。
+test("字体枠リンク/P-32を押すと直接全見本が開き、戻るボタンは1つ", () => {
+  // 公開ページ上部の字体枠は説明とリンクだけ。選択通知でそのまま
+  // 全見本を開く（2026-12-22）。
   const selected = index.slice(index.indexOf('"dx-taro-part-selected"'));
   const handler = selected.slice(0, selected.indexOf('"dx-taro-base-nav"'));
   assert.ok(handler.includes("SAMPLE_PAGE_PARTS[part.id]"));

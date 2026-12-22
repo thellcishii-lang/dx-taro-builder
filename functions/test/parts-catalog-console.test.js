@@ -17,9 +17,10 @@ test("編集プレビューと大きいプレビューの下に書庫ボタン�
 });
 
 test("部品は字体別枠を除く全32件で、動画URLは公開カタログのassets", () => {
-  // 字体カタログは部品番号を持たない別枠（上部に出す）なので数に入らない
+  // 字体カタログは部品番号を持たない別枠なので数に入らない。
+  // カードホバーはP-32（字体が別枠になった穴を埋めて繰り上げ、2026-12-22）
   const ids = [...index.matchAll(/\["(P-\d\d)"/g)].map(m => m[1]);
-  assert.deepEqual(ids, Array.from({ length: 33 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`).filter(id => id !== "P-32"));
+  assert.deepEqual(ids, Array.from({ length: 32 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`));
   assert.ok(index.includes("https://dx-taro.com/parts/assets/"));
   // カード一覧ではなく、公開サイトをそのままフルで埋め込む
   assert.ok(index.includes('const PARTS_SITE_URL = "https://dx-taro.com/parts/?embed=1";'));

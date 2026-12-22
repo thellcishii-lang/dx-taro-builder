@@ -1,4 +1,4 @@
-// P-33「カードホバー」の静的テスト。見本ページ・部品登録・ai-manualが
+// P-32「カードホバー」の静的テスト。見本ページ・部品登録・ai-manualが
 // 揃っていることを確認する。実ネットワークには触らない。
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -10,7 +10,7 @@ const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "
 const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
 
 test("見本ページに餃子カードの見本と貼るCSSがある", () => {
-  assert.ok(page.includes("P-33 カードホバー"));
+  assert.ok(page.includes("P-32 カードホバー"));
   for (const name of ["揚げ餃子", "水餃子", "焼き餃子", "蒸し餃子"]) {
     assert.ok(page.includes(name), name);
   }
@@ -23,14 +23,14 @@ test("見本ページに餃子カードの見本と貼るCSSがある", () => {
   assert.ok(page.includes('id="copyBtn"'));
 });
 
-test("部品カタログにP-33カードホバーが登録され、見本ページを指す", () => {
-  assert.ok(index.includes('["P-33","カードホバー"'));
+test("部品カタログにP-32カードホバーが登録され、見本ページを指す", () => {
+  assert.ok(index.includes('["P-32","カードホバー"'));
   assert.ok(index.includes('"/card-hover.html"'));
   assert.ok(index.includes('"/font-catalog.html"'));
 });
 
-test("ai-manualにP-33の付け方がある", () => {
-  assert.ok(manual.includes("P-33「カードホバー」"));
+test("ai-manualにP-32の付け方がある", () => {
+  assert.ok(manual.includes("P-32「カードホバー」"));
   assert.ok(manual.includes("card-hover.html"));
   assert.ok(manual.includes("scale(1.08)"));
   assert.ok(manual.includes("hover:hover"));
