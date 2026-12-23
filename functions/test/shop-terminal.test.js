@@ -186,11 +186,13 @@ test("タッチ決済: POS実行API（開始・確認・取消）が連携アカ
 });
 
 test("タッチ決済端末: AI説明書は登録からPOS実行まで案内する", () => {
-  assert.ok(manual.includes("タッチ決済端末は、管理画面の「POS」タブ"));
+  assert.ok(manual.includes("Stripeのタッチ決済端末も残っています。管理画面の「POS」タブ"));
   assert.ok(manual.includes("Stripe Reader S700"));
   assert.ok(manual.includes("対面決済手数料は3.24%"));
   assert.ok(manual.includes("端末を登録して「使う端末」に選ぶと、POSレジの席会計とレジ会計に「タッチ決済」ボタンが出ます"));
   assert.ok(manual.includes("お客さんがカード・スマホをかざすと承認・確定して会計済みになり"));
-  assert.ok(manual.includes("現在のカード決済はStripe連携が有効になってから"));
+  assert.ok(manual.includes("ネット決済（カード入力の決済画面）はStripe連携です。Stripe連携が有効になってから"));
+  assert.ok(manual.includes("店（対面）はSquare、ネットはStripe"));
+  assert.equal(manual.includes("どちらか一方を本筋と決めつけず"), false);
   assert.ok(manual.includes("手数料は3.6%"));
 });

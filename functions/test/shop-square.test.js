@@ -85,6 +85,6 @@ test("Square: 画面・窓口の配線（Stripeは残す）", () => {
   assert.ok(index.includes("Stripe Reader S700")); // Stripe端末欄も残る
   // コールバックページと説明書
   assert.ok(callbackHtml.includes("squareResult"));
-  assert.ok(manual.includes("Square決済も別枠"));
+  assert.ok(manual.includes("店のPOS会計（対面）はSquareを基本として案内"));
   assert.ok(manual.includes("準備中は「使える」と案内しない"));
 });
