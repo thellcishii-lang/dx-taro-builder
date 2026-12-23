@@ -101,4 +101,6 @@ test("Square: 画面・窓口の配線（Stripeは残す）", () => {
   assert.ok(manual.includes("画面を開いて見せながら1つずつ"));
   assert.ok(manual.includes("同じ端末のApple Pay等では自分自身に払う形になって払えない"));
   assert.ok(manual.includes("プレビューは見た目の確認用で、注文・会計は確定しません"));
+  assert.ok(manual.includes("お店がSquareデータから有効化を申し込む形です（お客さん側の申請ではありません）"));
+  assert.ok(manual.includes("年間キャッシュレス決済額3,000万円未満かつ中小企業など"));
 });
