@@ -115,7 +115,8 @@ ${PRODUCT_NAME}へのお申し込みありがとうございます。
 ご担当者名: ${app.contactName}
 メールアドレス: ${app.email}
 プラン: ${app.planName}${app.industryName ? `
-業種: ${app.industryName}` : ""}
+業種: ${app.industryName}` : ""}${app.claimUrl ? `
+引き継ぎ希望: ${app.claimUrl}` : ""}
 
 次に、お支払いのご案内メールをお送りします。
 メールに記載のリンクからお支払い手続きをお願いいたします。
@@ -132,6 +133,7 @@ ${PRODUCT_NAME}へのお申し込みありがとうございます。
           ["メールアドレス", app.email],
           ["プラン", app.planName],
           ...(app.industryName ? [["業種", app.industryName]] : []),
+          ...(app.claimUrl ? [["引き継ぎ希望", app.claimUrl]] : []),
         ]) +
         p(
           "次に、お支払いのご案内メールをお送りします。<br>メールに記載のリンクからお支払い手続きをお願いいたします。<br>お支払いが完了すると、すぐにご利用を開始できます。"
@@ -152,7 +154,9 @@ ${PRODUCT_NAME}のお支払いのご案内です。
 以下のリンクからお支払い手続きをお願いいたします。
 
 ${checkoutUrl}
-
+${app.claimUrl ? `
+引き継ぎ希望: ${app.claimUrl}
+` : ""}
 ※リンクの有効期限は発行から24時間です。期限が切れた場合はお問い合わせください。
 ※お支払いが完了すると、ご登録のメールアドレスでログインしてご利用を開始できます。
 
@@ -187,7 +191,9 @@ ${LOGIN_URL}
 
 ログイン後、あなたのAIにAPIキーと説明書のURLを渡すと、AIがサイトを作れるようになります。
 （管理画面の「AI-DXシステム（AI窓口）」からキーを発行できます）
-
+${app.claimUrl ? `
+引き継ぎ希望のページ（${app.claimUrl}）については、運営で確認のうえ、引き継ぎの進め方を改めてご連絡いたします。
+` : ""}
 ご不明な点がございましたら、お気軽にお問い合わせください。
 `,
     html: layout(
@@ -202,6 +208,9 @@ ${LOGIN_URL}
         p(
           "ログイン後、あなたのAIにAPIキーと説明書のURLを渡すと、AIがサイトを作れるようになります。<br>（管理画面の「AI-DXシステム（AI窓口）」からキーを発行できます）"
         ) +
+        (app.claimUrl
+          ? p(`引き継ぎ希望のページ（${esc(app.claimUrl)}）については、運営で確認のうえ、引き継ぎの進め方を改めてご連絡いたします。`)
+          : "") +
         p(CONTACT_LINE)
     ),
   };
@@ -611,8 +620,233 @@ function helpInquiryAutoReplyMail(inq) {
   };
 }
 
+// ---- 決済未完了の催促・再案内（Checkoutリンク期限切れ時に1回だけ） ----
+function checkoutReminderMail(app, signupUrl) {
+  return {
+    to: app.email,
+    subject: "お支払い手続きのご案内（リンクの有効期限が切れました）",
+    text: `${app.companyName} 様
+
+${PRODUCT_NAME}へのお申し込みありがとうございます。
+お送りしていたお支払いリンクの有効期限（発行から24時間）が切れてしまいました。
+お支払いがまだお済みでない場合は、以下の申し込みページから、同じメールアドレスで
+もう一度お申し込みください。新しいお支払いリンクをお送りします。
+（パスワードは最初に設定したもののまま変わりません）
+
+${signupUrl}
+
+プラン: ${app.planName || app.plan || "-"}
+
+※すでにお支払いがお済みの場合は、このメールを破棄してください。
+※お申し込みを取りやめる場合も、手続きは不要です。
+
+ご不明な点がございましたら、お気軽にお問い合わせください。
+`,
+    html: layout(
+      p(`${esc(app.companyName)} 様`) +
+        p(`${PRODUCT_NAME}へのお申し込みありがとうございます。<br>お送りしていたお支払いリンクの有効期限（発行から24時間）が切れてしまいました。`) +
+        p("お支払いがまだお済みでない場合は、下のボタンから、同じメールアドレスでもう一度お申し込みください。新しいお支払いリンクをお送りします。<br>（パスワードは最初に設定したもののまま変わりません）") +
+        button(signupUrl, "申し込みページを開く") +
+        detailTable([["プラン", app.planName || app.plan || "-"]]) +
+        p("※すでにお支払いがお済みの場合は、このメールを破棄してください。<br>※お申し込みを取りやめる場合も、手続きは不要です。") +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
+// ---- 継続課金の支払い失敗（本人宛て） ----
+// hostedInvoiceUrl は Stripe の請求書ページ。そこで支払い方法の更新と再支払いができる。
+function paymentFailedMail(app, info) {
+  const rows = [["プラン", app.planName || app.plan || "-"]];
+  if (info.amountLabel) rows.push(["請求金額", info.amountLabel]);
+  if (info.nextAttemptLabel) rows.push(["次回の再請求予定", info.nextAttemptLabel]);
+  return {
+    to: app.email,
+    subject: "お支払いを確認できませんでした（お支払い方法のご確認をお願いします）",
+    text: `${app.companyName} 様
+
+${PRODUCT_NAME}の月額料金のお支払いを確認できませんでした。
+カードの有効期限切れや残高不足などが考えられます。
+
+以下のページから、お支払い方法の更新とお支払いをお願いいたします。
+${info.hostedInvoiceUrl ? `\n${info.hostedInvoiceUrl}\n` : ""}
+${rows.map(([l, v]) => `${l}: ${v}`).join("\n")}
+
+お支払いが確認できるまで、ご契約は停止状態となり、サイトの作成・公開などが
+できなくなります。お支払いが完了すると、自動で通常の状態に戻ります。
+このままお支払いが確認できない場合は、ご契約が終了することがあります。
+
+ご不明な点がございましたら、お気軽にお問い合わせください。
+`,
+    html: layout(
+      p(`${esc(app.companyName)} 様`) +
+        p(`${PRODUCT_NAME}の月額料金のお支払いを確認できませんでした。<br>カードの有効期限切れや残高不足などが考えられます。`) +
+        detailTable(rows) +
+        (info.hostedInvoiceUrl
+          ? p("下のボタンから、お支払い方法の更新とお支払いをお願いいたします。") + button(info.hostedInvoiceUrl, "お支払い方法を更新する")
+          : p("お支払い方法の更新方法については、お問い合わせください。")) +
+        p("お支払いが確認できるまで、ご契約は停止状態となり、サイトの作成・公開などができなくなります。お支払いが完了すると、自動で通常の状態に戻ります。<br>このままお支払いが確認できない場合は、ご契約が終了することがあります。") +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
+// ---- 領収書（invoice.paid。本体契約分のみ、請求書ごとに1回） ----
+function receiptMail(app, info) {
+  const rows = [["プラン", app.planName || app.plan || "-"]];
+  if (info.amountLabel) rows.push(["お支払い金額", info.amountLabel]);
+  if (info.invoiceNumber) rows.push(["請求書番号", info.invoiceNumber]);
+  if (info.paidLabel) rows.push(["お支払い日", info.paidLabel]);
+  return {
+    to: app.email,
+    subject: `領収書（${PRODUCT_NAME}）`,
+    text: `${app.companyName} 様
+
+${PRODUCT_NAME}の月額料金のお支払いありがとうございます。
+以下の内容で領収いたしました。
+
+${rows.map(([l, v]) => `${l}: ${v}`).join("\n")}
+${info.hostedInvoiceUrl ? `\n請求書の確認はこちら:\n${info.hostedInvoiceUrl}\n` : ""}${info.invoicePdfUrl ? `\n領収書PDF:\n${info.invoicePdfUrl}\n` : ""}
+ご不明な点がございましたら、お気軽にお問い合わせください。
+`,
+    html: layout(
+      p(`${esc(app.companyName)} 様`) +
+        p(`${PRODUCT_NAME}の月額料金のお支払いありがとうございます。<br>以下の内容で領収いたしました。`) +
+        detailTable(rows) +
+        (info.hostedInvoiceUrl ? button(info.hostedInvoiceUrl, "請求書を確認する") : "") +
+        (info.invoicePdfUrl ? p(`領収書PDF: <a href="${esc(info.invoicePdfUrl)}">${esc(info.invoicePdfUrl)}</a>`) : "") +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
+// ---- 契約終了（解約期間満了など、実際に終了した時） ----
+function contractEndedMail(app, info) {
+  return {
+    to: app.email,
+    subject: "ご契約が終了しました",
+    text: `${app.companyName} 様
+
+今まで${PRODUCT_NAME}をご利用頂き誠に有難う御座いました。
+ご契約は${info.endedLabel ? `${info.endedLabel}をもって` : ""}終了しました。
+
+サイトのデータは、契約終了後30日間保持し、${info.deleteLabel ? `${info.deleteLabel}頃に` : "その後"}削除します。
+保持期間中に再度お申し込みいただければ、データはそのままご利用いただけます。
+
+また機会が御座いましたら、何卒宜しくお願い申し上げます。
+今後ともDX-taroをよろしくお願いします。
+
+ご不明な点がございましたら、お気軽にお問い合わせください。
+`,
+    html: layout(
+      p(`${esc(app.companyName)} 様`) +
+        p(`今まで${PRODUCT_NAME}をご利用頂き誠に有難う御座いました。<br>ご契約は${info.endedLabel ? `${esc(info.endedLabel)}をもって` : ""}終了しました。`) +
+        p(`サイトのデータは、契約終了後30日間保持し、${info.deleteLabel ? `${esc(info.deleteLabel)}頃に` : "その後"}削除します。<br>保持期間中に再度お申し込みいただければ、データはそのままご利用いただけます。`) +
+        p("また機会が御座いましたら、何卒宜しくお願い申し上げます。<br>今後ともDX-taroをよろしくお願いします。") +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
+// ---- 解約取り消し完了（本人宛て） ----
+function cancelUndoneMail(app, nextBillingLabel) {
+  return {
+    to: app.email,
+    subject: "解約の取り消しが完了しました",
+    text: `${app.companyName} 様
+
+${PRODUCT_NAME}の解約予約を取り消しました。
+ご契約はそのまま継続し、${nextBillingLabel ? `次回のお支払いは${nextBillingLabel}です。` : "通常どおり課金が続きます。"}
+
+お心当たりがない場合は、お問い合わせください。
+
+ご不明な点がございましたら、お気軽にお問い合わせください。
+`,
+    html: layout(
+      p(`${esc(app.companyName)} 様`) +
+        p(`${PRODUCT_NAME}の解約予約を取り消しました。<br>ご契約はそのまま継続し、${nextBillingLabel ? `次回のお支払いは${esc(nextBillingLabel)}です。` : "通常どおり課金が続きます。"}`) +
+        p("お心当たりがない場合は、お問い合わせください。") +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
+// ---- 独自ドメイン申し込みの受付（本人宛て） ----
+function domainReceivedMail(req) {
+  const name = req.companyName || req.contactName || "";
+  const rows = [
+    ["ドメイン", req.domain || "-"],
+    ["取りたい名前", req.desired || "-"],
+  ];
+  if (req.siteName) rows.push(["サイト", req.siteName]);
+  return {
+    to: req.email,
+    replyTo: "info@dx-taro.com",
+    subject: `独自ドメインのお申し込みを受け付けました（${req.domain || ""}）`,
+    text: [
+      name ? `${name} 様` : "独自ドメインのお申し込みありがとうございます。",
+      "",
+      "以下の内容で独自ドメインのお申し込みを受け付けました。",
+      "取得と設定が完了しましたら、改めてメールでお知らせします。",
+      "",
+      ...rows.map(([l, v]) => `${l}: ${v}`),
+      "",
+      "※ご希望のドメインが取得できない場合は、改めてご相談させていただきます。",
+      "",
+      CONTACT_LINE,
+      "",
+    ].join("\n"),
+    html: layout(
+      p(name ? `${esc(name)} 様` : "独自ドメインのお申し込みありがとうございます。") +
+        p("以下の内容で独自ドメインのお申し込みを受け付けました。<br>取得と設定が完了しましたら、改めてメールでお知らせします。") +
+        detailTable(rows) +
+        p("※ご希望のドメインが取得できない場合は、改めてご相談させていただきます。") +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
+// ---- 独自ドメイン設定完了（本人宛て。運営が状態を done にした時に送る） ----
+function domainCompletedMail(req) {
+  const name = req.companyName || req.contactName || "";
+  const rows = [["ドメイン", req.domain || "-"]];
+  if (req.siteName) rows.push(["サイト", req.siteName]);
+  return {
+    to: req.email,
+    replyTo: "info@dx-taro.com",
+    subject: `独自ドメインの設定が完了しました（${req.domain || ""}）`,
+    text: [
+      name ? `${name} 様` : "独自ドメインの設定が完了しました。",
+      "",
+      `独自ドメイン「${req.domain || ""}」の取得と設定が完了しました。`,
+      req.domain ? `https://${req.domain}/ でサイトが表示されるかご確認ください。` : "",
+      "",
+      ...rows.map(([l, v]) => `${l}: ${v}`),
+      "",
+      "※反映まで少し時間がかかる場合があります。",
+      "",
+      CONTACT_LINE,
+      "",
+    ].join("\n"),
+    html: layout(
+      p(name ? `${esc(name)} 様` : "独自ドメインの設定が完了しました。") +
+        p(`独自ドメイン「${esc(req.domain || "")}」の取得と設定が完了しました。${req.domain ? `<br>https://${esc(req.domain)}/ でサイトが表示されるかご確認ください。` : ""}`) +
+        detailTable(rows) +
+        p("※反映まで少し時間がかかる場合があります。") +
+        p(CONTACT_LINE)
+    ),
+  };
+}
+
 module.exports = {
   sendMail,
+  checkoutReminderMail,
+  paymentFailedMail,
+  receiptMail,
+  contractEndedMail,
+  cancelUndoneMail,
+  domainReceivedMail,
+  domainCompletedMail,
   cancelRequestMail,
   cancelCompletedMail,
   contactInquiryMail,

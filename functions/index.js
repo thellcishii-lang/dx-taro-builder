@@ -161,6 +161,19 @@ async function createDomainRequest(uid, body, source, email) {
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await mail.notifyDomainRequest({ id: ref.id, uid, email, siteId: v.siteId, siteName: siteSnap.data().name || "", desired: v.desired, domain: v.domain });
+  // 本人への受付メール（失敗しても受付は止めない）
+  if (email) {
+    const userSnap = await db.doc(`users/${uid}`).get();
+    const user = userSnap.exists ? userSnap.data() : {};
+    await mail.sendMail(mail.domainReceivedMail({
+      email,
+      companyName: user.companyName || null,
+      contactName: user.contactName || null,
+      domain: v.domain,
+      desired: v.desired,
+      siteName: siteSnap.data().name || "",
+    }));
+  }
   const snap = await ref.get();
   return { status: 201, body: domainRequestShape(ref.id, snap.exists ? snap.data() : { ...v, status: "pending", source }, isoTime) };
 }

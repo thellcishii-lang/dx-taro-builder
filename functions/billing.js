@@ -489,9 +489,89 @@ async function handleSubscriptionDeleted(subscription) {
   }
   const userDoc = await findUserByCustomer(subscription.customer);
   if (!userDoc) return;
+  const user = userDoc.data();
   const patch = { billingStatus: "cancelled", cancelAtPeriodEnd: false };
-  if (!userDoc.data().contractEndedAt) patch.contractEndedAt = admin.firestore.FieldValue.serverTimestamp();
+  if (!user.contractEndedAt) patch.contractEndedAt = admin.firestore.FieldValue.serverTimestamp();
+  // 契約終了メール（本人宛て・1回だけ）。未決済 pending のまま終わった場合は送らない。
+  const sendEndedMail = user.email && user.billingStatus !== "pending" && !user.contractEndedMailSentAt;
+  if (sendEndedMail) patch.contractEndedMailSentAt = admin.firestore.FieldValue.serverTimestamp();
   await userDoc.ref.update(patch);
+  if (sendEndedMail) {
+    const plan = plans.getPlan(user.plan);
+    const endedMs = Date.now();
+    await mail.sendMail(mail.contractEndedMail(
+      {
+        companyName: user.companyName || user.contactName || user.email,
+        email: user.email,
+        plan: user.plan,
+        planName: plan ? plan.name : user.plan,
+      },
+      {
+        endedLabel: cancelLib.formatJstDate(endedMs),
+        deleteLabel: cancelLib.formatJstDate(endedMs + 30 * 24 * 3600 * 1000),
+      }
+    ));
+  }
+}
+
+// Checkoutリンクの期限切れ（発行から24時間）で、未決済の申込者へ催促・再案内を1回だけ送る。
+// 再申し込み導線（同じメールで再申込→新しいリンク発行、パスワード不変）を案内する。
+async function handleCheckoutExpired(session) {
+  if (session.metadata && session.metadata.kind) return; // オプション・デポジット等は対象外
+  const applicationId = (session.metadata && session.metadata.applicationId) || session.client_reference_id;
+  let appRef = null;
+  let app = null;
+  if (applicationId) {
+    const snap = await db().doc(`applications/${applicationId}`).get();
+    if (snap.exists) { appRef = snap.ref; app = snap.data(); }
+  }
+  if (!app) {
+    const snap = await db().collection("applications").where("stripeCheckoutSessionId", "==", session.id).limit(1).get();
+    if (!snap.empty) { appRef = snap.docs[0].ref; app = snap.docs[0].data(); }
+  }
+  if (!app || app.status !== "pending" || app.reminderMailSentAt || !app.email) return;
+  // 既に支払い済み（別セッションで完了等）なら送らない
+  const userSnap = await db().doc(`users/${app.uid}`).get();
+  if (userSnap.exists && userSnap.data().billingStatus !== "pending") return;
+  const plan = plans.getPlan(app.plan);
+  const sent = await mail.sendMail(mail.checkoutReminderMail(
+    { ...app, planName: plan ? plan.name : app.plan },
+    `${plans.publicBaseUrl()}/signup.html`
+  ));
+  if (sent.sent) {
+    await appRef.update({
+      reminderMailSentAt: admin.firestore.FieldValue.serverTimestamp(),
+      checkoutExpiredAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    console.log(`[billing] checkout reminder sent: application=${appRef.id}`);
+  }
+}
+
+// 請求書から契約ユーザーを引く。初回請求では stripeCustomerId がまだ users に
+// 控えられていないことがあるため、契約メタデータの uid でも引けるようにする。
+async function findUserForInvoice(invoice) {
+  const byCustomer = await findUserByCustomer(invoice.customer);
+  if (byCustomer) return byCustomer;
+  const meta =
+    (invoice.subscription_details && invoice.subscription_details.metadata) ||
+    (invoice.parent && invoice.parent.subscription_details && invoice.parent.subscription_details.metadata) ||
+    null;
+  if (meta && meta.uid) {
+    const snap = await db().doc(`users/${meta.uid}`).get();
+    if (snap.exists) return snap;
+  }
+  return null;
+}
+
+function invoiceAppView(user) {
+  const plan = plans.getPlan(user.plan);
+  return {
+    companyName: user.companyName || user.contactName || user.email,
+    email: user.email,
+    plan: user.plan,
+    planName: plan ? plan.name : user.plan,
+  };
 }
 
 async function handleInvoice(invoice, failed) {
@@ -499,9 +579,10 @@ async function handleInvoice(invoice, failed) {
   const linePrices = ((invoice.lines && invoice.lines.data) || [])
     .map(l => l.price && l.price.id).filter(Boolean);
   if (linePrices.length && linePrices.every(id => stampLib.stampTierForPrice(id))) return;
-  const userDoc = await findUserByCustomer(invoice.customer);
+  const userDoc = await findUserForInvoice(invoice);
   if (!userDoc) return;
-  const current = userDoc.data().billingStatus;
+  const user = userDoc.data();
+  const current = user.billingStatus;
   if (current === "cancelled") return;
   if (failed) {
     await userDoc.ref.update({ billingStatus: "suspended" });
@@ -511,16 +592,44 @@ async function handleInvoice(invoice, failed) {
       summary: "請求の支払いに失敗し、契約を停止しました",
       detail: `invoice: ${invoice.id || "-"}`,
       uid: userDoc.id,
-      email: userDoc.data().email || null,
+      email: user.email || null,
       stripeEventType: "invoice.payment_failed",
     });
-  } else if (current === "suspended") {
-    // 支払いが回復したら有効に戻す（見積・請求書システムの invoice.paid と同じ）
-    const patch = { billingStatus: "active" };
-    if (invoice.subscription && userDoc.data().stripeSubscriptionId !== invoice.subscription) {
-      patch.stripeSubscriptionId = invoice.subscription;
+    // 本人への案内メール。Stripe の自動再請求でも同じ請求書で何度も送らない。
+    if (user.email && invoice.id && user.lastPaymentFailedInvoiceId !== invoice.id) {
+      await userDoc.ref.update({ lastPaymentFailedInvoiceId: invoice.id });
+      await mail.sendMail(mail.paymentFailedMail(invoiceAppView(user), {
+        amountLabel: mail.formatAmount(invoice.amount_due, invoice.currency),
+        hostedInvoiceUrl: invoice.hosted_invoice_url || null,
+        nextAttemptLabel: invoice.next_payment_attempt
+          ? cancelLib.formatJstDate(invoice.next_payment_attempt * 1000)
+          : null,
+      }));
     }
-    await userDoc.ref.update(patch);
+  } else {
+    if (current === "suspended") {
+      // 支払いが回復したら有効に戻す（見積・請求書システムの invoice.paid と同じ）
+      const patch = { billingStatus: "active" };
+      if (invoice.subscription && user.stripeSubscriptionId !== invoice.subscription) {
+        patch.stripeSubscriptionId = invoice.subscription;
+      }
+      await userDoc.ref.update(patch);
+    }
+    // 領収書メール（請求書ごとに1回）。Stripeダッシュボード側の領収書メールと
+    // 二重にならないよう、そちらはOFFにする前提（コード側で必ず送る）。
+    if (user.email && invoice.id && Number(invoice.amount_paid) > 0
+        && user.lastReceiptInvoiceId !== invoice.id) {
+      await userDoc.ref.update({ lastReceiptInvoiceId: invoice.id });
+      await mail.sendMail(mail.receiptMail(invoiceAppView(user), {
+        amountLabel: mail.formatAmount(invoice.amount_paid, invoice.currency),
+        invoiceNumber: invoice.number || null,
+        hostedInvoiceUrl: invoice.hosted_invoice_url || null,
+        invoicePdfUrl: invoice.invoice_pdf || null,
+        paidLabel: cancelLib.formatJstDate(
+          ((invoice.status_transitions && invoice.status_transitions.paid_at) || Math.floor(Date.now() / 1000)) * 1000
+        ),
+      }));
+    }
   }
 }
 
@@ -571,6 +680,9 @@ async function handleWebhook(req, res) {
     switch (event.type) {
       case "checkout.session.completed":
         await handleCheckoutCompleted(event.data.object);
+        break;
+      case "checkout.session.expired":
+        await handleCheckoutExpired(event.data.object);
         break;
       case "customer.subscription.updated":
         await handleSubscriptionUpdated(event.data.object);
@@ -802,7 +914,7 @@ async function handleCancelUndo(req, res) {
   }
   const stripe = stripeClient();
   if (!stripe) return send(500, { error: "stripe_not_configured", message: "手続きを受け付けられませんでした。お問い合わせください。" });
-  await stripe.subscriptions.update(user.stripeSubscriptionId, { cancel_at_period_end: false });
+  const updatedSub = await stripe.subscriptions.update(user.stripeSubscriptionId, { cancel_at_period_end: false });
   const now = admin.firestore.FieldValue.serverTimestamp();
   await db().doc(`users/${decoded.uid}`).update({
     cancelAtPeriodEnd: false,
@@ -810,6 +922,15 @@ async function handleCancelUndo(req, res) {
     cancelUndoneAt: now,
   });
   const plan = plans.getPlan(user.plan);
+  // 本人への取り消し完了メール（失敗しても取り消し確定は戻さない）
+  const undoEmail = user.email || decoded.email || null;
+  if (undoEmail) {
+    const periodEnd = cancelLib.subscriptionPeriodEnd(updatedSub);
+    await mail.sendMail(mail.cancelUndoneMail(
+      { companyName: user.companyName || user.contactName || undoEmail, email: undoEmail },
+      cancelLib.formatJstDate(periodEnd ? periodEnd * 1000 : null)
+    ));
+  }
   await mail.notifyOperator("cancel_undone", {
     companyName: user.companyName || user.contactName || user.email || decoded.email,
     contactName: user.contactName || null,

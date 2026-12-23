@@ -340,9 +340,37 @@ exports.operatorApi = onRequest(
           return send(422, { error: "validation", message: "status は pending/processing/done/cancelled で指定してください。" });
         }
         const ref = db().doc(`domainRequests/${r[1]}`);
-        if (!(await ref.get()).exists) return send(404, { error: "domain_request_not_found" });
-        await ref.update({ status: body.status, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-        return send(200, { ok: true, id: r[1], status: body.status });
+        const reqSnap = await ref.get();
+        if (!reqSnap.exists) return send(404, { error: "domain_request_not_found" });
+        const reqData = reqSnap.data();
+        const patch = { status: body.status, updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+        // 設定完了（done）への遷移で本人へ完了メールを1回だけ送る
+        const sendCompletedMail = body.status === "done" && reqData.status !== "done" && !reqData.completedMailSentAt;
+        if (sendCompletedMail) patch.completedMailSentAt = admin.firestore.FieldValue.serverTimestamp();
+        await ref.update(patch);
+        let completedMailSent = false;
+        if (sendCompletedMail) {
+          let email = reqData.email || null;
+          let companyName = null;
+          let contactName = null;
+          if (reqData.ownerId) {
+            const userSnap = await db().doc(`users/${reqData.ownerId}`).get();
+            if (userSnap.exists) {
+              email = email || userSnap.data().email || null;
+              companyName = userSnap.data().companyName || null;
+              contactName = userSnap.data().contactName || null;
+            }
+          }
+          if (email) {
+            const r2 = await mail.sendMail(mail.domainCompletedMail({
+              email, companyName, contactName,
+              domain: reqData.domain || "",
+              siteName: reqData.siteName || "",
+            }));
+            completedMailSent = r2.sent === true;
+          }
+        }
+        return send(200, { ok: true, id: r[1], status: body.status, completedMailSent });
       }
     }
 
