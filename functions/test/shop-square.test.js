@@ -96,4 +96,9 @@ test("Square: 画面・窓口の配線（Stripeは残す）", () => {
   assert.ok(manual.includes("店のPOS会計（対面）はSquareを基本として案内"));
   assert.ok(manual.includes("運営側のSquareアプリ設定は済んでいるので、オンにすれば使えます"));
   assert.ok(!manual.includes("準備中は「使える」と案内しない"));
+  // Squareの始め方をAIが誘導する手順
+  assert.ok(manual.includes("Square決済の始め方（誘導手順）"));
+  assert.ok(manual.includes("画面を開いて見せながら1つずつ"));
+  assert.ok(manual.includes("同じ端末のApple Pay等では自分自身に払う形になって払えない"));
+  assert.ok(manual.includes("プレビューは見た目の確認用で、注文・会計は確定しません"));
 });
