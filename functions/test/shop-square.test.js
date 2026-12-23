@@ -71,6 +71,10 @@ test("Square: 画面・窓口の配線（Stripeは残す）", () => {
   assert.ok(shopJs.includes('rest[0] === "square" && rest.length === 2 && rest[1] === "pay-seat"'));
   assert.ok(shopJs.includes('rest[0] === "square" && rest.length === 2 && rest[1] === "confirm"'));
   assert.ok(shopJs.includes("square_not_configured"));
+  // 下書き・試作サイトのテスト注文でもSquare決済を開始できる（実機確認用）
+  assert.ok(shopJs.includes("テスト注文（下書き・試作サイトの注文）も対象にする"));
+  // エラーは表示位置までスクロールして見えるようにする
+  assert.ok(shopHtml.includes("el.scrollIntoView"));
   // Stripe側は消していない
   assert.ok(shopJs.includes("terminal-pay-seat"));
   assert.ok(shopJs.includes("checkout-seat"));

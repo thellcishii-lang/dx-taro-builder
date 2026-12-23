@@ -1061,7 +1061,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           return send(409, { error: "square_not_enabled", message: "Square決済がオンになっていません。管理画面「POS」タブの「Square決済」欄でオンにしてください。" });
         }
         const seatId = typeof body.seatId === "string" && body.seatId ? body.seatId : null;
-        let orders = (await store.openSeatOrders(db(), siteId, seatId)).filter(o => !o.test);
+        // テスト注文（下書き・試作サイトの注文）も対象にする。店の人がPOSで
+        // 明示的に押した決済で、実機確認も下書きのままできる。売上集計からの
+        // 除外は注文の test フラグ側で効いたまま。
+        let orders = await store.openSeatOrders(db(), siteId, seatId);
         if (Array.isArray(body.orderIds) && body.orderIds.length) {
           const ids = new Set(body.orderIds.filter(x => typeof x === "string"));
           orders = orders.filter(o => ids.has(o.id));
@@ -1108,7 +1111,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         if (claim === "done") return send(200, { state: "paid", alreadyPaid: true });
         if (!claim) return send(404, { error: "payment_not_found", message: "Square決済の記録が見つかりません。" });
         const open = (await store.openSeatOrders(db(), siteId, payment.seatId || null))
-          .filter(o => !o.test && (payment.orderIds || []).includes(o.id));
+          .filter(o => (payment.orderIds || []).includes(o.id));
         const openTotal = open.reduce((sum, o) => sum + (o.total || 0), 0);
         if (openTotal !== payment.total) {
           await store.finishSquarePayment(db(), siteId, parsed.paymentId, "amount_mismatch", { openTotal });

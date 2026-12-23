@@ -651,7 +651,13 @@ async function api(path, { method = "GET", body, owner = false } = {}) {
 }
 const ownerApi = (rest, opts) => api(`/shop-api/sites/${siteId}/${rest}`, { ...opts, owner: true });
 const publicApi = (rest, opts) => api(`/shop-api/public/${siteId}/${rest}`, opts);
-function showErr(e) { $("appErr").textContent = e.message || String(e); }
+function showErr(e) {
+  const el = $("appErr");
+  el.textContent = e.message || String(e);
+  // エラー欄は画面上部にあるため、下の方のボタンを押した時に見えないと
+  // 「押しても何もならない」になる。表示位置まで寄せる。
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+}
 function clearErr() { $("appErr").textContent = ""; }
 const PAY_LABEL = { cash: "現金", card: "カード", qr: "QR決済", square: "Square", other: "その他" };
 // 当たり・ガチャ: メニューのバッジと、注文ごとの抽選表示。
