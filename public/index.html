@@ -972,6 +972,7 @@
   <div class="muted" style="color:#c8d3e6">じぶんでサイト作成</div>
   <div class="spacer"></div>
   <div class="user" id="userInfo"></div>
+  <button class="ghost small" id="helpBtn">ヘルプ</button>
   <button class="ghost small hidden" id="logoutBtn">ログアウト</button>
 </header>
 
@@ -1007,6 +1008,7 @@
       <p class="muted hidden" id="billingHelp">お支払いが完了するまで、サイトの作成・公開はできません。お支払いのご案内メールをご確認ください。まだお申し込みでない方は <a href="/signup.html">お申し込みページ</a> からどうぞ。</p>
       <div class="row hidden" id="cancelRow" style="margin-top:10px">
         <button class="ghost small" id="cancelBtn">解約する</button>
+        <button class="ghost small hidden" id="cancelUndoBtn">解約を取り消す</button>
         <span class="muted" id="cancelMsg"></span>
       </div>
     </div>
@@ -1016,11 +1018,57 @@
       <div class="modal-box">
         <h2 id="cancelConfirmTitle">本当に解約しますか？</h2>
         <p class="muted">「はい」を押すと、ご登録のメールアドレスに解約手続きのメールをお送りします。メールの中の「解約はこちら」から手続きを完了してください。この画面で解約が確定するわけではありません。</p>
-        <p class="muted">解約後も、次回お支払い日の前日までご利用いただけます。以降の課金は停止されます。</p>
+        <p class="muted">退会してもすぐには止まりません。お支払い済みの期間はそのまま使えて、次回お支払い日の前日までご利用いただけます。次の支払い日で課金が止まり、契約が終了します。契約終了後30日間データを保持し、その後削除します。解約予約中は、契約欄から取り消しもできます。</p>
         <div class="err" id="cancelConfirmErr"></div>
         <div class="row" style="margin-top:16px">
           <button class="orange" id="cancelYesBtn">はい</button>
           <button class="ghost" id="cancelNoBtn">いいえ</button>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ヘルプ: AI接続案内 → FAQ → 問い合わせフォーム -->
+    <div class="modal-overlay hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <div class="modal-box" style="max-width:640px; max-height:88vh; overflow:auto">
+        <div class="row"><h2 id="helpTitle" class="grow" style="margin:0">ヘルプ</h2>
+        <button class="ghost small" id="helpCloseBtn">閉じる</button></div>
+
+        <h3 style="margin:18px 0 6px">まずは、あなたのAIに聞いてください</h3>
+        <p class="muted">このシステムは、あなたのAI（Museなど）が接続して作る形です。接続すると、AIがこの管理画面を開いて見せながら案内できます。「予約の設定どこ？」「Squareを付けたい」のように話すだけで大丈夫です。</p>
+        <p class="muted">まだ繋いでいない方は、下の「AI-DXシステム（AI窓口）」でAI窓口をONにしてAPIキーを発行し、表示される接続一式をそのままコピーして、あなたのAIに送ってください。</p>
+        <div class="row" style="margin-top:10px"><button class="orange" id="helpAiWindowBtn">AI窓口を開く</button></div>
+
+        <h3 style="margin:22px 0 6px">よくある質問</h3>
+        <details><summary>解約（退会）したい</summary>
+          <p class="muted">サイト一覧上部の契約欄「解約する」から手続きできます。退会してもすぐには止まらず、お支払い済みの期間は次回お支払い日の前日まで使えて、次の支払い日で課金が止まります。契約終了後30日間データを保持し、その後削除します。解約予約中は同じ契約欄から取り消しもできます。</p></details>
+        <details><summary>AIが繋がらない・キーが分からない</summary>
+          <p class="muted">「AI-DXシステム（AI窓口）」でAI窓口がONになっているか確認し、APIキーを新しく発行して、接続一式をそのままAIに送り直してください。古いキーは一覧から無効にできます。</p></details>
+        <details><summary>店でカード決済を受けたい</summary>
+          <p class="muted">対面の単発決済はSquareがおすすめです。Squareアカウントと、レジに使うスマホ・タブレットのSquare POSレジアプリを用意し、POSタブの「Square決済（対面）」をオンにしてください。ネット販売やサブスクはStripeが便利です。手順はAIに「Squareを付けたい」と言えば、画面を開いて見せながら案内します。</p></details>
+        <details><summary>画像・動画の容量は？</summary>
+          <p class="muted">画像・動画合わせて1サイト300MB、転送は1サイト月30GBまでです。上位プランはサイト数分をアカウント全体で合算します。動画も同じ300MBの中で、本数の上限はありません。</p></details>
+        <details><summary>独自ドメインは使えますか？</summary>
+          <p class="muted">はい。アカウントで1つ、特典として付けられます。サイト設定の独自ドメイン欄から申し込んでください。</p></details>
+        <details><summary>間違えて大きく変えてしまった</summary>
+          <p class="muted">公開のたびにバージョン履歴が残ります。サイト編集のバージョン履歴から、前の状態に戻せます。</p></details>
+
+        <h3 style="margin:22px 0 6px">運営へ問い合わせる</h3>
+        <p class="muted">AIで解決しないこと（課金・不具合など）は、ここからどうぞ。返信はご登録のメールアドレスへお送りします。</p>
+        <label>種別</label>
+        <select id="helpCategory" style="width:100%">
+          <option value="howto">使い方</option>
+          <option value="billing">料金・契約・解約</option>
+          <option value="payment">カード決済（Square・Stripe）</option>
+          <option value="trouble">不具合・うまくいかない</option>
+          <option value="other">その他</option>
+        </select>
+        <label style="margin-top:10px">内容</label>
+        <textarea id="helpMessage" maxlength="2000" rows="5" style="width:100%" placeholder="お問い合わせの内容を書いてください"></textarea>
+        <div class="err" id="helpErr"></div>
+        <div class="muted" id="helpMsg" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:14px">
+          <button class="orange" id="helpSendBtn">送信する</button>
         </div>
       </div>
     </div>
@@ -2712,10 +2760,11 @@ async function loadBilling(){
   const cancelScheduled = d.cancelAtPeriodEnd === true;
   $("cancelRow").classList.toggle("hidden", !(status === "active" || cancelScheduled));
   $("cancelBtn").classList.toggle("hidden", cancelScheduled || status !== "active");
+   $("cancelUndoBtn").classList.toggle("hidden", !cancelScheduled);
   if(cancelScheduled){
     const ms = (d.cancelEffectiveAt && d.cancelEffectiveAt.toMillis) ? d.cancelEffectiveAt.toMillis() : null;
     const label = ms ? new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "numeric", day: "numeric" }).format(new Date(ms)) : null;
-    $("cancelMsg").textContent = "解約手続きは完了しています。" + (label ? `ご利用は、${label}までご利用頂けます。` : "");
+    $("cancelMsg").textContent = "解約手続きは完了しています。" + (label ? `ご利用は、${label}までご利用頂けます。次の支払い日で課金が止まります。` : "");
   } else {
     $("cancelMsg").textContent = "";
   }
@@ -2745,6 +2794,65 @@ $("cancelYesBtn").onclick = async () => {
     $("cancelConfirmErr").textContent = e.message || "解約手続きのメールを送れませんでした。少し時間を置いて、もう一度お試しください。";
   }finally{
     $("cancelYesBtn").disabled = false;
+  }
+};
+
+
+// 解約の取り消し（解約予約中のみ。期間末前なら通常の課金・利用に戻る）
+$("cancelUndoBtn").onclick = async () => {
+  if(!confirm("解約を取り消して、契約を続けますか？次回お支払い日から通常通り課金されます。")) return;
+  $("cancelUndoBtn").disabled = true;
+  try{
+    const token = await user.getIdToken();
+    const res = await fetch("/billing/cancel-undo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      body: "{}",
+    });
+    const data = await res.json().catch(() => ({}));
+    if(!res.ok) throw new Error(data.message || "解約を取り消せませんでした。");
+    await loadBilling();
+    $("cancelMsg").textContent = "解約を取り消しました。契約は通常通り続きます。";
+  }catch(e){
+    $("cancelMsg").textContent = e.message || "解約を取り消せませんでした。少し時間を置いて、もう一度お試しください。";
+  }finally{
+    $("cancelUndoBtn").disabled = false;
+  }
+};
+
+// ヘルプ: AI接続案内 → FAQ → 運営宛て問い合わせフォーム
+function openHelp(){ $("helpErr").textContent = ""; $("helpModal").classList.remove("hidden"); }
+function closeHelp(){ $("helpModal").classList.add("hidden"); }
+$("helpBtn").onclick = openHelp;
+$("helpCloseBtn").onclick = closeHelp;
+$("helpModal").addEventListener("click", (e) => { if(e.target === $("helpModal")) closeHelp(); });
+$("helpAiWindowBtn").onclick = () => {
+  closeHelp();
+  const el = $("aiWindowCard");
+  if(el){ el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+};
+$("helpSendBtn").onclick = async () => {
+  $("helpErr").textContent = "";
+  $("helpMsg").textContent = "";
+  if(!user){ $("helpErr").textContent = "送信するにはログインしてください。"; return; }
+  const message = $("helpMessage").value.trim();
+  if(!message){ $("helpErr").textContent = "お問い合わせ内容を書いてください。"; return; }
+  $("helpSendBtn").disabled = true;
+  try{
+    const token = await user.getIdToken();
+    const res = await fetch("/billing/help-inquiry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      body: JSON.stringify({ category: $("helpCategory").value, message }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if(!res.ok) throw new Error(data.message || "送信できませんでした。");
+    $("helpMessage").value = "";
+    $("helpMsg").textContent = "送信しました。返信はご登録のメールアドレスへお送りします。";
+  }catch(e){
+    $("helpErr").textContent = e.message || "送信できませんでした。少し時間を置いて、もう一度お試しください。";
+  }finally{
+    $("helpSendBtn").disabled = false;
   }
 };
 
@@ -9103,6 +9211,7 @@ function aiCloseAllOverlays(){
   closeCreateSiteModal();
   $("shopItemsPreviewOverlay").classList.add("hidden");
   $("cancelConfirmModal").classList.add("hidden");
+  $("helpModal").classList.add("hidden");
   $("baseConfirmModal").classList.add("hidden");
 }
 async function executePreviewCommand(d){
@@ -9122,6 +9231,8 @@ async function executePreviewCommand(d){
   if(d.action === "close-all-overlays"){ aiCloseAllOverlays(); return; }
   if(d.action === "close-create-site"){ closeCreateSiteModal(); return; }
   if(d.action === "close-cancel-confirm"){ $("cancelConfirmModal").classList.add("hidden"); return; }
+  if(d.action === "open-help"){ aiCloseAllOverlays(); openHelp(); return; }
+  if(d.action === "close-help"){ closeHelp(); return; }
   if(d.action === "open-create-site" || d.action === "open-cancel-confirm" || d.action === "open-archive"){
     aiCloseAllOverlays();
     await loadSites();

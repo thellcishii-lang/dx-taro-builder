@@ -1560,6 +1560,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           "close-create-site": {},
           "open-cancel-confirm": {},
           "close-cancel-confirm": {},
+          "open-help": {},
+          "close-help": {},
           "switch-tab": { tab: ["edit", "settings", "pos"] },
           "switch-shop-pane": { pane: ["pos", "options"] },
           "open-page": {},

@@ -124,8 +124,8 @@ async function postJson(path, body){
     const who = data.companyName ? `${data.companyName} 様` : "";
     const plan = data.planName ? `（${data.planName}プラン）` : "";
     const until = data.nextBillingDateLabel
-      ? `解約すると、次回お支払い日（${data.nextBillingDateLabel}）の前日までご利用いただけて、以降の課金は停止されます。`
-      : "解約すると、次回お支払い日の前日までご利用いただけて、以降の課金は停止されます。";
+      ? `解約してもすぐには止まりません。お支払い済みの期間は次回お支払い日（${data.nextBillingDateLabel}）の前日までご利用いただけて、次の支払い日で課金が止まります。契約終了後30日間データを保持し、その後削除します。`
+      : "解約してもすぐには止まりません。お支払い済みの期間は次回お支払い日の前日までご利用いただけて、次の支払い日で課金が止まります。契約終了後30日間データを保持し、その後削除します。";
     $("contractText").textContent = `${who}${plan}の解約手続きです。${until}`;
     $("reasonList").innerHTML = (data.reasons || []).map((r) => `
       <label class="reason"><input type="checkbox" name="reason" value="${r.id}"><span></span></label>

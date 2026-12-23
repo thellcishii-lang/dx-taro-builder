@@ -215,6 +215,7 @@ const OPERATOR_EVENTS = {
   received: "申し込み受付",
   activated: "決済完了・利用開始",
   cancelled: "解約",
+  cancel_undone: "解約取り消し",
 };
 
 // Stripe の amount_total（最小通貨単位）→ 表示用文字列。JPY は最小単位＝円。
@@ -499,8 +500,9 @@ function cancelCompletedMail(app, usableUntilLabel) {
 
 今後ともDX-taroをよろしくお願いします。
 
-解約手続きが完了しました。以降の課金は停止されます。
+解約手続きが完了しました。お支払い済みの期間はそのままご利用いただけて、次の支払い日で課金が止まります。
 ${until}
+契約終了後30日間データを保持し、その後削除します。解約予約中は管理画面の契約欄から取り消しもできます。
 
 ご不明な点がございましたら、お気軽にお問い合わせください。
 `,
@@ -508,8 +510,42 @@ ${until}
       p(`${esc(app.companyName)} 様`) +
         p("今までご利用頂き誠に有難う御座いました。<br>また機会が御座いましたら、何卒宜しくお願い申し上げます。") +
         p("今後ともDX-taroをよろしくお願いします。") +
-        p(`解約手続きが完了しました。以降の課金は停止されます。${until ? `<br>${esc(until)}` : ""}`) +
+        p(`解約手続きが完了しました。お支払い済みの期間はそのままご利用いただけて、次の支払い日で課金が止まります。${until ? `<br>${esc(until)}` : ""}<br>契約終了後30日間データを保持し、その後削除します。解約予約中は管理画面の契約欄から取り消しもできます。`) +
         p(CONTACT_LINE)
+    ),
+  };
+}
+
+// ---- ヘルプ問い合わせ（コンソールのヘルプ入口から運営宛て） ----
+// 送信者はログイン済みアカウント。返信先はそのアカウントのメールアドレス。
+function helpInquiryMail(inq) {
+  const rows = [
+    ["製品", "じぶんでサイト作成"],
+    ["種別", `ヘルプ問い合わせ（${inq.categoryLabel || inq.category || "その他"}）`],
+    ["日時", jstTimestamp(inq.occurredAt)],
+  ];
+  if (inq.companyName) rows.push(["会社名（屋号）", inq.companyName]);
+  if (inq.contactName) rows.push(["ご担当者名", inq.contactName]);
+  if (inq.email) rows.push(["メールアドレス（返信先）", inq.email]);
+  if (inq.planName || inq.plan) rows.push(["プラン", inq.planName || inq.plan]);
+  const who = inq.companyName || inq.contactName || inq.email || "";
+  return {
+    to: [...OPERATOR_NOTIFY_TO],
+    replyTo: inq.email || undefined,
+    subject: `[じぶんでサイト作成] ヘルプ問い合わせ（${inq.categoryLabel || "その他"}）${who ? `: ${who}` : ""}`,
+    text: [
+      "コンソールのヘルプから問い合わせがありました。",
+      "",
+      ...rows.map(([label, value]) => `${label}: ${value}`),
+      "",
+      "---- 内容 ----",
+      inq.message || "",
+      "",
+    ].join("\n"),
+    html: layout(
+      p("コンソールのヘルプから問い合わせがありました。") +
+        detailTable(rows) +
+        p(esc(inq.message || "").replace(/\n/g, "<br>"))
     ),
   };
 }
@@ -525,6 +561,7 @@ module.exports = {
   checkoutMail,
   activatedMail,
   operatorSignupMail,
+  helpInquiryMail,
   notifyOperator,
   notifyDomainRequest,
   operatorTestMail,

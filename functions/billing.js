@@ -24,6 +24,7 @@ const webhookGuard = require("./lib/stripe-webhook-guard");
 const shopStore = require("./lib/shop-store");
 const smsAuth = require("./lib/sms-auth");
 const cancelLib = require("./lib/cancel");
+const helpLib = require("./lib/help");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
 const signupRetry = require("./lib/signup-retry");
@@ -781,6 +782,87 @@ async function handleCancelConfirm(req, res) {
   return send(200, { ok: true, usableUntilLabel });
 }
 
+// ---- 解約の取り消し（解約予約中のみ。期間末前なら戻せる） ----
+// POST /billing/cancel-undo  コンソール（IDトークン認証）から。
+// Stripe の cancel_at_period_end を外し、課金・利用を通常に戻す。
+async function handleCancelUndo(req, res) {
+  const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+  if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(m[1]);
+  } catch (_) {
+    return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+  }
+  const { user, error } = await loadCancellableUser(decoded.uid);
+  if (error) return send(error[0], { error: error[1], message: error[2] });
+  if (!user.cancelAtPeriodEnd) {
+    return send(409, { error: "not_scheduled", message: "解約予約は入っていません。" });
+  }
+  const stripe = stripeClient();
+  if (!stripe) return send(500, { error: "stripe_not_configured", message: "手続きを受け付けられませんでした。お問い合わせください。" });
+  await stripe.subscriptions.update(user.stripeSubscriptionId, { cancel_at_period_end: false });
+  const now = admin.firestore.FieldValue.serverTimestamp();
+  await db().doc(`users/${decoded.uid}`).update({
+    cancelAtPeriodEnd: false,
+    cancelEffectiveAt: null,
+    cancelUndoneAt: now,
+  });
+  const plan = plans.getPlan(user.plan);
+  await mail.notifyOperator("cancel_undone", {
+    companyName: user.companyName || user.contactName || user.email || decoded.email,
+    contactName: user.contactName || null,
+    email: user.email || decoded.email || null,
+    plan: user.plan,
+    planName: plan ? plan.name : user.plan,
+  });
+  console.log(`[billing] cancel undone: uid=${decoded.uid}`);
+  return send(200, { ok: true });
+}
+
+// ---- ヘルプ問い合わせ（コンソールのヘルプ入口から運営宛て） ----
+// POST /billing/help-inquiry  コンソール（IDトークン認証）から。
+// AIを繋いでいない人向けの受け皿。送信者メールは認証済みアカウントのものを使う。
+async function handleHelpInquiry(req, res) {
+  const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+  if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(m[1]);
+  } catch (_) {
+    return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+  }
+  const v = helpLib.validateHelpInquiry(req.body || {});
+  if (v.error) return send(422, { error: "validation", message: v.error });
+  const userSnap = await db().doc(`users/${decoded.uid}`).get();
+  const user = userSnap.exists ? userSnap.data() : {};
+  const email = user.email || decoded.email || null;
+  if (!email) return send(409, { error: "no_email", message: "メールアドレスが登録されていません。" });
+  const plan = plans.getPlan(user.plan);
+  const inq = {
+    uid: decoded.uid,
+    email,
+    companyName: user.companyName || null,
+    contactName: user.contactName || null,
+    plan: user.plan || null,
+    planName: plan ? plan.name : null,
+    category: v.category,
+    categoryLabel: v.categoryLabel,
+    message: v.message,
+  };
+  await db().collection("helpInquiries").add({
+    ...inq,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  const sent = await mail.sendMail(mail.helpInquiryMail(inq));
+  if (!sent.sent) {
+    return send(502, { error: "mail_failed", message: "送信できませんでした。少し時間を置いて、もう一度お試しください。" });
+  }
+  return send(200, { ok: true });
+}
+
 exports.billing = onRequest({ region: "asia-northeast1", secrets: BILLING_SECRETS }, async (req, res) => {
   res.set("Content-Type", "application/json");
   try {
@@ -791,6 +873,8 @@ exports.billing = onRequest({ region: "asia-northeast1", secrets: BILLING_SECRET
     if (req.method === "POST" && req.path.endsWith("/cancel-request")) return await handleCancelRequest(req, res);
     if (req.method === "POST" && req.path.endsWith("/cancel-info")) return await handleCancelInfo(req, res);
     if (req.method === "POST" && req.path.endsWith("/cancel-confirm")) return await handleCancelConfirm(req, res);
+    if (req.method === "POST" && req.path.endsWith("/cancel-undo")) return await handleCancelUndo(req, res);
+    if (req.method === "POST" && req.path.endsWith("/help-inquiry")) return await handleHelpInquiry(req, res);
     return res.status(404).send(JSON.stringify({ error: "not_found" }));
   } catch (e) {
     console.error(e);
