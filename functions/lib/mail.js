@@ -453,6 +453,35 @@ function siteContactMail({ sourceLabel, to, inquiry }) {
   };
 }
 
+// 自社サイトのお問い合わせ自動返信（送信者へ）。返信先は受付窓口。
+function siteContactAutoReplyMail({ sourceLabel, inquiry }) {
+  const name = inquiry.name || "";
+  return {
+    to: inquiry.email,
+    replyTo: "info@dx-taro.com",
+    subject: `お問い合わせを受け付けました（${sourceLabel || "DX-taro"}）`,
+    text: [
+      `${name} 様`,
+      "",
+      `${sourceLabel || "DX-taro"}へのお問い合わせありがとうございます。`,
+      "以下の内容で受け付けました。内容を確認のうえ、改めてご連絡いたします。",
+      "",
+      "---- お問い合わせ内容 ----",
+      inquiry.message || "",
+      "------------------------",
+      "",
+      "※このメールは自動返信です。お心当たりがない場合は破棄してください。",
+      "",
+    ].join("\n"),
+    html: layout(
+      p(`${esc(name)} 様`) +
+        p(`${esc(sourceLabel || "DX-taro")}へのお問い合わせありがとうございます。<br>以下の内容で受け付けました。内容を確認のうえ、改めてご連絡いたします。`) +
+        p(esc(inquiry.message || "").replace(/\n/g, "<br>")) +
+        p("※このメールは自動返信です。お心当たりがない場合は破棄してください。")
+    ),
+  };
+}
+
 // 解約手続きの案内メール（コンソールの解約ボタン → 確認ポップアップの後に送る）。
 // リンクは本人確認用トークン付き・期限付き。押しただけでは解約にならない。
 function cancelRequestMail(app, cancelUrl, ttlHours) {
@@ -550,6 +579,38 @@ function helpInquiryMail(inq) {
   };
 }
 
+// ヘルプ問い合わせの自動返信（送信者へ）。返信先は受付窓口。
+function helpInquiryAutoReplyMail(inq) {
+  const name = inq.contactName || inq.companyName || "";
+  return {
+    to: inq.email,
+    replyTo: "info@dx-taro.com",
+    subject: "お問い合わせを受け付けました（じぶんでサイト作成）",
+    text: [
+      name ? `${name} 様` : "お問い合わせありがとうございます。",
+      "",
+      "じぶんでサイト作成のヘルプからのお問い合わせを受け付けました。",
+      "内容を確認のうえ、改めてご連絡いたします。",
+      "",
+      `種別: ${inq.categoryLabel || "その他"}`,
+      "",
+      "---- 内容 ----",
+      inq.message || "",
+      "--------------",
+      "",
+      "※このメールは自動返信です。",
+      "",
+    ].join("\n"),
+    html: layout(
+      p(name ? `${esc(name)} 様` : "お問い合わせありがとうございます。") +
+        p("じぶんでサイト作成のヘルプからのお問い合わせを受け付けました。<br>内容を確認のうえ、改めてご連絡いたします。") +
+        detailTable([["種別", inq.categoryLabel || "その他"]]) +
+        p(esc(inq.message || "").replace(/\n/g, "<br>")) +
+        p("※このメールは自動返信です。")
+    ),
+  };
+}
+
 module.exports = {
   sendMail,
   cancelRequestMail,
@@ -557,6 +618,8 @@ module.exports = {
   contactInquiryMail,
   contactAutoReplyMail,
   siteContactMail,
+  siteContactAutoReplyMail,
+  helpInquiryAutoReplyMail,
   receivedMail,
   checkoutMail,
   activatedMail,

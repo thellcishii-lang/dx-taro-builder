@@ -360,6 +360,9 @@ async function handleSiteContactSubmit(req) {
     sourceLabel, to: contactLib.SITE_CONTACT_TO, inquiry: v.value,
   }));
   if (r.sent) await contactStore.markSiteInquiryMailSent(db, inquiryId);
+  // 自動返信（送信者へ）。失敗しても受付自体は止めない。
+  const ar = await mail.sendMail(mail.siteContactAutoReplyMail({ sourceLabel, inquiry: v.value }));
+  if (ar.sent) await contactStore.markSiteInquiryAutoReplySent(db, inquiryId);
   return { status: 201, body: { ok: true, message: "お問い合わせを受け付けました。" } };
 }
 

@@ -34,6 +34,17 @@ test("ヘルプ問い合わせメール: 運営宛て・返信先は送信者・
   assert.ok(m.subject.includes("ヘルプ問い合わせ"));
   assert.ok(m.text.includes("画像が上がりません"));
   assert.ok(m.html.includes("画像が上がりません"));
+  // 自動返信は送信者宛て
+  const ar = mail.helpInquiryAutoReplyMail({
+    email: "shop@example.jp", contactName: "山田",
+    categoryLabel: "不具合・うまくいかない", message: "画像が上がりません",
+  });
+  assert.strictEqual(ar.to, "shop@example.jp");
+  assert.strictEqual(ar.replyTo, "info@dx-taro.com");
+  assert.ok(ar.subject.includes("受け付けました"));
+  assert.ok(ar.text.includes("画像が上がりません"));
+  const billing = read("functions/billing.js");
+  assert.ok(billing.includes("helpInquiryAutoReplyMail"));
 });
 
 test("コンソール: ヘルプ入口・AI接続案内・FAQ・問い合わせフォームがある", () => {

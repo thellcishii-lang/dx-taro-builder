@@ -860,6 +860,8 @@ async function handleHelpInquiry(req, res) {
   if (!sent.sent) {
     return send(502, { error: "mail_failed", message: "送信できませんでした。少し時間を置いて、もう一度お試しください。" });
   }
+  // 自動返信（送信者へ）。失敗しても受付自体は止めない。
+  await mail.sendMail(mail.helpInquiryAutoReplyMail(inq));
   return send(200, { ok: true });
 }
 

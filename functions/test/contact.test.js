@@ -169,9 +169,19 @@ test("自社サイトのお問い合わせ: 送信元は2つだけ、宛先はin
   assert.equal(msg.replyTo, "yamada@example.com");
   assert.match(msg.subject, /じぶんでサイト作成/);
   assert.match(msg.text, /相談です/);
+  // 自動返信は送信者宛て・返信先は受付窓口・内容入り
+  const ar = mail.siteContactAutoReplyMail({
+    sourceLabel: "DX-taro",
+    inquiry: { name: "山田", email: "yamada@example.com", message: "相談です" },
+  });
+  assert.equal(ar.to, "yamada@example.com");
+  assert.equal(ar.replyTo, "info@dx-taro.com");
+  assert.match(ar.subject, /受け付けました/);
+  assert.match(ar.text, /相談です/);
   const index = read("functions/index.js");
   assert.match(index, /api\/v1\/public\/site-contact/);
   assert.match(index, /handleSiteContactSubmit/);
+  assert.match(index, /siteContactAutoReplyMail/);
   const store = read("functions/lib/contact-store.js");
   assert.match(store, /siteInquiries/);
 });

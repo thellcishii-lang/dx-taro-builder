@@ -140,6 +140,10 @@ async function markSiteInquiryMailSent(db, inquiryId) {
   await db.doc(`siteInquiries/${inquiryId}`).set({ mailSent: true }, { merge: true }).catch(() => {});
 }
 
+async function markSiteInquiryAutoReplySent(db, inquiryId) {
+  await db.doc(`siteInquiries/${inquiryId}`).set({ autoReplySent: true }, { merge: true }).catch(() => {});
+}
+
 module.exports = {
   getSettings,
   updateSettings,
@@ -155,4 +159,5 @@ module.exports = {
   recentSiteContactTimestamps,
   createSiteInquiry,
   markSiteInquiryMailSent,
+  markSiteInquiryAutoReplySent,
 };
