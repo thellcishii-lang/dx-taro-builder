@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Square決済 — DX-taro</title>
+</head>
+<body>
+<p style="font-family:sans-serif;padding:24px">Square決済の結果をPOSレジへ戻しています…</p>
+<script>
+// Square POS アプリからの戻り先（全店共通の固定URL。Square Developer Console に登録する）。
+// 結果と state（siteId.支払いID）をPOS画面へ引き継ぐ。確定はPOS画面側でログイン済みの
+// 状態で行うので、ここでは何も確定しない。
+(function () {
+  var q = new URLSearchParams(location.search);
+  var result = { ok: false, transactionId: null, clientTransactionId: null, errorCode: null, state: null };
+  var data = q.get("data");
+  if (data) {
+    try {
+      var d = JSON.parse(data);
+      result.ok = d.status === "ok";
+      result.transactionId = d.transaction_id || null;
+      result.clientTransactionId = d.client_transaction_id || null;
+      result.errorCode = d.error_code || null;
+      result.state = d.state || null;
+    } catch (e) { result.errorCode = "invalid_callback"; }
+  } else {
+    result.transactionId = q.get("com.squareup.pos.SERVER_TRANSACTION_ID");
+    result.clientTransactionId = q.get("com.squareup.pos.CLIENT_TRANSACTION_ID");
+    result.errorCode = q.get("com.squareup.pos.ERROR_CODE");
+    result.state = q.get("com.squareup.pos.REQUEST_METADATA");
+    result.ok = !result.errorCode && !!(result.transactionId || result.clientTransactionId);
+  }
+  var siteId = result.state && result.state.indexOf(".") > 0 ? result.state.slice(0, result.state.indexOf(".")) : "";
+  if (!siteId) {
+    document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px">Square決済の結果を引き継げませんでした。POSレジ画面に戻って、注文一覧を確認してください。</p>';
+    return;
+  }
+  var back = new URLSearchParams({ site: siteId, mode: "pos", squareResult: JSON.stringify(result) });
+  location.replace("/shop.html?" + back.toString());
+})();
+</script>
+</body>
+</html>

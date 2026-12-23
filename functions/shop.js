@@ -18,6 +18,7 @@ const shop = require("./lib/shop");
 const store = require("./lib/shop-store");
 const plans = require("./lib/plans");
 const connectWebhook = require("./lib/connect-webhook");
+const square = require("./lib/square");
 const smsAuth = require("./lib/sms-auth");
 const contactStore = require("./lib/contact-store");
 const industries = require("./lib/industries");
@@ -576,7 +577,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const rest = r.slice(2);
 
       if (rest[0] === "settings" && rest.length === 1) {
-        if (req.method === "GET") return send(200, { siteName: site.name || "", siteStatus: site.status, industry: industries.migrateIndustryId(site.industry), settings });
+        if (req.method === "GET") return send(200, { siteName: site.name || "", siteStatus: site.status, industry: industries.migrateIndustryId(site.industry), settings, squareConfigured: square.squareConfigured() });
         if (req.method === "PUT") {
           const v = shop.validateSettings(body, settings);
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
@@ -1045,6 +1046,89 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           console.error("terminal pay cancel failed", e && e.message);
           return send(502, { error: "terminal_pay_cancel_failed", message: "タッチ決済を取り消せませんでした。端末の画面を確認してください。", detail: String(e && e.message || e).slice(0, 300) });
         }
+      }
+
+      // ---- Square対面決済（Point of Sale API / リンクだけ）----
+      // Stripe決済とは別枠。POSから Square POS アプリへ金額付きリンクで飛び、
+      // お店自身の Square アカウント・Square Reader で決済する。結果は固定の
+      // コールバックURL（/square-callback.html）へ戻り、POS画面が square/confirm で確定する。
+      // 運営の Square アプリ（SQUARE_POS_CLIENT_ID）が未設定の間は準備中。
+      if (rest[0] === "square" && rest.length === 2 && rest[1] === "pay-seat" && req.method === "POST") {
+        if (!square.squareConfigured()) {
+          return send(503, { error: "square_not_configured", message: "Square決済は準備中です。" });
+        }
+        if (!settings.squareEnabled) {
+          return send(409, { error: "square_not_enabled", message: "Square決済がオンになっていません。管理画面「POS」タブの「Square決済」欄でオンにしてください。" });
+        }
+        const seatId = typeof body.seatId === "string" && body.seatId ? body.seatId : null;
+        let orders = (await store.openSeatOrders(db(), siteId, seatId)).filter(o => !o.test);
+        if (Array.isArray(body.orderIds) && body.orderIds.length) {
+          const ids = new Set(body.orderIds.filter(x => typeof x === "string"));
+          orders = orders.filter(o => ids.has(o.id));
+        }
+        if (!orders.length) return send(409, { error: "no_open_orders", message: "その席に未会計の注文はありません。" });
+        const total = orders.reduce((sum, o) => sum + (o.total || 0), 0);
+        if (!(total > 0)) return send(422, { error: "validation", messages: ["合計金額が0円のためSquare決済できません。"] });
+        const payment = await store.createSquarePayment(db(), siteId, {
+          seatId, orderIds: orders.map(o => o.id), total,
+        });
+        const seatName = orders.find(o => o.seatName)?.seatName || null;
+        const links = square.buildSquarePosLinks({
+          clientId: square.squareClientId(),
+          callbackUrl: square.squareCallbackUrl(plans.publicBaseUrl()),
+          total,
+          state: square.squareState(siteId, payment.id),
+          note: [site.name || "", seatName].filter(Boolean).join(" "),
+        });
+        return send(200, { paymentId: payment.id, total, ...links });
+      }
+      // Squareから戻ってきた結果の確定。支払い記録は一度だけ使える。
+      // 金額が開始時と変わっていたら会計済みにしない（Square側の返金・再会計を案内）。
+      if (rest[0] === "square" && rest.length === 2 && rest[1] === "confirm" && req.method === "POST") {
+        const parsed = square.parseSquareState(body.state);
+        if (!parsed || parsed.siteId !== siteId) {
+          return send(403, { error: "payment_mismatch", message: "このサイトのSquare決済ではありません。" });
+        }
+        const payment = await store.getSquarePayment(db(), siteId, parsed.paymentId);
+        if (!payment) return send(404, { error: "payment_not_found", message: "Square決済の記録が見つかりません。" });
+        if (payment.status === "paid") return send(200, { state: "paid", alreadyPaid: true });
+        if (body.ok !== true) {
+          await store.finishSquarePayment(db(), siteId, parsed.paymentId, "failed", {
+            errorCode: typeof body.errorCode === "string" ? body.errorCode.slice(0, 100) : null,
+          });
+          return send(200, { state: "failed", message: square.squareErrorMessage(body.errorCode) });
+        }
+        if (!body.transactionId && !body.clientTransactionId) {
+          return send(422, { error: "validation", messages: ["Square決済の取引IDがありません。"] });
+        }
+        const claim = await store.claimSquarePayment(db(), siteId, parsed.paymentId, {
+          transactionId: body.transactionId || null,
+          clientTransactionId: body.clientTransactionId || null,
+        });
+        if (claim === "done") return send(200, { state: "paid", alreadyPaid: true });
+        if (!claim) return send(404, { error: "payment_not_found", message: "Square決済の記録が見つかりません。" });
+        const open = (await store.openSeatOrders(db(), siteId, payment.seatId || null))
+          .filter(o => !o.test && (payment.orderIds || []).includes(o.id));
+        const openTotal = open.reduce((sum, o) => sum + (o.total || 0), 0);
+        if (openTotal !== payment.total) {
+          await store.finishSquarePayment(db(), siteId, parsed.paymentId, "amount_mismatch", { openTotal });
+          return send(200, { state: "failed", message: "注文の合計が変わったため、会計済みにしていません。Square側の決済を確認して、必要ならSquareで返金してください。" });
+        }
+        const result = await store.paySeatOrders(db(), siteId, {
+          seatId: payment.seatId || null, orderIds: payment.orderIds,
+          paymentMethod: "square",
+          receipt: body.receipt, receiptName: body.receiptName, receiptNote: body.receiptNote,
+        }, site.name || "");
+        if (result.status === 409 && result.body.error === "no_open_orders") {
+          await store.finishSquarePayment(db(), siteId, parsed.paymentId, "paid", {});
+          return send(200, { state: "paid", alreadyPaid: true });
+        }
+        if (result.status !== 200) {
+          await store.finishSquarePayment(db(), siteId, parsed.paymentId, "failed", {});
+          return send(result.status, result.body);
+        }
+        await store.finishSquarePayment(db(), siteId, parsed.paymentId, "paid", {});
+        return send(200, { state: "paid", ...result.body });
       }
 
       // ---- 席会計のカード決済（Stripe Checkout / direct charge）----

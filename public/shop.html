@@ -653,7 +653,7 @@ const ownerApi = (rest, opts) => api(`/shop-api/sites/${siteId}/${rest}`, { ...o
 const publicApi = (rest, opts) => api(`/shop-api/public/${siteId}/${rest}`, opts);
 function showErr(e) { $("appErr").textContent = e.message || String(e); }
 function clearErr() { $("appErr").textContent = ""; }
-const PAY_LABEL = { cash: "現金", card: "カード", qr: "QR決済", other: "その他" };
+const PAY_LABEL = { cash: "現金", card: "カード", qr: "QR決済", square: "Square", other: "その他" };
 // 当たり・ガチャ: メニューのバッジと、注文ごとの抽選表示。
 // 結果の判定はサーバー側。回していないガチャの結果は画面にも来ていない。
 function lotteryPrizeLabel(lottery, items) {
@@ -2123,12 +2123,24 @@ async function renderStaffOrder() {
 /* ---------- お店: POSレジ ---------- */
 const ORDER_LABEL = { new: "注文入ったよ", preparing: "準備中", ready: "提供可", served: "提供済み", paid: "会計済み", cancelled: "取消" };
 async function renderPos() {
-  const { settings, siteName, industry } = await ownerApi("settings");
+  const { settings, siteName, industry, squareConfigured } = await ownerApi("settings");
   // Stripe Checkout から戻ってきたら、session を確認して会計済みに反映する
   if (params.get("cardPaid") === "1" && params.get("session_id")) {
     try {
       const r = await ownerApi("connect/checkout-confirm", { method: "POST", body: { sessionId: params.get("session_id") } });
       if (r.receiptData) setTimeout(() => showReceipt(r.receiptData), 300);
+    } catch (e) { setTimeout(() => showErr(e), 300); }
+    history.replaceState(null, "", location.pathname + "?site=" + encodeURIComponent(siteId) + "&mode=pos");
+  }
+  // Square POS アプリから戻ってきたら、結果を確認して会計済みに反映する
+  if (params.get("squareResult")) {
+    try {
+      const r0 = JSON.parse(params.get("squareResult"));
+      let receiptInfo = {};
+      try { receiptInfo = JSON.parse(localStorage.getItem("squareReceipt:" + (r0.state || "")) || "{}"); } catch (_) {}
+      const r = await ownerApi("square/confirm", { method: "POST", body: { ...r0, ...receiptInfo } });
+      if (r.state === "paid" && r.receiptData) setTimeout(() => showReceipt(r.receiptData), 300);
+      else if (r.state === "failed") setTimeout(() => showErr(new Error(r.message || "Square決済が完了しませんでした。")), 300);
     } catch (e) { setTimeout(() => showErr(e), 300); }
     history.replaceState(null, "", location.pathname + "?site=" + encodeURIComponent(siteId) + "&mode=pos");
   }
@@ -2199,6 +2211,11 @@ async function renderPos() {
           ? `<button disabled title="管理画面「POS」タブでタッチ決済端末を登録して、使う端末を選んでください">タッチ決済（端末未登録）</button>
              <span class="muted">カード決済（決済画面）は、上の注文一覧で席ごとに「カード決済（Stripe）」からできます。</span>`
           : `<button disabled title="Stripe連携が有効になると使えます">カード決済（Stripe連携後に有効化）</button>`}
+        ${settings.squareEnabled
+          ? (squareConfigured
+            ? `<button class="orange" id="posSquareBtn">Squareで会計</button>`
+            : `<button disabled title="Square決済は準備中です">Squareで会計（準備中）</button>`)
+          : ""}
       </div>
       <p class="muted">商品の登録・値段の変更は、あなたのAIに話しかけてください（「ラーメン800円で登録して」）。</p>
     </div>`;
@@ -2237,6 +2254,32 @@ async function renderPos() {
     return $("posSeat").value || undefined;
   };
   const clearCart = () => { cart.clear(); items.forEach(i => { const el = $("pq-" + i.id); if (el) el.textContent = "0"; }); refreshCart(); };
+  // Square決済（リンクだけ）: 金額付きリンクで Square POS アプリへ飛び、
+  // お店のSquareアカウント・Readerで決済して、この画面へ戻って確定する。
+  async function squarePay({ seatId, orderIds, receipt, receiptName, receiptNote }) {
+    clearErr();
+    const started = await ownerApi("square/pay-seat", { method: "POST", body: { seatId: seatId || null, orderIds } });
+    // アプリ切替で領収書の入力が消えるので、戻ってきた時のために控えておく
+    try {
+      localStorage.setItem("squareReceipt:" + siteId + "." + started.paymentId,
+        JSON.stringify({ receipt, receiptName, receiptNote }));
+    } catch (_) {}
+    const ua = navigator.userAgent || "";
+    location.href = /Android/i.test(ua) ? started.androidUrl : started.iosUrl;
+  }
+  if ($("posSquareBtn")) $("posSquareBtn").onclick = async () => {
+    clearErr();
+    if (!cart.size) return showErr(new Error("商品を選んでください。"));
+    try {
+      const placed = await ownerApi("orders", { method: "POST", body: {
+        seatId: posSeatId(), items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+      clearCart();
+      await squarePay({
+        seatId: posSeatId() || null, orderIds: [placed.id],
+        receipt: $("posReceipt").checked, receiptName: $("posReceiptName").value, receiptNote: $("posReceiptNote").value,
+      });
+    } catch (e) { showErr(e); loadOrders(); }
+  };
   // タッチ決済（Stripe Terminal）: 端末に金額を出して、お客さんがかざすのを待つ。
   // 承認されたらサーバーが capture して会計済みに反映する。取消もここから。
   let terminalPaying = false;
@@ -2613,6 +2656,11 @@ async function renderPos() {
               : settings.tapToPayEnabled
               ? `<button class="small" disabled title="管理画面「POS」タブでタッチ決済端末を登録して、使う端末を選んでください">タッチ決済（端末未登録）</button>`
               : ""}
+            ${settings.squareEnabled
+              ? (squareConfigured
+                ? `<button class="small orange" data-square-seat="${esc(g.seatId || "")}">Square ${yen(g.total)}</button>`
+                : `<button class="small" disabled title="Square決済は準備中です">Square（準備中）</button>`)
+              : ""}
             <button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="qr">QR決済</button>
           </div>
           <div class="row" style="margin-top:8px">
@@ -2649,6 +2697,18 @@ async function renderPos() {
           seatId: key || null,
           receipt: !!(check && check.checked), receiptName: nameEl ? nameEl.value : "", receiptNote: noteEl ? noteEl.value : "",
         });
+      });
+      $("orderList").querySelectorAll("[data-square-seat]").forEach(b => b.onclick = async () => {
+        const key = b.dataset.squareSeat || "";
+        const check = $("orderList").querySelector(`[data-receipt-check="${CSS.escape(key)}"]`);
+        const nameEl = $("orderList").querySelector(`[data-receipt-name="${CSS.escape(key)}"]`);
+        const noteEl = $("orderList").querySelector(`[data-receipt-note="${CSS.escape(key)}"]`);
+        try {
+          await squarePay({
+            seatId: key || null,
+            receipt: !!(check && check.checked), receiptName: nameEl ? nameEl.value : "", receiptNote: noteEl ? noteEl.value : "",
+          });
+        } catch (e) { showErr(e); loadOrders(); }
       });
       $("orderList").querySelectorAll("[data-pay-seat]").forEach(b => b.onclick = async () => {
         try {

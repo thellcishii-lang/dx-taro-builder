@@ -1030,10 +1030,42 @@ async function releaseStripeEvent(db, siteId, eventId) {
   await db.doc(`sites/${siteId}/stripeConnectEvents/${eventId}`).delete();
 }
 
+// ---- Square対面決済（POSからSquare POSアプリへリンク）----
+// 開始時に支払い記録を作り、コールバックで戻ってきたら一度だけ確定に使う
+// （同じ結果の再送・使い回しで二重に会計済みにしない）。
+async function createSquarePayment(db, siteId, { seatId, orderIds, total }) {
+  const ref = db.collection(`sites/${siteId}/squarePayments`).doc();
+  await ref.set({
+    seatId: seatId || null, orderIds: orderIds || [], total,
+    status: "pending", createdAt: now(),
+  });
+  return { id: ref.id };
+}
+async function getSquarePayment(db, siteId, paymentId) {
+  const snap = await db.doc(`sites/${siteId}/squarePayments/${paymentId}`).get();
+  return snap.exists ? { id: snap.id, ...snap.data() } : null;
+}
+// pending の時だけ確定権を取る。戻り値 "claimed" / "done" / null（無い）
+async function claimSquarePayment(db, siteId, paymentId, patch) {
+  const ref = db.doc(`sites/${siteId}/squarePayments/${paymentId}`);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return null;
+    if (snap.data().status !== "pending") return "done";
+    tx.set(ref, { status: "processing", ...(patch || {}) }, { merge: true });
+    return "claimed";
+  });
+}
+async function finishSquarePayment(db, siteId, paymentId, status, patch) {
+  await db.doc(`sites/${siteId}/squarePayments/${paymentId}`)
+    .set({ status, ...(patch || {}), finishedAt: now() }, { merge: true });
+}
+
 module.exports = {
   settingsShape, itemShape, orderShape, reservationShape, visitFunShape,
   getSite, getSettings, updateSettings,
   findSiteIdsByConnectAccount, claimStripeEvent, finishStripeEvent, releaseStripeEvent,
+  createSquarePayment, getSquarePayment, claimSquarePayment, finishSquarePayment,
   listItems, createItem, updateItem, deleteItem,
   createOrder, listOrders, updateOrder, paySeatOrders, openSeatOrders, seatStatus, recordCheckout, revealGacha,
   staffCallShape, createStaffCall, listStaffCalls, updateStaffCall,

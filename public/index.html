@@ -1681,6 +1681,14 @@
           </div>
           <div id="terminalReadersList"><p class="muted" style="margin:12px 0 0">登録済み端末を読み込んでいます…</p></div>
         </div>
+        <div class="terminal-box" id="squareBox">
+          <h4>Square決済（対面）</h4>
+          <p class="muted" style="margin:0;line-height:1.8">POSレジの「Squareで会計」ボタンから、金額付きで <strong>Square POS アプリ</strong>へ飛んで決済する形です。お金はお店自身のSquareアカウントに入ります（運営は預かりません）。用意するものは、<strong>Squareアカウント</strong>と、レジ端末（スマホ・タブレット）に入れた<strong>Square POS アプリ</strong>（お店のアカウントでログイン）、カード・電子マネーを受ける<strong>Square Reader</strong>です。決済が終わるとPOSレジへ戻って、そのまま会計済みになります。カード・電子マネー・QR（PayPay等）の対応範囲と手数料はSquare側の契約によります。<span id="squareConfiguredNote"></span></p>
+          <div class="row" style="margin-top:12px">
+            <button type="button" class="shop-fun-btn" id="squareToggle" aria-pressed="false">Square決済を使う<span class="state">オフ</span></button>
+            <span class="muted" id="squareMsg"></span>
+          </div>
+        </div>
         <details style="margin-top:16px">
           <summary style="font-size:14px;font-weight:700;cursor:pointer">レシートプリンターの選び方（対応機器ガイド）</summary>
           <div class="muted" style="margin-top:8px;line-height:1.8">
@@ -3698,6 +3706,35 @@ async function loadTerminalReaders(){
     host.innerHTML = `<p class="err" style="margin:12px 0 0">${escapeHtml(e.message)}</p>`;
   }
 }
+// Square決済のオン/オフ。運営側のSquareアプリ設定が済むまでは準備中表示。
+let squareConfigured = false;
+function renderSquareToggle(){
+  const on = !!(shopLastSettings && shopLastSettings.squareEnabled === true);
+  const btn = $("squareToggle");
+  if(!btn) return;
+  btn.classList.toggle("active", on);
+  btn.setAttribute("aria-pressed", String(on));
+  btn.querySelector(".state").textContent = on ? "オン" : "オフ";
+  $("squareConfiguredNote").textContent = squareConfigured
+    ? ""
+    : "現在は準備中です。開始の案内が出てからオンにしてください（オンにしても、準備中はPOSに「Square（準備中）」と出るだけです）。";
+}
+$("squareToggle").onclick = async () => {
+  if(!currentSite) return;
+  const btn = $("squareToggle");
+  const next = !(shopLastSettings && shopLastSettings.squareEnabled === true);
+  btn.disabled = true;
+  $("squareMsg").textContent = next ? "オンにしています…" : "オフにしています…";
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { squareEnabled: next } });
+    shopLastSettings = settings;
+    renderSquareToggle();
+    $("squareMsg").textContent = next
+      ? "オンにしました。POSレジにSquareボタンが出ます。"
+      : "オフにしました。POSレジのSquareボタンは出なくなります。";
+  }catch(e){ $("squareMsg").textContent = e.message; }
+  btn.disabled = false;
+};
 // 当たり・ガチャ・クーポンのオン/オフ。ボタンで切り替え、オンの機能だけ
 // 下に付け方（AIへの頼み方）が出て、商品一覧の設定欄も出る。
 function shopFunFeatures(){
@@ -6914,8 +6951,10 @@ async function loadShopSettings(){
   $("shopErr").textContent = "";
   if(!currentSite) return;
   try{
-    const { settings } = await shopApi("settings");
+    const { settings, squareConfigured: sqConfigured } = await shopApi("settings");
     shopLastSettings = settings;
+    squareConfigured = sqConfigured === true;
+    renderSquareToggle();
     $("shopEnabled").checked = !!settings.enabled;
     renderShopToggle();
     renderShopFunToggles();

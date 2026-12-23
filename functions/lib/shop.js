@@ -6,7 +6,7 @@ const stampLib = require("./stamp");
 
 const ORDER_STATUSES = ["new", "preparing", "ready", "served", "paid", "cancelled"];
 const RESERVATION_STATUSES = ["booked", "arrived", "cancelled"];
-const PAYMENT_METHODS = ["cash", "card", "qr", "other"];
+const PAYMENT_METHODS = ["cash", "card", "qr", "square", "other"];
 
 // 状態遷移: 逆戻りと、確定済み（paid/cancelled）からの変更を止める。
 const ORDER_TRANSITIONS = {
@@ -306,6 +306,7 @@ const DEFAULT_SETTINGS = {
   tapToPayEnabled: false,
   terminalLocationId: null, // Stripe Terminal の店舗Location（タッチ決済端末の登録先）
   terminalReaderId: null, // POSで使うタッチ決済端末（登録済みReaderのID）
+  squareEnabled: false, // Square対面決済（POSからSquare POSアプリへリンク。店のSquareアカウント・Readerで決済）
   orderTheme: "simple", // モバイルオーダー・予約フォームの色テーマ
   posTheme: "simple", // POSレジ・予約管理の色テーマ
   orderLayout: "grid", // モバイルオーダー・予約フォームの配置スタイル（旧・スマホ用と共通）
@@ -1269,7 +1270,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else out.menuPages = v.value;
   }
-  for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled"]) {
+  for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled", "squareEnabled"]) {
     if (b[f] === undefined) continue;
     if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
     else out[f] = b[f];
@@ -1309,7 +1310,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / closedWeekdays / closedDates / courses / courseSelectionEnabled / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / closedWeekdays / closedDates / courses / courseSelectionEnabled / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / squareEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
