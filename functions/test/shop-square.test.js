@@ -94,5 +94,6 @@ test("Square: 画面・窓口の配線（Stripeは残す）", () => {
   // コールバックページと説明書
   assert.ok(callbackHtml.includes("squareResult"));
   assert.ok(manual.includes("店のPOS会計（対面）はSquareを基本として案内"));
-  assert.ok(manual.includes("準備中は「使える」と案内しない"));
+  assert.ok(manual.includes("運営側のSquareアプリ設定は済んでいるので、オンにすれば使えます"));
+  assert.ok(!manual.includes("準備中は「使える」と案内しない"));
 });
