@@ -1368,7 +1368,7 @@ async function renderPreview() {
       <div class="row" style="margin-top:12px">
         <button class="orange" data-pv-act>現金で会計</button><button data-pv-act>カードで会計</button>
         <button data-pv-act>QR決済で会計</button><button class="ghost" data-pv-act>注文として入れる（会計は後）</button>
-        <button disabled>タッチ決済（準備中）</button>
+        <button data-pv-act>タッチ決済で会計</button>
       </div>
       <p class="muted" id="pvDone"></p>
     </div>`;
@@ -2192,8 +2192,12 @@ async function renderPos() {
         <button data-pay="card">カードで会計</button>
         <button data-pay="qr">QR決済で会計</button>
         <button class="ghost" id="posOrderBtn">注文として入れる（会計は後）</button>
-        ${settings.tapToPayEnabled
-          ? `<span class="muted">カード決済は、上の注文一覧で席ごとに「カード決済（Stripe）」からできます。</span>`
+        ${settings.tapToPayEnabled && settings.terminalReaderId
+          ? `<button class="orange" id="posTouchBtn">タッチ決済で会計</button>
+             <span class="muted">カード決済（決済画面）は、上の注文一覧で席ごとに「カード決済（Stripe）」からできます。</span>`
+          : settings.tapToPayEnabled
+          ? `<button disabled title="管理画面「POS」タブでタッチ決済端末を登録して、使う端末を選んでください">タッチ決済（端末未登録）</button>
+             <span class="muted">カード決済（決済画面）は、上の注文一覧で席ごとに「カード決済（Stripe）」からできます。</span>`
           : `<button disabled title="Stripe連携が有効になると使えます">カード決済（Stripe連携後に有効化）</button>`}
       </div>
       <p class="muted">商品の登録・値段の変更は、あなたのAIに話しかけてください（「ラーメン800円で登録して」）。</p>
@@ -2233,6 +2237,95 @@ async function renderPos() {
     return $("posSeat").value || undefined;
   };
   const clearCart = () => { cart.clear(); items.forEach(i => { const el = $("pq-" + i.id); if (el) el.textContent = "0"; }); refreshCart(); };
+  // タッチ決済（Stripe Terminal）: 端末に金額を出して、お客さんがかざすのを待つ。
+  // 承認されたらサーバーが capture して会計済みに反映する。取消もここから。
+  let terminalPaying = false;
+  async function terminalPay({ seatId, orderIds, receipt, receiptName, receiptNote, onPaid }) {
+    if (terminalPaying) return;
+    terminalPaying = true;
+    clearErr();
+    let paymentIntentId = null, timer = null, closed = false;
+    const overlay = document.createElement("div");
+    overlay.className = "gacha-overlay";
+    overlay.innerHTML = `<div class="gacha-box">
+      <div style="font-size:19px;font-weight:900">タッチ決済</div>
+      <div class="muted" id="terminalPayMsg">端末に金額を出しています…</div>
+      <div class="total" id="terminalPayTotal" style="font-size:28px;margin:14px 0"></div>
+      <div class="muted">お客さんに、端末へカード・スマホをかざしてもらってください。</div>
+      <button class="ghost" id="terminalPayCancelBtn" style="width:100%;padding:14px;font-size:17px;margin-top:16px">取り消す</button>
+    </div>`;
+    document.body.appendChild(overlay);
+    const msgEl = overlay.querySelector("#terminalPayMsg");
+    const totalEl = overlay.querySelector("#terminalPayTotal");
+    const cancelBtn = overlay.querySelector("#terminalPayCancelBtn");
+    cancelBtn.disabled = true; // 開始が返るまでは取消せない（端末だけ動く状態を残さない）
+    const close = () => { closed = true; if (timer) clearInterval(timer); overlay.remove(); terminalPaying = false; };
+    cancelBtn.onclick = async () => {
+      cancelBtn.disabled = true;
+      try {
+        if (paymentIntentId) {
+          await ownerApi("connect/terminal-pay-cancel", { method: "POST", body: { paymentIntentId } });
+        }
+        close();
+        showErr(new Error("タッチ決済を取り消しました。"));
+        loadOrders();
+      } catch (e) { cancelBtn.disabled = false; msgEl.textContent = e.message; }
+    };
+    try {
+      const started = await ownerApi("connect/terminal-pay-seat", { method: "POST", body: { seatId: seatId || null, orderIds } });
+      paymentIntentId = started.paymentIntentId;
+      cancelBtn.disabled = false;
+      totalEl.textContent = yen(started.total);
+      msgEl.textContent = "端末にカード・スマホをかざしてください。";
+      const startedAt = Date.now();
+      timer = setInterval(async () => {
+        if (closed) return;
+        // 端末側の待ち受けが切れても無限に待たない（3分で打ち切って案内する）
+        if (Date.now() - startedAt > 180000) {
+          close();
+          showErr(new Error("タッチ決済の確認が長引いています。端末の画面を確認して、決済できていれば注文一覧を更新してください。"));
+          loadOrders();
+          return;
+        }
+        try {
+          const r = await ownerApi("connect/terminal-pay-status", { method: "POST", body: {
+            paymentIntentId, receipt, receiptName, receiptNote } });
+          if (closed) return;
+          if (r.state === "paid") {
+            close();
+            if (onPaid) onPaid();
+            if (r.receiptData) showReceipt(r.receiptData);
+            loadOrders();
+          } else if (r.state === "failed" || r.state === "cancelled") {
+            close();
+            showErr(new Error(r.message || "タッチ決済できませんでした。"));
+            loadOrders();
+          } else if (r.message) {
+            msgEl.textContent = r.message;
+          }
+        } catch (_) { /* 確認の失敗は次のポーリングに任せる */ }
+      }, 1500);
+    } catch (e) {
+      close();
+      showErr(e);
+      loadOrders();
+    }
+  }
+  if ($("posTouchBtn")) $("posTouchBtn").onclick = async () => {
+    clearErr();
+    if (!cart.size) return showErr(new Error("商品を選んでください。"));
+    // カート分を注文として入れてから、その注文だけをタッチ決済する。
+    // 決済できなかった場合は未会計注文として残る（現金会計・取消がそのままできる）。
+    try {
+      const placed = await ownerApi("orders", { method: "POST", body: {
+        seatId: posSeatId(), items: [...cart].map(([itemId, qty]) => ({ itemId, qty })) } });
+      terminalPay({
+        seatId: posSeatId() || null, orderIds: [placed.id],
+        receipt: $("posReceipt").checked, receiptName: $("posReceiptName").value, receiptNote: $("posReceiptNote").value,
+        onPaid: clearCart,
+      });
+    } catch (e) { showErr(e); }
+  };
   document.querySelectorAll("[data-pay]").forEach(b => b.onclick = async () => {
     clearErr();
     if (!cart.size) return showErr(new Error("商品を選んでください。"));
@@ -2515,6 +2608,11 @@ async function renderPos() {
             ${settings.tapToPayEnabled
               ? `<button class="small orange" data-card-seat="${esc(g.seatId || "")}">カード決済（Stripe） ${yen(g.total)}</button>`
               : `<button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="card">カード</button>`}
+            ${settings.tapToPayEnabled && settings.terminalReaderId
+              ? `<button class="small orange" data-touch-seat="${esc(g.seatId || "")}">タッチ決済 ${yen(g.total)}</button>`
+              : settings.tapToPayEnabled
+              ? `<button class="small" disabled title="管理画面「POS」タブでタッチ決済端末を登録して、使う端末を選んでください">タッチ決済（端末未登録）</button>`
+              : ""}
             <button class="small" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="qr">QR決済</button>
           </div>
           <div class="row" style="margin-top:8px">
@@ -2541,6 +2639,16 @@ async function renderPos() {
           const r = await ownerApi("connect/checkout-seat", { method: "POST", body: { seatId: b.dataset.cardSeat || null } });
           if (r.url) location.href = r.url; // Stripe の決済画面へ。成功したらこの画面に戻って確定する
         } catch (e) { showErr(e); }
+      });
+      $("orderList").querySelectorAll("[data-touch-seat]").forEach(b => b.onclick = () => {
+        const key = b.dataset.touchSeat || "";
+        const check = $("orderList").querySelector(`[data-receipt-check="${CSS.escape(key)}"]`);
+        const nameEl = $("orderList").querySelector(`[data-receipt-name="${CSS.escape(key)}"]`);
+        const noteEl = $("orderList").querySelector(`[data-receipt-note="${CSS.escape(key)}"]`);
+        terminalPay({
+          seatId: key || null,
+          receipt: !!(check && check.checked), receiptName: nameEl ? nameEl.value : "", receiptNote: noteEl ? noteEl.value : "",
+        });
       });
       $("orderList").querySelectorAll("[data-pay-seat]").forEach(b => b.onclick = async () => {
         try {

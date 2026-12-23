@@ -1649,8 +1649,8 @@
         <p class="muted">お金はお店自身のStripeアカウントに直接入ります（運営は預かりません）。本人確認と銀行口座の登録はStripeの画面で済みます。カード決済は連携が有効になってから、POSレジの席会計で使えます。</p>
         <div class="row"><button id="connectStartBtn">Stripeと連携する</button><span class="muted" id="connectStatus"></span></div>
         <div class="terminal-box" id="terminalBox">
-          <h4>タッチ決済端末（対応予定）</h4>
-          <p class="muted" style="margin:0;line-height:1.8">推奨端末は <strong>Stripe Reader S700</strong>（端末価格46,480円、端末はお店でご用意ください）。対面決済の手数料は3.24%です。iD・QUICPay・交通系は使えず、国際ブランドの非接触決済のみ対応予定です。現在のオンラインのカード決済（決済画面へ進む形）は手数料3.6%です。ここでは端末の登録と状態確認ができます。POSレジでのタッチ決済は対応予定です。</p>
+          <h4>タッチ決済端末</h4>
+          <p class="muted" style="margin:0;line-height:1.8">推奨端末は <strong>Stripe Reader S700</strong>（端末価格46,480円、端末はお店でご用意ください）。対面決済の手数料は3.24%です。iD・QUICPay・交通系は使えず、国際ブランドの非接触決済のみ対応です。オンラインのカード決済（決済画面へ進む形）は手数料3.6%です。ここで端末を登録して「使う端末」に選ぶと、POSレジの席会計とレジ会計で「タッチ決済」ボタンが使えます。お客さんに端末へカード・スマホをかざしてもらうと、そのまま会計済みになります。</p>
           <div class="terminal-grid">
             <div>
               <label for="terminalRegistrationCode">登録コード（ペアリングコード）</label>
@@ -7452,7 +7452,7 @@ $("terminalRegisterBtn").onclick = async () => {
     }});
     $("terminalRegistrationCode").value = "";
     renderTerminalReaders({ connected: true, locationId: data.locationId, selectedReaderId: data.selectedReaderId, readers: data.readers });
-    $("terminalMsg").textContent = "端末を登録しました。POSレジでのタッチ決済は対応予定です。";
+    $("terminalMsg").textContent = "端末を登録しました。POSレジでタッチ決済が使えます。";
   }catch(e){
     $("terminalMsg").textContent = e.message;
   }finally{

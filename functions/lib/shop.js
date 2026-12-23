@@ -1,4 +1,4 @@
-// お店機能（飲食店向け: 予約・POSレジ・モバイルオーダー・タッチ決済土台）の純粋ロジック。
+// お店機能（飲食店向け: 予約・POSレジ・モバイルオーダー・タッチ決済）の純粋ロジック。
 // Firestore に触れない検証・計算だけをここに置き、テストできるようにする。
 // 金額はすべて税込・円の整数。支払いは会計時（注文時は決済しない）。
 
@@ -1769,9 +1769,9 @@ function buildSeatCheckoutParams({ siteName, seatName, total, base, siteId, seat
   };
 }
 
-// ---- タッチ決済端末（Stripe Terminal）の登録窓口 ----
-// 推奨端末は Stripe Reader S700。ここでは端末登録・一覧・選択までを持ち、
-// POSでの対面決済実行は別途実装する（登録できても、まだPOS会計には出ない）。
+// ---- タッチ決済端末（Stripe Terminal）----
+// 推奨端末は Stripe Reader S700。端末登録・一覧・選択と、POSでの対面決済実行
+// （サーバー駆動: PaymentIntent を作って端末に処理させる）を持つ。
 const TERMINAL_RECOMMENDED_READER = "Stripe Reader S700";
 const TERMINAL_READER_PRICE_YEN = 46480;
 const TERMINAL_FEE_PERCENT = 3.24;
@@ -1850,6 +1850,45 @@ function terminalReaderShape(reader, selectedReaderId) {
   };
 }
 
+// 席会計のタッチ決済 PaymentIntent（direct charge: お店のアカウントで決済）。
+// capture_method: "manual" にして、端末で承認されたらこちらで capture してから
+// 会計済みに反映する（承認だけ取れて会計が確定しない状態を残さない）。
+// metadata は Checkout 席会計と同じ形（siteId / seatId / orderIds）に kind を足す。
+function buildTerminalPaymentIntentParams({ siteName, seatName, total, siteId, seatId, orderIds }) {
+  return {
+    amount: total,
+    currency: "jpy",
+    payment_method_types: ["card_present"],
+    capture_method: "manual",
+    description: `${siteName || "お店"}${seatName ? `（${seatName}）` : ""} お会計（タッチ決済）`,
+    metadata: { kind: "terminal_seat", siteId, seatId: seatId || "", orderIds: (orderIds || []).join(",") },
+  };
+}
+
+// タッチ決済の進行状態を、PaymentIntent と端末の action から判定する。
+// 戻り値: { state: "processing" | "authorized" | "paid" | "failed" | "cancelled", message }
+// - authorized: 承認済みで capture 待ち（requires_capture）
+// - paid: capture 済み（succeeded）
+// - failed: 端末側で失敗（拒否・読み取り失敗等）か、決済エラーが付いている
+// requires_payment_method は「まだかざされていない」初期状態でもあるので、
+// 端末 action が failed の時だけ失敗とみなす。
+function terminalPaymentState(paymentIntent, reader) {
+  const pi = paymentIntent || {};
+  const action = (reader && reader.action) || null;
+  if (pi.status === "succeeded") return { state: "paid", message: "決済が完了しました。" };
+  if (pi.status === "requires_capture") return { state: "authorized", message: "承認されました。確定しています…" };
+  if (pi.status === "canceled") return { state: "cancelled", message: "決済を取り消しました。" };
+  if (action && action.status === "failed") {
+    const msg = action.failure_message || (pi.last_payment_error && pi.last_payment_error.message) || "";
+    return { state: "failed", message: msg || "決済できませんでした。カードを確認してもう一度お試しください。" };
+  }
+  if (pi.status === "requires_payment_method" && pi.last_payment_error
+      && action && action.status !== "in_progress") {
+    return { state: "failed", message: pi.last_payment_error.message || "決済できませんでした。カードを確認してもう一度お試しください。" };
+  }
+  return { state: "processing", message: "端末にカード・スマホをかざしてください。" };
+}
+
 module.exports = {
   ORDER_STATUSES, RESERVATION_STATUSES, PAYMENT_METHODS,
   canTransitionOrder, canTransitionReservation,
@@ -1861,6 +1900,7 @@ module.exports = {
   buildConnectAccountParams, buildAccountLinkParams, buildSeatCheckoutParams,
   TERMINAL_RECOMMENDED_READER, TERMINAL_READER_PRICE_YEN, TERMINAL_FEE_PERCENT,
   validateTerminalReaderRegistration, buildTerminalLocationParams, buildTerminalReaderParams, terminalReaderShape,
+  buildTerminalPaymentIntentParams, terminalPaymentState,
   validateReservationWindows, resolveReservationWindows, reservationWindowLabel, reservationInWindow,
   validateStaffMembers, resolveStaffMembers, findStaffMember, staffAvailability,
   WEEKDAY_LABELS, validateClosedWeekdays, resolveClosedWeekdays, validateClosedDates, resolveClosedDates,

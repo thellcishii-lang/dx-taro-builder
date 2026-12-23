@@ -8,7 +8,8 @@
 // 席会計のカード決済は direct charge の Checkout。サブスクは土台のみ。
 // 連結アカウント用 webhook: POST /shop-api/connect-webhook
 //   Stripe ダッシュボードで「Connected accounts」スコープの送信先を1つ作り、
-//   checkout.session.completed と account.updated を送る。署名シークレットは
+//   checkout.session.completed と payment_intent.amount_capturable_updated と
+//   account.updated を送る。署名シークレットは
 //   課金側（STRIPE_WEBHOOK_SECRET）とは別で、STRIPE_CONNECT_WEBHOOK_SECRET。
 const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
@@ -193,6 +194,66 @@ async function handleConnectWebhook(req, res) {
           paymentMethod: "card",
         }, site.name || "");
         // 成功画面からの確定が先に済んでいた場合も成功として扱う（冪等）。
+        const alreadyPaid = result.status === 409 && result.body.error === "no_open_orders";
+        if (result.status !== 200 && !alreadyPaid) {
+          throw new Error(`paySeatOrders failed: ${result.status} ${JSON.stringify(result.body)}`);
+        }
+        await store.finishStripeEvent(db(), info.siteId, event.id, alreadyPaid ? "already_paid" : "paid");
+      } catch (e) {
+        await store.releaseStripeEvent(db(), info.siteId, event.id);
+        throw e;
+      }
+      return res.status(200).send(JSON.stringify({ received: true }));
+    }
+
+    // payment_intent.amount_capturable_updated: タッチ決済の承認完了。
+    // POS画面が閉じられていても、capture して席会計を確定する（安全網。
+    // 通常はPOS画面のポーリングが先に確定する）。
+    if (event.type === "payment_intent.amount_capturable_updated") {
+      const info = connectWebhook.terminalSeatFromEvent(event);
+      if (!info) return res.status(200).send(JSON.stringify({ received: true, ignored: "not_terminal_seat" }));
+      const site = await store.getSite(db(), info.siteId);
+      const settings = site ? await store.getSettings(db(), info.siteId) : null;
+      if (!site || !settings || !info.accountId || settings.connectAccountId !== info.accountId) {
+        await errorlog.logError({
+          type: "webhook",
+          source: "shop.connect-webhook payment_intent.amount_capturable_updated",
+          summary: "タッチ決済の承認完了を受けましたが、サイトと連携アカウントが一致しません",
+          detail: `siteId: ${info.siteId} / paymentIntent: ${info.paymentIntentId || "-"}`,
+          stripeEventType: event.type,
+        });
+        return res.status(200).send(JSON.stringify({ received: true, ignored: "account_mismatch" }));
+      }
+      const claim = await store.claimStripeEvent(db(), info.siteId, event.id, event.type);
+      if (claim === "done") return res.status(200).send(JSON.stringify({ received: true, duplicate: true }));
+      if (claim === "processing") return res.status(500).send("already processing");
+      try {
+        const pi = await stripe.paymentIntents.retrieve(info.paymentIntentId, { stripeAccount: settings.connectAccountId });
+        if (pi.status === "requires_capture") {
+          // 承認額と未会計注文の合計が合わない時は capture しない
+          // （途中で取消・現金会計された分まで取らないため。承認は期限で消える）。
+          const open = (await store.openSeatOrders(db(), info.siteId, info.seatId))
+            .filter(o => !o.test && info.orderIds.includes(o.id));
+          const openTotal = open.reduce((sum, o) => sum + (o.total || 0), 0);
+          if (openTotal !== pi.amount) {
+            await errorlog.logError({
+              type: "webhook",
+              source: "shop.connect-webhook payment_intent.amount_capturable_updated",
+              summary: "タッチ決済の承認額と未会計注文の合計が合わないため確定しませんでした",
+              detail: `siteId: ${info.siteId} / paymentIntent: ${info.paymentIntentId} / 承認額: ${pi.amount} / 未会計合計: ${openTotal}`,
+              stripeEventType: event.type,
+            });
+            await store.finishStripeEvent(db(), info.siteId, event.id, "amount_mismatch");
+            return res.status(200).send(JSON.stringify({ received: true, ignored: "amount_mismatch" }));
+          }
+          await stripe.paymentIntents.capture(info.paymentIntentId, {}, { stripeAccount: settings.connectAccountId });
+        } else if (pi.status !== "succeeded") {
+          await store.finishStripeEvent(db(), info.siteId, event.id, `ignored_${pi.status}`);
+          return res.status(200).send(JSON.stringify({ received: true, ignored: pi.status }));
+        }
+        const result = await store.paySeatOrders(db(), info.siteId, {
+          seatId: info.seatId, orderIds: info.orderIds, paymentMethod: "card",
+        }, site.name || "");
         const alreadyPaid = result.status === 409 && result.body.error === "no_open_orders";
         if (result.status !== 200 && !alreadyPaid) {
           throw new Error(`paySeatOrders failed: ${result.status} ${JSON.stringify(result.body)}`);
@@ -743,9 +804,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         }
       }
 
-      // ---- タッチ決済端末（Stripe Terminal）の登録窓口 ----
+      // ---- タッチ決済端末（Stripe Terminal）----
       // 推奨端末 Stripe Reader S700 を、お店自身の連携アカウントへ登録する。
-      // ここでは登録・一覧・状態・使う端末の選択まで。POSでの対面決済実行は未実装。
+      // 登録・一覧・状態・使う端末の選択と、POSでの対面決済実行（下の
+      // terminal-pay-seat / terminal-pay-status / terminal-pay-cancel）。
       if (rest[0] === "connect" && rest.length === 2 && rest[1] === "terminal-readers" && req.method === "GET") {
         if (!settings.connectAccountId) {
           return send(200, { connected: false, locationId: settings.terminalLocationId || null, selectedReaderId: settings.terminalReaderId || null, readers: [] });
@@ -845,6 +907,143 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         } catch (e) {
           console.error("terminal reader delete failed", e && e.message);
           return send(502, { error: "terminal_reader_delete_failed", message: "端末の登録を解除できませんでした。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+
+      // ---- 席会計のタッチ決済（Stripe Terminal / direct charge）----
+      // サーバー駆動: PaymentIntent（card_present・manual capture）を作って
+      // 選択中の端末に処理させる。端末がお客さんにタッチを促し、承認されたら
+      // POS画面が terminal-pay-status をポーリングして capture＋会計確定する。
+      // 画面が閉じられた場合は webhook（amount_capturable_updated）が確定する。
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "terminal-pay-seat" && req.method === "POST") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        if (!settings.connectAccountId || !settings.tapToPayEnabled) {
+          return send(409, { error: "connect_not_active", message: "Stripe連携が有効になっていません。サイト設定で連携を完了してください。" });
+        }
+        if (!settings.terminalReaderId) {
+          return send(409, { error: "terminal_reader_not_selected", message: "タッチ決済端末が選ばれていません。管理画面「POS」タブの「カード決済（Stripe連携）」欄で端末を登録して、使う端末を選んでください。" });
+        }
+        const seatId = typeof body.seatId === "string" && body.seatId ? body.seatId : null;
+        let orders = (await store.openSeatOrders(db(), siteId, seatId)).filter(o => !o.test);
+        // レジ会計（カート分だけ）など、対象注文を指定されたらその分だけ決済する
+        if (Array.isArray(body.orderIds) && body.orderIds.length) {
+          const ids = new Set(body.orderIds.filter(x => typeof x === "string"));
+          orders = orders.filter(o => ids.has(o.id));
+        }
+        if (!orders.length) return send(409, { error: "no_open_orders", message: "その席に未会計の注文はありません。" });
+        const total = orders.reduce((sum, o) => sum + (o.total || 0), 0);
+        if (!(total > 0)) return send(422, { error: "validation", messages: ["合計金額が0円のためタッチ決済できません。"] });
+        let paymentIntent = null;
+        try {
+          const reader = await stripe.terminal.readers.retrieve(settings.terminalReaderId, { stripeAccount: settings.connectAccountId });
+          if (reader.status !== "online") {
+            return send(409, { error: "terminal_reader_offline", message: "タッチ決済端末が接続されていません。端末の電源とWi-Fiを確認してください。" });
+          }
+          paymentIntent = await stripe.paymentIntents.create(
+            shop.buildTerminalPaymentIntentParams({
+              siteName: site.name || "", seatName: orders.find(o => o.seatName)?.seatName || null,
+              total, siteId, seatId, orderIds: orders.map(o => o.id),
+            }),
+            { stripeAccount: settings.connectAccountId } // direct charge: お店のアカウントで決済
+          );
+          await stripe.terminal.readers.processPaymentIntent(
+            settings.terminalReaderId,
+            { payment_intent: paymentIntent.id },
+            { stripeAccount: settings.connectAccountId }
+          );
+          return send(200, { paymentIntentId: paymentIntent.id, total, readerId: settings.terminalReaderId, state: "processing" });
+        } catch (e) {
+          console.error("terminal pay seat failed", e && e.message);
+          if (paymentIntent) {
+            await stripe.paymentIntents.cancel(paymentIntent.id, {}, { stripeAccount: settings.connectAccountId }).catch(() => {});
+          }
+          return send(502, { error: "terminal_pay_failed", message: "タッチ決済を開始できませんでした。端末の状態を確認してください。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+      // タッチ決済の進行確認。承認済み（requires_capture）なら capture して
+      // 会計済みに反映し、レシート情報を返す。失敗・取消もここで分かる。
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "terminal-pay-status" && req.method === "POST") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        if (!settings.connectAccountId) return send(409, { error: "connect_not_active", message: "Stripe連携がありません。" });
+        const paymentIntentId = typeof body.paymentIntentId === "string" ? body.paymentIntentId : "";
+        if (!paymentIntentId) return send(422, { error: "validation", messages: ["paymentIntentId が必要です。"] });
+        try {
+          let pi = await stripe.paymentIntents.retrieve(paymentIntentId, { stripeAccount: settings.connectAccountId });
+          const meta = pi.metadata || {};
+          if (meta.kind !== "terminal_seat" || meta.siteId !== siteId) {
+            return send(403, { error: "payment_mismatch", message: "このサイトのタッチ決済ではありません。" });
+          }
+          const seatId = meta.seatId || null;
+          const orderIds = String(meta.orderIds || "").split(",").filter(Boolean);
+          let state = shop.terminalPaymentState(pi, null);
+          if (state.state === "processing") {
+            // 端末側の失敗（拒否等）は reader.action で分かる
+            const reader = settings.terminalReaderId
+              ? await stripe.terminal.readers.retrieve(settings.terminalReaderId, { stripeAccount: settings.connectAccountId }).catch(() => null)
+              : null;
+            state = shop.terminalPaymentState(pi, reader);
+          }
+          if (state.state === "authorized") {
+            // 承認額と未会計注文の合計が合わない時は capture せず承認を取り消す
+            const open = (await store.openSeatOrders(db(), siteId, seatId))
+              .filter(o => !o.test && orderIds.includes(o.id));
+            const openTotal = open.reduce((sum, o) => sum + (o.total || 0), 0);
+            if (openTotal !== pi.amount) {
+              await stripe.paymentIntents.cancel(paymentIntentId, {}, { stripeAccount: settings.connectAccountId }).catch(() => {});
+              return send(200, { state: "failed", message: "注文の合計が変わったため、タッチ決済を取り消しました。もう一度会計してください。" });
+            }
+            pi = await stripe.paymentIntents.capture(paymentIntentId, {}, { stripeAccount: settings.connectAccountId });
+            state = shop.terminalPaymentState(pi, null);
+          }
+          if (state.state === "paid") {
+            const result = await store.paySeatOrders(db(), siteId, {
+              seatId, orderIds, paymentMethod: "card",
+              receipt: body.receipt, receiptName: body.receiptName, receiptNote: body.receiptNote,
+            }, site.name || "");
+            if (result.status === 409 && result.body.error === "no_open_orders") {
+              return send(200, { state: "paid", alreadyPaid: true });
+            }
+            if (result.status !== 200) return send(result.status, result.body);
+            return send(200, { state: "paid", ...result.body });
+          }
+          if (state.state === "failed") {
+            // 失敗した PaymentIntent は片付けて、再試行は新しい決済で始める
+            await stripe.paymentIntents.cancel(paymentIntentId, {}, { stripeAccount: settings.connectAccountId }).catch(() => {});
+          }
+          return send(200, { state: state.state, message: state.message });
+        } catch (e) {
+          console.error("terminal pay status failed", e && e.message);
+          return send(502, { error: "terminal_pay_status_failed", message: "タッチ決済の確認に失敗しました。", detail: String(e && e.message || e).slice(0, 300) });
+        }
+      }
+      // タッチ決済の取消（端末の待ち受けを止めて PaymentIntent を取り消す）。
+      if (rest[0] === "connect" && rest.length === 2 && rest[1] === "terminal-pay-cancel" && req.method === "POST") {
+        const stripe = stripeClient();
+        if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
+        if (!settings.connectAccountId) return send(409, { error: "connect_not_active", message: "Stripe連携がありません。" });
+        const paymentIntentId = typeof body.paymentIntentId === "string" ? body.paymentIntentId : "";
+        if (!paymentIntentId) return send(422, { error: "validation", messages: ["paymentIntentId が必要です。"] });
+        try {
+          const pi = await stripe.paymentIntents.retrieve(paymentIntentId, { stripeAccount: settings.connectAccountId });
+          const meta = pi.metadata || {};
+          if (meta.kind !== "terminal_seat" || meta.siteId !== siteId) {
+            return send(403, { error: "payment_mismatch", message: "このサイトのタッチ決済ではありません。" });
+          }
+          if (pi.status === "succeeded") {
+            return send(409, { error: "already_paid", message: "決済が完了しているため取り消せません。" });
+          }
+          if (settings.terminalReaderId) {
+            await stripe.terminal.readers.cancelAction(settings.terminalReaderId, { stripeAccount: settings.connectAccountId }).catch(() => {});
+          }
+          if (pi.status !== "canceled") {
+            await stripe.paymentIntents.cancel(paymentIntentId, {}, { stripeAccount: settings.connectAccountId });
+          }
+          return send(200, { state: "cancelled", message: "タッチ決済を取り消しました。" });
+        } catch (e) {
+          console.error("terminal pay cancel failed", e && e.message);
+          return send(502, { error: "terminal_pay_cancel_failed", message: "タッチ決済を取り消せませんでした。端末の画面を確認してください。", detail: String(e && e.message || e).slice(0, 300) });
         }
       }
 

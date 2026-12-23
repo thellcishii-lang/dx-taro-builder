@@ -11,9 +11,33 @@ const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "ut
 const indexes = JSON.parse(fs.readFileSync(path.join(__dirname, "../../firestore.indexes.json"), "utf8"));
 const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
 
-test("連結webhook: 受けるイベントは2つだけ", () => {
+test("連結webhook: 受けるイベントは3つだけ", () => {
   assert.deepEqual(connectWebhook.CONNECT_WEBHOOK_EVENTS,
-    ["checkout.session.completed", "account.updated"]);
+    ["checkout.session.completed", "payment_intent.amount_capturable_updated", "account.updated"]);
+});
+
+test("連結webhook: タッチ決済の承認完了から確定情報を取り出す", () => {
+  const event = {
+    id: "evt_2", type: "payment_intent.amount_capturable_updated", account: "acct_shop1",
+    data: { object: {
+      id: "pi_1", status: "requires_capture", amount: 2400,
+      metadata: { kind: "terminal_seat", siteId: "s1", seatId: "counter1", orderIds: "o1,o2" },
+    } },
+  };
+  assert.deepEqual(connectWebhook.terminalSeatFromEvent(event), {
+    accountId: "acct_shop1", paymentIntentId: "pi_1", siteId: "s1",
+    seatId: "counter1", orderIds: ["o1", "o2"], status: "requires_capture", amount: 2400,
+  });
+  // タッチ決済でない PaymentIntent は確定対象にしない
+  assert.equal(connectWebhook.terminalSeatFromEvent({
+    type: "payment_intent.amount_capturable_updated",
+    data: { object: { id: "pi_2", metadata: { siteId: "s1", orderIds: "o1" } } },
+  }), null);
+  assert.equal(connectWebhook.terminalSeatFromEvent({ type: "checkout.session.completed", data: { object: {} } }), null);
+  // 受信口: capture してから確定、金額不一致では capture しない
+  assert.ok(shopJs.includes('"payment_intent.amount_capturable_updated"'));
+  assert.ok(shopJs.includes("stripe.paymentIntents.capture(info.paymentIntentId"));
+  assert.ok(shopJs.includes('"amount_mismatch"'));
 });
 
 test("連結webhook: 席会計のCheckout完了から確定情報を取り出す", () => {

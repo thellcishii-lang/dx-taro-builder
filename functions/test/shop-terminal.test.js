@@ -7,6 +7,7 @@ const shop = require("../lib/shop");
 const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
 const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
 const shopJs = fs.readFileSync(path.join(__dirname, "../shop.js"), "utf8");
+const shopHtml = fs.readFileSync(path.join(__dirname, "../../public/shop.html"), "utf8");
 
 test("タッチ決済端末: 推奨端末と条件", () => {
   assert.equal(shop.TERMINAL_RECOMMENDED_READER, "Stripe Reader S700");
@@ -101,14 +102,14 @@ test("タッチ決済端末: 管理画面に登録窓口と一覧・状態表示
     "terminalReadersList", "terminalMsg",
   ]) assert.ok(index.includes(id), id);
   for (const text of [
-    "タッチ決済端末（対応予定）",
+    "タッチ決済端末",
     "Stripe Reader S700",
     "端末価格46,480円",
     "対面決済の手数料は3.24%",
     "iD・QUICPay・交通系は使えず",
-    "国際ブランドの非接触決済のみ対応予定",
-    "現在のオンラインのカード決済（決済画面へ進む形）は手数料3.6%",
-    "POSレジでのタッチ決済は対応予定",
+    "国際ブランドの非接触決済のみ対応です",
+    "オンラインのカード決済（決済画面へ進む形）は手数料3.6%",
+    "POSレジの席会計とレジ会計で「タッチ決済」ボタンが使えます",
     "使う端末にする",
     "登録を解除",
   ]) assert.ok(index.includes(text), text);
@@ -131,12 +132,65 @@ test("タッチ決済端末: APIは連携アカウント側へ登録・一覧・
   ]) assert.ok(shopJs.includes(text), text);
 });
 
-test("タッチ決済端末: AI説明書は登録窓口と未実装範囲を分けて案内する", () => {
+test("タッチ決済: PaymentIntentはcard_present・manual capture・direct charge用metadata", () => {
+  const params = shop.buildTerminalPaymentIntentParams({
+    siteName: "テスト店", seatName: "カウンター1", total: 2400,
+    siteId: "s1", seatId: "counter1", orderIds: ["o1", "o2"],
+  });
+  assert.equal(params.amount, 2400);
+  assert.equal(params.currency, "jpy");
+  assert.deepEqual(params.payment_method_types, ["card_present"]);
+  assert.equal(params.capture_method, "manual");
+  assert.deepEqual(params.metadata, { kind: "terminal_seat", siteId: "s1", seatId: "counter1", orderIds: "o1,o2" });
+  // application_fee は付けない（運営は手数料を取らない）
+  assert.equal("application_fee_amount" in params, false);
+});
+
+test("タッチ決済: 進行状態の判定（かざす前を失敗にしない）", () => {
+  // かざす前・処理中
+  assert.equal(shop.terminalPaymentState({ status: "requires_payment_method" }, { action: { status: "in_progress" } }).state, "processing");
+  assert.equal(shop.terminalPaymentState({ status: "processing" }, null).state, "processing");
+  // 承認済み（capture待ち）と完了
+  assert.equal(shop.terminalPaymentState({ status: "requires_capture" }, null).state, "authorized");
+  assert.equal(shop.terminalPaymentState({ status: "succeeded" }, null).state, "paid");
+  assert.equal(shop.terminalPaymentState({ status: "canceled" }, null).state, "cancelled");
+  // 端末側の失敗（拒否等）は理由付きで失敗
+  const failed = shop.terminalPaymentState(
+    { status: "requires_payment_method", last_payment_error: { message: "カードが拒否されました" } },
+    { action: { status: "failed", failure_message: "カードが拒否されました" } });
+  assert.equal(failed.state, "failed");
+  assert.ok(failed.message.includes("拒否"));
+});
+
+test("タッチ決済: POS実行API（開始・確認・取消）が連携アカウント側で動く", () => {
+  for (const text of [
+    'rest[1] === "terminal-pay-seat" && req.method === "POST"',
+    'rest[1] === "terminal-pay-status" && req.method === "POST"',
+    'rest[1] === "terminal-pay-cancel" && req.method === "POST"',
+    "stripe.terminal.readers.processPaymentIntent",
+    "stripe.terminal.readers.cancelAction",
+    "stripe.paymentIntents.create",
+    "stripe.paymentIntents.capture",
+    "stripe.paymentIntents.cancel",
+    "terminal_reader_not_selected",
+    "terminal_reader_offline",
+    'paymentMethod: "card"',
+  ]) assert.ok(shopJs.includes(text), text);
+  // POS画面: 席ごと・レジ会計の両方にボタン、待ち受けと取消、準備中表示なし
+  for (const text of [
+    "data-touch-seat", "posTouchBtn", "タッチ決済で会計",
+    "connect/terminal-pay-seat", "connect/terminal-pay-status", "connect/terminal-pay-cancel",
+    "端末にカード・スマホをかざしてください",
+  ]) assert.ok(shopHtml.includes(text), text);
+  assert.equal(shopHtml.includes("タッチ決済（準備中）"), false);
+});
+
+test("タッチ決済端末: AI説明書は登録からPOS実行まで案内する", () => {
   assert.ok(manual.includes("タッチ決済端末は、管理画面の「POS」タブ"));
   assert.ok(manual.includes("Stripe Reader S700"));
   assert.ok(manual.includes("対面決済手数料は3.24%"));
-  assert.ok(manual.includes("端末登録・一覧・状態確認・使う端末の選択はできます"));
-  assert.ok(manual.includes("POSレジでのタッチ決済実行は対応予定"));
+  assert.ok(manual.includes("端末を登録して「使う端末」に選ぶと、POSレジの席会計とレジ会計に「タッチ決済」ボタンが出ます"));
+  assert.ok(manual.includes("お客さんがカード・スマホをかざすと承認・確定して会計済みになり"));
   assert.ok(manual.includes("現在のカード決済はStripe連携が有効になってから"));
   assert.ok(manual.includes("手数料は3.6%"));
 });
