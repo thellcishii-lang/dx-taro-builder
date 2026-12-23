@@ -1023,7 +1023,7 @@ function waitAuthUser() {
 async function loadPreviewData() {
   // ログイン済みなら所有者エンドポイントから実際の設定・メニューを取る
   // （公開中・ONの前提なし）。取れなければサンプルで表示する。
-  let settings = {}, items = [], siteName = "";
+  let settings = {}, items = [], siteName = "", squareConfigured = false;
   try {
     user = await waitAuthUser();
     if (user) {
@@ -1032,6 +1032,7 @@ async function loadPreviewData() {
         new Promise((_, reject) => setTimeout(() => reject(new Error("preview load timeout")), 8000)),
       ]);
       settings = s.settings || {}; siteName = s.siteName || "";
+      squareConfigured = s.squareConfigured === true;
       items = (i.items || []).filter(x => x.available);
     }
   } catch (_) { /* サンプル表示に落とす */ }
@@ -1039,7 +1040,7 @@ async function loadPreviewData() {
   if (sampleMenu) items = PREVIEW_SAMPLE_ITEMS;
   if (!settings.seats || !settings.seats.length) settings = { ...settings, seats: [{ id: "sample-seat-1", name: "カウンター1" }, { id: "sample-seat-2", name: "ボックス1" }] };
   if (!settings.reservationWindows || !settings.reservationWindows.length) settings = { ...settings, reservationWindows: [{ from: "17:00", to: "19:00", seats: 10 }, { from: "19:00", to: "21:00", seats: 10 }] };
-  return { settings, items, siteName: siteName || "お店（プレビュー）", sampleMenu };
+  return { settings, items, siteName: siteName || "お店（プレビュー）", sampleMenu, squareConfigured };
 }
 function previewMenuGrid(items, prefix) {
   return `<div class="menu-grid">${items.map(i => `
@@ -1061,7 +1062,7 @@ function bindPreviewCart(items, prefix, totalId) {
 async function renderPreview() {
   $("loginView").classList.add("hidden");
   $("app").innerHTML = `<div class="card"><p class="muted">プレビューを読み込んでいます…</p></div>`;
-  const { settings, items, siteName, sampleMenu } = await loadPreviewData();
+  const { settings, items, siteName, sampleMenu, squareConfigured } = await loadPreviewData();
   // サンプル注文用の品目。実メニューが1〜3品でも落ちないよう循環して使う
   const sampleItem = n => items[n % items.length];
   setFunFeatures(settings);
@@ -1351,7 +1352,11 @@ async function renderPreview() {
         <div class="muted" style="margin:6px 0">${esc(sampleItem(0).name)}×1</div>
         <div class="row"><span class="muted">この席をまとめて会計:</span>
           <button class="small orange" data-pv-act>現金 ${yen(sampleItem(0).price)}</button>
-          <button class="small" data-pv-act>カード</button><button class="small" data-pv-act>QR決済</button></div>
+          <button class="small" data-pv-act>カード</button><button class="small" data-pv-act>QR決済</button>${settings.squareEnabled
+            ? (squareConfigured
+              ? `<button class="small orange" data-pv-act>Square ${yen(sampleItem(0).price)}</button>`
+              : `<button class="small" disabled title="Square決済は準備中です">Square（準備中）</button>`)
+            : ""}</div>
       </div></div></div>
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">お問い合わせ受信一覧 <span class="badge hot">未読 1件</span></h2>
       <span class="muted">未読がある間、画面右上に通知が出ます（サンプル）</span>
@@ -1368,7 +1373,11 @@ async function renderPreview() {
       <div class="row" style="margin-top:12px">
         <button class="orange" data-pv-act>現金で会計</button><button data-pv-act>カードで会計</button>
         <button data-pv-act>QR決済で会計</button><button class="ghost" data-pv-act>注文として入れる（会計は後）</button>
-        <button data-pv-act>タッチ決済で会計</button>
+        <button data-pv-act>タッチ決済で会計</button>${settings.squareEnabled
+          ? (squareConfigured
+            ? `<button class="orange" data-pv-act>Squareで会計</button>`
+            : `<button disabled title="Square決済は準備中です">Squareで会計（準備中）</button>`)
+          : ""}
       </div>
       <p class="muted" id="pvDone"></p>
     </div>`;

@@ -78,6 +78,10 @@ test("Square: 画面・窓口の配線（Stripeは残す）", () => {
   assert.ok(shopHtml.includes("posSquareBtn"));
   assert.ok(shopHtml.includes("data-square-seat"));
   assert.ok(shopHtml.includes("Square（準備中）"));
+  // 画面編集プレビューでも実画面と同じ条件でSquareボタンが出る
+  assert.ok(shopHtml.includes("data-pv-act>Squareで会計"));
+  assert.ok(shopHtml.includes("data-pv-act>Square ${yen(sampleItem(0).price)}"));
+  assert.ok(shopHtml.includes("squareConfigured = s.squareConfigured === true"));
   assert.ok(shopHtml.includes("タッチ決済で会計")); // Stripeタッチ決済も残る
   // コンソール
   assert.ok(index.includes("squareToggle"));
