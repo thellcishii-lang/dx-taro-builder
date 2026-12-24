@@ -14,8 +14,9 @@
 <p>このページは、サイト作成を手伝うAIが読むための説明書です。あなた（AI）は、ユーザーのAPIキーを使ってこのシステムの窓口（API）を操作し、サイトのページを作成・更新・公開できます。編集画面はありません。作業はすべてこの窓口経由で行います。</p>
 
 <h2>接続方法</h2>
-<p>ベースURL: <code>https://api.dx-taro.com/api/v1</code>（繋がらない場合は <code>https://dx-taro.web.app/api/v1</code>）</p>
-<p>すべてのリクエストにヘッダー <code>Authorization: Bearer dxk_...</code>（ユーザーが設定画面で発行したAPIキー）を付けてください。Bearerが通らない環境では、代わりに <code>x-api-key: dxk_...</code> ヘッダーでも認証できます。キー値そのものが送れない環境では、APIキーをbase64化した値を <code>x-dx-key-b64</code> ヘッダーに入れても認証できます。まず <code>GET /ping</code> で接続を確認してください。</p>
+<p>APIベースURL: <code>https://dx-taro.web.app/api/v1</code></p>
+<p>認証はヘッダー1つだけです: <code>X-AI-Key: dxk_...</code>（ユーザーが設定画面で発行したAPIキー）。まず <code>GET https://dx-taro.web.app/api/v1/setup-status</code> を叩いて接続を確認してください。短い接続ガイドは <code>https://dx-taro.web.app/ai-connect.html</code> です。</p>
+<p>（<code>Authorization: Bearer dxk_...</code> や <code>x-api-key: dxk_...</code> でも認証できます。キー値そのものが送れない環境では、APIキーをbase64化した値を <code>x-dx-key-b64</code> ヘッダーに入れても認証できます。401の応答には理由が <code>reason</code>／<code>message</code> で入っています。）</p>
 
 <h2>接続直後の迎え方と誘導</h2>
 <p>接続できたら、まず裏側で <code>GET /sites</code> と各サイトの進捗メモ（<code>GET /sites/{siteId}/memo</code>）を確認してから（下の「作法」1）、ユーザーへ最初の一言を返してください。確認の過程やAPIの細部を並べず、迎える言葉から入ります。台詞は丸暗記ではなく、この流れと温度感で、ユーザーの言葉に合わせて言い換えてください。</p>
@@ -36,7 +37,7 @@
 
 <h2>窓口（エンドポイント）</h2>
 <pre>
-GET    /ping                      接続確認
+GET    /setup-status              接続確認（最初に叩く。/ping も同じ）
 GET    /industries                業種一覧と契約業種（ライトは契約業種固定かも返る）
 GET    /sites                     サイト一覧（kind・公開URL・業種・gaMeasurementId／gscVerificationCode の現在値つき。本番/試作の使用数 usage と上限 limits も返る）
 POST   /sites                     サイト作成 { "name": "店名", "industry"?, "kind"? }（kind は production 本番／trial 試作。省略時は本番。それぞれプランの枠まで）

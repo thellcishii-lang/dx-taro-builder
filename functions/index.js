@@ -67,6 +67,11 @@ async function authenticate(req) {
   const headerKey = typeof req.headers["x-api-key"] === "string"
     ? req.headers["x-api-key"].trim().match(/^(dxk_[A-Za-z0-9]+)$/)
     : null;
+  // 町おこし側と同じ単一ヘッダー形式。Dola等、Authorizationを落とす／
+  // 付けられないAIでもそのまま繋がるよう X-AI-Key を正の形式にする。
+  const aiKey = typeof req.headers["x-ai-key"] === "string"
+    ? req.headers["x-ai-key"].trim().match(/^(dxk_[A-Za-z0-9]+)$/)
+    : null;
   // キー値そのものが途中で落とされる環境向けに、base64化したキーも受ける。
   let b64Key = null;
   if (typeof req.headers["x-dx-key-b64"] === "string") {
@@ -75,8 +80,8 @@ async function authenticate(req) {
         .toString("utf8").trim().match(/^(dxk_[A-Za-z0-9]+)$/);
     } catch { b64Key = null; }
   }
-  const m = bearer || headerKey || b64Key;
-  if (!m) return fail("bad_format", "Authorizationヘッダーが「Bearer dxk_…」の形になっていないか、x-api-key／x-dx-key-b64ヘッダーにAPIキーが入っていません。");
+  const m = bearer || headerKey || aiKey || b64Key;
+  if (!m) return fail("bad_format", "認証ヘッダーがありません。X-AI-Key: dxk_… の形でAPIキーを付けてください（Authorization: Bearer dxk_…／x-api-key／x-dx-key-b64でも可）。");
   const keySnap = await db.doc(`apiKeys/${sha256(m[1])}`).get();
   if (!keySnap.exists) return fail("key_not_found", "このAPIキーは登録されていません。発行したアカウント／プロジェクトが違う可能性があります。");
   if (keySnap.data().revoked) return fail("key_revoked", "このAPIキーは無効化されています。新しいキーを発行してください。");
@@ -653,9 +658,14 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
   const body = req.body || {};
 
   try {
-    // GET /api/v1/ping
-    if (req.method === "GET" && r.length === 1 && r[0] === "ping") {
-      return send(200, { ok: true, service: "DX-taro じぶんでサイト作成 AI窓口" });
+    // GET /api/v1/ping ／ GET /api/v1/setup-status（接続直後に最初に叩く先）
+    if (req.method === "GET" && r.length === 1 && (r[0] === "ping" || r[0] === "setup-status")) {
+      return send(200, {
+        ok: true,
+        service: "DX-taro じぶんでサイト作成 AI窓口",
+        connected: true,
+        next: "GET /sites でサイト一覧を読み、各サイトの GET /sites/{siteId}/memo で進捗メモを確認してください。詳しい手順は https://dx-taro.web.app/ai-manual.html",
+      });
     }
 
     // GET /api/v1/industries — 業種一覧。サイト作成・業種変更で使う id と表示名。

@@ -34,7 +34,7 @@ test("Authorizationが無い／形が合わない場合はx-api-keyでも認証�
     functionsIndex.indexOf("async function authenticate(req)"),
     functionsIndex.indexOf("// 課金ゲート"));
   assert.ok(authBlock.includes('req.headers["x-api-key"]'));
-  assert.ok(authBlock.includes("const m = bearer || headerKey || b64Key;"));
+  assert.ok(authBlock.includes("const m = bearer || headerKey || aiKey || b64Key;"));
   assert.ok(aiManual.includes("x-api-key: dxk_..."));
 });
 
@@ -45,4 +45,20 @@ test("キー値そのものが送れない環境ではx-dx-key-b64でも認証�
   assert.ok(authBlock.includes('req.headers["x-dx-key-b64"]'));
   assert.ok(authBlock.includes('Buffer.from(req.headers["x-dx-key-b64"].trim(), "base64")'));
   assert.ok(aiManual.includes("x-dx-key-b64"));
+});
+
+test("町おこし側と同じX-AI-Key単一ヘッダーでも認証できる（Dola対策）", () => {
+  const authBlock = functionsIndex.slice(
+    functionsIndex.indexOf("async function authenticate(req)"),
+    functionsIndex.indexOf("// 課金ゲート"));
+  assert.ok(authBlock.includes('req.headers["x-ai-key"]'));
+  assert.ok(aiManual.includes("X-AI-Key: dxk_..."));
+  assert.ok(functionsIndex.includes('r[0] === "setup-status"'));
+  const connectGuide = fs.readFileSync(path.join(__dirname, "../../public/ai-connect.html"), "utf8");
+  assert.ok(connectGuide.includes("X-AI-Key"));
+  assert.ok(connectGuide.includes("https://dx-taro.web.app/api/v1/setup-status"));
+  const consoleHtml = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+  assert.ok(consoleHtml.includes('"認証ヘッダー: X-AI-Key: " + token'));
+  assert.ok(consoleHtml.includes("https://dx-taro.web.app/ai-connect.html"));
+  assert.ok(!consoleHtml.includes("https://api.dx-taro.com"));
 });

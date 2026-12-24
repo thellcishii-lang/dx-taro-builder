@@ -11391,13 +11391,12 @@ $("issueKeyBtn").onclick = async () => {
   $("newKey").value = [
     "DX-taro じぶんでサイト作成に接続してください。",
     "",
-    "取扱説明（最初に必ず読んでください）: https://api.dx-taro.com/ai-manual.html",
-    "APIのアドレス: https://api.dx-taro.com/api/v1",
-    "（上のアドレスに繋がらない場合は、取扱説明 https://dx-taro.web.app/ai-manual.html 、API https://dx-taro.web.app/api/v1 を使ってください）",
-    "APIキー: " + token,
+    "接続ガイド（最初に読んでください）: https://dx-taro.web.app/ai-connect.html",
+    "APIベースURL: https://dx-taro.web.app/api/v1",
+    "認証ヘッダー: X-AI-Key: " + token,
     "",
-    "まず取扱説明を読んで、GET /ping で接続を確認してください。",
-    "確認できたら、サイト一覧と進捗メモを読んで、現状を報告してください。",
+    "まず GET https://dx-taro.web.app/api/v1/setup-status を叩いて接続を確認してください。",
+    "確認できたら、取扱説明 https://dx-taro.web.app/ai-manual.html を読んで、サイト一覧と進捗メモを確認し、現状を報告してください。",
     "独自ドメインは今なら1つついてきます。ユーザーが取りたい名前を言ったら、空いているドメイン（.comなど）を探して候補を出し、「このドメインで申し込みますか？」と確認してください。申し込みは、ユーザーが管理画面で「申し込み」を押すか、明示的に「申し込んで」と言ったときだけ行ってください。",
   ].join("\n");
   $("copyConnectMsg").textContent = "";

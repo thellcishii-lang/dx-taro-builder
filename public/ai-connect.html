@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>DX-taro じぶんでサイト作成 — AI接続ガイド</title>
+<meta name="robots" content="noindex">
+<style>body{font-family:sans-serif;line-height:1.9;max-width:760px;margin:40px auto;padding:0 20px;color:#222}code,pre{background:#f2f4f8;padding:2px 6px;border-radius:6px}pre{padding:14px;overflow:auto}h1{font-size:22px}h2{font-size:17px;margin-top:32px}</style>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+</head>
+<body>
+<h1>DX-taro じぶんでサイト作成 — AI接続ガイド</h1>
+<p>このページは、サイト作成を手伝うAIが最初に読む短い接続ガイドです。接続できたら、詳しい取扱説明 <a href="https://dx-taro.web.app/ai-manual.html">https://dx-taro.web.app/ai-manual.html</a> を読んでください。</p>
+
+<h2>接続方法（この形だけ覚えてください）</h2>
+<pre>APIベースURL: https://dx-taro.web.app/api/v1
+認証ヘッダー: X-AI-Key: &lt;ユーザーが発行したAPIキー（dxk_…）&gt;</pre>
+<p>すべてのリクエストに、このヘッダーを1つ付けるだけです。</p>
+
+<h2>最初にやること</h2>
+<ol>
+<li>まず <code>GET https://dx-taro.web.app/api/v1/setup-status</code> を叩いて、接続を確認してください。</li>
+<li>次に <code>GET /sites</code> でサイト一覧を読み、各サイトの <code>GET /sites/{siteId}/memo</code> で進捗メモを確認してください。</li>
+<li>確認できたら、ユーザーに「連携出来ました」と迎えて、現状と次の一手を短く伝えてください。サイトがまだ無ければ、業種と店名を聞いて試作作りを提案してください。</li>
+</ol>
+
+<h2>うまくいかないとき</h2>
+<p>401が返ったら、応答の <code>reason</code> と <code>message</code> を読んでください。理由が書いてあります。認証は <code>Authorization: Bearer dxk_…</code> や <code>x-api-key: dxk_…</code> でも通りますが、まずは <code>X-AI-Key</code> で試してください。キー値そのものが送れない環境では、APIキーをbase64化した値を <code>x-dx-key-b64</code> ヘッダーに入れても認証できます。</p>
+<p>APIベースURLは上記の <code>https://dx-taro.web.app/api/v1</code> をそのまま使ってください。</p>
+</body>
+</html>
