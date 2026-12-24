@@ -659,12 +659,28 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
 
   try {
     // GET /api/v1/ping ／ GET /api/v1/setup-status（接続直後に最初に叩く先）
+    // 町おこし側と同じく、ここで「どこまで出来ていて何が残っているか」が分かる応答を返す。
     if (req.method === "GET" && r.length === 1 && (r[0] === "ping" || r[0] === "setup-status")) {
+      const { sites } = await totalPages(uid);
+      const list = sites.docs.map(d => ({
+        siteId: d.id,
+        name: d.data().name || "",
+        kind: d.data().kind || "production",
+        published: d.data().status === "published",
+      }));
+      const remaining = list.length === 0
+        ? ["まだサイトがありません。業種と店名を聞いて、試作（POST /sites kind:\"trial\"）から作る提案をしてください"]
+        : list.filter(x => !x.published).map(x => `「${x.name}」は未公開です。GET /sites/${x.siteId}/readiness で公開前の不足を確認してください`);
       return send(200, {
         ok: true,
         service: "DX-taro じぶんでサイト作成 AI窓口",
         connected: true,
-        next: "GET /sites でサイト一覧を読み、各サイトの GET /sites/{siteId}/memo で進捗メモを確認してください。詳しい手順は https://dx-taro.web.app/ai-manual.html",
+        sites: list,
+        siteCount: list.length,
+        remaining,
+        next: list.length === 0
+          ? "ユーザーに業種と店名を聞いて、試作作りを提案してください。詳しい手順は https://dx-taro.web.app/ai-manual.html"
+          : "GET /sites でサイト一覧を読み、各サイトの GET /sites/{siteId}/memo で進捗メモを確認してから迎えてください。詳しい手順は https://dx-taro.web.app/ai-manual.html",
       });
     }
 
