@@ -57,12 +57,16 @@ test("Functions: /connect をプレーンテキストで返し、開いたら平
   assert.ok(firebaseJson.includes('"/connect/**"'));
 });
 
-test("コンソール: 発行すると接続用URLが出て、接続一式コピーも残る", () => {
+test("コンソール: 発行すると接続用URLだけが出る（接続一式の表示・コピーは無い）", () => {
   assert.ok(consoleHtml.includes('"https://dx-taro.web.app/connect/" + linkToken'));
   assert.ok(consoleHtml.includes('doc(db, "connectLinks", linkDigest)'));
   assert.ok(consoleHtml.includes("接続用URLをコピー"));
-  assert.ok(consoleHtml.includes("接続一式をコピー"));
-  assert.ok(consoleHtml.includes('"認証ヘッダー: X-AI-Key: " + token'));
+  assert.ok(!consoleHtml.includes("接続一式"));
+  assert.ok(!consoleHtml.includes("copyConnectBtn"));
+  assert.ok(!consoleHtml.includes('id="newKey"'));
+  // 欄は小さい1行表示（大きいtextareaを残さない）
+  assert.ok(consoleHtml.includes('<input id="newConnectUrl" readonly'));
+  assert.ok(!consoleHtml.includes('<textarea id="newConnectUrl"'));
   // キーそのものをURLに入れない
   assert.ok(!consoleHtml.includes('"/connect/" + token'));
 });
@@ -77,4 +81,6 @@ test("ai-connect / ai-manual に接続用URLの案内がある", () => {
   const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
   assert.ok(guide.includes("https://dx-taro.web.app/connect/"));
   assert.ok(manual.includes("https://dx-taro.web.app/connect/"));
+  assert.ok(guide.includes("渡されるのはそのURLだけです"));
+  assert.ok(manual.includes("渡されるのはそのURLだけで"));
 });

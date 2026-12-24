@@ -12,6 +12,7 @@ const adminHtml = read("../../public/admin.html");
 const indexJs = read("../index.js");
 const operatorJs = read("../operator.js");
 const rules = read("../../firestore.rules");
+const connectLink = read("../lib/connect-link.js");
 
 test("ドメイン正規化: .comつきだけ受け付け、小文字化する", () => {
   assert.equal(normalizeDomain("Maruhachi.COM"), "maruhachi.com");
@@ -39,10 +40,10 @@ test("コンソール: 申し込み欄・確認・申し込みボタンがある
   assert.ok(consoleHtml.includes("/api/v1/domain-requests-console"));
 });
 
-test("接続プロンプトにドメイン手順が入っている", () => {
-  assert.ok(consoleHtml.includes("独自ドメインは今なら1つついてきます"));
-  assert.ok(consoleHtml.includes("空いているドメイン（.comなど）を探して候補を出し"));
-  assert.ok(consoleHtml.includes("明示的に「申し込んで」と言ったときだけ"));
+test("接続用URLを開いた先にドメイン手順が入っている", () => {
+  assert.ok(connectLink.includes("独自ドメインは今なら1つついてきます"));
+  assert.ok(connectLink.includes("空いているドメイン（.comなど）を探して候補を出し"));
+  assert.ok(connectLink.includes("明示的に「申し込んで」と言ったときだけ"));
 });
 
 test("API・運営・ルール: 受付/通知/一覧/本人読み取りのみ", () => {
