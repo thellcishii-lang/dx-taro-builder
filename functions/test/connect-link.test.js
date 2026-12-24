@@ -101,10 +101,38 @@ test("ai-connect / ai-manual にAI連携URLの案内がある", () => {
   assert.ok(!consoleHtml.includes("一度だけ開ける"));
 });
 
+test("AI連携URLの続きパスは通常のAPIパスへ読み替わる", () => {
+  const token = "a".repeat(64);
+  // {連携URL}/setup-status → /api/v1/setup-status（ここが404になっていた）
+  assert.deepEqual(
+    lib.rewriteConnectApiSegments(["connect", token, "setup-status"]),
+    { connectToken: token, seg: ["api", "v1", "setup-status"] },
+  );
+  assert.deepEqual(
+    lib.rewriteConnectApiSegments(["connect", token, "sites"]),
+    { connectToken: token, seg: ["api", "v1", "sites"] },
+  );
+  // 深いパスも全部通る
+  assert.deepEqual(
+    lib.rewriteConnectApiSegments(["connect", token, "sites", "site1", "pages", "page1"]),
+    { connectToken: token, seg: ["api", "v1", "sites", "site1", "pages", "page1"] },
+  );
+  assert.deepEqual(
+    lib.rewriteConnectApiSegments(["api", "v1", "connect", token, "setup-status"]),
+    { connectToken: token, seg: ["api", "v1", "setup-status"] },
+  );
+  // 連携URLそのもの（本文表示）と通常のAPIパスは読み替えない
+  assert.equal(lib.rewriteConnectApiSegments(["connect", token]), null);
+  assert.equal(lib.rewriteConnectApiSegments(["api", "v1", "setup-status"]), null);
+  assert.equal(lib.rewriteConnectApiSegments(["api", "v1", "connect", token]), null);
+});
+
 test("AI連携URLの続きにパスを付ける形でも認証できる（ヘッダー不要）", () => {
-  assert.ok(functionsIndex.includes("connectApiRest"));
-  assert.ok(functionsIndex.includes("req.connectToken"));
-  assert.ok(functionsIndex.includes('req.path = "/api/v1/" + connectApiRest.join("/")'));
+  assert.ok(functionsIndex.includes("rewriteConnectApiSegments(seg0)"));
+  assert.ok(functionsIndex.includes("req.connectToken = connectApi.connectToken"));
+  assert.ok(functionsIndex.includes("seg0 = connectApi.seg"));
+  // Express の req.path は読み取り専用。代入で読み替えたつもりになると404になる
+  assert.ok(!functionsIndex.includes("req.path ="));
   assert.ok(functionsIndex.includes("link.keyDigest"));
   assert.ok(consoleHtml.includes("keyDigest: digest"));
 });

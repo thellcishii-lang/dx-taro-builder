@@ -403,7 +403,7 @@ async function handleSiteContactSubmit(req) {
 exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
-  const seg0 = req.path.split("/").filter(Boolean);
+  let seg0 = req.path.split("/").filter(Boolean);
   // AI連携URL（公開・認証なし、期限付きリンク）。
   // GET /connect/{linkToken}（/api/v1/connect/{linkToken} でも同じ）
   // AI連携URL発行時に出るURLをAIに渡すと、開いた先に接続一式が全部入っている。
@@ -416,12 +416,12 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
   // AI連携URLの続きにパスを付けたAPI呼び出し（/connect/{token}/setup-status 等）は
   // /api/v1/{rest} に読み替えて通常のAPI処理へ回す。認証は authenticate が
   // req.connectToken で行う（ヘッダー不要）。
-  const connectApiRest = (seg0.length >= 3 && seg0[0] === "connect") ? seg0.slice(2)
-    : (seg0.length >= 5 && seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "connect") ? seg0.slice(4)
-    : null;
-  if (connectApiRest !== null) {
-    req.connectToken = seg0[0] === "connect" ? seg0[1] : seg0[3];
-    req.path = "/api/v1/" + connectApiRest.join("/");
+  // Express の req.path は読み取り専用で代入しても変わらないため、
+  // 読み替えはルーティングに使う seg0 側で行う（req.path 代入だと404になる）。
+  const connectApi = connectLinkLib.rewriteConnectApiSegments(seg0);
+  if (connectApi !== null) {
+    req.connectToken = connectApi.connectToken;
+    seg0 = connectApi.seg;
     res.set("Cache-Control", "no-store");
     res.set("X-Robots-Tag", "noindex");
   }
@@ -718,7 +718,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
   if (!auth.uid) return send(401, { error: "unauthorized", reason: auth.reason, message: auth.message });
   const uid = auth.uid;
 
-  const seg = req.path.split("/").filter(Boolean); // api v1 ...
+  const seg = seg0; // api v1 ...（AI連携URLの続きパスは読み替え済み）
   if (seg[0] !== "api" || seg[1] !== "v1") return send(404, { error: "not_found" });
   const r = seg.slice(2);
   const body = req.body || {};

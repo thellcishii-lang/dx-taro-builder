@@ -83,4 +83,21 @@ function connectLinkGoneBody(state) {
   ].join("\n") + "\n";
 }
 
-module.exports = { CONNECT_LINK_TTL_MS, CONNECT_LINK_GRACE_MS, isConnectLinkToken, connectLinkState, connectLinkBody, connectLinkGoneBody };
+// AI連携URLの続きにパスを付けたAPI呼び出しを、通常のAPIパスへ読み替える。
+// /connect/{token}/setup-status → ["api","v1","setup-status"]（認証はトークンで行う）
+// /api/v1/connect/{token}/sites/{id} → ["api","v1","sites","{id}"] も同じ。
+// 続きが無い（連携URLそのもの）場合は本文表示なので null。
+// 注意: Express の req.path は読み取り専用（getterのみ）で代入しても変わらない。
+// 読み替えは req.path ではなく、ルーティングに使うセグメント配列側で行うこと。
+function rewriteConnectApiSegments(seg) {
+  if (!Array.isArray(seg)) return null;
+  if (seg.length >= 3 && seg[0] === "connect") {
+    return { connectToken: seg[1], seg: ["api", "v1", ...seg.slice(2)] };
+  }
+  if (seg.length >= 5 && seg[0] === "api" && seg[1] === "v1" && seg[2] === "connect") {
+    return { connectToken: seg[3], seg: ["api", "v1", ...seg.slice(4)] };
+  }
+  return null;
+}
+
+module.exports = { CONNECT_LINK_TTL_MS, CONNECT_LINK_GRACE_MS, isConnectLinkToken, connectLinkState, connectLinkBody, connectLinkGoneBody, rewriteConnectApiSegments };
