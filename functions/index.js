@@ -391,11 +391,12 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
   const seg0 = req.path.split("/").filter(Boolean);
-  // AI連携URL（公開・認証なし、一度だけ開ける期限付きリンク）。
+  // AI連携URL（公開・認証なし、期限付きリンク）。
   // GET /connect/{linkToken}（/api/v1/connect/{linkToken} でも同じ）
   // AI連携URL発行時に出るURLをAIに渡すと、開いた先に接続一式が全部入っている。
-  // キーそのものはURLに入れず、リンクトークンのハッシュで探し、開いたら
-  // 平文キーを消して二度と表示しない。Dola等がそのまま読めるようプレーンテキスト。
+  // キーそのものはURLに入れず、リンクトークンのハッシュで探す。Dola等が
+  // URLを事前取得／複数回開いても消費されないよう、最初に開いてから30分は
+  // 再表示でき、猶予を過ぎたら平文キーを消す。プレーンテキストで返す。
   const connectToken = (seg0.length === 2 && seg0[0] === "connect") ? seg0[1]
     : (seg0.length === 4 && seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "connect") ? seg0[3]
     : null;
@@ -413,11 +414,14 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         const snap = await tx.get(ref);
         const data = snap.exists ? snap.data() : null;
         const state = connectLinkLib.connectLinkState(data, Date.now());
-        if (state !== "ok") return { state };
-        tx.update(ref, {
-          usedAt: admin.firestore.FieldValue.serverTimestamp(),
-          apiKey: admin.firestore.FieldValue.delete(),
-        });
+        if (state !== "ok") {
+          // 猶予・期限を過ぎたら平文キーを消して残さない
+          if (data && data.apiKey) tx.update(ref, { apiKey: admin.firestore.FieldValue.delete() });
+          return { state };
+        }
+        if (!data.usedAt) {
+          tx.update(ref, { usedAt: admin.firestore.FieldValue.serverTimestamp() });
+        }
         return { state, apiKey: data.apiKey };
       });
       if (result.state !== "ok") return res.status(410).send(connectLinkLib.connectLinkGoneBody(result.state));

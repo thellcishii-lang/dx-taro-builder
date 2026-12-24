@@ -1,6 +1,7 @@
-// AI連携URL（一度だけ開ける期限付きリンク）のテスト。
+// AI連携URL（期限付きリンク）のテスト。
 // 2026-12-24: AI連携URLを発行するとURLが出て、そのURLをAIに渡すと開いた先に
-// 接続一式が全部入っている形。キーそのものはURLに入れず、開いたら失効する。
+// 接続一式が全部入っている形。キーそのものはURLに入れず、最初に開いてから
+// 30分の猶予内は再表示できる（Dola等の事前取得で消費されないため）。
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
@@ -19,16 +20,20 @@ test("リンクトークンは32バイトhexだけ受ける", () => {
   assert.equal(lib.isConnectLinkToken(null), false);
 });
 
-test("開ける判定: 未使用・期限内だけ ok", () => {
+test("開ける判定: 未使用・期限内、開いてから30分の猶予内は ok", () => {
   const now = 1_000_000;
   const base = { apiKey: "dxk_test", usedAt: null, expiresAt: now + lib.CONNECT_LINK_TTL_MS };
   assert.equal(lib.connectLinkState(base, now), "ok");
-  assert.equal(lib.connectLinkState({ ...base, usedAt: now }, now), "used");
+  // 事前取得で一度開かれても、猶予内なら本番の読み取りが通る
+  assert.equal(lib.connectLinkState({ ...base, usedAt: now }, now), "ok");
+  assert.equal(lib.connectLinkState({ ...base, usedAt: now }, now + lib.CONNECT_LINK_GRACE_MS), "ok");
+  assert.equal(lib.connectLinkState({ ...base, usedAt: now }, now + lib.CONNECT_LINK_GRACE_MS + 1), "used");
   assert.equal(lib.connectLinkState(base, now + lib.CONNECT_LINK_TTL_MS + 1), "expired");
   assert.equal(lib.connectLinkState(null, now), "not_found");
   assert.equal(lib.connectLinkState({ usedAt: now }, now), "not_found");
   // Firestore Timestamp 形でも判定できる
   assert.equal(lib.connectLinkState({ ...base, expiresAt: { toMillis: () => now - 1 } }, now), "expired");
+  assert.equal(lib.connectLinkState({ ...base, usedAt: { toMillis: () => now } }, now + 60_000), "ok");
 });
 
 test("開いた先の本文に接続一式が全部入っている", () => {
@@ -38,7 +43,7 @@ test("開いた先の本文に接続一式が全部入っている", () => {
   assert.ok(body.includes("認証ヘッダー: X-AI-Key: dxk_abc123"));
   assert.ok(body.includes("GET https://dx-taro.web.app/api/v1/setup-status"));
   assert.ok(body.includes("https://dx-taro.web.app/ai-manual.html"));
-  assert.ok(body.includes("一度だけ開けるリンク"));
+  assert.ok(body.includes("30分以内なら何度でも開けます"));
 });
 
 test("開けなかったときは再発行の案内が出る", () => {
@@ -47,7 +52,7 @@ test("開けなかったときは再発行の案内が出る", () => {
   }
 });
 
-test("Functions: /connect をプレーンテキストで返し、開いたら平文キーを消す", () => {
+test("Functions: /connect をプレーンテキストで返し、猶予を過ぎたら平文キーを消す", () => {
   assert.ok(functionsIndex.includes('seg0[0] === "connect"'));
   assert.ok(functionsIndex.includes('res.set("Content-Type", "text/plain; charset=utf-8")'));
   assert.ok(functionsIndex.includes('res.set("Cache-Control", "no-store")'));
@@ -83,4 +88,9 @@ test("ai-connect / ai-manual にAI連携URLの案内がある", () => {
   assert.ok(manual.includes("https://dx-taro.web.app/connect/"));
   assert.ok(guide.includes("渡されるのはそのURLだけです"));
   assert.ok(manual.includes("渡されるのはそのURLだけで"));
+  assert.ok(guide.includes("30分以内なら何度でも開けます"));
+  assert.ok(manual.includes("30分以内なら何度でも開けます"));
+  assert.ok(!guide.includes("一度だけ開ける"));
+  assert.ok(!manual.includes("一度だけ開ける"));
+  assert.ok(!consoleHtml.includes("一度だけ開ける"));
 });

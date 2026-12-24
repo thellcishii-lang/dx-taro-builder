@@ -1,9 +1,12 @@
-// AI連携URL（一度だけ開ける期限付きリンク）の判定と本文。
+// AI連携URL（期限付きリンク）の判定と本文。
 // AI連携URLを発行するとURLが出て、そのURLをAIに渡すと開いた先に
 // 接続一式（APIキー・ベースURL・認証ヘッダー・最初に叩く先・ガイド）が全部入っている。
 // キーそのものはURLに入れず、リンク用トークンのハッシュを connectLinks/{digest}
-// に置き、平文キーは開かれるまでだけ保持して、開いたら消す（Functions側で処理）。
+// に置く。平文キーは、最初に開いてから猶予（30分）を過ぎたら消す（Functions側で処理）。
+// Dola等はURLを事前取得／複数回開くことがあり、一度開いたら即失効だと
+// 本番の読み取り前に消費されて「リンクが切れてる」になるため、猶予内は再表示できる。
 const CONNECT_LINK_TTL_MS = 24 * 60 * 60 * 1000; // 発行から24時間
+const CONNECT_LINK_GRACE_MS = 30 * 60 * 1000; // 最初に開いてから30分は再表示できる
 
 // リンクトークンは32バイトのhex（64文字）。形が合わないものは探しに行かない。
 function isConnectLinkToken(token) {
@@ -12,13 +15,19 @@ function isConnectLinkToken(token) {
 
 // 保存済みドキュメントと現在時刻から、開けるかどうかを判定する。
 // data: { apiKey, expiresAt（Timestamp or Date or millis）, usedAt } | null
+function toMillis(v) {
+  if (v && typeof v.toMillis === "function") return v.toMillis();
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === "number") return v;
+  if (v && typeof v.seconds === "number") return v.seconds * 1000;
+  return null;
+}
+
 function connectLinkState(data, nowMs) {
   if (!data || typeof data.apiKey !== "string" || !data.apiKey) return "not_found";
-  if (data.usedAt) return "used";
-  const exp = data.expiresAt && typeof data.expiresAt.toMillis === "function"
-    ? data.expiresAt.toMillis()
-    : data.expiresAt instanceof Date ? data.expiresAt.getTime()
-    : typeof data.expiresAt === "number" ? data.expiresAt : null;
+  const usedMs = toMillis(data.usedAt);
+  if (usedMs !== null && nowMs > usedMs + CONNECT_LINK_GRACE_MS) return "used";
+  const exp = toMillis(data.expiresAt);
   if (exp !== null && nowMs > exp) return "expired";
   return "ok";
 }
@@ -36,14 +45,14 @@ function connectLinkBody(apiKey) {
     "確認できたら、取扱説明 https://dx-taro.web.app/ai-manual.html を読んで、サイト一覧と進捗メモを確認し、現状を報告してください。",
     "独自ドメインは今なら1つついてきます。ユーザーが取りたい名前を言ったら、空いているドメイン（.comなど）を探して候補を出し、「このドメインで申し込みますか？」と確認してください。申し込みは、ユーザーが管理画面で「申し込み」を押すか、明示的に「申し込んで」と言ったときだけ行ってください。",
     "",
-    "※このAI連携URLは一度だけ開けるリンクです。上のAPIキーを控えてください。もう一度開いても表示されません。",
+    "※このAI連携URLは、最初に開いてから30分以内なら何度でも開けます。上のAPIキーを控えてください。30分を過ぎると表示されなくなります。",
   ].join("\n") + "\n";
 }
 
 // 開けなかったときの本文（AIにも人にも分かる形）。
 function connectLinkGoneBody(state) {
   const reason = state === "used"
-    ? "このAI連携URLは既に開かれています（一度だけ開けるリンクです）。"
+    ? "このAI連携URLは、最初に開いてから30分を過ぎているため、もう表示できません。"
     : state === "expired"
       ? "このAI連携URLは期限切れです（発行から24時間）。"
       : "このAI連携URLは見つかりませんでした。URLが途中で切れていないか確認してください。";
@@ -53,4 +62,4 @@ function connectLinkGoneBody(state) {
   ].join("\n") + "\n";
 }
 
-module.exports = { CONNECT_LINK_TTL_MS, isConnectLinkToken, connectLinkState, connectLinkBody, connectLinkGoneBody };
+module.exports = { CONNECT_LINK_TTL_MS, CONNECT_LINK_GRACE_MS, isConnectLinkToken, connectLinkState, connectLinkBody, connectLinkGoneBody };

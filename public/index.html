@@ -1159,7 +1159,7 @@
           <input id="newConnectUrl" readonly aria-label="AI連携URL（このURLをあなたのAIに渡してください）" style="flex:1; min-width:0; font-family:monospace; font-size:12px; padding:8px 10px">
           <button id="copyConnectUrlBtn" style="flex:none; padding:8px 14px">AI連携URLをコピー</button>
         </div>
-        <p class="muted" style="margin:6px 0 0; font-size:12px">※このURLをあなたのAIに渡してください。一度だけ開けるリンクで、発行から24時間で期限切れになります。他の人に渡さないでください。</p>
+        <p class="muted" style="margin:6px 0 0; font-size:12px">※このURLをあなたのAIに渡してください。発行から24時間有効で、最初に開いてから30分以内なら何度でも開けます。他の人に渡さないでください。</p>
       </div>
       <div class="muted" id="copyConnectMsg" style="margin-top:8px"></div>
       <div id="keyList" style="margin-top:8px"></div>
@@ -11405,9 +11405,9 @@ $("issueKeyBtn").onclick = async () => {
   const token = "dxk_" + [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
   const digest = await sha256hex(token);
   await setDoc(doc(db, "apiKeys", digest), { uid: user.uid, label: "APIキー", revoked: false, createdAt: serverTimestamp(), lastUsedAt: null });
-  // AI連携URL: キーそのものはURLに入れず、一度だけ開ける期限付きリンクにする。
+  // AI連携URL: キーそのものはURLに入れず、期限付きリンクにする。
   // リンクトークンのハッシュを connectLinks/{digest} に置き、平文キーは
-  // AIが開くまでだけ保持して、開いたらFunctions側で消す。
+  // 最初に開いてから30分の猶予を過ぎたらFunctions側で消す（事前取得で消費されない形）。
   const linkBytes = crypto.getRandomValues(new Uint8Array(32));
   const linkToken = [...linkBytes].map(b => b.toString(16).padStart(2, "0")).join("");
   const linkDigest = await sha256hex(linkToken);
@@ -11439,7 +11439,7 @@ $("copyConnectUrlBtn").onclick = async () => {
   }
   $("newConnectUrl").value = "";
   $("newKeyBox").classList.add("hidden");
-  $("copyConnectMsg").textContent = "コピーしました。AI連携URLをあなたのAIにそのまま渡してください（一度だけ開けるリンクです。開けなかったらAI連携URLを新しく発行してください）。";
+  $("copyConnectMsg").textContent = "コピーしました。AI連携URLをあなたのAIにそのまま渡してください（開けなかったらAI連携URLを新しく発行してください）。";
 };
 
 function escapeHtml(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
