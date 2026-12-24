@@ -119,7 +119,7 @@
   .large-stage.device-phone.orient-landscape iframe.large-frame{ border-radius:32px; }
   .large-stage.device-tablet iframe.large-frame{ border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
   /* 大きいプレビュー（ヘッダー下の全画面） */
-  .large-preview{ position:fixed; left:0; right:0; top:var(--header-offset); bottom:0; z-index:40; background:var(--bg); display:flex; flex-direction:column; transition:top .28s ease; }
+  .large-preview{ position:fixed; left:0; right:0; top:var(--header-offset); height:calc(100dvh - var(--header-offset)); z-index:40; background:var(--bg); display:flex; flex-direction:column; transition:top .28s ease; }
   /* ヘッダーは細い1行: 大きいプレビュー＋「ページ」ボタン＋現在ページ名、
      道具ボタンは同じ列の一番右。ページ一覧は「ページ」ボタンでアコーディオン展開し、
      閉じている間はプレビューの見える範囲を最大にする。 */
@@ -168,7 +168,8 @@
   .range-chip{ position:absolute; left:12px; bottom:66px; z-index:6; max-width:min(92vw,560px); background:var(--navy); color:#fff; border-radius:10px; padding:10px 12px; font-size:13px; display:none; align-items:center; gap:8px; flex-wrap:wrap; }
   .range-chip.show{ display:flex; }
   /* プレビュー下のAI書き込み欄（囲った場所と一緒に送る。回答はAIのチャット側） */
-  .preview-msg-bar{ flex:none; display:flex; gap:8px; align-items:center; padding:8px 12px; background:#fff; border-top:1px solid var(--line); }
+  .preview-msg-bar{ flex:none; display:flex; gap:8px; align-items:center; padding:8px 12px calc(8px + env(safe-area-inset-bottom)); background:#fff7ed; border-top:2px solid var(--orange); position:relative; z-index:36; }
+  .preview-msg-bar.compact{ padding:8px 0 0; border-top:none; }
   .preview-msg-bar input{ flex:1; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
   .preview-msg-note{ flex:none; font-size:12px; color:#5a6a7a; max-width:34vw; }
   @media (max-width:640px){ .preview-msg-note{ display:none; } }
@@ -1266,6 +1267,11 @@
           <button type="button" data-open-library="my">MY書庫</button>
         </div>
       </div>
+      <div class="preview-msg-bar compact" data-preview-msg-bar="small">
+        <span class="preview-msg-note" data-preview-msg-note>書いて送るとAIに伝わります</span>
+        <input type="text" data-preview-msg-input placeholder="このページについてAIへ（例: ここをもっと大きく）" aria-label="AIへの書き込み">
+        <button class="orange small" data-preview-msg-send>AIに送る</button>
+      </div>
     </div>
 
     <div class="card file-drop-zone" id="siteImagesCard" data-drop-label="ここに画像をドロップして読み込む">
@@ -2335,6 +2341,11 @@
       </aside>
       <section class="shop-preview-stage" id="shopPreviewFrameHost" aria-label="端末プレビュー"></section>
     </div>
+    <div class="preview-msg-bar" data-preview-msg-bar="shop">
+      <span class="preview-msg-note" data-preview-msg-note>書いて送るとAIに伝わります</span>
+      <input type="text" data-preview-msg-input placeholder="このお店画面についてAIへ" aria-label="AIへの書き込み">
+      <button class="orange small" data-preview-msg-send>AIに送る</button>
+    </div>
     <div class="shop-preview-bottom hidden" id="shopPreviewBottomBar">
       <button type="button" id="shopMenuAiEditBtn">AI編集</button>
       <button type="button" class="orange" id="shopMenuAddBtn">メニューページを追加</button>
@@ -2528,10 +2539,10 @@
       <button type="button" data-open-library="my">MY書庫</button>
     </div>
   </div>
-  <div class="preview-msg-bar">
-    <span class="preview-msg-note" id="previewMsgNote">場所を囲って、ここに書いて送るとAIに伝わります</span>
-    <input type="text" id="previewMsgInput" placeholder="囲った場所についてAIへ（例: ここをもっと大きく）" aria-label="AIへの書き込み">
-    <button class="orange small" id="previewMsgSendBtn">AIに送る</button>
+  <div class="preview-msg-bar" data-preview-msg-bar="large">
+    <span class="preview-msg-note" data-preview-msg-note>場所を囲って、ここに書いて送るとAIに伝わります</span>
+    <input type="text" data-preview-msg-input placeholder="囲った場所についてAIへ（例: ここをもっと大きく）" aria-label="AIへの書き込み">
+    <button class="orange small" data-preview-msg-send>AIに送る</button>
   </div>
 </section>
 
@@ -9144,11 +9155,15 @@ async function clearTrialAppearance(){
 // プレビュー下の書き込み欄: 囲った場所（elements / range）と一緒にAIへ送る。
 // Muse等のチャット画面へ直接書き込むことはできないので、preview-state の
 // messages に置き、AIが次に読んだ時に分かる形にする（回答はチャット側）。
-function sendPreviewMessage(){
-  const input = $("previewMsgInput");
+function setPreviewMsgNote(text){
+  document.querySelectorAll("[data-preview-msg-note]").forEach(n => { n.textContent = text; });
+}
+function sendPreviewMessage(bar){
+  const input = bar.querySelector("[data-preview-msg-input]");
+  const source = bar.dataset.previewMsgBar || "large";
   const text = input.value.trim();
   if(!text && !elementSelection.length && !rangeSelection){
-    $("previewMsgNote").textContent = "先に場所を囲むか、書き込んでください";
+    setPreviewMsgNote("先に場所を囲むか、書き込んでください");
     input.focus();
     return;
   }
@@ -9156,22 +9171,26 @@ function sendPreviewMessage(){
   previewMessages = [...previewMessages, {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     text,
+    source,
     pageId: currentPreviewPageId || null,
     pageTitle: page ? (page.title || "") : null,
     pagePath: page ? (page.path || "/") : null,
     elements: elementSelection,
     range: rangeSelection,
+    reference: reference ? { source: reference.source || null, id: reference.id || null, name: reference.name || null, elements: refElements, range: refRange } : null,
     device: previewDevice,
     orientation: currentPreviewOrientation(),
     sentAt: new Date().toISOString(),
   }].slice(-20);
   input.value = "";
-  $("previewMsgNote").textContent = "AIに送りました。チャットで「送った」と声をかけてください";
+  setPreviewMsgNote("AIに送りました。チャットで「送った」と声をかけてください");
   void writePreviewState();
 }
-$("previewMsgSendBtn").onclick = sendPreviewMessage;
-$("previewMsgInput").addEventListener("keydown", e => {
-  if(e.key === "Enter"){ e.preventDefault(); sendPreviewMessage(); }
+document.querySelectorAll("[data-preview-msg-bar]").forEach(bar => {
+  bar.querySelector("[data-preview-msg-send]").onclick = () => sendPreviewMessage(bar);
+  bar.querySelector("[data-preview-msg-input]").addEventListener("keydown", e => {
+    if(e.key === "Enter"){ e.preventDefault(); sendPreviewMessage(bar); }
+  });
 });
 
 // つまんで動かした結果をページHTMLへ保存する。
@@ -9201,7 +9220,7 @@ async function saveDragResultToPage(result){
     const html = "<!DOCTYPE html>\n" + docParsed.documentElement.outerHTML;
     await updateDoc(doc(db, "sites", currentSite.id, "pages", result.pageId),
       { html, updatedAt: serverTimestamp() });
-    $("previewMsgNote").textContent = "位置を保存しました";
+    setPreviewMsgNote("位置を保存しました");
   }catch(e){ console.error("drag save failed", e); }
 }
 

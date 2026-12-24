@@ -10,9 +10,13 @@ const functionsIndex = fs.readFileSync(path.join(__dirname, "../index.js"), "utf
 const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
 
 test("プレビュー下に書き込み欄があり、囲った場所と一緒に送れる", () => {
-  assert.ok(index.includes('id="previewMsgInput"'));
-  assert.ok(index.includes('id="previewMsgSendBtn"'));
-  assert.ok(index.includes("function sendPreviewMessage(){"));
+  // どのプレビューでも出る: 小さいプレビュー・お店画面プレビュー・大きいプレビュー
+  for(const src of ["small", "shop", "large"]){
+    assert.ok(index.includes(`data-preview-msg-bar="${src}"`), src);
+  }
+  assert.ok(index.includes("data-preview-msg-input"));
+  assert.ok(index.includes("data-preview-msg-send"));
+  assert.ok(index.includes("function sendPreviewMessage(bar){"));
   // 囲った場所（elements / range）とページ・端末を添える
   assert.ok(index.includes("elements: elementSelection,"));
   assert.ok(index.includes("range: rangeSelection,"));
