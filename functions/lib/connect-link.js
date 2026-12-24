@@ -36,9 +36,41 @@ function connectLinkState(data, nowMs) {
 // Dola等、認証ヘッダーを付けられないAIでも繋がるよう、AI連携URL自体を
 // APIベースURLにする（町おこしの「ベースURLにID入り」と同じ形）。
 // 例: GET https://dx-taro.web.app/connect/{token}/setup-status（ヘッダー不要）
-function connectLinkBody(apiKey, linkToken) {
+// setup-status の内容を、連携URL本文の冒頭にそのまま載せる形。
+// Dola等は連携URL自体は開けて本文を読めるが、続きパスを叩く段階で
+// 止まることがあるため、開いた時点で接続確認・サイト一覧・現状が分かる。
+function setupStatusLines(status) {
+  if (!status || status.connected !== true) return [];
+  const sites = Array.isArray(status.sites) ? status.sites : [];
+  const lines = [
+    "接続できています。DX-taro じぶんでサイト作成 AI窓口につながりました。",
+    "",
+    "サイト一覧（" + sites.length + "件）:",
+  ];
+  if (sites.length === 0) {
+    lines.push("- まだサイトがありません");
+  } else {
+    for (const site of sites) {
+      lines.push("- 「" + (site.name || "（名前なし）") + "」"
+        + (site.kind === "trial" ? "（試作）" : "")
+        + (site.published ? " 公開済み" : " 未公開")
+        + " siteId: " + site.siteId);
+    }
+  }
+  const remaining = Array.isArray(status.remaining) ? status.remaining : [];
+  if (remaining.length) {
+    lines.push("", "残っていること:");
+    for (const item of remaining) lines.push("- " + item);
+  }
+  if (status.next) lines.push("", "次の一手: " + status.next);
+  lines.push("", "---", "");
+  return lines;
+}
+
+function connectLinkBody(apiKey, linkToken, status) {
   const base = linkToken ? "https://dx-taro.web.app/connect/" + linkToken : null;
   const lines = [
+    ...setupStatusLines(status),
     "DX-taro じぶんでサイト作成に接続してください。",
     "",
     "接続ガイド（最初に読んでください）: https://dx-taro.web.app/ai-connect.html",
@@ -100,4 +132,4 @@ function rewriteConnectApiSegments(seg) {
   return null;
 }
 
-module.exports = { CONNECT_LINK_TTL_MS, CONNECT_LINK_GRACE_MS, isConnectLinkToken, connectLinkState, connectLinkBody, connectLinkGoneBody, rewriteConnectApiSegments };
+module.exports = { CONNECT_LINK_TTL_MS, CONNECT_LINK_GRACE_MS, isConnectLinkToken, connectLinkState, setupStatusLines, connectLinkBody, connectLinkGoneBody, rewriteConnectApiSegments };

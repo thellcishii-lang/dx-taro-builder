@@ -140,6 +140,34 @@ function sortPageDocs(docs) {
   });
 }
 
+// setup-status の内容。GET /setup-status の応答と、AI連携URLを開いた
+// 本文の冒頭（接続確認・サイト一覧・現状）で同じものを使う。
+// Dola等は連携URL本文は読めるが続きパスで止まることがあるため、
+// 開いた時点で現状が分かる形にする。
+async function buildSetupStatus(uid) {
+  const sites = await db.collection("sites").where("ownerId", "==", uid).get();
+  const list = sites.docs.map(d => ({
+    siteId: d.id,
+    name: d.data().name || "",
+    kind: d.data().kind || "production",
+    published: d.data().status === "published",
+  }));
+  const remaining = list.length === 0
+    ? ["まだサイトがありません。業種と店名を聞いて、試作（POST /sites kind:\"trial\"）から作る提案をしてください"]
+    : list.filter(x => !x.published).map(x => `「${x.name}」は未公開です。GET /sites/${x.siteId}/readiness で公開前の不足を確認してください`);
+  return {
+    ok: true,
+    service: "DX-taro じぶんでサイト作成 AI窓口",
+    connected: true,
+    sites: list,
+    siteCount: list.length,
+    remaining,
+    next: list.length === 0
+      ? "ユーザーに業種と店名を聞いて、試作作りを提案してください。詳しい手順は https://dx-taro.web.app/ai-manual.html"
+      : "GET /sites でサイト一覧を読み、各サイトの GET /sites/{siteId}/memo で進捗メモを確認してから迎えてください。詳しい手順は https://dx-taro.web.app/ai-manual.html",
+  };
+}
+
 async function totalPages(uid) {
   const sites = await db.collection("sites").where("ownerId", "==", uid).get();
   let n = 0;
@@ -450,7 +478,23 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         return { state, apiKey: data.apiKey };
       });
       if (result.state !== "ok") return res.status(410).send(connectLinkLib.connectLinkGoneBody(result.state));
-      return res.status(200).send(connectLinkLib.connectLinkBody(result.apiKey, connectToken));
+      // 本文の冒頭に setup-status の内容（接続確認・サイト一覧・現状）を
+      // そのまま含める。続きパスを叩けないAIでも、開いた時点で現状が分かる。
+      // キーが無効化・AI窓口OFF等なら現状は載せず、従来の本文だけ返す。
+      let status = null;
+      try {
+        const keySnap = await db.doc(`apiKeys/${sha256(result.apiKey)}`).get();
+        if (keySnap.exists && !keySnap.data().revoked) {
+          const uid = keySnap.data().uid;
+          const userSnap = await db.doc(`users/${uid}`).get();
+          if (userSnap.exists && userSnap.data().apiEnabled === true) {
+            status = await buildSetupStatus(uid);
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      return res.status(200).send(connectLinkLib.connectLinkBody(result.apiKey, connectToken, status));
     } catch (e) {
       console.error(e);
       return res.status(500).send("AI連携URLを開けませんでした。時間をおいてもう一度開くか、管理画面でAI連携URLを新しく発行してください。\n");
@@ -727,27 +771,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
     // GET /api/v1/ping ／ GET /api/v1/setup-status（接続直後に最初に叩く先）
     // 町おこし側と同じく、ここで「どこまで出来ていて何が残っているか」が分かる応答を返す。
     if (req.method === "GET" && r.length === 1 && (r[0] === "ping" || r[0] === "setup-status")) {
-      const { sites } = await totalPages(uid);
-      const list = sites.docs.map(d => ({
-        siteId: d.id,
-        name: d.data().name || "",
-        kind: d.data().kind || "production",
-        published: d.data().status === "published",
-      }));
-      const remaining = list.length === 0
-        ? ["まだサイトがありません。業種と店名を聞いて、試作（POST /sites kind:\"trial\"）から作る提案をしてください"]
-        : list.filter(x => !x.published).map(x => `「${x.name}」は未公開です。GET /sites/${x.siteId}/readiness で公開前の不足を確認してください`);
-      return send(200, {
-        ok: true,
-        service: "DX-taro じぶんでサイト作成 AI窓口",
-        connected: true,
-        sites: list,
-        siteCount: list.length,
-        remaining,
-        next: list.length === 0
-          ? "ユーザーに業種と店名を聞いて、試作作りを提案してください。詳しい手順は https://dx-taro.web.app/ai-manual.html"
-          : "GET /sites でサイト一覧を読み、各サイトの GET /sites/{siteId}/memo で進捗メモを確認してから迎えてください。詳しい手順は https://dx-taro.web.app/ai-manual.html",
-      });
+      return send(200, await buildSetupStatus(uid));
     }
 
     // GET /api/v1/industries — 業種一覧。サイト作成・業種変更で使う id と表示名。

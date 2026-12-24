@@ -12,7 +12,7 @@
 <p>このページは、サイト作成を手伝うAIが最初に読む短い接続ガイドです。接続できたら、詳しい取扱説明 <a href="https://dx-taro.web.app/ai-manual.html">https://dx-taro.web.app/ai-manual.html</a> を読んでください。</p>
 
 <h2>AI連携URLを渡された場合</h2>
-<p>ユーザーから <code>https://dx-taro.web.app/connect/…</code> の形のURLを渡されたら、そのURLを開いてください。渡されるのはそのURLだけです。開いた先にAPIベースURL（そのAI連携URL自体）・最初に叩く先が全部入っています。本文は最初に開いてから30分以内だけ表示されるので、開いたらベースURLを控えてください。開けなかったら、ユーザーに管理画面でAI連携URLを新しく発行して渡すよう伝えてください。</p>
+<p>ユーザーから <code>https://dx-taro.web.app/connect/…</code> の形のURLを渡されたら、そのURLを開いてください。渡されるのはそのURLだけです。開いた先の冒頭に「接続できています」とサイト一覧・現状がそのまま入っていて、APIベースURL（そのAI連携URL自体）・最初に叩く先も全部入っています。本文は最初に開いてから30分以内だけ表示されるので、開いたらベースURLを控えてください。開けなかったら、ユーザーに管理画面でAI連携URLを新しく発行して渡すよう伝えてください。</p>
 
 <h2>接続方法（この形だけ覚えてください）</h2>
 <pre>APIベースURL: https://dx-taro.web.app/connect/…（渡されたAI連携URLそのまま）</pre>
@@ -20,7 +20,7 @@
 
 <h2>最初にやること</h2>
 <ol>
-<li>まず <code>GET {AI連携URL}/setup-status</code> を叩いて、接続を確認してください。</li>
+<li>AI連携URLを開いた本文の冒頭で接続確認・サイト一覧・現状が読めます。続きパスを叩ける場合は <code>GET {AI連携URL}/setup-status</code> でも同じ内容が返ります。</li>
 <li>次に <code>GET /sites</code> でサイト一覧を読み、各サイトの <code>GET /sites/{siteId}/memo</code> で進捗メモを確認してください。</li>
 <li>確認できたら、ユーザーに「連携出来ました」と迎えて、現状と次の一手を短く伝えてください。サイトがまだ無ければ、業種と店名を聞いて試作作りを提案してください。</li>
 </ol>

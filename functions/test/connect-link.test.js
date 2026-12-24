@@ -136,3 +136,46 @@ test("AI連携URLの続きにパスを付ける形でも認証できる（ヘッ
   assert.ok(functionsIndex.includes("link.keyDigest"));
   assert.ok(consoleHtml.includes("keyDigest: digest"));
 });
+
+test("開いた先の本文の冒頭に setup-status の内容がそのまま入っている", () => {
+  const token = "a".repeat(64);
+  const status = {
+    ok: true, connected: true, siteCount: 2,
+    sites: [
+      { siteId: "site1", name: "麺や来訪軒", kind: "production", published: true },
+      { siteId: "site2", name: "試作カフェ", kind: "trial", published: false },
+    ],
+    remaining: ["「試作カフェ」は未公開です。GET /sites/site2/readiness で公開前の不足を確認してください"],
+    next: "GET /sites でサイト一覧を読み、各サイトの GET /sites/{siteId}/memo で進捗メモを確認してから迎えてください。",
+  };
+  const body = lib.connectLinkBody("dxk_abc123", token, status);
+  // 冒頭で接続できていると分かる
+  assert.ok(body.startsWith("接続できています。"));
+  assert.ok(body.includes("サイト一覧（2件）:"));
+  assert.ok(body.includes("「麺や来訪軒」 公開済み siteId: site1"));
+  assert.ok(body.includes("「試作カフェ」（試作） 未公開 siteId: site2"));
+  assert.ok(body.includes("残っていること:"));
+  assert.ok(body.includes("次の一手: GET /sites でサイト一覧を読み"));
+  // 続きパスとX-AI-Key形式は従来通り残る
+  assert.ok(body.includes("GET https://dx-taro.web.app/connect/" + token + "/setup-status"));
+  assert.ok(body.includes("X-AI-Key: dxk_abc123"));
+  // サイトが無い場合も冒頭で分かる
+  const empty = lib.connectLinkBody("dxk_abc123", token, { connected: true, sites: [], remaining: ["まだサイトがありません"], next: "業種と店名を聞いてください" });
+  assert.ok(empty.startsWith("接続できています。"));
+  assert.ok(empty.includes("まだサイトがありません"));
+  // status が無い場合は従来の本文だけ（接続できているとは言わない）
+  const plain = lib.connectLinkBody("dxk_abc123", token, null);
+  assert.ok(!plain.includes("接続できています"));
+  assert.ok(plain.includes("APIベースURL: https://dx-taro.web.app/connect/" + token));
+});
+
+test("Functions: 連携URL本文と setup-status 応答は同じ内容を使う", () => {
+  assert.ok(functionsIndex.includes("async function buildSetupStatus(uid)"));
+  assert.ok(functionsIndex.includes("status = await buildSetupStatus(uid)"));
+  assert.ok(functionsIndex.includes("connectLinkBody(result.apiKey, connectToken, status)"));
+  assert.ok(functionsIndex.includes("return send(200, await buildSetupStatus(uid))"));
+  const guide = fs.readFileSync(path.join(__dirname, "../../public/ai-connect.html"), "utf8");
+  const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
+  assert.ok(guide.includes("冒頭に「接続できています」とサイト一覧・現状"));
+  assert.ok(manual.includes("冒頭に「接続できています」とサイト一覧・現状"));
+});
