@@ -1159,7 +1159,7 @@
           <input id="newConnectUrl" readonly aria-label="AI連携URL（このURLをあなたのAIに渡してください）" style="flex:1; min-width:0; font-family:monospace; font-size:12px; padding:8px 10px">
           <button id="copyConnectUrlBtn" style="flex:none; padding:8px 14px">AI連携URLをコピー</button>
         </div>
-        <p class="muted" style="margin:6px 0 0; font-size:12px">※このURLをあなたのAIに渡してください。発行から24時間有効で、最初に開いてから30分以内なら何度でも開けます。他の人に渡さないでください。</p>
+        <p class="muted" style="margin:6px 0 0; font-size:12px">※このURLをあなたのAIに渡してください。URL自体が鍵なので、他の人に渡さないでください。開いた先の本文は発行から24時間・最初に開いてから30分以内だけ表示されますが、AIの接続はキーを無効にするまで使えます。</p>
       </div>
       <div class="muted" id="copyConnectMsg" style="margin-top:8px"></div>
       <div id="keyList" style="margin-top:8px"></div>
@@ -11412,7 +11412,7 @@ $("issueKeyBtn").onclick = async () => {
   const linkToken = [...linkBytes].map(b => b.toString(16).padStart(2, "0")).join("");
   const linkDigest = await sha256hex(linkToken);
   await setDoc(doc(db, "connectLinks", linkDigest), {
-    uid: user.uid, apiKey: token, usedAt: null,
+    uid: user.uid, apiKey: token, keyDigest: digest, usedAt: null,
     createdAt: serverTimestamp(),
     expiresAt: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000),
   });

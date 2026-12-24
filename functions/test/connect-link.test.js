@@ -37,13 +37,17 @@ test("開ける判定: 未使用・期限内、開いてから30分の猶予内�
 });
 
 test("開いた先の本文に接続一式が全部入っている", () => {
-  const body = lib.connectLinkBody("dxk_abc123");
+  const token = "a".repeat(64);
+  const body = lib.connectLinkBody("dxk_abc123", token);
   assert.ok(body.includes("https://dx-taro.web.app/ai-connect.html"));
-  assert.ok(body.includes("APIベースURL: https://dx-taro.web.app/api/v1"));
-  assert.ok(body.includes("認証ヘッダー: X-AI-Key: dxk_abc123"));
-  assert.ok(body.includes("GET https://dx-taro.web.app/api/v1/setup-status"));
+  // AI連携URL自体がAPIベースURL（ヘッダーを付けられないAI向け）
+  assert.ok(body.includes("APIベースURL: https://dx-taro.web.app/connect/" + token));
+  assert.ok(body.includes("認証ヘッダーは不要です"));
+  assert.ok(body.includes("GET https://dx-taro.web.app/connect/" + token + "/setup-status"));
+  assert.ok(body.includes("X-AI-Key: dxk_abc123"));
   assert.ok(body.includes("https://dx-taro.web.app/ai-manual.html"));
   assert.ok(body.includes("30分以内なら何度でも開けます"));
+  assert.ok(body.includes("ベースURLでの接続はキーが無効化されるまで使えます"));
 });
 
 test("開けなかったときは再発行の案内が出る", () => {
@@ -88,9 +92,19 @@ test("ai-connect / ai-manual にAI連携URLの案内がある", () => {
   assert.ok(manual.includes("https://dx-taro.web.app/connect/"));
   assert.ok(guide.includes("渡されるのはそのURLだけです"));
   assert.ok(manual.includes("渡されるのはそのURLだけで"));
-  assert.ok(guide.includes("30分以内なら何度でも開けます"));
-  assert.ok(manual.includes("30分以内なら何度でも開けます"));
+  assert.ok(guide.includes("認証ヘッダーは不要です"));
+  assert.ok(manual.includes("認証ヘッダーは不要です"));
+  assert.ok(guide.includes("{AI連携URL}/setup-status"));
+  assert.ok(manual.includes("{AI連携URL}/setup-status"));
   assert.ok(!guide.includes("一度だけ開ける"));
   assert.ok(!manual.includes("一度だけ開ける"));
   assert.ok(!consoleHtml.includes("一度だけ開ける"));
+});
+
+test("AI連携URLの続きにパスを付ける形でも認証できる（ヘッダー不要）", () => {
+  assert.ok(functionsIndex.includes("connectApiRest"));
+  assert.ok(functionsIndex.includes("req.connectToken"));
+  assert.ok(functionsIndex.includes('req.path = "/api/v1/" + connectApiRest.join("/")'));
+  assert.ok(functionsIndex.includes("link.keyDigest"));
+  assert.ok(consoleHtml.includes("keyDigest: digest"));
 });

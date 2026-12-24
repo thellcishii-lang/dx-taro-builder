@@ -82,8 +82,21 @@ async function authenticate(req) {
     } catch { b64Key = null; }
   }
   const m = bearer || headerKey || aiKey || b64Key;
-  if (!m) return fail("bad_format", "認証ヘッダーがありません。X-AI-Key: dxk_… の形でAPIキーを付けてください（Authorization: Bearer dxk_…／x-api-key／x-dx-key-b64でも可）。");
-  const keySnap = await db.doc(`apiKeys/${sha256(m[1])}`).get();
+  // AI連携URLの続きにパスを付ける形（/connect/{token}/setup-status 等）。
+  // Dola等、認証ヘッダーを付けられないAIでも繋がるよう、URL自体を鍵にする。
+  // トークンはハッシュで connectLinks を引き、紐づくキーが無効化されていないか確認する。
+  let keyDigest = m ? sha256(m[1]) : null;
+  if (!keyDigest && req.connectToken && connectLinkLib.isConnectLinkToken(req.connectToken)) {
+    const linkSnap = await db.doc(`connectLinks/${sha256(req.connectToken)}`).get();
+    if (!linkSnap.exists) return fail("key_not_found", "このAI連携URLは見つかりません。管理画面でAI連携URLを新しく発行して渡してください。");
+    const link = linkSnap.data();
+    keyDigest = typeof link.keyDigest === "string" && link.keyDigest
+      ? link.keyDigest
+      : (typeof link.apiKey === "string" && link.apiKey ? sha256(link.apiKey) : null);
+    if (!keyDigest) return fail("key_not_found", "このAI連携URLは古い形式です。管理画面でAI連携URLを新しく発行して渡してください。");
+  }
+  if (!keyDigest) return fail("bad_format", "認証ヘッダーがありません。X-AI-Key: dxk_… の形でAPIキーを付けてください（Authorization: Bearer dxk_…／x-api-key／x-dx-key-b64でも可）。ヘッダーを付けられない場合は、AI連携URLの続きにパスを付けて叩いてください（例: /connect/{token}/setup-status）。");
+  const keySnap = await db.doc(`apiKeys/${keyDigest}`).get();
   if (!keySnap.exists) return fail("key_not_found", "このAPIキーは登録されていません。発行したアカウント／プロジェクトが違う可能性があります。");
   if (keySnap.data().revoked) return fail("key_revoked", "このAPIキーは無効化されています。新しいキーを発行してください。");
   const uid = keySnap.data().uid;
@@ -400,6 +413,18 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
   const connectToken = (seg0.length === 2 && seg0[0] === "connect") ? seg0[1]
     : (seg0.length === 4 && seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "connect") ? seg0[3]
     : null;
+  // AI連携URLの続きにパスを付けたAPI呼び出し（/connect/{token}/setup-status 等）は
+  // /api/v1/{rest} に読み替えて通常のAPI処理へ回す。認証は authenticate が
+  // req.connectToken で行う（ヘッダー不要）。
+  const connectApiRest = (seg0.length >= 3 && seg0[0] === "connect") ? seg0.slice(2)
+    : (seg0.length >= 5 && seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "connect") ? seg0.slice(4)
+    : null;
+  if (connectApiRest !== null) {
+    req.connectToken = seg0[0] === "connect" ? seg0[1] : seg0[3];
+    req.path = "/api/v1/" + connectApiRest.join("/");
+    res.set("Cache-Control", "no-store");
+    res.set("X-Robots-Tag", "noindex");
+  }
   if (connectToken !== null) {
     res.set("Content-Type", "text/plain; charset=utf-8");
     res.set("Cache-Control", "no-store");
@@ -425,7 +450,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         return { state, apiKey: data.apiKey };
       });
       if (result.state !== "ok") return res.status(410).send(connectLinkLib.connectLinkGoneBody(result.state));
-      return res.status(200).send(connectLinkLib.connectLinkBody(result.apiKey));
+      return res.status(200).send(connectLinkLib.connectLinkBody(result.apiKey, connectToken));
     } catch (e) {
       console.error(e);
       return res.status(500).send("AI連携URLを開けませんでした。時間をおいてもう一度開くか、管理画面でAI連携URLを新しく発行してください。\n");

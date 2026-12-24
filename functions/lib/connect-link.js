@@ -33,20 +33,41 @@ function connectLinkState(data, nowMs) {
 }
 
 // AIがURLを開いた先で読む接続一式。プレーンテキストで、そのまま読める形。
-function connectLinkBody(apiKey) {
-  return [
+// Dola等、認証ヘッダーを付けられないAIでも繋がるよう、AI連携URL自体を
+// APIベースURLにする（町おこしの「ベースURLにID入り」と同じ形）。
+// 例: GET https://dx-taro.web.app/connect/{token}/setup-status（ヘッダー不要）
+function connectLinkBody(apiKey, linkToken) {
+  const base = linkToken ? "https://dx-taro.web.app/connect/" + linkToken : null;
+  const lines = [
     "DX-taro じぶんでサイト作成に接続してください。",
     "",
     "接続ガイド（最初に読んでください）: https://dx-taro.web.app/ai-connect.html",
-    "APIベースURL: https://dx-taro.web.app/api/v1",
-    "認証ヘッダー: X-AI-Key: " + apiKey,
-    "",
-    "まず GET https://dx-taro.web.app/api/v1/setup-status を叩いて接続を確認してください。",
+  ];
+  if (base) {
+    lines.push(
+      "APIベースURL: " + base,
+      "このベースURLの続きにパスを付けて叩いてください。認証ヘッダーは不要です（URL自体が鍵です）。",
+      "",
+      "まず GET " + base + "/setup-status を叩いて接続を確認してください。",
+      "サイト一覧は GET " + base + "/sites です。以後のAPIも同じく、ベースURLの続きにパスを付けてください。",
+      "",
+      "ヘッダーを付けられる環境では、代わりに APIベースURL https://dx-taro.web.app/api/v1 に認証ヘッダー X-AI-Key: " + apiKey + " を付けて叩いても同じです。",
+    );
+  } else {
+    lines.push(
+      "APIベースURL: https://dx-taro.web.app/api/v1",
+      "認証ヘッダー: X-AI-Key: " + apiKey,
+      "",
+      "まず GET https://dx-taro.web.app/api/v1/setup-status を叩いて接続を確認してください。",
+    );
+  }
+  lines.push(
     "確認できたら、取扱説明 https://dx-taro.web.app/ai-manual.html を読んで、サイト一覧と進捗メモを確認し、現状を報告してください。",
     "独自ドメインは今なら1つついてきます。ユーザーが取りたい名前を言ったら、空いているドメイン（.comなど）を探して候補を出し、「このドメインで申し込みますか？」と確認してください。申し込みは、ユーザーが管理画面で「申し込み」を押すか、明示的に「申し込んで」と言ったときだけ行ってください。",
     "",
-    "※このAI連携URLは、最初に開いてから30分以内なら何度でも開けます。上のAPIキーを控えてください。30分を過ぎると表示されなくなります。",
-  ].join("\n") + "\n";
+    "※このAI連携URLは、最初に開いてから30分以内なら何度でも開けます。上のAPIベースURLを控えてください。30分を過ぎるとこの本文は表示されなくなりますが、ベースURLでの接続はキーが無効化されるまで使えます。",
+  );
+  return lines.join("\n") + "\n";
 }
 
 // 開けなかったときの本文（AIにも人にも分かる形）。

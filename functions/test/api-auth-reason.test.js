@@ -56,11 +56,11 @@ test("町おこし側と同じX-AI-Key単一ヘッダーでも認証できる（
   assert.ok(functionsIndex.includes('r[0] === "setup-status"'));
   const connectGuide = fs.readFileSync(path.join(__dirname, "../../public/ai-connect.html"), "utf8");
   assert.ok(connectGuide.includes("X-AI-Key"));
-  assert.ok(connectGuide.includes("https://dx-taro.web.app/api/v1/setup-status"));
+  assert.ok(connectGuide.includes("{AI連携URL}/setup-status"));
   const consoleHtml = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
   // 画面はAI連携URLだけ。認証ヘッダーの形はURLを開いた先に書かれている
   const connectLink = fs.readFileSync(path.join(__dirname, "../lib/connect-link.js"), "utf8");
-  assert.ok(connectLink.includes('"認証ヘッダー: X-AI-Key: " + apiKey'));
+  assert.ok(connectLink.includes('X-AI-Key: " + apiKey'));
   assert.ok(connectLink.includes("https://dx-taro.web.app/ai-connect.html"));
   assert.ok(!consoleHtml.includes("https://api.dx-taro.com"));
 });

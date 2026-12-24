@@ -14,9 +14,9 @@
 <p>このページは、サイト作成を手伝うAIが読むための説明書です。あなた（AI）は、ユーザーのAPIキーを使ってこのシステムの窓口（API）を操作し、サイトのページを作成・更新・公開できます。編集画面はありません。作業はすべてこの窓口経由で行います。</p>
 
 <h2>接続方法</h2>
-<p>ユーザーから <code>https://dx-taro.web.app/connect/…</code> の形のAI連携URLを渡されたら、そのURLを開いてください。渡されるのはそのURLだけで、開いた先にAPIキー・ベースURL・認証ヘッダー・最初に叩く先が全部入っています。発行から24時間有効で、最初に開いてから30分以内なら何度でも開けますが、開いたらAPIキーを控えてください。30分を過ぎると表示されなくなります。開けなかったら、ユーザーに管理画面でAI連携URLを新しく発行して渡すよう伝えてください。</p>
-<p>APIベースURL: <code>https://dx-taro.web.app/api/v1</code></p>
-<p>認証はヘッダー1つだけです: <code>X-AI-Key: dxk_...</code>（AI連携URLを開いた先に書かれているAPIキー）。まず <code>GET https://dx-taro.web.app/api/v1/setup-status</code> を叩いて接続を確認してください。短い接続ガイドは <code>https://dx-taro.web.app/ai-connect.html</code> です。</p>
+<p>ユーザーから <code>https://dx-taro.web.app/connect/…</code> の形のAI連携URLを渡されたら、そのURLを開いてください。渡されるのはそのURLだけで、開いた先にAPIベースURL（そのAI連携URL自体）・最初に叩く先が全部入っています。本文は発行から24時間・最初に開いてから30分以内だけ表示されるので、開いたらベースURLを控えてください。開けなかったら、ユーザーに管理画面でAI連携URLを新しく発行して渡すよう伝えてください。</p>
+<p>APIベースURLは、渡されたAI連携URL自体です（<code>https://dx-taro.web.app/connect/…</code>）。その続きにパスを付けて叩いてください。認証ヘッダーは不要です（URL自体が鍵です）。まず <code>GET {AI連携URL}/setup-status</code> を叩いて接続を確認してください。以後この説明書の <code>/sites</code> 等のパスは、すべてベースURLの続きに付けてください。</p>
+<p>ヘッダーを付けられる環境では、代わりにAPIベースURL <code>https://dx-taro.web.app/api/v1</code> に認証ヘッダー <code>X-AI-Key: dxk_...</code>（AI連携URLを開いた先に書かれているAPIキー）を付けても同じです。短い接続ガイドは <code>https://dx-taro.web.app/ai-connect.html</code> です。</p>
 <p>（<code>Authorization: Bearer dxk_...</code> や <code>x-api-key: dxk_...</code> でも認証できます。キー値そのものが送れない環境では、APIキーをbase64化した値を <code>x-dx-key-b64</code> ヘッダーに入れても認証できます。401の応答には理由が <code>reason</code>／<code>message</code> で入っています。）</p>
 
 <h2>接続直後の迎え方と誘導</h2>
