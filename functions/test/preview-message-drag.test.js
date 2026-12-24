@@ -1,0 +1,58 @@
+// プレビュー下の書き込み欄（囲った場所と一緒にAIへ送る）と、
+// つまんで動かす（make-draggable）のテスト。2026-12-24 ユーザー指示「これ２つ入れてみよう」。
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+
+const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+const functionsIndex = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
+const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
+
+test("プレビュー下に書き込み欄があり、囲った場所と一緒に送れる", () => {
+  assert.ok(index.includes('id="previewMsgInput"'));
+  assert.ok(index.includes('id="previewMsgSendBtn"'));
+  assert.ok(index.includes("function sendPreviewMessage(){"));
+  // 囲った場所（elements / range）とページ・端末を添える
+  assert.ok(index.includes("elements: elementSelection,"));
+  assert.ok(index.includes("range: rangeSelection,"));
+  // チャット画面へ直接は書けないので、送った後に声かけを案内する
+  assert.ok(index.includes("AIに送りました。チャットで「送った」と声をかけてください"));
+  // preview-state に messages / lastMessage として共有される
+  assert.ok(index.includes("messages: previewMessages,"));
+  assert.ok(index.includes("lastMessage: previewMessages.length ? previewMessages[previewMessages.length - 1] : null,"));
+});
+
+test("make-draggable で要素をつまんで動かせ、大きさも変えられる", () => {
+  assert.ok(index.includes('if(d.type === "dx-taro-preview-make-draggable") makeDraggable(d.selector || "", d.path || "");'));
+  assert.ok(index.includes("function makeDraggable(selector, path){"));
+  assert.ok(index.includes('down(e, "move")'));
+  assert.ok(index.includes('down(e, "resize")'));
+  assert.ok(index.includes('type: "dx-taro-preview-dragged"'));
+  assert.ok(index.includes('case "make-draggable":'));
+  assert.ok(index.includes('case "stop-draggable":'));
+});
+
+test("動かした結果はページHTMLへ保存され、preview-state でも読める", () => {
+  assert.ok(index.includes("async function saveDragResultToPage(result){"));
+  assert.ok(index.includes('style[data-dx-drag-style]'));
+  assert.ok(index.includes('el.setAttribute("data-dx-drag"'));
+  assert.ok(index.includes("dragResult,"));
+});
+
+test("functions は messages / lastMessage / dragResult を返し、make-draggable を受ける", () => {
+  assert.ok(functionsIndex.includes("messages: Array.isArray(d.messages) ? d.messages : [],"));
+  assert.ok(functionsIndex.includes("lastMessage: d.lastMessage ?? null,"));
+  assert.ok(functionsIndex.includes("dragResult: d.dragResult ?? null,"));
+  assert.ok(functionsIndex.includes('"make-draggable": {},'));
+  assert.ok(functionsIndex.includes('"stop-draggable": {},'));
+  assert.ok(functionsIndex.includes("make-draggable には selector"));
+});
+
+test("ai-manual が書き込み欄とつまんで動かす手順を説明している", () => {
+  assert.ok(manual.includes("プレビュー下の書き込み欄"));
+  assert.ok(manual.includes("lastMessage"));
+  assert.ok(manual.includes('"action": "make-draggable"'));
+  assert.ok(manual.includes('"action": "stop-draggable"'));
+  assert.ok(manual.includes("チャット画面へ直接書き込まれるものではなく"));
+});

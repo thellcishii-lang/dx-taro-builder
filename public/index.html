@@ -167,6 +167,11 @@
   .range-rect{ position:absolute; border:2px solid var(--orange); background:rgba(255,122,26,.16); box-shadow:0 0 0 1px #fff inset; display:none; }
   .range-chip{ position:absolute; left:12px; bottom:66px; z-index:6; max-width:min(92vw,560px); background:var(--navy); color:#fff; border-radius:10px; padding:10px 12px; font-size:13px; display:none; align-items:center; gap:8px; flex-wrap:wrap; }
   .range-chip.show{ display:flex; }
+  /* プレビュー下のAI書き込み欄（囲った場所と一緒に送る。回答はAIのチャット側） */
+  .preview-msg-bar{ flex:none; display:flex; gap:8px; align-items:center; padding:8px 12px; background:#fff; border-top:1px solid var(--line); }
+  .preview-msg-bar input{ flex:1; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
+  .preview-msg-note{ flex:none; font-size:12px; color:#5a6a7a; max-width:34vw; }
+  @media (max-width:640px){ .preview-msg-note{ display:none; } }
   .color-popup{ position:absolute; top:12px; right:12px; z-index:20; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
   .color-popup.show{ display:block; }
   /* 書庫ポップアップ（プレビュー下のBase書庫／部品カタログ／MY書庫） */
@@ -2517,6 +2522,11 @@
       <button type="button" data-open-library="my">MY書庫</button>
     </div>
   </div>
+  <div class="preview-msg-bar">
+    <span class="preview-msg-note" id="previewMsgNote">場所を囲って、ここに書いて送るとAIに伝わります</span>
+    <input type="text" id="previewMsgInput" placeholder="囲った場所についてAIへ（例: ここをもっと大きく）" aria-label="AIへの書き込み">
+    <button class="orange small" id="previewMsgSendBtn">AIに送る</button>
+  </div>
 </section>
 
 <script type="importmap">
@@ -2596,6 +2606,9 @@ let pickMode = false, rangeMode = false;
 let previewDevice = "pc"; // 端末プレビュー切り替え（pc / tablet / phone）
 let previewOrientation = { phone: "portrait", tablet: "landscape" }; // 向き（端末ごとに覚える。タブレットは横長が既定）
 let elementSelection = [], rangeSelection = null;
+let previewMessages = []; // プレビュー下の書き込み欄からAIへ送ったもの（直近20件）。preview-stateでAIが読む
+let dragResult = null; // つまんで動かした結果（位置・大きさ）。preview-stateでAIが読む
+let dragTarget = null; // AIが make-draggable で指定した対象 {selector, path}
 let colorMode = "whole", currentColor = "#ff7a1a", colorHue = 24, colorSat = 100, colorLight = 55, exactColor = null;
 // 試しの色（プレビューだけの表示。ページには一切保存しない）と、AIが読む共有状態
 let trialColors = {}; // 要素path -> { color, label, text }
@@ -8503,9 +8516,88 @@ function previewHtml(html){
         }
       });
     }
+    // ---- つまんで動かす（AIが make-draggable で指定した要素だけ） ----
+    var dragEl = null, dragHandle = null, dragState = null;
+    function dragTransform(dx, dy, scale){
+      return "translate(" + Math.round(dx) + "px," + Math.round(dy) + "px) scale(" + (Math.round(scale * 100) / 100) + ")";
+    }
+    function placeDragHandle(){
+      if(!dragEl || !dragHandle) return;
+      var r = dragEl.getBoundingClientRect();
+      dragHandle.style.left = (r.right + window.scrollX - 14) + "px";
+      dragHandle.style.top = (r.bottom + window.scrollY - 14) + "px";
+    }
+    function stopDraggable(){
+      if(dragEl){ dragEl.style.outline = ""; dragEl.style.cursor = ""; dragEl.style.touchAction = ""; }
+      if(dragHandle){ dragHandle.remove(); dragHandle = null; }
+      dragEl = null; dragState = null;
+    }
+    function sendDragged(){
+      if(!dragEl || !dragState) return;
+      var info = describe(dragEl, 60);
+      info.dx = Math.round(dragState.dx); info.dy = Math.round(dragState.dy);
+      info.scale = Math.round(dragState.scale * 100) / 100;
+      info.transform = dragTransform(dragState.dx, dragState.dy, dragState.scale);
+      window.parent.postMessage({ type: "dx-taro-preview-dragged", result: info }, "*");
+    }
+    function makeDraggable(selector, path){
+      stopDraggable();
+      var el = null;
+      try{ el = document.querySelector(path || selector); }catch(_){}
+      if(!el && selector){ try{ el = document.querySelector(selector); }catch(_){} }
+      if(!el){
+        window.parent.postMessage({ type: "dx-taro-preview-dragged", result: null,
+          error: "not_found", selector: selector || "", path: path || "" }, "*");
+        return;
+      }
+      dragEl = el;
+      // 既に保存済みの移動（data-dx-drag="dx,dy,scale"）から続きを始める
+      var saved = (el.getAttribute("data-dx-drag") || "").split(",").map(Number);
+      dragState = { dx: saved[0] || 0, dy: saved[1] || 0, scale: saved[2] || 1 };
+      el.style.outline = "3px dashed #ff7a1a"; el.style.outlineOffset = "2px";
+      el.style.cursor = "move"; el.style.touchAction = "none";
+      el.style.transformOrigin = "top left";
+      el.scrollIntoView({ block: "center" });
+      dragHandle = document.createElement("div");
+      dragHandle.textContent = "↘";
+      dragHandle.title = "引っぱると大きさが変わります";
+      dragHandle.style.cssText = "position:absolute;z-index:2147483647;width:28px;height:28px;border-radius:50%;background:#ff7a1a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;cursor:nwse-resize;touch-action:none;box-shadow:0 2px 8px rgba(0,0,0,.35)";
+      document.body.appendChild(dragHandle);
+      placeDragHandle();
+      var start = null;
+      function down(e, mode){
+        e.preventDefault(); e.stopPropagation();
+        start = { x: e.clientX, y: e.clientY, dx: dragState.dx, dy: dragState.dy,
+          scale: dragState.scale, mode: mode,
+          w: Math.max(40, dragEl.getBoundingClientRect().width) };
+        var move = function(ev){
+          if(!start) return;
+          if(start.mode === "move"){
+            dragState.dx = start.dx + (ev.clientX - start.x);
+            dragState.dy = start.dy + (ev.clientY - start.y);
+          }else{
+            dragState.scale = Math.min(3, Math.max(0.3,
+              start.scale * (1 + (ev.clientX - start.x) / start.w)));
+          }
+          dragEl.style.transform = dragTransform(dragState.dx, dragState.dy, dragState.scale);
+          placeDragHandle();
+        };
+        var up = function(){
+          document.removeEventListener("pointermove", move, true);
+          document.removeEventListener("pointerup", up, true);
+          if(start){ start = null; sendDragged(); }
+        };
+        document.addEventListener("pointermove", move, true);
+        document.addEventListener("pointerup", up, true);
+      }
+      el.addEventListener("pointerdown", function(e){ if(dragEl === el) down(e, "move"); }, true);
+      dragHandle.addEventListener("pointerdown", function(e){ down(e, "resize"); }, true);
+    }
     window.addEventListener("message", function(e){
       var d = e.data || {};
       if(d.type === "dx-taro-preview-pick-mode") pickMode = !!d.enabled;
+      if(d.type === "dx-taro-preview-make-draggable") makeDraggable(d.selector || "", d.path || "");
+      if(d.type === "dx-taro-preview-stop-draggable") stopDraggable();
       if(d.type === "dx-taro-preview-range-query" && d.range){
         window.parent.postMessage({ type: "dx-taro-preview-range-info",
           requestId: d.requestId || null, info: rangeInfo(d.range) }, "*");
@@ -8836,6 +8928,15 @@ window.addEventListener("message", e => {
     schedulePreviewStateWrite();
     return;
   }
+  if(e.data.type === "dx-taro-preview-dragged" && fromLarge){
+    if(e.data.result){
+      dragResult = { ...e.data.result, pageId: currentPreviewPageId,
+        sentAt: new Date().toISOString() };
+      void saveDragResultToPage(dragResult);
+    }
+    schedulePreviewStateWrite();
+    return;
+  }
   if(e.data.type === "dx-taro-preview-elements"){
     if(fromBase || fromAux) return;
     if(fromLibrary){
@@ -8873,6 +8974,10 @@ function loadFrame(frame, page, opts = {}){
     if(previewLoadExpected[id]){
       previewLoadExpected[id] = false;
       if(id === "largePreviewFrame" && pickMode) sendPickMode();
+      if(id === "largePreviewFrame" && dragTarget){
+        $("largePreviewFrame").contentWindow?.postMessage(
+          { type: "dx-taro-preview-make-draggable", ...dragTarget }, "*");
+      }
       sendAppearance(); // 試しの色・テーマ色は自動更新後も付け直す
       const restore = pendingFrameRestore[id];
       if(restore){
@@ -8999,6 +9104,9 @@ async function writePreviewState(){
     device: previewDevice,
     orientation: currentPreviewOrientation(),
     selectedPart,
+    messages: previewMessages,
+    lastMessage: previewMessages.length ? previewMessages[previewMessages.length - 1] : null,
+    dragResult,
     imageEdit: imageEditSelectionShare,
     reference: reference ? {
       ...reference,
@@ -9025,6 +9133,70 @@ async function clearTrialAppearance(){
   resetTrialAppearance();
   clearTimeout(previewStateTimer);
   await writePreviewState();
+}
+
+// プレビュー下の書き込み欄: 囲った場所（elements / range）と一緒にAIへ送る。
+// Muse等のチャット画面へ直接書き込むことはできないので、preview-state の
+// messages に置き、AIが次に読んだ時に分かる形にする（回答はチャット側）。
+function sendPreviewMessage(){
+  const input = $("previewMsgInput");
+  const text = input.value.trim();
+  if(!text && !elementSelection.length && !rangeSelection){
+    $("previewMsgNote").textContent = "先に場所を囲むか、書き込んでください";
+    input.focus();
+    return;
+  }
+  const page = currentPages.find(p => p.id === currentPreviewPageId);
+  previewMessages = [...previewMessages, {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    text,
+    pageId: currentPreviewPageId || null,
+    pageTitle: page ? (page.title || "") : null,
+    pagePath: page ? (page.path || "/") : null,
+    elements: elementSelection,
+    range: rangeSelection,
+    device: previewDevice,
+    orientation: currentPreviewOrientation(),
+    sentAt: new Date().toISOString(),
+  }].slice(-20);
+  input.value = "";
+  $("previewMsgNote").textContent = "AIに送りました。チャットで「送った」と声をかけてください";
+  void writePreviewState();
+}
+$("previewMsgSendBtn").onclick = sendPreviewMessage;
+$("previewMsgInput").addEventListener("keydown", e => {
+  if(e.key === "Enter"){ e.preventDefault(); sendPreviewMessage(); }
+});
+
+// つまんで動かした結果をページHTMLへ保存する。
+// 要素そのものは書き換えず、path への transform ルールと data-dx-drag の控えを
+// <style data-dx-drag-style> に置く（AIが後でCSSへ畳み込める形）。
+async function saveDragResultToPage(result){
+  if(!currentSite || !result.pageId || !result.path) return;
+  const page = currentPages.find(p => p.id === result.pageId);
+  if(!page) return;
+  try{
+    const docParsed = new DOMParser().parseFromString(page.html || "", "text/html");
+    const el = docParsed.querySelector(result.path);
+    if(!el) return;
+    el.setAttribute("data-dx-drag", `${result.dx},${result.dy},${result.scale}`);
+    let style = docParsed.querySelector("style[data-dx-drag-style]");
+    if(!style){
+      style = docParsed.createElement("style");
+      style.setAttribute("data-dx-drag-style", "1");
+      (docParsed.head || docParsed.documentElement).appendChild(style);
+    }
+    const rules = {};
+    for(const m of (style.textContent || "").matchAll(/([^{}]+)\{transform:[^}]*\}/g)){
+      rules[m[1].trim()] = m[0];
+    }
+    rules[result.path] = `${result.path}{transform:${result.transform};transform-origin:top left}`;
+    style.textContent = Object.values(rules).join("\n");
+    const html = "<!DOCTYPE html>\n" + docParsed.documentElement.outerHTML;
+    await updateDoc(doc(db, "sites", currentSite.id, "pages", result.pageId),
+      { html, updatedAt: serverTimestamp() });
+    $("previewMsgNote").textContent = "位置を保存しました";
+  }catch(e){ console.error("drag save failed", e); }
 }
 
 function setPickMode(on){
@@ -9493,6 +9665,21 @@ async function executePreviewCommand(d){
       break;
     case "clear-selection":
       clearSelectionState();
+      break;
+    case "make-draggable":
+      // AIが対象要素を指定すると、プレビューでつまんで動かせるようになる。
+      if(d.pageId) setPreview(d.pageId);
+      if(!largePreviewOpen) openLargePreview();
+      dragTarget = { selector: d.selector || "", path: d.path || "" };
+      setTimeout(() => {
+        $("largePreviewFrame").contentWindow?.postMessage(
+          { type: "dx-taro-preview-make-draggable", ...dragTarget }, "*");
+      }, largePreviewOpen ? 60 : 600);
+      break;
+    case "stop-draggable":
+      dragTarget = null;
+      $("largePreviewFrame").contentWindow?.postMessage(
+        { type: "dx-taro-preview-stop-draggable" }, "*");
       break;
     case "focus-field": {
       const target = AI_FOCUS_FIELDS[d.field];

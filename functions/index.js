@@ -1529,7 +1529,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, updatedAt: null });
+          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, updatedAt: null });
         }
         const d = snap.data();
         return send(200, {
@@ -1554,6 +1554,11 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           reference: d.reference ?? null,
           // 画像編集プレビューで指している画像と範囲（AIに「ここを」と指定した場所）
           imageEdit: d.imageEdit ?? null,
+          // プレビュー下の書き込み欄から送られたもの（囲った場所 elements/range 付き）
+          messages: Array.isArray(d.messages) ? d.messages : [],
+          lastMessage: d.lastMessage ?? null,
+          // つまんで動かした結果（dx/dy/scale/transform。ページHTMLへ保存済み）
+          dragResult: d.dragResult ?? null,
           updatedAt: d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null,
         });
       }
@@ -1618,6 +1623,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           "set-trial-color": { mode: ["whole", "part"] },
           "reset-trial-color": {},
           "clear-selection": {},
+          "make-draggable": {},
+          "stop-draggable": {},
           "focus-field": { field: ["site-name", "page-title", "domain-desired", "domain-candidate", "contact-email", "ga-id", "gsc-code", "chat-reply"] },
           "close-all-overlays": {},
           "reload-console": {},
@@ -1678,6 +1685,15 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           return v && v.length <= 200 ? v : null;
         };
         const itemId = strField("itemId");
+        // make-draggable: 対象要素は selector（CSS）か path（elementsのpath）で指定
+        let selector = null, dragPath = null;
+        if (action === "make-draggable") {
+          selector = body.selector == null ? null : String(body.selector).trim().slice(0, 300) || null;
+          dragPath = body.path == null ? null : String(body.path).trim().slice(0, 500) || null;
+          if (!selector && !dragPath) {
+            return send(422, { error: "validation", messages: ["make-draggable には selector（例: h1、.hero-title）か path（preview-state の elements[].path）が必要です。"] });
+          }
+        }
         const customerId = strField("customerId");
         const baseId = strField("baseId");
         let color = null;
@@ -1710,11 +1726,13 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           customerId,
           baseId,
           color,
+          selector,
+          path: dragPath,
           ...fields,
           nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
           requestedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        return send(200, { ok: true, action, siteId: r[1], pageId, imageId, imageLabel, imageScope, itemId, customerId, baseId, color, ...fields });
+        return send(200, { ok: true, action, siteId: r[1], pageId, imageId, imageLabel, imageScope, itemId, customerId, baseId, color, selector, path: dragPath, ...fields });
       }
 
       // GET /api/v1/sites/:id/readiness
