@@ -77,6 +77,12 @@ service cloud.firestore {
       allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
       allow read, update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
+    // 接続用URL（一度だけ開ける期限付きリンク）。発行時に本人が作り、
+    // 開く処理（平文キーの表示と削除）はFunctionsのみ。クライアントからは読めない。
+    match /connectLinks/{linkId} {
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow read, update, delete: if false;
+    }
     // 申し込み・課金・設定・運営キーはクライアントから一切触れない（Functions の Admin SDK のみ）
     match /applications/{applicationId} {
       allow read, write: if false;

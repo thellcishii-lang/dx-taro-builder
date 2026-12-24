@@ -41,6 +41,13 @@
         "destination": "/view.html"
       },
       {
+        "source": "/connect/**",
+        "function": {
+          "functionId": "api",
+          "region": "asia-northeast1"
+        }
+      },
+      {
         "source": "/api/**",
         "function": {
           "functionId": "api",

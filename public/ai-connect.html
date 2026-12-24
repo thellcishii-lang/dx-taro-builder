@@ -11,6 +11,9 @@
 <h1>DX-taro じぶんでサイト作成 — AI接続ガイド</h1>
 <p>このページは、サイト作成を手伝うAIが最初に読む短い接続ガイドです。接続できたら、詳しい取扱説明 <a href="https://dx-taro.web.app/ai-manual.html">https://dx-taro.web.app/ai-manual.html</a> を読んでください。</p>
 
+<h2>接続用URLを渡された場合</h2>
+<p>ユーザーから <code>https://dx-taro.web.app/connect/…</code> の形のURLを渡されたら、そのURLを開いてください。開いた先にAPIキー・ベースURL・認証ヘッダー・最初に叩く先が全部入っています。一度だけ開けるリンクなので、開いたらAPIキーを控えてください。もう一度開いても表示されません。開けなかったら、ユーザーに管理画面でAPIキーを新しく発行して新しい接続用URLを渡すよう伝えてください。</p>
+
 <h2>接続方法（この形だけ覚えてください）</h2>
 <pre>APIベースURL: https://dx-taro.web.app/api/v1
 認証ヘッダー: X-AI-Key: &lt;ユーザーが発行したAPIキー（dxk_…）&gt;</pre>

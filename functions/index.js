@@ -30,6 +30,7 @@ const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
 const mediaLib = require("./lib/media-usage");
 const mediaUsageStore = require("./lib/media-usage-store");
+const connectLinkLib = require("./lib/connect-link");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
@@ -390,6 +391,42 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
   const seg0 = req.path.split("/").filter(Boolean);
+  // 接続用URL（公開・認証なし、一度だけ開ける期限付きリンク）。
+  // GET /connect/{linkToken}（/api/v1/connect/{linkToken} でも同じ）
+  // APIキー発行時に出るURLをAIに渡すと、開いた先に接続一式が全部入っている。
+  // キーそのものはURLに入れず、リンクトークンのハッシュで探し、開いたら
+  // 平文キーを消して二度と表示しない。Dola等がそのまま読めるようプレーンテキスト。
+  const connectToken = (seg0.length === 2 && seg0[0] === "connect") ? seg0[1]
+    : (seg0.length === 4 && seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "connect") ? seg0[3]
+    : null;
+  if (connectToken !== null) {
+    res.set("Content-Type", "text/plain; charset=utf-8");
+    res.set("Cache-Control", "no-store");
+    res.set("X-Robots-Tag", "noindex");
+    if (req.method !== "GET") return res.status(404).send(connectLinkLib.connectLinkGoneBody("not_found"));
+    if (!connectLinkLib.isConnectLinkToken(connectToken)) {
+      return res.status(410).send(connectLinkLib.connectLinkGoneBody("not_found"));
+    }
+    try {
+      const ref = db.doc(`connectLinks/${sha256(connectToken)}`);
+      const result = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const data = snap.exists ? snap.data() : null;
+        const state = connectLinkLib.connectLinkState(data, Date.now());
+        if (state !== "ok") return { state };
+        tx.update(ref, {
+          usedAt: admin.firestore.FieldValue.serverTimestamp(),
+          apiKey: admin.firestore.FieldValue.delete(),
+        });
+        return { state, apiKey: data.apiKey };
+      });
+      if (result.state !== "ok") return res.status(410).send(connectLinkLib.connectLinkGoneBody(result.state));
+      return res.status(200).send(connectLinkLib.connectLinkBody(result.apiKey));
+    } catch (e) {
+      console.error(e);
+      return res.status(500).send("接続用URLを開けませんでした。時間をおいてもう一度開くか、管理画面でAPIキーを新しく発行してください。\n");
+    }
+  }
   // コンソール（Firebaseログイン）からのドメイン申し込み。dxk_ ではなくIDトークンで認証。
   if (req.method === "POST" && seg0.join("/") === "api/v1/domain-requests-console") {
     try {

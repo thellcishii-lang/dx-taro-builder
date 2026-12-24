@@ -1041,14 +1041,14 @@
 
         <h3 style="margin:18px 0 6px">まずは、あなたのAIに聞いてください</h3>
         <p class="muted">このシステムは、あなたのAI（Museなど）が接続して作る形です。接続すると、AIがこの管理画面を開いて見せながら案内できます。「予約の設定どこ？」「Squareを付けたい」のように話すだけで大丈夫です。</p>
-        <p class="muted">まだ繋いでいない方は、下の「AI-DXシステム（AI窓口）」でAI窓口をONにしてAPIキーを発行し、表示される接続一式をそのままコピーして、あなたのAIに送ってください。</p>
+        <p class="muted">まだ繋いでいない方は、下の「AI-DXシステム（AI窓口）」でAI窓口をONにしてAPIキーを発行し、表示される接続用URLをそのままコピーして、あなたのAIに渡してください（開いた先に接続一式が全部入っています）。</p>
         <div class="row" style="margin-top:10px"><button class="orange" id="helpAiWindowBtn">AI窓口を開く</button></div>
 
         <h3 style="margin:22px 0 6px">よくある質問</h3>
         <details><summary>解約（退会）したい</summary>
           <p class="muted">サイト一覧上部の契約欄「解約する」から手続きできます。退会してもすぐには止まらず、お支払い済みの期間は次回お支払い日の前日まで使えて、次の支払い日で課金が止まります。契約終了後30日間データを保持し、その後削除します。解約予約中は同じ契約欄から取り消しもできます。</p></details>
         <details><summary>AIが繋がらない・キーが分からない</summary>
-          <p class="muted">「AI-DXシステム（AI窓口）」でAI窓口がONになっているか確認し、APIキーを新しく発行して、接続一式をそのままAIに送り直してください。古いキーは一覧から無効にできます。</p></details>
+          <p class="muted">「AI-DXシステム（AI窓口）」でAI窓口がONになっているか確認し、APIキーを新しく発行して、接続用URLをそのままAIに渡し直してください。古いキーは一覧から無効にできます。</p></details>
         <details><summary>店でカード決済を受けたい</summary>
           <p class="muted">対面の単発決済はSquareがおすすめです。Squareアカウントと、レジに使うスマホ・タブレットのSquare POSレジアプリを用意し、POSタブの「Square決済（対面）」をオンにしてください。ネット販売やサブスクはStripeが便利です。手順はAIに「Squareを付けたい」と言えば、画面を開いて見せながら案内します。</p></details>
         <details><summary>画像・動画の容量は？</summary>
@@ -1155,7 +1155,13 @@
         <span class="muted">説明書: https://dx-taro.web.app/ai-manual.html</span>
       </div>
       <div id="newKeyBox" class="hidden" style="margin-top:12px">
-        <label>接続一式（この画面でしか表示されません。下の文をそのままコピーして、あなたのAIに送ってください）</label>
+        <label>接続用URL（このURLをあなたのAIに渡してください。開いた先に接続一式が全部入っています）</label>
+        <textarea id="newConnectUrl" readonly rows="2" style="width:100%; font-family:monospace; font-size:13px"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button id="copyConnectUrlBtn">接続用URLをコピー</button>
+        </div>
+        <p class="muted" style="margin-top:8px">※接続用URLは一度だけ開けるリンクで、発行から24時間で期限切れになります。開いた後は表示されません。他の人に渡さないでください。</p>
+        <label style="margin-top:14px">接続一式（URLが開けないAI向け。下の文をそのままコピーして送ってください）</label>
         <textarea id="newKey" readonly rows="9" style="width:100%; font-family:monospace; font-size:13px"></textarea>
         <div class="row" style="margin-top:8px">
           <button id="copyConnectBtn">接続一式をコピー</button>
@@ -11388,6 +11394,18 @@ $("issueKeyBtn").onclick = async () => {
   const token = "dxk_" + [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
   const digest = await sha256hex(token);
   await setDoc(doc(db, "apiKeys", digest), { uid: user.uid, label: "APIキー", revoked: false, createdAt: serverTimestamp(), lastUsedAt: null });
+  // 接続用URL: キーそのものはURLに入れず、一度だけ開ける期限付きリンクにする。
+  // リンクトークンのハッシュを connectLinks/{digest} に置き、平文キーは
+  // AIが開くまでだけ保持して、開いたらFunctions側で消す。
+  const linkBytes = crypto.getRandomValues(new Uint8Array(32));
+  const linkToken = [...linkBytes].map(b => b.toString(16).padStart(2, "0")).join("");
+  const linkDigest = await sha256hex(linkToken);
+  await setDoc(doc(db, "connectLinks", linkDigest), {
+    uid: user.uid, apiKey: token, usedAt: null,
+    createdAt: serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000),
+  });
+  $("newConnectUrl").value = "https://dx-taro.web.app/connect/" + linkToken;
   $("newKey").value = [
     "DX-taro じぶんでサイト作成に接続してください。",
     "",
@@ -11405,6 +11423,26 @@ $("issueKeyBtn").onclick = async () => {
   await loadAiSettings();
 };
 
+$("copyConnectUrlBtn").onclick = async () => {
+  const text = $("newConnectUrl").value;
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied = true;
+  } catch(e) {
+    $("newConnectUrl").select();
+    copied = document.execCommand("copy");
+  }
+  if (!copied) {
+    $("copyConnectMsg").textContent = "コピーできませんでした。上のURLを選んでコピーしてください。";
+    return;
+  }
+  $("newConnectUrl").value = "";
+  $("newKey").value = "";
+  $("newKeyBox").classList.add("hidden");
+  $("copyConnectMsg").textContent = "コピーしました。接続用URLをあなたのAIにそのまま渡してください（一度だけ開けるリンクです。開けなかったらAPIキーを新しく発行してください）。";
+};
+
 $("copyConnectBtn").onclick = async () => {
   const text = $("newKey").value;
   let copied = false;
@@ -11420,6 +11458,7 @@ $("copyConnectBtn").onclick = async () => {
     return;
   }
   $("newKey").value = "";
+  $("newConnectUrl").value = "";
   $("newKeyBox").classList.add("hidden");
   $("copyConnectMsg").textContent = "コピーしました。接続一式の表示は消えました。あなたのAIにそのまま貼って送ってください。";
 };

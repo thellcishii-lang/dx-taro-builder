@@ -16,6 +16,7 @@
 <h2>接続方法</h2>
 <p>APIベースURL: <code>https://dx-taro.web.app/api/v1</code></p>
 <p>認証はヘッダー1つだけです: <code>X-AI-Key: dxk_...</code>（ユーザーが設定画面で発行したAPIキー）。まず <code>GET https://dx-taro.web.app/api/v1/setup-status</code> を叩いて接続を確認してください。短い接続ガイドは <code>https://dx-taro.web.app/ai-connect.html</code> です。</p>
+<p>ユーザーから <code>https://dx-taro.web.app/connect/…</code> の形の接続用URLを渡されたら、そのURLを開いてください。開いた先にAPIキー・ベースURL・認証ヘッダー・最初に叩く先が全部入っています。一度だけ開けるリンク（発行から24時間）なので、開いたらAPIキーを控えてください。もう一度開いても表示されません。開けなかったら、ユーザーに管理画面でAPIキーを新しく発行して新しい接続用URLを渡すよう伝えてください。</p>
 <p>（<code>Authorization: Bearer dxk_...</code> や <code>x-api-key: dxk_...</code> でも認証できます。キー値そのものが送れない環境では、APIキーをbase64化した値を <code>x-dx-key-b64</code> ヘッダーに入れても認証できます。401の応答には理由が <code>reason</code>／<code>message</code> で入っています。）</p>
 
 <h2>接続直後の迎え方と誘導</h2>

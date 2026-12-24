@@ -1,0 +1,80 @@
+// 接続用URL（一度だけ開ける期限付きリンク）のテスト。
+// 2026-12-24: APIキーを発行するとURLが出て、そのURLをAIに渡すと開いた先に
+// 接続一式が全部入っている形。キーそのものはURLに入れず、開いたら失効する。
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+const lib = require("../lib/connect-link");
+
+const functionsIndex = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
+const consoleHtml = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+const firebaseJson = fs.readFileSync(path.join(__dirname, "../../firebase.json"), "utf8");
+const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8");
+
+test("リンクトークンは32バイトhexだけ受ける", () => {
+  assert.equal(lib.isConnectLinkToken("a".repeat(64)), true);
+  assert.equal(lib.isConnectLinkToken("a".repeat(63)), false);
+  assert.equal(lib.isConnectLinkToken("dxk_" + "a".repeat(48)), false);
+  assert.equal(lib.isConnectLinkToken(null), false);
+});
+
+test("開ける判定: 未使用・期限内だけ ok", () => {
+  const now = 1_000_000;
+  const base = { apiKey: "dxk_test", usedAt: null, expiresAt: now + lib.CONNECT_LINK_TTL_MS };
+  assert.equal(lib.connectLinkState(base, now), "ok");
+  assert.equal(lib.connectLinkState({ ...base, usedAt: now }, now), "used");
+  assert.equal(lib.connectLinkState(base, now + lib.CONNECT_LINK_TTL_MS + 1), "expired");
+  assert.equal(lib.connectLinkState(null, now), "not_found");
+  assert.equal(lib.connectLinkState({ usedAt: now }, now), "not_found");
+  // Firestore Timestamp 形でも判定できる
+  assert.equal(lib.connectLinkState({ ...base, expiresAt: { toMillis: () => now - 1 } }, now), "expired");
+});
+
+test("開いた先の本文に接続一式が全部入っている", () => {
+  const body = lib.connectLinkBody("dxk_abc123");
+  assert.ok(body.includes("https://dx-taro.web.app/ai-connect.html"));
+  assert.ok(body.includes("APIベースURL: https://dx-taro.web.app/api/v1"));
+  assert.ok(body.includes("認証ヘッダー: X-AI-Key: dxk_abc123"));
+  assert.ok(body.includes("GET https://dx-taro.web.app/api/v1/setup-status"));
+  assert.ok(body.includes("https://dx-taro.web.app/ai-manual.html"));
+  assert.ok(body.includes("一度だけ開けるリンク"));
+});
+
+test("開けなかったときは再発行の案内が出る", () => {
+  for (const state of ["used", "expired", "not_found"]) {
+    assert.ok(lib.connectLinkGoneBody(state).includes("新しく発行"), state);
+  }
+});
+
+test("Functions: /connect をプレーンテキストで返し、開いたら平文キーを消す", () => {
+  assert.ok(functionsIndex.includes('seg0[0] === "connect"'));
+  assert.ok(functionsIndex.includes('res.set("Content-Type", "text/plain; charset=utf-8")'));
+  assert.ok(functionsIndex.includes('res.set("Cache-Control", "no-store")'));
+  assert.ok(functionsIndex.includes("connectLinks/${sha256(connectToken)}"));
+  assert.ok(functionsIndex.includes("apiKey: admin.firestore.FieldValue.delete()"));
+  assert.ok(functionsIndex.includes("db.runTransaction"));
+  assert.ok(firebaseJson.includes('"/connect/**"'));
+});
+
+test("コンソール: 発行すると接続用URLが出て、接続一式コピーも残る", () => {
+  assert.ok(consoleHtml.includes('"https://dx-taro.web.app/connect/" + linkToken'));
+  assert.ok(consoleHtml.includes('doc(db, "connectLinks", linkDigest)'));
+  assert.ok(consoleHtml.includes("接続用URLをコピー"));
+  assert.ok(consoleHtml.includes("接続一式をコピー"));
+  assert.ok(consoleHtml.includes('"認証ヘッダー: X-AI-Key: " + token'));
+  // キーそのものをURLに入れない
+  assert.ok(!consoleHtml.includes('"/connect/" + token'));
+});
+
+test("ルール: connectLinks は本人が作るだけ、読むのはFunctionsのみ", () => {
+  assert.ok(rules.includes("match /connectLinks/{linkId}"));
+  assert.ok(rules.includes("allow read, update, delete: if false;"));
+});
+
+test("ai-connect / ai-manual に接続用URLの案内がある", () => {
+  const guide = fs.readFileSync(path.join(__dirname, "../../public/ai-connect.html"), "utf8");
+  const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
+  assert.ok(guide.includes("https://dx-taro.web.app/connect/"));
+  assert.ok(manual.includes("https://dx-taro.web.app/connect/"));
+});
