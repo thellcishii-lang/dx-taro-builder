@@ -1,5 +1,5 @@
-// 接続用URL（一度だけ開ける期限付きリンク）のテスト。
-// 2026-12-24: APIキーを発行するとURLが出て、そのURLをAIに渡すと開いた先に
+// AI連携URL（一度だけ開ける期限付きリンク）のテスト。
+// 2026-12-24: AI連携URLを発行するとURLが出て、そのURLをAIに渡すと開いた先に
 // 接続一式が全部入っている形。キーそのものはURLに入れず、開いたら失効する。
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -57,10 +57,10 @@ test("Functions: /connect をプレーンテキストで返し、開いたら平
   assert.ok(firebaseJson.includes('"/connect/**"'));
 });
 
-test("コンソール: 発行すると接続用URLだけが出る（接続一式の表示・コピーは無い）", () => {
+test("コンソール: 発行するとAI連携URLだけが出る（接続一式の表示・コピーは無い）", () => {
   assert.ok(consoleHtml.includes('"https://dx-taro.web.app/connect/" + linkToken'));
   assert.ok(consoleHtml.includes('doc(db, "connectLinks", linkDigest)'));
-  assert.ok(consoleHtml.includes("接続用URLをコピー"));
+  assert.ok(consoleHtml.includes("AI連携URLをコピー"));
   assert.ok(!consoleHtml.includes("接続一式"));
   assert.ok(!consoleHtml.includes("copyConnectBtn"));
   assert.ok(!consoleHtml.includes('id="newKey"'));
@@ -76,7 +76,7 @@ test("ルール: connectLinks は本人が作るだけ、読むのはFunctions�
   assert.ok(rules.includes("allow read, update, delete: if false;"));
 });
 
-test("ai-connect / ai-manual に接続用URLの案内がある", () => {
+test("ai-connect / ai-manual にAI連携URLの案内がある", () => {
   const guide = fs.readFileSync(path.join(__dirname, "../../public/ai-connect.html"), "utf8");
   const manual = fs.readFileSync(path.join(__dirname, "../../public/ai-manual.html"), "utf8");
   assert.ok(guide.includes("https://dx-taro.web.app/connect/"));

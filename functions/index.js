@@ -391,9 +391,9 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
   const seg0 = req.path.split("/").filter(Boolean);
-  // 接続用URL（公開・認証なし、一度だけ開ける期限付きリンク）。
+  // AI連携URL（公開・認証なし、一度だけ開ける期限付きリンク）。
   // GET /connect/{linkToken}（/api/v1/connect/{linkToken} でも同じ）
-  // APIキー発行時に出るURLをAIに渡すと、開いた先に接続一式が全部入っている。
+  // AI連携URL発行時に出るURLをAIに渡すと、開いた先に接続一式が全部入っている。
   // キーそのものはURLに入れず、リンクトークンのハッシュで探し、開いたら
   // 平文キーを消して二度と表示しない。Dola等がそのまま読めるようプレーンテキスト。
   const connectToken = (seg0.length === 2 && seg0[0] === "connect") ? seg0[1]
@@ -424,7 +424,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       return res.status(200).send(connectLinkLib.connectLinkBody(result.apiKey));
     } catch (e) {
       console.error(e);
-      return res.status(500).send("接続用URLを開けませんでした。時間をおいてもう一度開くか、管理画面でAPIキーを新しく発行してください。\n");
+      return res.status(500).send("AI連携URLを開けませんでした。時間をおいてもう一度開くか、管理画面でAI連携URLを新しく発行してください。\n");
     }
   }
   // コンソール（Firebaseログイン）からのドメイン申し込み。dxk_ ではなくIDトークンで認証。

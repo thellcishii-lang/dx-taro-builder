@@ -56,7 +56,7 @@ test("コンソール: ヘルプ入口・AI接続案内・FAQ・問い合わせ�
   assert.ok(html.includes('id="helpSendBtn"'));
   assert.ok(html.includes("/billing/help-inquiry"));
   // システムがAI APIを呼ぶ形ではない（案内は接続一式の受け渡し）
-  assert.ok(html.includes("接続用URLをそのままコピーして"));
+  assert.ok(html.includes("AI連携URLを発行"));
 });
 
 test("退会: 期間末解約の明記と取り消しボタン", () => {

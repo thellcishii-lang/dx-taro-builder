@@ -40,7 +40,7 @@ test("コンソール: 申し込み欄・確認・申し込みボタンがある
   assert.ok(consoleHtml.includes("/api/v1/domain-requests-console"));
 });
 
-test("接続用URLを開いた先にドメイン手順が入っている", () => {
+test("AI連携URLを開いた先にドメイン手順が入っている", () => {
   assert.ok(connectLink.includes("独自ドメインは今なら1つついてきます"));
   assert.ok(connectLink.includes("空いているドメイン（.comなど）を探して候補を出し"));
   assert.ok(connectLink.includes("明示的に「申し込んで」と言ったときだけ"));

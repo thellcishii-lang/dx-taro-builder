@@ -1042,14 +1042,14 @@
 
         <h3 style="margin:18px 0 6px">まずは、あなたのAIに聞いてください</h3>
         <p class="muted">このシステムは、あなたのAI（Museなど）が接続して作る形です。接続すると、AIがこの管理画面を開いて見せながら案内できます。「予約の設定どこ？」「Squareを付けたい」のように話すだけで大丈夫です。</p>
-        <p class="muted">まだ繋いでいない方は、下の「AI-DXシステム（AI窓口）」でAI窓口をONにしてAPIキーを発行し、表示される接続用URLをそのままコピーして、あなたのAIに渡してください。</p>
+        <p class="muted">まだ繋いでいない方は、下の「AI-DXシステム（AI窓口）」でAI窓口をONにしてAI連携URLを発行し、表示されるURLをそのままコピーして、あなたのAIに渡してください。</p>
         <div class="row" style="margin-top:10px"><button class="orange" id="helpAiWindowBtn">AI窓口を開く</button></div>
 
         <h3 style="margin:22px 0 6px">よくある質問</h3>
         <details><summary>解約（退会）したい</summary>
           <p class="muted">サイト一覧上部の契約欄「解約する」から手続きできます。退会してもすぐには止まらず、お支払い済みの期間は次回お支払い日の前日まで使えて、次の支払い日で課金が止まります。契約終了後30日間データを保持し、その後削除します。解約予約中は同じ契約欄から取り消しもできます。</p></details>
         <details><summary>AIが繋がらない・キーが分からない</summary>
-          <p class="muted">「AI-DXシステム（AI窓口）」でAI窓口がONになっているか確認し、APIキーを新しく発行して、接続用URLをそのままAIに渡し直してください。古いキーは一覧から無効にできます。</p></details>
+          <p class="muted">「AI-DXシステム（AI窓口）」でAI窓口がONになっているか確認し、AI連携URLを新しく発行して、そのURLをそのままAIに渡し直してください。古いキーは一覧から無効にできます。</p></details>
         <details><summary>店でカード決済を受けたい</summary>
           <p class="muted">対面の単発決済はSquareがおすすめです。Squareアカウントと、レジに使うスマホ・タブレットのSquare POSレジアプリを用意し、POSタブの「Square決済（対面）」をオンにしてください。ネット販売やサブスクはStripeが便利です。手順はAIに「Squareを付けたい」と言えば、画面を開いて見せながら案内します。</p></details>
         <details><summary>画像・動画の容量は？</summary>
@@ -1149,15 +1149,15 @@
 
     <div class="card" id="aiWindowCard">
       <h2>AI-DXシステム（AI窓口）</h2>
-      <p class="muted">APIキーを発行すると接続用URLが出ます。そのURLをあなたのAIに渡すと、AIがサイトを作れるようになります。</p>
+      <p class="muted">AI連携URLを発行して、そのURLをあなたのAIに渡すと、AIがサイトを作れるようになります。</p>
       <label class="row" style="gap:8px; margin-top:10px"><input type="checkbox" id="apiEnabled" style="width:auto"> AI窓口をONにする</label>
       <div class="row" style="margin-top:14px">
-        <button id="issueKeyBtn">APIキーを発行</button>
+        <button id="issueKeyBtn">AI連携URLを発行</button>
       </div>
       <div id="newKeyBox" class="hidden" style="margin-top:10px">
         <div class="row" style="gap:8px; flex-wrap:nowrap">
-          <input id="newConnectUrl" readonly aria-label="接続用URL（このURLをあなたのAIに渡してください）" style="flex:1; min-width:0; font-family:monospace; font-size:12px; padding:8px 10px">
-          <button id="copyConnectUrlBtn" style="flex:none; padding:8px 14px">接続用URLをコピー</button>
+          <input id="newConnectUrl" readonly aria-label="AI連携URL（このURLをあなたのAIに渡してください）" style="flex:1; min-width:0; font-family:monospace; font-size:12px; padding:8px 10px">
+          <button id="copyConnectUrlBtn" style="flex:none; padding:8px 14px">AI連携URLをコピー</button>
         </div>
         <p class="muted" style="margin:6px 0 0; font-size:12px">※このURLをあなたのAIに渡してください。一度だけ開けるリンクで、発行から24時間で期限切れになります。他の人に渡さないでください。</p>
       </div>
@@ -11405,7 +11405,7 @@ $("issueKeyBtn").onclick = async () => {
   const token = "dxk_" + [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
   const digest = await sha256hex(token);
   await setDoc(doc(db, "apiKeys", digest), { uid: user.uid, label: "APIキー", revoked: false, createdAt: serverTimestamp(), lastUsedAt: null });
-  // 接続用URL: キーそのものはURLに入れず、一度だけ開ける期限付きリンクにする。
+  // AI連携URL: キーそのものはURLに入れず、一度だけ開ける期限付きリンクにする。
   // リンクトークンのハッシュを connectLinks/{digest} に置き、平文キーは
   // AIが開くまでだけ保持して、開いたらFunctions側で消す。
   const linkBytes = crypto.getRandomValues(new Uint8Array(32));
@@ -11439,7 +11439,7 @@ $("copyConnectUrlBtn").onclick = async () => {
   }
   $("newConnectUrl").value = "";
   $("newKeyBox").classList.add("hidden");
-  $("copyConnectMsg").textContent = "コピーしました。接続用URLをあなたのAIにそのまま渡してください（一度だけ開けるリンクです。開けなかったらAPIキーを新しく発行してください）。";
+  $("copyConnectMsg").textContent = "コピーしました。AI連携URLをあなたのAIにそのまま渡してください（一度だけ開けるリンクです。開けなかったらAI連携URLを新しく発行してください）。";
 };
 
 function escapeHtml(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
