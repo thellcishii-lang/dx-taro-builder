@@ -173,8 +173,10 @@
   .preview-msg-bar input{ flex:1; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
   .preview-msg-note{ flex:none; font-size:12px; color:#5a6a7a; max-width:34vw; }
   @media (max-width:640px){ .preview-msg-note{ display:none; } }
-  /* 書庫ポップアップ（z-index:35）より上。参照に色を試す時も見えて掴めるように */
-  .color-popup{ position:absolute; top:12px; right:12px; z-index:46; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
+  /* 画面ヘッダー（z-index:50）より上に出す。下の部分を出すためにヘッダーの
+     上まで上げて使うので、プレビューの中（z-index:40）に入れると
+     ヘッダーの裏に潜って掴めなくなる。body直下にfixedで置く。 */
+  .color-popup{ position:fixed; top:12px; right:12px; z-index:60; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
   .color-popup.show{ display:block; }
   /* 書庫ポップアップ（プレビュー下のBase書庫／部品カタログ／MY書庫） */
   .preview-wrap{ position:relative; }
@@ -2461,29 +2463,6 @@
       <span id="selectionText"></span>
       <button class="small ghost" id="clearSelectionBtn">解除</button>
     </div>
-    <div class="color-popup" id="colorPopup">
-      <div class="row color-drag" id="colorDragHandle" title="ドラッグで自由に動かせます">
-        <h2 class="grow" style="margin:0">カラー</h2>
-        <button class="small ghost" id="closeColorBtn">閉じる</button>
-      </div>
-      <div class="row" style="margin-top:10px">
-        <button class="small orange" id="colorWholeBtn">全体</button>
-        <button class="small ghost" id="colorPartBtn">部分</button>
-        <span class="muted">言葉で言えない色はここで</span>
-      </div>
-      <div class="color-wheel" id="colorWheel"><div class="color-marker" id="colorMarker"></div></div>
-      <label style="margin:0">明るさ <input type="range" id="colorLight" min="10" max="90" value="55"></label>
-      <div class="swatches" id="colorSwatches"></div>
-      <div class="color-now">
-        <div class="box" id="colorBox"></div>
-        <div>
-          <div class="name" id="colorHex">#ff7a1a</div>
-          <div class="muted" id="colorModeLabel">全体の色</div>
-        </div>
-      </div>
-      <p class="muted" style="margin:10px 0">試しの色です。サイトには保存されません。連携中のAIが、今の指定と色を読めます。</p>
-      <button class="ghost" id="resetTrialBtn" style="width:100%">試しの色を戻す</button>
-    </div>
     <!-- 書庫ポップアップ: 開いている間、場所指定・自由範囲・カラーはポップアップ側だけに効く -->
     <div class="library-popup hidden" id="libraryPopup" role="dialog" aria-label="書庫ポップアップ">
       <div class="library-head" id="libraryHead" title="ドラッグで移動（ダブルクリックで元の大きさに戻ります）">
@@ -2538,6 +2517,30 @@
     <button class="orange small" data-preview-msg-send>AIに送る</button>
   </div>
 </section>
+<!-- カラーパレット: ヘッダーの上まで動かせるよう、プレビューの外（body直下）に置く -->
+<div class="color-popup" id="colorPopup">
+  <div class="row color-drag" id="colorDragHandle" title="ドラッグで自由に動かせます">
+    <h2 class="grow" style="margin:0">カラー</h2>
+    <button class="small ghost" id="closeColorBtn">閉じる</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="small orange" id="colorWholeBtn">全体</button>
+    <button class="small ghost" id="colorPartBtn">部分</button>
+    <span class="muted">言葉で言えない色はここで</span>
+  </div>
+  <div class="color-wheel" id="colorWheel"><div class="color-marker" id="colorMarker"></div></div>
+  <label style="margin:0">明るさ <input type="range" id="colorLight" min="10" max="90" value="55"></label>
+  <div class="swatches" id="colorSwatches"></div>
+  <div class="color-now">
+    <div class="box" id="colorBox"></div>
+    <div>
+      <div class="name" id="colorHex">#ff7a1a</div>
+      <div class="muted" id="colorModeLabel">全体の色</div>
+    </div>
+  </div>
+  <p class="muted" style="margin:10px 0">試しの色です。サイトには保存されません。連携中のAIが、今の指定と色を読めます。</p>
+  <button class="ghost" id="resetTrialBtn" style="width:100%">試しの色を戻す</button>
+</div>
 
 <script type="importmap">
 { "imports": {
@@ -9675,7 +9678,7 @@ async function executePreviewCommand(d){
         $("colorPopup").classList.add("show");
         $("colorModeBtn").className = "orange small";
         $("colorModeBtn").setAttribute("aria-pressed", "true");
-        clampColorPopupInStage();
+        clampColorPopupInView();
         updateColorUI();
       }else{
         setPickMode(false); setRangeMode(false);
@@ -10039,7 +10042,7 @@ $("colorModeBtn").onclick = () => {
   $("colorPopup").classList.toggle("show", show);
   $("colorModeBtn").className = (show ? "orange" : "ghost") + " small";
   $("colorModeBtn").setAttribute("aria-pressed", String(show));
-  if(show){ clampColorPopupInStage(); updateColorUI(); }
+  if(show){ clampColorPopupInView(); updateColorUI(); }
 };
 $("closeColorBtn").onclick = () => {
   $("colorPopup").classList.remove("show");
@@ -10057,39 +10060,46 @@ $("resetTrialBtn").onclick = () => {
     void clearTrialAppearance();
   }
 };
-// カラーパレットは自由に動かせるが、掴み（上の「カラー」の帯）が
-// ステージの外へ出ない位置で止める。制限が無いと、道具バーと画面ヘッダーの
-// 裏に隠れて掴めなくなり、移動も閉じることも出来なくなる（実機で発生）。
-// 横と下へのはみ出しは、掴みが80px残る範囲まで許す。
-function clampColorPopupPos(left, top, stageW, stageH, popupW, handleH){
+// カラーパレットはヘッダーの上まで自由に動かせる（下の部分を出すために
+// 上へ上げる使い方）。パレット自体はヘッダーより上のレイヤー（fixed・
+// z-index:60）にあるので、ヘッダーの裏に潜ることはない。位置の制限は
+// 画面外へ出過ぎない程度だけ: 上は画面上端まで（掴みの帯が画面内に残る）、
+// 横と下は掴みが80px残る範囲まで。
+function clampColorPopupPos(left, top, viewW, viewH, popupW, handleH){
   const keep = 80;
   return {
-    left: Math.min(Math.max(left, -(popupW - keep)), Math.max(stageW - keep, 0)),
-    top: Math.min(Math.max(top, 0), Math.max(stageH - handleH, 0)),
+    left: Math.min(Math.max(left, -(popupW - keep)), Math.max(viewW - keep, 0)),
+    top: Math.min(Math.max(top, 0), Math.max(viewH - handleH, 0)),
   };
 }
 function placeColorPopup(left, top){
-  const popup = $("colorPopup"), stage = $("largeStage");
-  const p = clampColorPopupPos(left, top, stage.clientWidth, stage.clientHeight,
+  const popup = $("colorPopup");
+  const p = clampColorPopupPos(left, top, window.innerWidth, window.innerHeight,
     popup.offsetWidth, $("colorDragHandle").offsetHeight + 14);
   popup.style.right = "auto";
   popup.style.left = p.left + "px";
   popup.style.top = p.top + "px";
 }
-// 開いた時・画面サイズが変わった時に、隠れた位置にあれば掴める位置へ戻す
-function clampColorPopupInStage(){
-  const popup = $("colorPopup"), stage = $("largeStage");
-  if(!popup.classList.contains("show") || !popup.style.left) return;
-  const pr = popup.getBoundingClientRect(), sr = stage.getBoundingClientRect();
-  placeColorPopup(pr.left - sr.left, pr.top - sr.top);
+// 開いた時: 初回はステージ右上、2回目以降は前回の位置（画面外なら収める）。
+// 画面サイズが変わった時も、掴める位置へ戻す。
+function clampColorPopupInView(){
+  const popup = $("colorPopup");
+  if(!popup.classList.contains("show")) return;
+  if(popup.style.left){
+    const pr = popup.getBoundingClientRect();
+    placeColorPopup(pr.left, pr.top);
+  }else{
+    const sr = $("largeStage").getBoundingClientRect();
+    placeColorPopup(sr.right - popup.offsetWidth - 12, sr.top + 12);
+  }
 }
-window.addEventListener("resize", clampColorPopupInStage);
+window.addEventListener("resize", clampColorPopupInView);
 let paletteDrag = null;
 $("colorDragHandle").addEventListener("pointerdown", e => {
   if(e.target.closest("button")) return;
-  const popup = $("colorPopup"), stage = $("largeStage");
-  const pr = popup.getBoundingClientRect(), sr = stage.getBoundingClientRect();
-  placeColorPopup(pr.left - sr.left, pr.top - sr.top);
+  const popup = $("colorPopup");
+  const pr = popup.getBoundingClientRect();
+  placeColorPopup(pr.left, pr.top);
   const placed = popup.getBoundingClientRect();
   paletteDrag = { dx: e.clientX - placed.left, dy: e.clientY - placed.top };
   // ドラッグ中はiframeにポインタを奪われないようにする（画面外へのはみ出しも可）
@@ -10101,9 +10111,7 @@ $("colorDragHandle").addEventListener("pointerdown", e => {
 });
 window.addEventListener("pointermove", e => {
   if(!paletteDrag) return;
-  const stage = $("largeStage");
-  const sr = stage.getBoundingClientRect();
-  placeColorPopup(e.clientX - paletteDrag.dx - sr.left, e.clientY - paletteDrag.dy - sr.top);
+  placeColorPopup(e.clientX - paletteDrag.dx, e.clientY - paletteDrag.dy);
 });
 function endPaletteDrag(){
   if(!paletteDrag) return;

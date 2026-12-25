@@ -1,5 +1,6 @@
 // 2026-12-25 実機報告の2件:
 // 1. カラーのやつがヘッダーの下に隠れて移動出来なくなる
+//    （直し方: ヘッダーの上まで動いて良い。裏に潜るのを直す）
 // 2. プレビュー下の打ち込みで、確定後に次の言葉を入れると前の確定が消える
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -22,24 +23,29 @@ function extractFn(name){
 const clampColorPopupPos = eval(`(${extractFn("clampColorPopupPos")})`);
 const isImeConfirmEnter = eval(`(${extractFn("isImeConfirmEnter")})`);
 
-test("カラーパレットの掴みはステージの外へ出ない（ヘッダーの裏に隠れない）", () => {
-  // 上へ大きく動かしても上端はステージ上端で止まる
+test("カラーパレットはヘッダーの上まで動かせて、裏に潜らない", () => {
+  // 下の部分を出すためにヘッダーの上（画面上端）まで上げられる。
+  // 止まるのは画面上端だけ（掴みの帯が画面内に残る）
+  assert.equal(clampColorPopupPos(100, 0, 1000, 700, 300, 48).top, 0);
   assert.equal(clampColorPopupPos(100, -500, 1000, 700, 300, 48).top, 0);
-  // 下へ動かしても掴みの帯がステージ内に残る
+  // 下へ動かしても掴みの帯が画面内に残る
   assert.equal(clampColorPopupPos(100, 5000, 1000, 700, 300, 48).top, 652);
   // 横は掴みが80px残る範囲まで
   assert.equal(clampColorPopupPos(-5000, 10, 1000, 700, 300, 48).left, -220);
   assert.equal(clampColorPopupPos(5000, 10, 1000, 700, 300, 48).left, 920);
   // 中の位置はそのまま
   assert.deepEqual(clampColorPopupPos(100, 100, 1000, 700, 300, 48), { left: 100, top: 100 });
+  // ヘッダー（z-index:50）より上のレイヤーで、body直下にfixed。
+  // プレビュー（z-index:40）の中にあると、z-indexを上げてもヘッダーの裏に入る
+  assert.ok(index.includes(".color-popup{ position:fixed; top:12px; right:12px; z-index:60;"));
+  const sectionEnd = index.indexOf("</section>", index.indexOf('id="largePreview"'));
+  assert.ok(index.indexOf('id="colorPopup"') > sectionEnd, "colorPopupはlargePreviewの外");
   // ドラッグ・開いた時・リサイズ・AIのset-preview-tool、全部この収めを通る
-  assert.ok(index.includes("placeColorPopup(e.clientX - paletteDrag.dx - sr.left"));
-  assert.ok(index.includes('window.addEventListener("resize", clampColorPopupInStage);'));
-  assert.equal(index.split("clampColorPopupInStage();").length - 1, 2);
-  // 制限なしの旧コメント・直接代入は残っていない
-  assert.ok(!index.includes("位置の制限はしない"));
-  // 書庫ポップアップ（z-index:35）より上で、参照に色を試す時も掴める
-  assert.ok(index.includes(".color-popup{ position:absolute; top:12px; right:12px; z-index:46;"));
+  assert.ok(index.includes("placeColorPopup(e.clientX - paletteDrag.dx, e.clientY - paletteDrag.dy);"));
+  assert.ok(index.includes('window.addEventListener("resize", clampColorPopupInView);'));
+  assert.equal(index.split("clampColorPopupInView();").length - 1, 2);
+  // ステージ内に止める旧形は残っていない
+  assert.ok(!index.includes("clampColorPopupInStage"));
 });
 
 test("IME変換確定のEnterでは送信しない（確定分が消えない）", () => {
