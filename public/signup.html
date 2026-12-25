@@ -38,6 +38,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<script src="/i18n.js" defer></script>
 </head>
 <body>
 <header>
@@ -221,6 +222,7 @@
           claimUrl: document.getElementById("claimUrl").value.trim() || null,
           agreedToTerms: document.getElementById("agreedToTerms").checked,
           retryPending: retryPending === true,
+          lang: (window.DXI18N && window.DXI18N.lang) || "ja",
         }),
       });
       const data = await res.json().catch(() => ({}));

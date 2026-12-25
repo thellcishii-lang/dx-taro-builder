@@ -4,6 +4,7 @@
 // 形式は HTML + テキストのマルチパート。長いURLは HTML ではボタンにし、
 // テキストでは説明＋URL1行だけに整理する。
 const nodemailer = require("nodemailer");
+const i18n = require("./i18n");
 
 const PRODUCT_NAME = "DX-taro じぶんでサイト作成";
 const LOGIN_URL = "https://dx-taro.web.app/";
@@ -63,15 +64,16 @@ function esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-function layout(bodyHtml) {
+function layout(bodyHtml, lang) {
+  const l = i18n.normalizeLang(lang) || "ja";
   return `<!DOCTYPE html>
-<html lang="ja">
+<html lang="${l === "zh" ? "zh-CN" : l}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;padding:0;background-color:#f5f5f4;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f5f5f4;">
 <tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:8px;">
-<tr><td style="padding:20px 28px;border-bottom:3px solid ${ACCENT};font-size:18px;font-weight:bold;color:#1c1917;">${PRODUCT_NAME}</td></tr>
+<tr><td style="padding:20px 28px;border-bottom:3px solid ${ACCENT};font-size:18px;font-weight:bold;color:#1c1917;">${i18n.productName(lang)}</td></tr>
 <tr><td style="padding:24px 28px;font-size:15px;line-height:1.8;color:#292524;">${bodyHtml}</td></tr>
 <tr><td style="padding:16px 28px;background-color:#fafaf9;font-size:12px;color:#78716c;">Everyone's合同会社</td></tr>
 </table>
@@ -101,8 +103,34 @@ function detailTable(rows) {
 
 const CONTACT_LINE = "ご不明な点がございましたら、お気軽にお問い合わせください。";
 
+// 言語設定がある申込者向けの骨格メール（lib/i18n.js の辞書）。
+// ja / 未対応言語は null を返し、呼び出し側は従来の日本語文面を使う。
+function localizedMail(kind, app, vars, buttonUrl, extraLines) {
+  const t = i18n.mailTemplate(app && app.lang, kind, {
+    name: (app && (app.companyName || app.contactName)) || "",
+    company: (app && app.companyName) || "",
+    contact: (app && app.contactName) || "",
+    email: (app && app.email) || "",
+    plan: (app && (app.planName || app.plan)) || "-",
+    ...(vars || {}),
+  });
+  if (!t) return null;
+  const lines = [...t.lines, ...((extraLines || []).filter(Boolean))];
+  const paras = lines.filter((line) => line !== "").map((line) => p(esc(line)));
+  if (buttonUrl && t.button) paras.push(button(buttonUrl, esc(t.button)));
+  paras.push(p(esc(t.contact)));
+  return {
+    to: app.email,
+    subject: t.subject,
+    text: lines.join("\n") + "\n\n" + t.contact + "\n",
+    html: layout(paras.join(""), app.lang),
+  };
+}
+
+
 // ① 申し込み受付メール
 function receivedMail(app) {
+  const loc = localizedMail("received", app, {}, null, [app.industryName ? `Industry: ${app.industryName}` : "", app.claimUrl ? `Takeover request: ${app.claimUrl}` : ""]); if (loc) return loc;
   return {
     to: app.email,
     subject: "お申し込みを受け付けました",
@@ -145,6 +173,7 @@ ${PRODUCT_NAME}へのお申し込みありがとうございます。
 
 // ② 決済案内メール（Stripe Checkout へのリンク）
 function checkoutMail(app, checkoutUrl) {
+  const loc = localizedMail("checkout", app, { url: checkoutUrl }, checkoutUrl, [app.claimUrl ? `Takeover request: ${app.claimUrl}` : ""]); if (loc) return loc;
   return {
     to: app.email,
     subject: "お支払いのご案内",
@@ -176,6 +205,7 @@ ${app.claimUrl ? `
 
 // ③ 決済完了・利用開始メール（見積・請求書システムの招待メールと同じトーン）
 function activatedMail(app) {
+  const loc = localizedMail("activated", app, { url: LOGIN_URL }, LOGIN_URL, [app.claimUrl ? `Takeover request: ${app.claimUrl}` : ""]); if (loc) return loc;
   return {
     to: app.email,
     subject: "お申し込みありがとうございます（ご利用開始のご案内）",
@@ -494,6 +524,7 @@ function siteContactAutoReplyMail({ sourceLabel, inquiry }) {
 // 解約手続きの案内メール（コンソールの解約ボタン → 確認ポップアップの後に送る）。
 // リンクは本人確認用トークン付き・期限付き。押しただけでは解約にならない。
 function cancelRequestMail(app, cancelUrl, ttlHours) {
+  const loc = localizedMail("cancelRequest", app, { url: cancelUrl, ttl: ttlHours }, cancelUrl); if (loc) return loc;
   return {
     to: app.email,
     subject: "解約手続きのご案内",
@@ -527,6 +558,7 @@ ${cancelUrl}
 
 // 解約完了メール。usableUntilLabel は次回引落日（「2027年1月15日」）。
 function cancelCompletedMail(app, usableUntilLabel) {
+  const loc = localizedMail("cancelCompleted", app, {}, null, [usableUntilLabel || ""]); if (loc) return loc;
   const until = usableUntilLabel ? `ご利用は、${usableUntilLabel}までご利用頂けます。` : "";
   return {
     to: app.email,
@@ -590,6 +622,7 @@ function helpInquiryMail(inq) {
 
 // ヘルプ問い合わせの自動返信（送信者へ）。返信先は受付窓口。
 function helpInquiryAutoReplyMail(inq) {
+  const loc = localizedMail("helpAutoReply", { ...inq, companyName: inq.contactName || inq.companyName }, {}, null, [inq.categoryLabel || "", inq.message || ""]); if (loc) return { ...loc, replyTo: "info@dx-taro.com" };
   const name = inq.contactName || inq.companyName || "";
   return {
     to: inq.email,
@@ -622,6 +655,7 @@ function helpInquiryAutoReplyMail(inq) {
 
 // ---- 決済未完了の催促・再案内（Checkoutリンク期限切れ時に1回だけ） ----
 function checkoutReminderMail(app, signupUrl) {
+  const loc = localizedMail("checkoutReminder", app, { url: signupUrl }, signupUrl); if (loc) return loc;
   return {
     to: app.email,
     subject: "お支払い手続きのご案内（リンクの有効期限が切れました）",
@@ -657,6 +691,7 @@ ${signupUrl}
 // ---- 継続課金の支払い失敗（本人宛て） ----
 // hostedInvoiceUrl は Stripe の請求書ページ。そこで支払い方法の更新と再支払いができる。
 function paymentFailedMail(app, info) {
+  const loc = localizedMail("paymentFailed", app, { url: info.hostedInvoiceUrl || "" }, info.hostedInvoiceUrl || null, [info.amountLabel || "", info.nextAttemptLabel || ""]); if (loc) return loc;
   const rows = [["プラン", app.planName || app.plan || "-"]];
   if (info.amountLabel) rows.push(["請求金額", info.amountLabel]);
   if (info.nextAttemptLabel) rows.push(["次回の再請求予定", info.nextAttemptLabel]);
@@ -693,6 +728,7 @@ ${rows.map(([l, v]) => `${l}: ${v}`).join("\n")}
 
 // ---- 領収書（invoice.paid。本体契約分のみ、請求書ごとに1回） ----
 function receiptMail(app, info) {
+  const loc = localizedMail("receipt", app, {}, info.hostedInvoiceUrl || null, [info.amountLabel || "", info.invoiceNumber || "", info.paidLabel || "", info.invoicePdfUrl || ""]); if (loc) return loc;
   const rows = [["プラン", app.planName || app.plan || "-"]];
   if (info.amountLabel) rows.push(["お支払い金額", info.amountLabel]);
   if (info.invoiceNumber) rows.push(["請求書番号", info.invoiceNumber]);
@@ -722,6 +758,7 @@ ${info.hostedInvoiceUrl ? `\n請求書の確認はこちら:\n${info.hostedInvoi
 
 // ---- 契約終了（解約期間満了など、実際に終了した時） ----
 function contractEndedMail(app, info) {
+  const loc = localizedMail("contractEnded", app, {}, null, [info.endedLabel || "", info.deleteLabel || ""]); if (loc) return loc;
   return {
     to: app.email,
     subject: "ご契約が終了しました",
@@ -750,6 +787,7 @@ function contractEndedMail(app, info) {
 
 // ---- 解約取り消し完了（本人宛て） ----
 function cancelUndoneMail(app, nextBillingLabel) {
+  const loc = localizedMail("cancelUndone", app, {}, null, [nextBillingLabel || ""]); if (loc) return loc;
   return {
     to: app.email,
     subject: "解約の取り消しが完了しました",

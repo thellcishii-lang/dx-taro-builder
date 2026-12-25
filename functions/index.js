@@ -6,6 +6,7 @@ const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const mail = require("./lib/mail");
+const i18nLib = require("./lib/i18n");
 const shopLib = require("./lib/shop");
 const shopStore = require("./lib/shop-store");
 const { limitsForUser } = require("./lib/plans");
@@ -454,12 +455,14 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
     res.set("X-Robots-Tag", "noindex");
   }
   if (connectToken !== null) {
+    const connectLang = i18nLib.normalizeLang(req.query && req.query.lang)
+      || i18nLib.langFromAcceptLanguage(req.headers && req.headers["accept-language"]) || "ja";
     res.set("Content-Type", "text/plain; charset=utf-8");
     res.set("Cache-Control", "no-store");
     res.set("X-Robots-Tag", "noindex");
-    if (req.method !== "GET") return res.status(404).send(connectLinkLib.connectLinkGoneBody("not_found"));
+    if (req.method !== "GET") return res.status(404).send(connectLinkLib.connectLinkGoneBody("not_found", connectLang));
     if (!connectLinkLib.isConnectLinkToken(connectToken)) {
-      return res.status(410).send(connectLinkLib.connectLinkGoneBody("not_found"));
+      return res.status(410).send(connectLinkLib.connectLinkGoneBody("not_found", connectLang));
     }
     try {
       const ref = db.doc(`connectLinks/${sha256(connectToken)}`);
@@ -477,16 +480,18 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         }
         return { state, apiKey: data.apiKey };
       });
-      if (result.state !== "ok") return res.status(410).send(connectLinkLib.connectLinkGoneBody(result.state));
+      if (result.state !== "ok") return res.status(410).send(connectLinkLib.connectLinkGoneBody(result.state, connectLang));
       // 本文の冒頭に setup-status の内容（接続確認・サイト一覧・現状）を
       // そのまま含める。続きパスを叩けないAIでも、開いた時点で現状が分かる。
       // キーが無効化・AI窓口OFF等なら現状は載せず、従来の本文だけ返す。
       let status = null;
+      let userLang = null;
       try {
         const keySnap = await db.doc(`apiKeys/${sha256(result.apiKey)}`).get();
         if (keySnap.exists && !keySnap.data().revoked) {
           const uid = keySnap.data().uid;
           const userSnap = await db.doc(`users/${uid}`).get();
+          if (userSnap.exists) userLang = i18nLib.normalizeLang(userSnap.data().lang);
           if (userSnap.exists && userSnap.data().apiEnabled === true) {
             status = await buildSetupStatus(uid);
           }
@@ -494,6 +499,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       } catch (e) {
         console.error(e);
       }
+      status = { ...(status || {}), lang: userLang || connectLang };
       return res.status(200).send(connectLinkLib.connectLinkBody(result.apiKey, connectToken, status));
     } catch (e) {
       console.error(e);

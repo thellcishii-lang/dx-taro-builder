@@ -5,6 +5,7 @@
 // に置く。平文キーは、最初に開いてから猶予（30分）を過ぎたら消す（Functions側で処理）。
 // Dola等はURLを事前取得／複数回開くことがあり、一度開いたら即失効だと
 // 本番の読み取り前に消費されて「リンクが切れてる」になるため、猶予内は再表示できる。
+const i18n = require("./i18n");
 const CONNECT_LINK_TTL_MS = 24 * 60 * 60 * 1000; // 発行から24時間
 const CONNECT_LINK_GRACE_MS = 30 * 60 * 1000; // 最初に開いてから30分は再表示できる
 
@@ -41,6 +42,23 @@ function connectLinkState(data, nowMs) {
 // 止まることがあるため、開いた時点で接続確認・サイト一覧・現状が分かる。
 function setupStatusLines(status) {
   if (!status || status.connected !== true) return [];
+  const cs = i18n.connectStrings(status.lang);
+  if (cs) {
+    const sites = Array.isArray(status.sites) ? status.sites : [];
+    const lines = [cs.connected, "", cs.sites.replace("{n}", sites.length)];
+    if (sites.length === 0) lines.push(cs.noSites);
+    else for (const site of sites) {
+      lines.push("- 「" + (site.name || cs.unnamed) + "」"
+        + (site.kind === "trial" ? cs.draft : "")
+        + (site.published ? cs.published : cs.unpublished)
+        + " siteId: " + site.siteId);
+    }
+    const remaining = Array.isArray(status.remaining) ? status.remaining : [];
+    if (remaining.length) { lines.push("", cs.remaining); for (const item of remaining) lines.push("- " + item); }
+    if (status.next) lines.push("", cs.next + status.next);
+    lines.push("", "---", "");
+    return lines;
+  }
   const sites = Array.isArray(status.sites) ? status.sites : [];
   const lines = [
     "接続できています。DX-taro じぶんでサイト作成 AI窓口につながりました。",
@@ -69,6 +87,22 @@ function setupStatusLines(status) {
 
 function connectLinkBody(apiKey, linkToken, status) {
   const base = linkToken ? "https://dx-taro.web.app/connect/" + linkToken : null;
+  const cs = i18n.connectStrings(status && status.lang);
+  if (cs) {
+    const lines = [...setupStatusLines(status), cs.connect, "", cs.guide];
+    if (base) {
+      lines.push(cs.base + base, cs.baseNote, "",
+        cs.first.replace("{base}", base),
+        cs.siteList.replace("{base}", base), "",
+        cs.alt.replace("{key}", apiKey));
+    } else {
+      lines.push(cs.base + "https://dx-taro.web.app/api/v1",
+        "X-AI-Key: " + apiKey, "",
+        cs.first.replace("{base}", "https://dx-taro.web.app/api/v1"));
+    }
+    lines.push(cs.manual, "", cs.note);
+    return lines.join("\n") + "\n";
+  }
   const lines = [
     ...setupStatusLines(status),
     "DX-taro じぶんでサイト作成に接続してください。",
@@ -103,7 +137,12 @@ function connectLinkBody(apiKey, linkToken, status) {
 }
 
 // 開けなかったときの本文（AIにも人にも分かる形）。
-function connectLinkGoneBody(state) {
+function connectLinkGoneBody(state, lang) {
+  const cs = i18n.connectStrings(lang);
+  if (cs) {
+    const reason = state === "used" ? cs.goneUsed : state === "expired" ? cs.goneExpired : cs.goneNotFound;
+    return [reason, cs.reissue].join("\n") + "\n";
+  }
   const reason = state === "used"
     ? "このAI連携URLは、最初に開いてから30分を過ぎているため、もう表示できません。"
     : state === "expired"

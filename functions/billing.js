@@ -19,6 +19,7 @@ const admin = require("firebase-admin");
 const plans = require("./lib/plans");
 const industries = require("./lib/industries");
 const mail = require("./lib/mail");
+const i18n = require("./lib/i18n");
 const errorlog = require("./lib/errorlog");
 const webhookGuard = require("./lib/stripe-webhook-guard");
 const shopStore = require("./lib/shop-store");
@@ -62,6 +63,8 @@ function validateSignup(body) {
     agreedToTerms: body.agreedToTerms === true || body.agreedToTerms === "true",
     // 未決済（pending）の前回申込をやり直す承諾。申込画面の誘導で承諾した時だけ true。
     retryPending: body.retryPending === true || body.retryPending === "true",
+    // 申込画面の言語（メール文面の出し分け用。不正値は ja）
+    lang: i18n.normalizeLang(body.lang) || "ja",
   };
   if (data.claimUrl && !/^https:\/\/dx-taro\.com\//.test(data.claimUrl) && !data.claimUrl.startsWith("お母さんのライスカレー") && !data.claimUrl.startsWith("世界の餃子")) {
     errors.push("引き継ぎ希望には、引き継ぎたいページのURL（https://dx-taro.com/…）を書いてください。");
@@ -166,6 +169,7 @@ async function handleSignup(req, res) {
     plan: data.plan,
     industry: data.industry,
     claimUrl: data.claimUrl,
+    lang: data.lang,
     status: "pending",
     stripeCheckoutSessionId: null,
     stripeCustomerId: null,
@@ -181,6 +185,7 @@ async function handleSignup(req, res) {
     plan: data.plan,
     industry: data.industry,
     claimUrl: data.claimUrl,
+    lang: data.lang,
     billingStatus: "pending",
     // お客様アカウントとして明示（自社用フラグ。運営管理画面で切替可能。
     // 集計除外の判定は operator.js の isInternalUser を参照）
@@ -221,8 +226,8 @@ async function handleSignup(req, res) {
       client_reference_id: appRef.id,
       metadata: { applicationId: appRef.id, uid, plan: data.plan, ...(data.industry ? { industry: data.industry } : {}) },
       subscription_data: { metadata: { applicationId: appRef.id, uid, plan: data.plan, ...(data.industry ? { industry: data.industry } : {}) } },
-      success_url: `${base}/signup-complete.html`,
-      cancel_url: `${base}/signup.html?canceled=1`,
+      success_url: `${base}/signup-complete.html${data.lang !== "ja" ? `?lang=${data.lang}` : ""}`,
+      cancel_url: `${base}/signup.html?canceled=1${data.lang !== "ja" ? `&lang=${data.lang}` : ""}`,
     });
     checkoutUrl = session.url;
     await appRef.update({ stripeCheckoutSessionId: session.id, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
@@ -503,6 +508,7 @@ async function handleSubscriptionDeleted(subscription) {
       {
         companyName: user.companyName || user.contactName || user.email,
         email: user.email,
+        lang: user.lang || "ja",
         plan: user.plan,
         planName: plan ? plan.name : user.plan,
       },
@@ -569,6 +575,7 @@ function invoiceAppView(user) {
   return {
     companyName: user.companyName || user.contactName || user.email,
     email: user.email,
+    lang: user.lang || "ja",
     plan: user.plan,
     planName: plan ? plan.name : user.plan,
   };
@@ -771,7 +778,7 @@ async function handleCancelRequest(req, res) {
   await batch.commit();
 
   const cancelUrl = `${plans.publicBaseUrl()}/cancel.html?token=${encodeURIComponent(token)}`;
-  const appView = { companyName: user.companyName || user.contactName || email, email };
+  const appView = { companyName: user.companyName || user.contactName || email, email, lang: user.lang || "ja" };
   const sent = await mail.sendMail(mail.cancelRequestMail(appView, cancelUrl, cancelLib.CANCEL_TOKEN_TTL_HOURS));
   if (!sent.sent) {
     return send(502, { error: "mail_failed", message: "解約手続きのメールを送れませんでした。少し時間を置いて、もう一度お試しください。" });
@@ -879,6 +886,7 @@ async function handleCancelConfirm(req, res) {
     companyName: user.companyName || user.contactName || found.data.email,
     contactName: user.contactName || null,
     email: found.data.email,
+    lang: user.lang || "ja",
     plan: user.plan,
     planName: plan ? plan.name : user.plan,
   };
@@ -927,7 +935,7 @@ async function handleCancelUndo(req, res) {
   if (undoEmail) {
     const periodEnd = cancelLib.subscriptionPeriodEnd(updatedSub);
     await mail.sendMail(mail.cancelUndoneMail(
-      { companyName: user.companyName || user.contactName || undoEmail, email: undoEmail },
+      { companyName: user.companyName || user.contactName || undoEmail, email: undoEmail, lang: user.lang || "ja" },
       cancelLib.formatJstDate(periodEnd ? periodEnd * 1000 : null)
     ));
   }
@@ -972,6 +980,7 @@ async function handleHelpInquiry(req, res) {
     category: v.category,
     categoryLabel: v.categoryLabel,
     message: v.message,
+    lang: user.lang || "ja",
   };
   await db().collection("helpInquiries").add({
     ...inq,
