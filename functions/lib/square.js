@@ -5,11 +5,18 @@
 // コールバックURL登録だけ。未設定の間は「準備中」として扱い、使える形にしない。
 // 参考: https://developer.squareup.com/docs/pos-api/web-technical-reference
 
-// 運営の Square アプリ Client ID（sq0idp-…）。秘密情報ではないが、
-// 環境変数 SQUARE_POS_CLIENT_ID で渡す。未設定なら Square は準備中。
-function squareClientId(env) {
+// 運営の Square アプリ Client ID（sq0idp-…）。秘密情報ではない
+// （POSリンクにそのまま入る公開識別子）ので、コード既定値を持つ。
+// functions/.env の SQUARE_POS_CLIENT_ID があればそちらで上書きできる。
+// ※ 実値はデプロイ機の .env にしか無く、ここには未記入（2026-12-26）。
+//   .env の値を下の定数へ写せば、.env の無い機械からデプロイしても
+//   黙って「準備中」に戻らなくなる。写すまでは従来どおり .env が正。
+const DEFAULT_SQUARE_CLIENT_ID = "";
+function squareClientId(env, defaultId) {
   const v = ((env || process.env).SQUARE_POS_CLIENT_ID || "").trim();
-  return v || null;
+  if (v) return v;
+  const d = String(defaultId == null ? DEFAULT_SQUARE_CLIENT_ID : defaultId).trim();
+  return d || null;
 }
 function squareConfigured(env) {
   return !!squareClientId(env);
@@ -113,6 +120,7 @@ function squareErrorMessage(errorCode) {
 }
 
 module.exports = {
+  DEFAULT_SQUARE_CLIENT_ID,
   squareClientId, squareConfigured, squareCallbackUrl,
   squareState, parseSquareState, buildSquarePosLinks,
   parseSquareCallback, squareErrorMessage,

@@ -33,6 +33,7 @@ const mediaLib = require("./lib/media-usage");
 const mediaUsageStore = require("./lib/media-usage-store");
 const connectLinkLib = require("./lib/connect-link");
 const publishStore = require("./lib/publish-store");
+const accountGate = require("./lib/account-gate");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
@@ -40,9 +41,12 @@ admin.initializeApp();
 const db = admin.firestore();
 
 // サイト/ページ上限はプラン別（lib/plans.js の limitsForUser）。
+// users ドキュメントが無いアカウントは未決済扱いで上限0（レガシーは
+// ドキュメントを持つので影響しない）。
 async function planLimits(uid) {
   const userSnap = await db.doc(`users/${uid}`).get();
-  return limitsForUser(userSnap.exists ? userSnap.data() : {});
+  if (!userSnap.exists) return { maxSites: 0, maxPages: 0, trialSites: 0 };
+  return limitsForUser(userSnap.data());
 }
 
 // 業種まわりの判定に使うアカウント情報（実効プランと固定済みの業種）。
@@ -114,13 +118,14 @@ async function authenticate(req) {
 
 // 課金ゲート: users/{uid}.billingStatus が存在し "active" でないアカウントは
 // サイト作成・公開などの書き込み操作を止める。
-// billingStatus 自体が無いアカウントはレガシー（申し込み経由でない）として対象外。
+// billingStatus が無いアカウントは、Auth 作成日時が2026-12-26より前なら
+// レガシー（申し込み経由でない既存アカウント）として対象外。以後に直接
+// 作られた未決済アカウントは pending の刻みを入れて止める
+// （lib/account-gate.js）。users ドキュメント自体が無い場合も未決済扱い。
 async function billingBlockedStatus(uid) {
-  const userSnap = await db.doc(`users/${uid}`).get();
-  if (!userSnap.exists) return null;
-  const d = userSnap.data();
-  if (!("billingStatus" in d)) return null;
-  return d.billingStatus === "active" ? null : d.billingStatus;
+  const { status } = await accountGate.ensureAccountMark(db, admin, uid);
+  if (status === "legacy" || status === "active") return null;
+  return status;
 }
 
 function isoTime(value) {
@@ -389,6 +394,10 @@ async function handleContactSubmit(req, siteId) {
       siteName: siteSnap.data().name || "", to, inquiry: v.value,
     }));
     if (r.sent) await contactStore.markMailSent(db, siteId, inquiryId);
+    else await contactStore.markMailFailed(db, siteId, inquiryId, r.reason);
+  } else {
+    // 通知先が無いまま成功表示で埋もれないよう、未通知として理由を残す
+    await contactStore.markMailFailed(db, siteId, inquiryId, "no_notify_email");
   }
   // 自動返信（サイト設定でONの時だけ、送信者へその場で返す）
   if (settings.autoReply && settings.autoReply.enabled) {
@@ -402,7 +411,8 @@ async function handleContactSubmit(req, siteId) {
 }
 
 // 自社サイト（DX-taroトップ／じぶんでサイト作成）のお問い合わせ受付（公開）。
-// info@dx-taro.com へメールで届ける。保存は連続送信制限のためだけ。
+// info@dx-taro.com へメールで届ける。保存分は運営画面の問い合わせ一覧でも
+// 見られ、通知メール未送信は mailSent:false で見張りが数えられる。
 async function handleSiteContactSubmit(req) {
   const body = req.body || {};
   const sourceLabel = contactLib.siteContactSourceLabel(body.source);
@@ -423,6 +433,7 @@ async function handleSiteContactSubmit(req) {
     sourceLabel, to: contactLib.SITE_CONTACT_TO, inquiry: v.value,
   }));
   if (r.sent) await contactStore.markSiteInquiryMailSent(db, inquiryId);
+  else await contactStore.markSiteInquiryMailFailed(db, inquiryId, r.reason);
   // 自動返信（送信者へ）。失敗しても受付自体は止めない。
   const ar = await mail.sendMail(mail.siteContactAutoReplyMail({ sourceLabel, inquiry: v.value }));
   if (ar.sent) await contactStore.markSiteInquiryAutoReplySent(db, inquiryId);
@@ -1469,7 +1480,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
                 || v.value.chatSiteWidgetEnabled === true
                 || v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) {
               const userSnap = await db.doc(`users/${uid}`).get();
-              const features = stampLib.entitledFeatures(current, userSnap.exists ? userSnap.data() : {});
+              const features = stampLib.entitledFeatures(current, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
               if (v.value.stampEnabled === true && !features.stamp) {
                 return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
               }
@@ -1526,7 +1537,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         if (r[3] === "stamp" && r.length === 4 && req.method === "GET") {
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
-          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
           const contracted = stampLib.resolveOptions(settings);
           const [summary, messages, chat] = await Promise.all([
             stampStore.ownerSummary(db, siteId),
@@ -1554,7 +1565,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         if (r[3] === "chat" && (r.length === 4 || r.length === 5) && req.method === "GET") {
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
-          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
           const resolved = stampLib.resolveStampSettings(settings);
           if (!features.chat) {
             return send(200, { entitled: false, chatEnabled: settings.chatEnabled === true,
@@ -1587,7 +1598,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、チャットに返信できません。" });
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
-          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
           if (!features.chat) {
             return send(403, { error: "chat_option_required", message: "チャット（AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。未契約のため返信できません。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
           }
@@ -1626,7 +1637,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、クーポンを発行できません。" });
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
-          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
           const result = await stampStore.issueCouponsByRequest(db, siteId, settings, features, body);
           return send(result.status, result.body);
         }
@@ -1635,7 +1646,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、プッシュ通知を送れません。" });
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
-          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : {});
+          const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
           if (!features.push) return send(403, { error: "push_option_required", message: "プッシュ通知は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。管理画面からお申し込みください。" });
           if (!stampLib.vapidConfig().configured) {
             return send(503, { error: "push_not_configured", message: "プッシュ通知の鍵（VAPID）がまだ設定されていません。運営側の設定後に使えます。" });

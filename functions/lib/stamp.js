@@ -20,7 +20,11 @@ const crypto = require("node:crypto");
 // 機能は4つ（stamp / push / coupon / chat）。バラ契約は機能ごとに単体で効き、
 // フルセット（full）は4機能全部。価格IDは env（税込額でStripeに作る:
 // スタンプ550円／通知・チャット各1,650円／クーポン11 1,980円／フル4,180円）。
-// env未設定のオプションは申し込めない（画面では「準備中」）。
+// 価格IDは秘密情報ではないので defaultPriceId にコード既定値を持てる。
+// 環境変数があれば上書きが勝つ。2026-12-26時点でオプションの料金は
+// Stripe 未作成（全て準備中）のため defaultPriceId は null。作成したら
+// ここへ price_... を書く（.env 依存で静かに準備中に戻らないため）。
+// 既定値も env も無いオプションは申し込めない（画面では「準備中」）。
 // 2026-12-16時点で4オプション＋フルセット全部 comingSoon（準備中・まだ売らない）。
 // 価格はそのまま残し、開始するものから comingSoon を外す。
 // 実装・ゲート・送信コードは残し、運営自社（課金対象外）のドッグフードは可。
@@ -29,47 +33,47 @@ const STAMP_OPTIONS = {
   stamp: {
     id: "stamp", name: "スタンプ", features: ["stamp"], comingSoon: true,
     priceYenExTax: 500, priceYenInTax: 550,
-    priceLabel: "月額 500円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP",
+    priceLabel: "月額 500円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP", defaultPriceId: null,
   },
   push: {
     id: "push", name: "プッシュ通知", features: ["push"], comingSoon: true,
     priceYenExTax: 1500, priceYenInTax: 1650,
-    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_PUSH",
+    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_PUSH", defaultPriceId: null,
   },
   coupon: {
     id: "coupon", name: "クーポン11", features: ["coupon"], comingSoon: true,
     priceYenExTax: 1800, priceYenInTax: 1980,
-    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_COUPON",
+    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_COUPON", defaultPriceId: null,
   },
   chat: {
     id: "chat", name: "チャット", features: ["chat"], comingSoon: true,
     priceYenExTax: 1500, priceYenInTax: 1650,
-    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_CHAT",
+    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_CHAT", defaultPriceId: null,
   },
   // メニューページ: 価格未決定・準備中。フルセットには含めない（バラ合計にも入れない）。
   // 価格が決まったら priceYenExTax/InTax と priceLabel を入れて comingSoon を外す。
   menu: {
     id: "menu", name: "メニューページ", features: ["menu"], comingSoon: true,
     priceYenExTax: null, priceYenInTax: null,
-    priceLabel: "価格未定", priceEnv: "STRIPE_PRICE_ID_MENU",
+    priceLabel: "価格未定", priceEnv: "STRIPE_PRICE_ID_MENU", defaultPriceId: null,
   },
   // 転送量追加: 転送枠（1サイト30GB/月×サイト数、アカウント合算）に足す。
   // フルセットには含めない（menu と同じ）。準備中。旧transfer50は置き換え。
   transfer30: {
     id: "transfer30", name: "転送量追加30GB", features: ["transfer"], comingSoon: true,
     priceYenExTax: 1800, priceYenInTax: 1980,
-    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER30",
+    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER30", defaultPriceId: null,
   },
   transfer100: {
     id: "transfer100", name: "転送量追加100GB", features: ["transfer"], comingSoon: true,
     priceYenExTax: 4500, priceYenInTax: 4950,
-    priceLabel: "月額 4,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER100",
+    priceLabel: "月額 4,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER100", defaultPriceId: null,
   },
   full: {
     id: "full", name: "フルセット（スタンプ＋プッシュ通知＋クーポン＋チャット）", comingSoon: true,
     features: [...OPTION_FEATURES],
     priceYenExTax: 3800, priceYenInTax: 4180,
-    priceLabel: "月額 3,800円（税別）", priceEnv: "STRIPE_PRICE_ID_FULL",
+    priceLabel: "月額 3,800円（税別）", priceEnv: "STRIPE_PRICE_ID_FULL", defaultPriceId: null,
     // 旧env名（STRIPE_PRICE_ID_STAMP_FULL）は互換で読むだけ。表示・新規設定はFULLに統一。
     legacyPriceEnv: "STRIPE_PRICE_ID_STAMP_FULL",
   },
@@ -81,13 +85,17 @@ function stampOption(id) { return STAMP_OPTIONS[id] || null; }
 function stampOptionPriceId(id) {
   const o = stampOption(id);
   if (!o) return null;
-  return process.env[o.priceEnv] || (o.legacyPriceEnv ? process.env[o.legacyPriceEnv] : null) || null;
+  return process.env[o.priceEnv]
+    || (o.legacyPriceEnv ? process.env[o.legacyPriceEnv] : null)
+    || o.defaultPriceId
+    || null;
 }
 function stampTierForPrice(price) {
   if (!price) return null;
   for (const o of Object.values(STAMP_OPTIONS)) {
     if (process.env[o.priceEnv] === price) return o.id;
     if (o.legacyPriceEnv && process.env[o.legacyPriceEnv] === price) return o.id;
+    if (o.defaultPriceId && o.defaultPriceId === price) return o.id;
   }
   return null;
 }
@@ -827,11 +835,18 @@ function validateChatMessage(body) {
   }
   return { ok: true, value: { text }, errors: [] };
 }
-// VAPID設定（env）。秘密鍵は functions/.env か Secret Manager に置く。コードに書かない。
-function vapidConfig() {
-  const publicKey = process.env.VAPID_PUBLIC_KEY || null;
-  const privateKey = process.env.VAPID_PRIVATE_KEY || null;
-  const subject = process.env.VAPID_SUBJECT || "mailto:admin@agent-partners.space";
+// VAPID設定。秘密鍵は functions/.env か Secret Manager に置く。コードに書かない。
+// 公開鍵はお客さん画面へ渡す公開値なのでコード既定値を持てるが、秘密鍵と
+// 対でなければならない。実値はデプロイ機の .env にしか無く未記入
+// （2026-12-26）。記入する場合は秘密鍵と対の公開鍵を写すこと。鍵を作り直した
+// 時は .env の VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY の両方を上書きするか、
+// ここの既定値も一緒に差し替える（片方だけ古いとプッシュが送れない）。
+const DEFAULT_VAPID_PUBLIC_KEY = "";
+function vapidConfig(env) {
+  const e = env || process.env;
+  const publicKey = e.VAPID_PUBLIC_KEY || DEFAULT_VAPID_PUBLIC_KEY || null;
+  const privateKey = e.VAPID_PRIVATE_KEY || null;
+  const subject = e.VAPID_SUBJECT || "mailto:admin@agent-partners.space";
   return { publicKey, privateKey, subject, configured: !!(publicKey && privateKey) };
 }
 

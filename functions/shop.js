@@ -26,9 +26,19 @@ const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
 const errorlog = require("./lib/errorlog");
 const webhookGuard = require("./lib/stripe-webhook-guard");
+const accountGate = require("./lib/account-gate");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_CONNECT_WEBHOOK_SECRET = defineSecret("STRIPE_CONNECT_WEBHOOK_SECRET");
+// エラーアラート（lib/errorlog.js）はメールで送るため、メール認証情報も宣言する。
+// これが無いとお店機能側のエラーアラートは絶対に届かなかった（2026-12-26修正）。
+const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
+const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
+
+// サブスク（サブスク-taro）の価格ID既定値。価格IDは秘密情報ではない。
+// Stripe で料金を作ったらここに price_... を書く（.env 依存で静かに
+// 「準備中」に戻らないため）。環境変数があれば上書きが勝つ。
+const DEFAULT_SHOP_SUBSCRIPTION_PRICE_ID = "";
 
 function db() { return admin.firestore(); }
 function stripeClient() {
@@ -63,7 +73,13 @@ async function featuresFor(site, settings) {
   let owner = null;
   if (site && site.ownerId) {
     const snap = await db().doc(`users/${site.ownerId}`).get();
-    owner = snap.exists ? snap.data() : {};
+    owner = snap.exists ? snap.data() : null;
+    // users ドキュメントが無い／直接作成された未決済アカウントは
+    // レガシー（フルセット相当）にしない。刻みもここで入れる。
+    if (!owner || !("billingStatus" in owner)) {
+      const { status, userData } = await accountGate.ensureAccountMark(db(), admin, site.ownerId, owner);
+      owner = status === "legacy" ? (userData || owner || {}) : { ...(userData || {}), billingStatus: status };
+    }
   }
   return stampLib.entitledFeatures(settings, owner);
 }
@@ -305,7 +321,7 @@ async function handleConnectWebhook(req, res) {
   }
 }
 
-exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KEY, STRIPE_CONNECT_WEBHOOK_SECRET] }, async (req, res) => {
+exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KEY, STRIPE_CONNECT_WEBHOOK_SECRET, INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
   const send = (code, obj) => { res.set("Content-Type", "application/json"); return res.status(code).send(JSON.stringify(obj)); };
   const seg = req.path.split("/").filter(Boolean); // shop-api ...
   const r = seg.slice(1);
@@ -1194,11 +1210,12 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
 
       // ---- サブスク（サブスク-taro）土台 ----
       // 連携アカウント向け月額課金の Checkout と、オン/オフ状態APIの骨格。
-      // 価格IDは環境変数 SHOP_SUBSCRIPTION_PRICE_ID（未設定なら分かりやすいエラー）。
+      // 価格IDは秘密ではないのでコード既定値を持てる形にする（下の定数）。
+      // 環境変数 SHOP_SUBSCRIPTION_PRICE_ID があればそちらで上書き。
       if (rest[0] === "connect" && rest.length === 2 && rest[1] === "subscription-checkout" && req.method === "POST") {
         const stripe = stripeClient();
         if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済の準備がまだできていません。" });
-        const priceId = process.env.SHOP_SUBSCRIPTION_PRICE_ID || null;
+        const priceId = process.env.SHOP_SUBSCRIPTION_PRICE_ID || DEFAULT_SHOP_SUBSCRIPTION_PRICE_ID || null;
         if (!priceId) return send(503, { error: "subscription_price_not_configured", message: "サブスクの価格がまだ設定されていません（SHOP_SUBSCRIPTION_PRICE_ID）。" });
         if (!settings.connectAccountId) return send(409, { error: "connect_not_active", message: "先にStripe連携を完了してください。" });
         try {

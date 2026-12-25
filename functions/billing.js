@@ -11,8 +11,10 @@
 //                                  pending を Stripe 側と照合し、支払い済みなら有効化する。
 //
 // users/{uid}.billingStatus: pending / active / suspended / cancelled
-//   ※ billingStatus フィールド自体が無いアカウントは「レガシー（申し込み経由でない）」
-//     として扱い、課金ゲートの対象にしない（運営者本人のアカウントを含む）。
+//   ※ billingStatus フィールド自体が無いアカウントは、Auth 作成日時が
+//     2026-12-26 より前なら「レガシー（申し込み経由でない既存アカウント）」
+//     として課金ゲート対象外（運営者本人を含む）。以後に直接作られた
+//     未決済アカウントは pending を刻んでゲートにかける（lib/account-gate.js）。
 const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
@@ -30,6 +32,7 @@ const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
 const signupRetry = require("./lib/signup-retry");
 const reconcileLib = require("./lib/billing-reconcile");
+const accountGate = require("./lib/account-gate");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -126,16 +129,29 @@ async function handleSignup(req, res) {
   //   Checkout を再発行する。決済済み等は従来通り受け付けない。
   //   再申込でもパスワードは変更しない（理由は lib/signup-retry.js）。
   let existingUid = null;
+  let existingCreationMs = null;
   try {
     const existing = await admin.auth().getUserByEmail(data.email);
     existingUid = existing.uid;
+    const t = existing.metadata && existing.metadata.creationTime;
+    existingCreationMs = t ? Date.parse(t) : null;
+    if (Number.isNaN(existingCreationMs)) existingCreationMs = null;
   } catch (e) {
     if (e.code !== "auth/user-not-found") throw e;
   }
   let retrying = false;
   if (existingUid) {
     const userSnap = await db().doc(`users/${existingUid}`).get();
-    const kind = signupRetry.classifyExistingUser(userSnap.exists ? userSnap.data() : null);
+    const userData = userSnap.exists ? userSnap.data() : null;
+    let kind = signupRetry.classifyExistingUser(userData);
+    // ログイン画面の旧「新規登録」やクライアントSDKで直接作られた未決済
+    // アカウント（billingStatus 無し・2026-12-26以後の作成）も、申込みを
+    // やり直せる形にする。刻み（pending）は再申込み処理の中で入る。
+    // それより前のレガシーアカウントは従来どおり受け付けない。
+    if (kind !== "pending_retry"
+        && accountGate.classifyAccount(userData, existingCreationMs) === "unpaid") {
+      kind = "pending_retry";
+    }
     if (kind !== "pending_retry") {
       return send(409, { error: "email_in_use", message: "このメールアドレスは既に登録されています。ログインしてご利用ください。" });
     }
@@ -202,13 +218,61 @@ async function handleSignup(req, res) {
     stripeSubscriptionId: null,
   };
   if (retrying) {
-    // apiEnabled / createdAt 等の既存項目は残す
-    await db().doc(`users/${uid}`).update(userFields);
+    // createdAt 等の既存項目は残す。直接作成された未決済アカウントでは
+    // users ドキュメント自体が無いことがあるので merge で書く。
+    // AI窓口は決済完了まで使えないため OFF に戻す。
+    await db().doc(`users/${uid}`).set({ ...userFields, apiEnabled: false }, { merge: true });
   } else {
     await db().doc(`users/${uid}`).set({ ...userFields, apiEnabled: false, createdAt: now });
   }
 
   const appView = { ...application, planName: plan.name, industryName: industries.industryName(data.industry) };
+
+  // 決済ページ（Checkout）を先に作る。失敗した時に「受付メールだけ届いて
+  // 500」にならないよう、メールは Checkout 作成後に送る。失敗したら
+  // 申込み自体は pending で残るので、同じメールで申し込みし直す誘導を返す
+  // （再申込みで新しい Checkout が発行される）。
+  let checkoutUrl = null;
+  const stripe = stripeClient();
+  if (stripe && plans.checkoutConfigured(data.plan)) {
+    const base = plans.publicBaseUrl();
+    let session;
+    try {
+      session = await stripe.checkout.sessions.create({
+        mode: "subscription",
+        customer_email: data.email,
+        line_items: [{ price: plans.priceId(data.plan), quantity: 1 }],
+        client_reference_id: appRef.id,
+        metadata: { applicationId: appRef.id, uid, plan: data.plan, ...(data.industry ? { industry: data.industry } : {}) },
+        subscription_data: { metadata: { applicationId: appRef.id, uid, plan: data.plan, ...(data.industry ? { industry: data.industry } : {}) } },
+        // 完了ページの計測（sign_up / purchase）用にプランとセッションIDを渡す。
+        // 個人情報は入れない。{CHECKOUT_SESSION_ID} は Stripe が置き換える。
+        success_url: `${base}/signup-complete.html?plan=${data.plan}&session_id={CHECKOUT_SESSION_ID}${data.lang !== "ja" ? `&lang=${data.lang}` : ""}`,
+        cancel_url: `${base}/signup.html?canceled=1${data.lang !== "ja" ? `&lang=${data.lang}` : ""}`,
+      });
+    } catch (e) {
+      console.error("[billing] checkout session create failed", e && e.message);
+      await errorlog.logError({
+        type: "signup",
+        source: "billing.signup checkout",
+        summary: "決済ページ（Stripe Checkout）の作成に失敗しました",
+        detail: String((e && e.message) || e),
+        applicationId: appRef.id,
+        uid,
+        email: data.email,
+      });
+      return send(502, {
+        error: "checkout_failed",
+        canRetry: true,
+        message: "決済ページを作れませんでした。お申し込みの受付は残っていますので、同じメールアドレスで再度申し込みし直してください（パスワードは今回設定したもののままです）。",
+      });
+    }
+    checkoutUrl = session.url;
+    await appRef.update({ stripeCheckoutSessionId: session.id, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  } else {
+    console.log(`[billing] checkout skipped (stripe not configured for plan=${data.plan}): application=${appRef.id}`);
+  }
+
   // ① 申し込み受付メール
   await mail.sendMail(mail.receivedMail(appView));
 
@@ -221,26 +285,9 @@ async function handleSignup(req, res) {
     amountLabel: priceLabel && !priceLabel.includes("正式リリース時に確定") ? priceLabel : null,
   });
 
-  // ② 決済案内（Stripe が設定済みのときだけ Checkout を作る）
-  let checkoutUrl = null;
-  const stripe = stripeClient();
-  if (stripe && plans.checkoutConfigured(data.plan)) {
-    const base = plans.publicBaseUrl();
-    const session = await stripe.checkout.sessions.create({
-      mode: "subscription",
-      customer_email: data.email,
-      line_items: [{ price: plans.priceId(data.plan), quantity: 1 }],
-      client_reference_id: appRef.id,
-      metadata: { applicationId: appRef.id, uid, plan: data.plan, ...(data.industry ? { industry: data.industry } : {}) },
-      subscription_data: { metadata: { applicationId: appRef.id, uid, plan: data.plan, ...(data.industry ? { industry: data.industry } : {}) } },
-      success_url: `${base}/signup-complete.html${data.lang !== "ja" ? `?lang=${data.lang}` : ""}`,
-      cancel_url: `${base}/signup.html?canceled=1${data.lang !== "ja" ? `&lang=${data.lang}` : ""}`,
-    });
-    checkoutUrl = session.url;
-    await appRef.update({ stripeCheckoutSessionId: session.id, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  // ② 決済案内メール
+  if (checkoutUrl) {
     await mail.sendMail(mail.checkoutMail(appView, checkoutUrl));
-  } else {
-    console.log(`[billing] checkout skipped (stripe not configured for plan=${data.plan}): application=${appRef.id}`);
   }
 
   return send(201, { ok: true, applicationId: appRef.id, checkoutUrl });
@@ -344,17 +391,20 @@ async function activateApplication(appRef, app, payment) {
 
   if (!app.activationMailSentAt) {
     const plan = plans.getPlan(app.plan);
-    // ③ 決済完了・利用開始メール
-    await mail.sendMail(mail.activatedMail({ ...app, planName: plan ? plan.name : app.plan, industryName: industries.industryName(app.industry) }));
-    // 運営者への決済完了・利用開始通知（失敗しても有効化処理は止めない）。
-    await mail.notifyOperator("activated", {
-      ...app,
-      planName: plan ? plan.name : app.plan,
-      industryName: industries.industryName(app.industry),
-      applicationId: appRef.id,
-      amountLabel: mail.formatAmount(payment.amountTotal, payment.currency),
-    });
-    await appRef.update({ activationMailSentAt: admin.firestore.FieldValue.serverTimestamp() });
+    // ③ 決済完了・利用開始メール。送信できた時だけ「送信済み」旗を立てる
+    // （失敗したら旗を立てず、webhook再送・照合の再実行で送り直す）。
+    const sent = await mail.sendMail(mail.activatedMail({ ...app, planName: plan ? plan.name : app.plan, industryName: industries.industryName(app.industry) }));
+    if (sent.sent) {
+      // 運営者への決済完了・利用開始通知（失敗しても有効化処理は止めない）。
+      await mail.notifyOperator("activated", {
+        ...app,
+        planName: plan ? plan.name : app.plan,
+        industryName: industries.industryName(app.industry),
+        applicationId: appRef.id,
+        amountLabel: mail.formatAmount(payment.amountTotal, payment.currency),
+      });
+      await appRef.update({ activationMailSentAt: admin.firestore.FieldValue.serverTimestamp() });
+    }
   }
   console.log(`[billing] activated: application=${appRef.id} uid=${app.uid}`);
   return true;
@@ -505,13 +555,13 @@ async function handleSubscriptionDeleted(subscription) {
   const patch = { billingStatus: "cancelled", cancelAtPeriodEnd: false };
   if (!user.contractEndedAt) patch.contractEndedAt = admin.firestore.FieldValue.serverTimestamp();
   // 契約終了メール（本人宛て・1回だけ）。未決済 pending のまま終わった場合は送らない。
+  // 「送信済み」旗は送信できた時だけ立てる（失敗分は未送信として残り、見張りで拾える）。
   const sendEndedMail = user.email && user.billingStatus !== "pending" && !user.contractEndedMailSentAt;
-  if (sendEndedMail) patch.contractEndedMailSentAt = admin.firestore.FieldValue.serverTimestamp();
   await userDoc.ref.update(patch);
   if (sendEndedMail) {
     const plan = plans.getPlan(user.plan);
     const endedMs = Date.now();
-    await mail.sendMail(mail.contractEndedMail(
+    const sent = await mail.sendMail(mail.contractEndedMail(
       {
         companyName: user.companyName || user.contactName || user.email,
         email: user.email,
@@ -524,6 +574,9 @@ async function handleSubscriptionDeleted(subscription) {
         deleteLabel: cancelLib.formatJstDate(endedMs + 30 * 24 * 3600 * 1000),
       }
     ));
+    if (sent.sent) {
+      await userDoc.ref.update({ contractEndedMailSentAt: admin.firestore.FieldValue.serverTimestamp() });
+    }
   }
 }
 
@@ -610,15 +663,18 @@ async function handleInvoice(invoice, failed) {
       stripeEventType: "invoice.payment_failed",
     });
     // 本人への案内メール。Stripe の自動再請求でも同じ請求書で何度も送らない。
+    // 旗は送信できた時だけ立てる（失敗したら次の再請求イベントで送り直す）。
     if (user.email && invoice.id && user.lastPaymentFailedInvoiceId !== invoice.id) {
-      await userDoc.ref.update({ lastPaymentFailedInvoiceId: invoice.id });
-      await mail.sendMail(mail.paymentFailedMail(invoiceAppView(user), {
+      const sent = await mail.sendMail(mail.paymentFailedMail(invoiceAppView(user), {
         amountLabel: mail.formatAmount(invoice.amount_due, invoice.currency),
         hostedInvoiceUrl: invoice.hosted_invoice_url || null,
         nextAttemptLabel: invoice.next_payment_attempt
           ? cancelLib.formatJstDate(invoice.next_payment_attempt * 1000)
           : null,
       }));
+      if (sent.sent) {
+        await userDoc.ref.update({ lastPaymentFailedInvoiceId: invoice.id });
+      }
     }
   } else {
     if (current === "suspended") {
@@ -633,8 +689,7 @@ async function handleInvoice(invoice, failed) {
     // 二重にならないよう、そちらはOFFにする前提（コード側で必ず送る）。
     if (user.email && invoice.id && Number(invoice.amount_paid) > 0
         && user.lastReceiptInvoiceId !== invoice.id) {
-      await userDoc.ref.update({ lastReceiptInvoiceId: invoice.id });
-      await mail.sendMail(mail.receiptMail(invoiceAppView(user), {
+      const sent = await mail.sendMail(mail.receiptMail(invoiceAppView(user), {
         amountLabel: mail.formatAmount(invoice.amount_paid, invoice.currency),
         invoiceNumber: invoice.number || null,
         hostedInvoiceUrl: invoice.hosted_invoice_url || null,
@@ -643,6 +698,10 @@ async function handleInvoice(invoice, failed) {
           ((invoice.status_transitions && invoice.status_transitions.paid_at) || Math.floor(Date.now() / 1000)) * 1000
         ),
       }));
+      // 旗は送信できた時だけ（失敗したら webhook 再送で送り直せる）
+      if (sent.sent) {
+        await userDoc.ref.update({ lastReceiptInvoiceId: invoice.id });
+      }
     }
   }
 }
@@ -989,17 +1048,42 @@ async function handleHelpInquiry(req, res) {
     message: v.message,
     lang: user.lang || "ja",
   };
-  await db().collection("helpInquiries").add({
+  const inqRef = await db().collection("helpInquiries").add({
     ...inq,
+    // 運営への通知メールが届いたかどうか。未送信分は運営画面・見張りで拾う。
+    mailSent: false,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   const sent = await mail.sendMail(mail.helpInquiryMail(inq));
   if (!sent.sent) {
+    await inqRef.update({
+      mailError: String(sent.reason || "unknown").slice(0, 200),
+      mailFailedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }).catch(() => {});
     return send(502, { error: "mail_failed", message: "送信できませんでした。少し時間を置いて、もう一度お試しください。" });
   }
+  await inqRef.update({ mailSent: true }).catch(() => {});
   // 自動返信（送信者へ）。失敗しても受付自体は止めない。
   await mail.sendMail(mail.helpInquiryAutoReplyMail(inq));
   return send(200, { ok: true });
+}
+
+// POST /billing/ensure-account — コンソール表示時に呼ぶ。
+// 直接作られた未決済アカウント（billingStatus 無し・2026-12-26以後作成）に
+// pending の刻みを入れ、課金ゲートにかける。既存レガシーはそのまま。
+// 判定の詳細は lib/account-gate.js。
+async function handleEnsureAccount(req, res) {
+  const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
+  const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+  if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(m[1]);
+  } catch (_) {
+    return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+  }
+  const { status } = await accountGate.ensureAccountMark(db(), admin, decoded.uid);
+  return send(200, { ok: true, billingStatus: status === "legacy" ? null : status, legacy: status === "legacy" });
 }
 
 exports.billing = onRequest({ region: "asia-northeast1", secrets: BILLING_SECRETS }, async (req, res) => {
@@ -1009,6 +1093,7 @@ exports.billing = onRequest({ region: "asia-northeast1", secrets: BILLING_SECRET
     if (req.method === "POST" && req.path.endsWith("/signup")) return await handleSignup(req, res);
     if (req.method === "POST" && req.path.endsWith("/webhook")) return await handleWebhook(req, res);
     if (req.method === "POST" && req.path.endsWith("/reconcile")) return await handleReconcile(req, res);
+    if (req.method === "POST" && req.path.endsWith("/ensure-account")) return await handleEnsureAccount(req, res);
     if (req.method === "POST" && req.path.endsWith("/cancel-request")) return await handleCancelRequest(req, res);
     if (req.method === "POST" && req.path.endsWith("/cancel-info")) return await handleCancelInfo(req, res);
     if (req.method === "POST" && req.path.endsWith("/cancel-confirm")) return await handleCancelConfirm(req, res);

@@ -1,6 +1,8 @@
 // メール送信（全製品共通: Zoho Mail SMTP / 差出人 admin@agent-partners.space）。
 // 認証情報は Firebase シークレット INFOMAIL_USER / INFOMAIL_PASS から読む。
-// 未設定の場合は送信だけをスキップし、処理全体は止めない（ログに残す）。
+// 未設定の場合は送信だけをスキップし、処理全体は止めない。ただし無言で
+// 止まると気づけないため、エラー記録（errorLogs）にも残す（2026-12-26。
+// 記録が溢れないよう、未設定の記録は15分に1回まで）。
 // 形式は HTML + テキストのマルチパート。長いURLは HTML ではボタンにし、
 // テキストでは説明＋URL1行だけに整理する。
 const nodemailer = require("nodemailer");
@@ -14,10 +16,27 @@ function mailConfigured() {
   return !!(process.env.INFOMAIL_USER && process.env.INFOMAIL_PASS);
 }
 
+let lastNotConfiguredLogAt = 0;
+const NOT_CONFIGURED_LOG_INTERVAL_MS = 15 * 60 * 1000;
+
 // opts.skipErrorLog: アラートメール自身の送信など、失敗をエラー記録しない場合に使う
 async function sendMail({ to, subject, text, html, replyTo }, opts = {}) {
   if (!mailConfigured()) {
-    console.log(`[mail] skipped (INFOMAIL_USER/PASS not set): to=${to} subject=${subject}`);
+    console.error(`[mail] skipped (INFOMAIL_USER/PASS not set): to=${to} subject=${subject}`);
+    // 設定欠落で全メールが止まっていることに運営が気づけるようエラー記録を残す。
+    // アラートメール自身（skipErrorLog）では記録しない（再帰防止）。
+    if (!opts.skipErrorLog && Date.now() - lastNotConfiguredLogAt >= NOT_CONFIGURED_LOG_INTERVAL_MS) {
+      lastNotConfiguredLogAt = Date.now();
+      try {
+        await require("./errorlog").logError({
+          type: "mail",
+          source: "lib/mail.sendMail",
+          summary: "メール設定（INFOMAIL_USER/PASS）が未設定のため送信できません",
+          detail: `件名: ${subject}`,
+          email: Array.isArray(to) ? to.join(", ") : to,
+        });
+      } catch (_) {}
+    }
     return { sent: false, reason: "not_configured" };
   }
   const from = process.env.MAIL_FROM || process.env.INFOMAIL_USER;

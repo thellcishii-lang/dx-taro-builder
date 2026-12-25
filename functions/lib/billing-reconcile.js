@@ -32,11 +32,14 @@ function subscriptionBelongsTo(subscription, uid, applicationId) {
 
 // 有効化処理を再実行してよいか（冪等な再処理の判定）。
 // 申込が completed でも users が active でなければ途中失敗なので再処理する。
-// 申込 completed かつ users active なら再送なので何もしない。
+// 利用開始メールが未送信（activationMailSentAt 無し）の場合も再処理して
+// 送り直す（旗は送信成功時のみ立つため、失敗分がここで拾える）。
+// 申込 completed かつ users active かつメール送信済みなら何もしない。
 function activationNeeded(app, user) {
   if (!app) return false;
   if (app.status !== "completed") return true;
-  return !(user && user.billingStatus === "active");
+  if (!(user && user.billingStatus === "active")) return true;
+  return !app.activationMailSentAt;
 }
 
 module.exports = { sessionPaid, subscriptionActive, subscriptionBelongsTo, activationNeeded };

@@ -36,8 +36,10 @@ test("途中失敗（申込completed・users未有効化）は再処理し、完
   // 以前はここで早期returnして pending のまま詰んだ
   assert.equal(activationNeeded({ status: "completed" }, { billingStatus: "pending" }), true);
   assert.equal(activationNeeded({ status: "completed" }, null), true);
-  assert.equal(activationNeeded({ status: "completed" }, { billingStatus: "active" }), false);
+  assert.equal(activationNeeded({ status: "completed", activationMailSentAt: {} }, { billingStatus: "active" }), false);
   assert.equal(activationNeeded(null, { billingStatus: "pending" }), false);
+  // 利用開始メール未送信（送信失敗で旗が立っていない）なら送り直すため再処理する
+  assert.equal(activationNeeded({ status: "completed" }, { billingStatus: "active" }), true);
 });
 
 test("照合エンドポイントとコンソール側の呼び出しがある", () => {

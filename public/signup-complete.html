@@ -42,5 +42,36 @@
     <a class="btn" href="/">ログイン画面へ</a>
   </div>
 </main>
+<script>
+  // 課金開始の計測（決済完了でここへ戻ってきた時点）。
+  // 申込み画面の begin_signup は決済前のため、課金開始はここで数える。
+  // 個人情報は入れない。金額は税込月額（プラン既定値。価格改定時は要更新）。
+  (function () {
+    var params = new URLSearchParams(location.search);
+    var plan = params.get("plan") || "";
+    var sessionId = params.get("session_id") || "";
+    // 決済完了の戻りでない直接訪問では数えない
+    if (!sessionId && !plan) return;
+    var VALUES = { light: 4180, standard: 9680, pro: 14080, promax: 32780 };
+    var value = VALUES[plan] || null;
+    // 再読み込みでの二重送信を避ける（同じセッションIDでは1回だけ）
+    var key = "dx_signup_complete_fired:" + (sessionId || plan);
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch (e) {}
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push({ event: "sign_up", method: "checkout_complete", plan: plan || undefined });
+    window.dataLayer.push({
+      event: "purchase",
+      ecommerce: {
+        transaction_id: sessionId || undefined,
+        currency: "JPY",
+        value: value || undefined,
+        items: plan ? [{ item_id: plan, item_name: plan, price: value || undefined, quantity: 1 }] : [],
+      },
+    });
+  })();
+</script>
 </body>
 </html>

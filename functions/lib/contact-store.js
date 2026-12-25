@@ -74,6 +74,16 @@ async function markMailSent(db, siteId, inquiryId) {
   await db.doc(`sites/${siteId}/inquiries/${inquiryId}`).set({ mailSent: true }, { merge: true }).catch(() => {});
 }
 
+// 通知メールが届かなかった記録。mailSent:false のまま理由を残し、
+// 受信一覧・見張りで「未通知」として拾える形にする。
+async function markMailFailed(db, siteId, inquiryId, reason) {
+  await db.doc(`sites/${siteId}/inquiries/${inquiryId}`).set({
+    mailSent: false,
+    mailError: String(reason || "unknown").slice(0, 200),
+    mailFailedAt: now(),
+  }, { merge: true }).catch(() => {});
+}
+
 async function markAutoReplySent(db, siteId, inquiryId) {
   await db.doc(`sites/${siteId}/inquiries/${inquiryId}`).set({ autoReplySent: true }, { merge: true }).catch(() => {});
 }
@@ -108,8 +118,9 @@ async function setInquiryStatus(db, siteId, inquiryId, status, isoTime) {
 }
 
 
-// 自社サイトのお問い合わせ（siteInquiries）。連続送信の判定と保存だけ。
-// 届く先はメール（info@dx-taro.com）で、一覧画面は置かない。
+// 自社サイトのお問い合わせ（siteInquiries）。
+// 届く先はメール（info@dx-taro.com）。運営画面（admin.html）の問い合わせ
+// 一覧でも見られる。通知メール未送信（mailSent:false）は見張りで数える。
 async function recentSiteContactTimestamps(db, hash) {
   const col = db.collection("siteInquiries");
   const [bySender, bySite] = await Promise.all([
@@ -140,6 +151,14 @@ async function markSiteInquiryMailSent(db, inquiryId) {
   await db.doc(`siteInquiries/${inquiryId}`).set({ mailSent: true }, { merge: true }).catch(() => {});
 }
 
+async function markSiteInquiryMailFailed(db, inquiryId, reason) {
+  await db.doc(`siteInquiries/${inquiryId}`).set({
+    mailSent: false,
+    mailError: String(reason || "unknown").slice(0, 200),
+    mailFailedAt: now(),
+  }, { merge: true }).catch(() => {});
+}
+
 async function markSiteInquiryAutoReplySent(db, inquiryId) {
   await db.doc(`siteInquiries/${inquiryId}`).set({ autoReplySent: true }, { merge: true }).catch(() => {});
 }
@@ -151,6 +170,7 @@ module.exports = {
   recentTimestamps,
   createInquiry,
   markMailSent,
+  markMailFailed,
   markAutoReplySent,
   getImapPassword,
   listInquiries,
@@ -159,5 +179,6 @@ module.exports = {
   recentSiteContactTimestamps,
   createSiteInquiry,
   markSiteInquiryMailSent,
+  markSiteInquiryMailFailed,
   markSiteInquiryAutoReplySent,
 };

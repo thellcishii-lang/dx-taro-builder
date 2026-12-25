@@ -344,9 +344,10 @@ exports.operatorApi = onRequest(
         if (!reqSnap.exists) return send(404, { error: "domain_request_not_found" });
         const reqData = reqSnap.data();
         const patch = { status: body.status, updatedAt: admin.firestore.FieldValue.serverTimestamp() };
-        // 設定完了（done）への遷移で本人へ完了メールを1回だけ送る
-        const sendCompletedMail = body.status === "done" && reqData.status !== "done" && !reqData.completedMailSentAt;
-        if (sendCompletedMail) patch.completedMailSentAt = admin.firestore.FieldValue.serverTimestamp();
+        // 設定完了（done）で本人へ完了メールを1回だけ送る。
+        // 「送信済み」旗は送信できた時だけ立てる。失敗したら旗が立たないので、
+        // もう一度 done に設定し直せば送り直せる。
+        const sendCompletedMail = body.status === "done" && !reqData.completedMailSentAt;
         await ref.update(patch);
         let completedMailSent = false;
         if (sendCompletedMail) {
@@ -368,6 +369,9 @@ exports.operatorApi = onRequest(
               siteName: reqData.siteName || "",
             }));
             completedMailSent = r2.sent === true;
+            if (completedMailSent) {
+              await ref.update({ completedMailSentAt: admin.firestore.FieldValue.serverTimestamp() });
+            }
           }
         }
         return send(200, { ok: true, id: r[1], status: body.status, completedMailSent });
@@ -410,6 +414,50 @@ exports.operatorApi = onRequest(
         appsSnap.docs.map((d) => ({ id: d.id, data: d.data() })),
         sites
       ));
+    }
+
+    // 自社問い合わせの一覧（新しい順）。
+    //   siteInquiries … dx-taro.com 等の公開フォームから（source で入口が分かる）
+    //   helpInquiries … コンソールのヘルプ入口から
+    // 通知メール未送信（mailSent が true でない）件数を unnotifiedCount で返す。
+    // 定期見張りはこの件数を見れば、メール経路が死んで埋もれた問い合わせを拾える。
+    if (req.method === "GET" && r.length === 1 && r[0] === "inquiries") {
+      const [siteSnap, helpSnap] = await Promise.all([
+        db().collection("siteInquiries").orderBy("createdAt", "desc").limit(100).get(),
+        db().collection("helpInquiries").orderBy("createdAt", "desc").limit(100).get(),
+      ]);
+      const shape = (kind) => (d) => {
+        const x = d.data();
+        return {
+          id: d.id,
+          kind,
+          source: x.source || null,
+          categoryLabel: x.categoryLabel || null,
+          name: x.name || x.contactName || x.companyName || null,
+          email: x.email || null,
+          subject: x.subject || null,
+          message: x.message || "",
+          mailSent: x.mailSent === true,
+          mailError: x.mailError || null,
+          autoReplySent: x.autoReplySent === true,
+          createdAt: x.createdAt ? x.createdAt.toDate().toISOString() : null,
+        };
+      };
+      const inquiries = [
+        ...siteSnap.docs.map(shape("site")),
+        ...helpSnap.docs.map(shape("help")),
+      ].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      // 未通知件数は直近100件の窓の外も含めて数える（mailSent:false の件数）。
+      // 旧 helpInquiries には mailSent が無い分があるため、その分は一覧側の
+      // 表示（未通知バッジ）で拾う。新しい記録は必ず mailSent を持つ。
+      const [siteUnnotified, helpUnnotified] = await Promise.all([
+        db().collection("siteInquiries").where("mailSent", "==", false).count().get(),
+        db().collection("helpInquiries").where("mailSent", "==", false).count().get(),
+      ]);
+      return send(200, {
+        inquiries,
+        unnotifiedCount: siteUnnotified.data().count + helpUnnotified.data().count,
+      });
     }
 
     // エラー記録の一覧（新しい順。lib/errorlog.js が errorLogs に記録する）

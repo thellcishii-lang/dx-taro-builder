@@ -128,9 +128,14 @@
       const selectable = (p) => !p.comingSoon && p.checkoutConfigured !== false;
       const firstSelectable = plans.findIndex(selectable);
       const checkoutReady = firstSelectable >= 0;
+      // LPのプラン別ボタンから ?plan=light|standard|pro|promax で来たら
+      // そのプランを初期選択する（?lang= と併用可）。不正・選択不可なら先頭。
+      const planParam = new URLSearchParams(location.search).get("plan");
+      const paramIndex = plans.findIndex((p) => p.id === planParam && selectable(p));
+      const initialIndex = paramIndex >= 0 ? paramIndex : firstSelectable;
       planList.innerHTML = plans.map((p, i) => `
         <label class="plan${selectable(p) ? "" : " disabled"}">
-          <input type="radio" name="plan" value="${p.id}" ${i === firstSelectable ? "checked" : ""} ${selectable(p) ? "" : "disabled"}>
+          <input type="radio" name="plan" value="${p.id}" ${i === initialIndex ? "checked" : ""} ${selectable(p) ? "" : "disabled"}>
           <span>
             <span class="pname">${p.name}</span>${p.comingSoon ? '<span class="badge-soon">近日リリース</span>' : ""}<br>
             <span class="muted">${p.description}</span><br>
@@ -196,8 +201,9 @@
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok && data.error === "pending_application" && data.canRetry) {
-        // 未決済の前回申込が残っている。「再度申し込みし直しますか？」と誘導する。
+      if (!res.ok && (data.error === "pending_application" || data.error === "checkout_failed") && data.canRetry) {
+        // 未決済の前回申込が残っている／決済ページを作れなかった。
+        // 「再度申し込みし直す」で新しい決済ページを発行できるよう誘導する。
         document.getElementById("retryMessage").textContent = data.message || "";
         document.getElementById("retryNotice").classList.remove("hidden");
         btn.disabled = false;
@@ -208,9 +214,12 @@
         const msgs = (data.messages && data.messages.length) ? data.messages.join("\n") : (data.message || "お申し込みに失敗しました。しばらくしてからもう一度お試しください。");
         throw new Error(msgs);
       }
-      // GA4計測用。GTM側で sign_up イベントを拾う想定（個人情報は入れない）。
+      // GA4計測用（個人情報は入れない）。ここは決済前の申込み送信なので
+      // begin_signup。課金開始（sign_up / purchase）は決済完了ページ
+      // （signup-complete.html）で送る。直後のStripe遷移で消えても、
+      // 完了側で数えられる形にする。
       window.dataLayer = window.dataLayer || [];
-      window.dataLayer.push({ event: "sign_up", method: "signup_form" });
+      window.dataLayer.push({ event: "begin_signup", method: "signup_form", plan });
       if (data.checkoutUrl) {
         // 決済（Stripe）へ画面遷移
         location.href = data.checkoutUrl;

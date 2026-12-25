@@ -140,6 +140,12 @@
     </div>
 
     <div class="card">
+      <h2>問い合わせ <span class="muted" id="inqCount"></span></h2>
+      <p class="muted">自社サイト（dx-taro.com等）の問い合わせフォームと、コンソールのヘルプ入口からの問い合わせです。「通知メール未送信」は運営宛メールが届いていない分で、ここで拾えます。</p>
+      <div id="inquiryList"></div>
+    </div>
+
+    <div class="card">
       <h2>申し込み</h2>
       <div id="appList"></div>
       <div id="appDetail" class="hidden" style="margin-top:14px"></div>
@@ -242,7 +248,7 @@ async function connect(){
 async function loadAll(){
   $("dashErr").textContent = "";
   try{
-    await Promise.all([loadStats(), loadErrors(), loadApps(), loadUsers(), loadSites(), loadKeys(), loadDomains()]);
+    await Promise.all([loadStats(), loadErrors(), loadInquiries(), loadApps(), loadUsers(), loadSites(), loadKeys(), loadDomains()]);
   }catch(e){
     $("dashErr").textContent = "読み込みに失敗しました: " + e.message;
   }
@@ -314,6 +320,32 @@ async function loadErrors(){
   }).join("");
 }
 
+var INQ_SOURCE_LABELS = { "dx-taro": "DX-taroトップ", builder: "じぶんでサイト作成", maruhachi: "まる八", curry: "カレー", gyoza: "餃子", kushiyaki: "串焼き" };
+async function loadInquiries(){
+  var r = await api("GET", "/inquiries");
+  var list = r.inquiries || [];
+  var unnotified = r.unnotifiedCount || 0;
+  $("inqCount").innerHTML = unnotified > 0
+    ? '（<span class="conn-bad">通知メール未送信 ' + esc(unnotified) + " 件</span>）"
+    : (list.length ? "（直近 " + list.length + " 件）" : "");
+  if(!list.length){
+    $("inquiryList").innerHTML = '<p class="muted">問い合わせはありません。</p>';
+    return;
+  }
+  $("inquiryList").innerHTML = list.map(function(x){
+    var src = x.kind === "help" ? "ヘルプ" + (x.categoryLabel ? "（" + x.categoryLabel + "）" : "")
+      : (INQ_SOURCE_LABELS[x.source] || x.source || "自社サイト");
+    return '<div class="item"><div class="grow">' +
+      '<span class="badge">' + esc(src) + "</span> " +
+      '<span class="name">' + esc(x.name || "(名前なし)") + "</span> " +
+      '<span class="muted">' + esc(x.email || "") + "</span>" +
+      (x.subject ? '<div class="muted">件名: ' + esc(x.subject) + "</div>" : "") +
+      '<div style="white-space:pre-wrap; margin-top:4px">' + esc(x.message) + "</div>" +
+      '<div class="muted">' + fmtDate(x.createdAt) + (x.mailError ? " ・ 通知失敗: " + esc(x.mailError) : "") + "</div>" +
+      '</div><span class="badge ' + (x.mailSent ? "ok" : "bad") + '">' + (x.mailSent ? "通知済み" : "通知メール未送信") + "</span></div>";
+  }).join("");
+}
+
 async function loadApps(){
   var r = await api("GET", "/applications");
   appsCache = r.applications || [];
@@ -368,7 +400,8 @@ async function loadUsers(){
   $("userList").innerHTML = usersCache.map(function(u){
     var btns = "";
     if(u.billingStatus !== "active" && u.billingStatus !== "legacy") btns += '<button class="small orange" data-activate="' + esc(u.uid) + '">有効化</button> ';
-    if(u.billingStatus === "active") btns += '<button class="small danger" data-suspend="' + esc(u.uid) + '">停止</button> ';
+    // レガシーも停止できる（心当たりの無いレガシーアカウントを止めるため）
+    if(u.billingStatus === "active" || u.billingStatus === "legacy") btns += '<button class="small danger" data-suspend="' + esc(u.uid) + '">停止</button> ';
     btns += u.internal
       ? '<button class="small ghost" data-internal-off="' + esc(u.uid) + '">自社用を解除</button> '
       : '<button class="small ghost" data-internal-on="' + esc(u.uid) + '">自社用にする</button> ';

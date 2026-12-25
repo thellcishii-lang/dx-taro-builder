@@ -977,7 +977,7 @@
   <!-- 認証 -->
   <section id="authView" class="card auth hidden">
     <h1>ログイン</h1>
-    <p class="muted">アカウントをお持ちでない方は、そのまま新規登録できます。</p>
+    <p class="muted">アカウントをお持ちでない方は、お申し込みページからお申し込みください。</p>
     <label>メールアドレス</label>
     <input type="email" id="email" autocomplete="email">
     <label>パスワード</label>
@@ -987,7 +987,7 @@
     </div>
     <div class="row" style="margin-top:18px">
       <button class="orange" id="loginBtn">ログイン</button>
-      <button class="ghost" id="signupBtn">新規登録</button>
+      <a href="/signup.html"><button type="button" class="ghost">お申し込みはこちら</button></a>
     </div>
     <div style="margin-top:14px">
       <button class="ghost small" id="resetPasswordBtn">パスワードがわからない場合</button>
@@ -999,6 +999,13 @@
 
   <!-- サイト一覧 -->
   <section id="sitesView" class="hidden">
+    <div class="card hidden" id="loadErrorCard">
+      <h2>読み込みに失敗しました</h2>
+      <p class="muted">サイト一覧を読み込めませんでした。サイトが消えたわけではありません。通信環境を確認して、もう一度読み込んでください。</p>
+      <div class="row" style="margin-top:10px">
+        <button class="orange" id="loadRetryBtn">もう一度読み込む</button>
+      </div>
+    </div>
     <div class="card hidden" id="billingCard">
       <h2>ご契約の状態: <span id="billingStatusLabel"></span></h2>
       <p class="muted" id="billingText"></p>
@@ -2548,7 +2555,7 @@
 </script>
 <script type="module">
 import { initializeApp } from "firebase/app";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from "firebase/auth";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "firebase/auth";
 import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 import { lazyImageHtml } from "./lazy-images.js";
@@ -2723,11 +2730,23 @@ function show(view){
   ["authView","sitesView","siteView","baseView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
 }
 
+async function loadConsole(){
+  $("loadErrorCard").classList.add("hidden");
+  try{
+    await loadBilling(); await loadSites(); await loadAiSettings();
+  }catch(e){
+    // 空の画面（サイトが無いように見える）にせず、失敗を正直に出す
+    console.error(e);
+    $("loadErrorCard").classList.remove("hidden");
+  }
+}
+$("loadRetryBtn").onclick = () => loadConsole();
+
 onAuthStateChanged(auth, async u => {
   user = u;
   $("logoutBtn").classList.toggle("hidden", !u);
   $("userInfo").textContent = u ? u.email : "";
-  if(u){ try{ await loadBilling(); await loadSites(); await loadAiSettings(); }catch(e){ console.error(e); } show("sitesView"); startPreviewCommandListener(); }
+  if(u){ await loadConsole(); show("sitesView"); startPreviewCommandListener(); }
   else { stopPreviewCommandListener(); stopPagesListener(); if(largePreviewOpen) closeLargePreview(); archivedSites = []; archivedPages = []; parts = []; archiveFolders = []; previewPartId = null; previewArchivedPageId = null; show("authView"); }
 });
 
@@ -2736,6 +2755,16 @@ onAuthStateChanged(auth, async u => {
 const BILLING_LABELS = { pending: "お支払い待ち", active: "契約中", suspended: "停止中", cancelled: "解約済み" };
 async function loadBilling(){
   billingRestricted = false;
+  // 直接作られた未決済アカウントにはサーバー側で pending の刻みを入れる
+  // （既存レガシーはそのまま）。失敗しても表示は続ける。
+  try{
+    const token = await user.getIdToken();
+    await fetch("/billing/ensure-account", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      body: "{}",
+    });
+  }catch(e){ console.error(e); }
   let snap = await getDoc(doc(db, "users", user.uid));
   // お支払い待ちのままなら、決済完了の通知が届いていないだけかもしれない。
   // Stripe側と照合して、支払い済みなら有効化してから読み直す。
@@ -2754,8 +2783,19 @@ async function loadBilling(){
   const d = snap.exists() ? snap.data() : {};
   userIndustry = migrateIndustryId(d.industry);
   userPlan = ("billingStatus" in d) ? (d.plan || "pro") : "pro";
-  if(!("billingStatus" in d)){
+  if(snap.exists() && !("billingStatus" in d)){
+    // レガシー（申し込み経由でない既存アカウント）は従来どおり制限しない
     $("billingCard").classList.add("hidden");
+    return;
+  }
+  if(!snap.exists()){
+    // users ドキュメントが無い＝未決済扱い。申込みへ誘導する。
+    billingRestricted = true;
+    $("billingCard").classList.remove("hidden");
+    $("billingStatusLabel").textContent = "お支払い待ち";
+    $("billingText").textContent = "お支払いが完了するまで、サイトの作成・公開はできません。";
+    $("billingHelp").classList.remove("hidden");
+    $("cancelRow").classList.add("hidden");
     return;
   }
   const lim = PLAN_LIMITS[d.plan] || PLAN_LIMITS.pro;
@@ -2909,14 +2949,8 @@ $("resetPasswordBtn").onclick = async () => {
     else{ $("authErr").textContent = "メールを送れませんでした。少し時間を置いて、もう一度試してください。"; }
   }
 };
-$("signupBtn").onclick = async () => {
-  $("authErr").textContent = "";
-  $("authMsg").textContent = "";
-  try{
-    const cred = await createUserWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
-    await setDoc(doc(db, "users", cred.user.uid), { email: cred.user.email, plan: "pro", createdAt: serverTimestamp() });
-  }catch(e){ $("authErr").textContent = "登録できませんでした: " + e.message; }
-};
+// 新規アカウントは申込み導線（/signup.html）でのみ作る。ここで直接作ると
+// 決済なしで使えてしまうため、ログイン画面に登録機能は置かない。
 $("logoutBtn").onclick = () => signOut(auth);
 
 async function loadSites(){
@@ -11724,7 +11758,13 @@ async function loadAiSettings(){
 }
 
 $("apiEnabled").onchange = async () => {
-  await setDoc(doc(db, "users", user.uid), { apiEnabled: $("apiEnabled").checked }, { merge: true });
+  try{
+    await setDoc(doc(db, "users", user.uid), { apiEnabled: $("apiEnabled").checked }, { merge: true });
+  }catch(e){
+    // 未決済（pending等）はAI窓口をONにできない。チェックを戻して知らせる。
+    $("apiEnabled").checked = !$("apiEnabled").checked;
+    alert("AI窓口の設定を変えられませんでした。お支払いが完了していない場合は、完了後に設定してください。");
+  }
 };
 
 $("issueKeyBtn").onclick = async () => {

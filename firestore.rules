@@ -11,11 +11,14 @@ service cloud.firestore {
       return siteData(siteId).status == "published";
     }
     // 課金ゲート: users/{uid}.billingStatus が存在し "active" でない場合は書き込み不可。
-    // billingStatus が無いアカウントはレガシー（申し込み経由でない）として対象外にする。
+    // billingStatus が無いアカウントはレガシー（申し込み経由でない既存アカウント）
+    // として対象外。ただし users ドキュメント自体が無い場合は未決済扱いで不可
+    // （申込み経由・レガシーともドキュメントを持つ。直接作られた未決済
+    // アカウントにはサーバーが billingStatus:"pending" を刻む）。
     function billingOk(ownerId) {
-      return !exists(/databases/$(database)/documents/users/$(ownerId))
-        || !("billingStatus" in get(/databases/$(database)/documents/users/$(ownerId)).data)
-        || get(/databases/$(database)/documents/users/$(ownerId)).data.billingStatus == "active";
+      return exists(/databases/$(database)/documents/users/$(ownerId))
+        && (!("billingStatus" in get(/databases/$(database)/documents/users/$(ownerId)).data)
+            || get(/databases/$(database)/documents/users/$(ownerId)).data.billingStatus == "active");
     }
     // 課金まわりのフィールドは本人が書き換えられないようにする（Functions のみが変更する）
     // plan も契約で決まるものなので含める。industry はライトの業種固定で
@@ -88,12 +91,13 @@ service cloud.firestore {
     }
     match /users/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
-      allow create: if request.auth != null && request.auth.uid == userId
-        && !("billingStatus" in request.resource.data)
-        && !("stripeCustomerId" in request.resource.data)
-        && !("stripeSubscriptionId" in request.resource.data)
-        && !("applicationId" in request.resource.data);
-      allow update: if request.auth != null && request.auth.uid == userId && !touchesBillingFields() && industryFixOk(userId);
+      // 作成はサーバー（申込み処理・ensure-account）だけ。クライアントが
+      // billingStatus 無しのドキュメントを作ってレガシー扱いを得る経路を塞ぐ。
+      allow create: if false;
+      // 更新（AI窓口ON/OFF・ライトの業種固定）は課金ゲート対象外／契約中のみ。
+      // 未決済（pending等）は AI窓口を自分でONにできない。
+      allow update: if request.auth != null && request.auth.uid == userId
+        && billingOk(userId) && !touchesBillingFields() && industryFixOk(userId);
       allow delete: if false;
     }
     // 連携AIからの表示指示（大きいプレビューを開く）。書き込みはFunctionsのみ。
@@ -102,13 +106,16 @@ service cloud.firestore {
       allow write: if false;
     }
     match /apiKeys/{keyId} {
-      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      // AI窓口のキー発行は有料機能。未決済アカウントは作れない。
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && billingOk(request.auth.uid);
       allow read, update, delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
     // 接続用URL（一度だけ開ける期限付きリンク）。発行時に本人が作り、
     // 開く処理（平文キーの表示と削除）はFunctionsのみ。クライアントからは読めない。
     match /connectLinks/{linkId} {
-      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+        && billingOk(request.auth.uid);
       allow read, update, delete: if false;
     }
     // 申し込み・課金・設定・運営キーはクライアントから一切触れない（Functions の Admin SDK のみ）
