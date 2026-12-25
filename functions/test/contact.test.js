@@ -154,11 +154,14 @@ test("問い合わせ通知はPOSレジ右上: 未読件数バッジ・新着ト
   assert.match(manual, /POSレジ画面の右上に「✉ お問い合わせ」の通知/);
 });
 
-test("自社サイトのお問い合わせ: 送信元は2つだけ、宛先はinfo@dx-taro.com、返信先は送信者", () => {
+test("自社サイトのお問い合わせ: 送信元は自社サイトと全国版4シリーズ、宛先はinfo@dx-taro.com、返信先は送信者", () => {
   assert.equal(contact.SITE_CONTACT_TO, "info@dx-taro.com");
   assert.equal(contact.siteContactSourceLabel("dx-taro"), "DX-taro");
   assert.equal(contact.siteContactSourceLabel("builder"), "じぶんでサイト作成");
+  assert.equal(contact.siteContactSourceLabel("maruhachi"), "八百屋まる八");
   assert.equal(contact.siteContactSourceLabel("curry"), "お母さんのライスカレー");
+  assert.equal(contact.siteContactSourceLabel("gyoza"), "世界の餃子");
+  assert.equal(contact.siteContactSourceLabel("kushiyaki"), "世界の串焼き");
   assert.equal(contact.siteContactSourceLabel("other"), null);
   assert.equal(contact.siteContactSourceLabel(""), null);
   const msg = mail.siteContactMail({

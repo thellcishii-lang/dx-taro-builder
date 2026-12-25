@@ -77,14 +77,16 @@ function validateImap(im) {
   } };
 }
 
-// 自社サイト（DX-taroトップ／じぶんでサイト作成／お母さんのライスカレー全国版）のお問い合わせ受付。
-// 宛先は info@dx-taro.com 固定。source はこの2つだけ受ける。
+// 自社サイト（DX-taroトップ／じぶんでサイト作成／全国版4シリーズ）のお問い合わせ受付。
+// 宛先は info@dx-taro.com 固定。source は下記だけ受ける。
 const SITE_CONTACT_TO = "info@dx-taro.com";
 const SITE_CONTACT_SOURCES = {
   "dx-taro": "DX-taro",
   builder: "じぶんでサイト作成",
+  maruhachi: "八百屋まる八",
   curry: "お母さんのライスカレー",
   gyoza: "世界の餃子",
+  kushiyaki: "世界の串焼き",
 };
 
 function siteContactSourceLabel(source) {

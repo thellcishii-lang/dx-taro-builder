@@ -571,7 +571,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
     }
   }
   // 自社サイトのお問い合わせ受付（公開・認証なし）。
-  // POST /api/v1/public/site-contact { source: "dx-taro"|"builder", name, email, message, website?（honeypot） }
+  // POST /api/v1/public/site-contact { source: "dx-taro"|"builder"|"maruhachi"|"curry"|"gyoza"|"kushiyaki", name, email, message, website?（honeypot） }
   if (seg0.join("/") === "api/v1/public/site-contact") {
     res.set("Access-Control-Allow-Origin", "*");
     res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
