@@ -2547,6 +2547,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
 import { getFirestore, collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, orderBy, serverTimestamp, Timestamp } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 import { lazyImageHtml } from "./lazy-images.js";
+import { encodePage as encodePublishedPage, decodePage as decodePublishedPage } from "./publish-format.js";
 
 // サイト/ページ上限はプラン別。billingStatus が無いレガシーアカウントはプロ相当（5/200）。
 const PLAN_LIMITS = { light: [1, 30, 1], standard: [3, 120, 1], pro: [5, 200, 3], promax: [20, 1000, 5], ec: [5, 200, 3] }; // [本番サイト, 全ページ, 試作]
@@ -3261,10 +3262,41 @@ async function deleteSubcollection(segments){
   for(const d of snap.docs) await deleteDoc(d.ref);
 }
 
+// 公開履歴（format 2）は versions/{id}/pages/{pageId}/chunks/{n} まで
+// ぶら下がっているので、書庫へのコピーと削除は再帰で行う。
+async function copyVersions(fromSegments, toSegments){
+  const snap = await getDocs(collection(db, ...fromSegments));
+  for(const v of snap.docs){
+    await setDoc(doc(db, ...toSegments, v.id), v.data());
+    const pages = await getDocs(collection(db, ...fromSegments, v.id, "pages"));
+    for(const pg of pages.docs){
+      await setDoc(doc(db, ...toSegments, v.id, "pages", pg.id), pg.data());
+      const chunks = await getDocs(collection(db, ...fromSegments, v.id, "pages", pg.id, "chunks"));
+      for(const c of chunks.docs){
+        await setDoc(doc(db, ...toSegments, v.id, "pages", pg.id, "chunks", c.id), c.data());
+      }
+    }
+  }
+  return snap.size;
+}
+
+async function deleteVersions(segments){
+  const snap = await getDocs(collection(db, ...segments));
+  for(const v of snap.docs){
+    const pages = await getDocs(collection(db, ...segments, v.id, "pages"));
+    for(const pg of pages.docs){
+      await deleteSubcollection([...segments, v.id, "pages", pg.id, "chunks"]);
+      await deleteDoc(pg.ref);
+    }
+    await deleteDoc(v.ref);
+  }
+}
+
 async function deleteSiteTree(collectionName, siteId){
-  for(const sub of ["pages", "versions", "memo", "previewState"]){
+  for(const sub of ["pages", "memo", "previewState"]){
     await deleteSubcollection([collectionName, siteId, sub]);
   }
+  await deleteVersions([collectionName, siteId, "versions"]);
   await deleteDoc(doc(db, collectionName, siteId));
 }
 
@@ -3296,7 +3328,7 @@ async function archiveSite(siteId){
       updatedAt: serverTimestamp(),
     });
     const pageCount = await copySubcollection(["sites", site.id, "pages"], ["archivedSites", archiveRef.id, "pages"]);
-    await copySubcollection(["sites", site.id, "versions"], ["archivedSites", archiveRef.id, "versions"]);
+    await copyVersions(["sites", site.id, "versions"], ["archivedSites", archiveRef.id, "versions"]);
     await copySubcollection(["sites", site.id, "memo"], ["archivedSites", archiveRef.id, "memo"], true);
     if(pageCount !== (site.pageCount || 0)){
       await updateDoc(doc(db, "archivedSites", archiveRef.id), { pageCount });
@@ -3360,7 +3392,7 @@ async function restoreArchivedSite(archiveId){
       updatedAt: serverTimestamp(),
     });
     await copySubcollection(["archivedSites", archived.id, "pages"], ["sites", siteRef.id, "pages"]);
-    await copySubcollection(["archivedSites", archived.id, "versions"], ["sites", siteRef.id, "versions"]);
+    await copyVersions(["archivedSites", archived.id, "versions"], ["sites", siteRef.id, "versions"]);
     await copySubcollection(["archivedSites", archived.id, "memo"], ["sites", siteRef.id, "memo"], true);
     copied = true;
     await deleteSiteTree("archivedSites", archived.id);
@@ -10430,14 +10462,45 @@ $("deleteSiteBtn").onclick = async () => {
 $("publishBtn").onclick = async () => {
   if(currentSite && siteKind(currentSite) === "trial"){ alert("試作サイトは公開できません。サイト一覧の「本番にする」で本番に昇格してから公開してください。"); return; }
   if(!currentPages.length){ alert("ページがありません。先にページを追加してください。"); return; }
-  const snapshot = currentPages.map(p => ({ title: p.title, path: p.path, html: p.html }));
-  await addDoc(collection(db, "sites", currentSite.id, "versions"), { pages: snapshot, publishedAt: serverTimestamp() });
-  await updateDoc(doc(db, "sites", currentSite.id), { status: "published", updatedAt: serverTimestamp() });
-  currentSite.status = "published";
-  $("siteStatus").textContent = "公開中";
-  updatePublicUrl();
-  await loadVersions();
-  alert("公開しました。この時点の内容をバージョン履歴に保存しました。");
+  try{
+    // format 2: ページは versions/{versionId}/pages/{pageId} に1ページずつ保存し、
+    // 版ドキュメントにはメタ情報だけ置く（サイト合計が1MiBに当たらない）。
+    // publishedAt は全ページ書き込み後に付けるので、途中で落ちても
+    // 未完成の版が公開側に出ることはない。
+    const versionRef = doc(collection(db, "sites", currentSite.id, "versions"));
+    const ops = [];
+    let totalHtmlBytes = 0;
+    for(let i = 0; i < currentPages.length; i++){
+      const p = currentPages[i];
+      const { doc: pageDoc, chunks } = await encodePublishedPage({
+        title: p.title, path: p.path, html: p.html,
+        sortOrder: typeof p.sortOrder === "number" ? p.sortOrder : i * 10,
+      });
+      totalHtmlBytes += pageDoc.htmlBytes;
+      const pageRef = doc(db, "sites", currentSite.id, "versions", versionRef.id, "pages", p.id);
+      ops.push([pageRef, pageDoc]);
+      for(const c of chunks){
+        ops.push([doc(db, "sites", currentSite.id, "versions", versionRef.id, "pages", p.id, "chunks", String(c.index)), c]);
+      }
+    }
+    for(let i = 0; i < ops.length; i += 400){
+      const batch = writeBatch(db);
+      for(const [ref, data] of ops.slice(i, i + 400)) batch.set(ref, data);
+      await batch.commit();
+    }
+    await setDoc(versionRef, {
+      format: 2, pageCount: currentPages.length, totalHtmlBytes,
+      publishedAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, "sites", currentSite.id), { status: "published", updatedAt: serverTimestamp() });
+    currentSite.status = "published";
+    $("siteStatus").textContent = "公開中";
+    updatePublicUrl();
+    await loadVersions();
+    alert("公開しました。この時点の内容をバージョン履歴に保存しました。");
+  }catch(e){
+    alert("公開できませんでした: " + e.message);
+  }
 };
 
 async function loadVersions(){
@@ -10446,7 +10509,7 @@ async function loadVersions(){
   $("noVersions").classList.toggle("hidden", vers.length > 0);
   $("versionList").innerHTML = vers.map(v => `
     <div class="ver-item">
-      <div class="grow"><span class="name">${v.publishedAt?.toDate ? v.publishedAt.toDate().toLocaleString("ja-JP") : ""}</span> <span class="muted">${(v.pages||[]).length} ページ</span></div>
+      <div class="grow"><span class="name">${v.publishedAt?.toDate ? v.publishedAt.toDate().toLocaleString("ja-JP") : ""}</span> <span class="muted">${typeof v.pageCount === "number" ? v.pageCount : (v.pages||[]).length} ページ</span></div>
       <button class="small ghost" data-restore="${v.id}">この版に戻す</button>
     </div>`).join("");
   document.querySelectorAll("[data-restore]").forEach(b => b.onclick = () => restoreVersion(b.dataset.restore, vers));
@@ -10455,8 +10518,23 @@ async function loadVersions(){
 async function restoreVersion(versionId, vers){
   const v = vers.find(x => x.id === versionId);
   if(!v || !confirm("この版の内容に戻しますか？（現在のページは置き換わります）")) return;
+  // format 2 は pages サブコレクションから、旧形式は pages 配列から読む。
+  let pages = v.pages;
+  if(!Array.isArray(pages)){
+    const snap = await getDocs(collection(db, "sites", currentSite.id, "versions", versionId, "pages"));
+    pages = [];
+    for(const d of snap.docs){
+      let chunkDatas = [];
+      if(d.data().htmlEncoding === "gzip-base64-chunks"){
+        const cs = await getDocs(collection(db, "sites", currentSite.id, "versions", versionId, "pages", d.id, "chunks"));
+        chunkDatas = cs.docs.map(c => c.data());
+      }
+      pages.push(await decodePublishedPage(d.data(), chunkDatas));
+    }
+    pages.sort((a,b) => (a.sortOrder||0) - (b.sortOrder||0));
+  }
   for(const p of currentPages) await deleteDoc(doc(db, "sites", currentSite.id, "pages", p.id));
-  for(let i = 0; i < v.pages.length; i++){ const p = v.pages[i]; await addDoc(collection(db, "sites", currentSite.id, "pages"), { title: p.title, path: p.path, html: p.html, sortOrder: i * 10, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }); }
+  for(let i = 0; i < pages.length; i++){ const p = pages[i]; await addDoc(collection(db, "sites", currentSite.id, "pages"), { title: p.title, path: p.path, html: p.html, sortOrder: i * 10, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }); }
   await loadPages();
 }
 
@@ -11405,7 +11483,7 @@ async function archiveCurrentPagesBeforeAdoption(site, pageCount){
   try{
     const copied = await copySubcollection(
       ["sites", baseContext.siteId, "pages"], ["archivedSites", archiveRef.id, "pages"]);
-    await copySubcollection(
+    await copyVersions(
       ["sites", baseContext.siteId, "versions"], ["archivedSites", archiveRef.id, "versions"]);
     await copySubcollection(
       ["sites", baseContext.siteId, "memo"], ["archivedSites", archiveRef.id, "memo"], true);

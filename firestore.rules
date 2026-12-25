@@ -125,6 +125,17 @@ service cloud.firestore {
         allow read: if isOwner(siteId)
           || (isPublished(siteId) && siteData(siteId).get("kind", "production") != "trial");
         allow write: if isOwner(siteId) && billingOk(siteData(siteId).ownerId);
+        // format 2: 公開ページは1ページ1ドキュメント、大きいページは chunks に分割。
+        match /pages/{pageId} {
+          allow read: if isOwner(siteId)
+            || (isPublished(siteId) && siteData(siteId).get("kind", "production") != "trial");
+          allow write: if isOwner(siteId) && billingOk(siteData(siteId).ownerId);
+          match /chunks/{chunkId} {
+            allow read: if isOwner(siteId)
+              || (isPublished(siteId) && siteData(siteId).get("kind", "production") != "trial");
+            allow write: if isOwner(siteId) && billingOk(siteData(siteId).ownerId);
+          }
+        }
       }
       // プレビューの指定・試しの色の共有状態（サイトの内容ではないので課金ゲート対象外）
       match /previewState/{docId} {
@@ -245,7 +256,7 @@ service cloud.firestore {
       allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
       allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == request.auth.uid;
-      match /{subcollection}/{docId} {
+      match /{document=**} {
         allow read, write: if request.auth != null
           && get(/databases/$(database)/documents/archivedSites/$(archiveId)).data.ownerId == request.auth.uid;
       }

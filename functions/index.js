@@ -32,6 +32,7 @@ const stampStore = require("./lib/stamp-store");
 const mediaLib = require("./lib/media-usage");
 const mediaUsageStore = require("./lib/media-usage-store");
 const connectLinkLib = require("./lib/connect-link");
+const publishStore = require("./lib/publish-store");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
@@ -539,12 +540,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         return send(404, { error: "site_not_found" });
       }
       const pagePath = typeof (req.body || {}).path === "string" ? req.body.path : "/";
-      const vSnap = await db.collection(`sites/${siteId}/versions`)
-        .orderBy("publishedAt", "desc").limit(1).get();
-      const pages = vSnap.empty ? [] : (vSnap.docs[0].data().pages || []);
-      const norm = (x) => { const v = x || "/"; return v.length > 1 && v.endsWith("/") ? v.slice(0, -1) : v; };
-      const page = pages.find((pg) => norm(pg.path) === norm(pagePath))
-        || (norm(pagePath) === "/" ? pages[0] : null);
+      const page = await publishStore.readPublishedPage(db, siteId, pagePath);
+      const norm = publishStore.normalizePath;
       const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
       const result = await mediaUsageStore.recordPublicView(
         admin, db, siteId, siteSnap.data(), page ? (page.html || "") : "", norm(pagePath), ip);
@@ -1927,6 +1924,9 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           const { total } = await totalPages(uid);
           if (total >= maxPages) return send(409, { error: "page_limit", message: `全サイト合計で最大${maxPages}ページです（ご契約プランの上限）。` });
           if (!body.html) return send(400, { error: "html_required" });
+          if (publishStore.htmlBytes(body.html) > publishStore.MAX_PAGE_HTML_BYTES) {
+            return send(413, { error: "page_too_large", message: `1ページのHTMLが大きすぎます（${publishStore.htmlBytes(body.html)}バイト、上限${publishStore.MAX_PAGE_HTML_BYTES}バイト）。画像をURL参照にするか、ページを分けてください。` });
+          }
           const existing = await db.collection(`sites/${r[1]}/pages`).get();
           const sortOrder = typeof body.sortOrder === "number" ? body.sortOrder
             : existing.docs.reduce((m, d) => typeof d.data().sortOrder === "number" ? Math.max(m, d.data().sortOrder) : m, -10) + 10;
@@ -1942,7 +1942,12 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
         if (body.title !== undefined) patch.title = body.title;
         if (body.path !== undefined) patch.path = body.path;
-        if (body.html !== undefined) patch.html = body.html;
+        if (body.html !== undefined) {
+          if (publishStore.htmlBytes(body.html) > publishStore.MAX_PAGE_HTML_BYTES) {
+            return send(413, { error: "page_too_large", message: `1ページのHTMLが大きすぎます（${publishStore.htmlBytes(body.html)}バイト、上限${publishStore.MAX_PAGE_HTML_BYTES}バイト）。画像をURL参照にするか、ページを分けてください。` });
+          }
+          patch.html = body.html;
+        }
         if (body.sortOrder !== undefined) {
           if (typeof body.sortOrder !== "number" || !Number.isFinite(body.sortOrder)) return send(400, { error: "sort_order_not_number", message: "sortOrder は数値で送ってください（小さい順）。" });
           patch.sortOrder = body.sortOrder;
@@ -1964,8 +1969,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、公開できません。" });
         const snap = await db.collection(`sites/${r[1]}/pages`).get();
         if (snap.empty) return send(409, { error: "no_pages", message: "ページがありません。" });
-        const pages = sortPageDocs(snap.docs).map(d => ({ title: d.data().title, path: d.data().path, html: d.data().html }));
-        await db.collection(`sites/${r[1]}/versions`).add({ pages, publishedAt: admin.firestore.FieldValue.serverTimestamp() });
+        const pages = sortPageDocs(snap.docs).map((d, i) => ({ id: d.id, title: d.data().title, path: d.data().path, html: d.data().html, sortOrder: typeof d.data().sortOrder === "number" ? d.data().sortOrder : i * 10 }));
+        await publishStore.publishSite(db, r[1], pages, admin.firestore.FieldValue.serverTimestamp());
         await siteRef.update({ status: "published", updatedAt: admin.firestore.FieldValue.serverTimestamp() });
         return send(200, { ok: true, publicUrl: `https://dx-taro.web.app/s/${r[1]}/` });
       }

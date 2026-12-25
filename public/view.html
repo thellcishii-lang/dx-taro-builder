@@ -19,9 +19,10 @@
 </script>
 <script type="module">
 import { initializeApp } from "firebase/app";
-import { getFirestore, doc, getDoc, collection, query, orderBy, limit, getDocs } from "firebase/firestore";
+import { getFirestore, doc, getDoc, collection, query, where, orderBy, limit, getDocs } from "firebase/firestore";
 import { firebaseConfig } from "/firebase-config.js";
 import { lazyImageHtml } from "/lazy-images.js";
+import { normalizePath, decodePage } from "/publish-format.js";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -41,12 +42,31 @@ else {
       const vSnap = await getDocs(query(collection(db, "sites", siteId, "versions"), orderBy("publishedAt", "desc"), limit(1)));
       if(vSnap.empty){ msg.textContent = "公開されたページがありません。"; }
       else {
-        const pages = vSnap.docs[0].data().pages || [];
-        const page = pages.find(p => {
-          let pp = p.path || "/";
-          if(pp.length > 1 && pp.endsWith("/")) pp = pp.slice(0, -1);
-          return pp === pagePath;
-        }) || (pagePath === "/" ? pages[0] : null);
+        // format 2: ページは versions/{versionId}/pages/{pageId} に1ページずつ。
+        // 旧形式（版ドキュメントの pages 配列）は再公開までそのまま読む。
+        const version = vSnap.docs[0];
+        let page = null;
+        if(Array.isArray(version.data().pages)){
+          const pages = version.data().pages;
+          page = pages.find(p => normalizePath(p.path) === pagePath)
+            || (pagePath === "/" ? pages[0] : null);
+        } else {
+          const pagesCol = collection(db, "sites", siteId, "versions", version.id, "pages");
+          let hit = await getDocs(query(pagesCol, where("normalizedPath", "==", pagePath)));
+          if(hit.empty && pagePath === "/"){
+            hit = await getDocs(query(pagesCol, orderBy("sortOrder", "asc"), limit(1)));
+          }
+          if(!hit.empty){
+            const docs = hit.docs.slice().sort((a,b) => (a.data().sortOrder||0) - (b.data().sortOrder||0));
+            const pd = docs[0];
+            let chunkDatas = [];
+            if(pd.data().htmlEncoding === "gzip-base64-chunks"){
+              const cs = await getDocs(collection(db, "sites", siteId, "versions", version.id, "pages", pd.id, "chunks"));
+              chunkDatas = cs.docs.map(d => d.data());
+            }
+            page = await decodePage(pd.data(), chunkDatas);
+          }
+        }
         if(!page){ msg.textContent = "ページが見つかりません。"; }
         else {
           const fix = `<script>document.querySelectorAll('a[href^="\\\/"]').forEach(a=>{const h=a.getAttribute('href');if(!h.startsWith('\\\/s\\\/'))a.href='\/s\/${siteId}'+h;});<\/script>`;
