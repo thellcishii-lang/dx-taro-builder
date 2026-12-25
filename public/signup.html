@@ -107,8 +107,9 @@
 
 <script>
   // プラン一覧はサーバー（GET /billing/plans）から取得して描画する。
-  // 決済設定（Stripe price ID）が済んだプランだけが返る。
   // comingSoon のプランはサーバー側で表示対象から外れている。
+  // 決済設定が欠けているプランは checkoutConfigured=false で返るので、
+  // プランは表示したまま選べない形にし、理由を正直に出す。
   const planList = document.getElementById("planList");
   const submitBtn = document.getElementById("submitBtn");
   submitBtn.disabled = true;
@@ -125,17 +126,20 @@
         planList.innerHTML = '<p class="err">現在お申し込みを受け付けているプランがありません。</p>';
         return;
       }
-      const firstSelectable = plans.findIndex((p) => !p.comingSoon);
+      const selectable = (p) => !p.comingSoon && p.checkoutConfigured !== false;
+      const firstSelectable = plans.findIndex(selectable);
+      const checkoutReady = firstSelectable >= 0;
       planList.innerHTML = plans.map((p, i) => `
-        <label class="plan${p.comingSoon ? " disabled" : ""}">
-          <input type="radio" name="plan" value="${p.id}" ${i === firstSelectable ? "checked" : ""} ${p.comingSoon ? "disabled" : ""}>
+        <label class="plan${selectable(p) ? "" : " disabled"}">
+          <input type="radio" name="plan" value="${p.id}" ${i === firstSelectable ? "checked" : ""} ${selectable(p) ? "" : "disabled"}>
           <span>
             <span class="pname">${p.name}</span>${p.comingSoon ? '<span class="badge-soon">近日リリース</span>' : ""}<br>
             <span class="muted">${p.description}</span><br>
             <span class="muted">${p.priceLabel}・初期費用0円・最低契約期間はありません</span>
           </span>
-        </label>`).join("");
-      submitBtn.disabled = firstSelectable < 0;
+        </label>`).join("")
+        + (checkoutReady ? "" : '<p class="err">現在、決済の設定が完了していないため、お申し込みを受け付けられません。時間をおいて再度お試しください。</p>');
+      submitBtn.disabled = !checkoutReady;
       const industrySelect = document.getElementById("industry");
       const industryList = (data && data.industries) || [];
       industryList.forEach((ind) => {

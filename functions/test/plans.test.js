@@ -56,3 +56,35 @@ test("プロマックス年内契約特典: 2026年内契約はずっと25サイ
   // 他プランには効かない
   assert.strictEqual(plans.limitsForUser({ plan: "pro", billingStatus: "active", promaxEarlyContractBonus: true }).maxSites, 5);
 });
+
+test("環境変数が無くても4プランが消えない（2026-12-26 本番で全プラン消失した再発防止）", () => {
+  const prev = { ...process.env };
+  for (const k of Object.keys(process.env)) {
+    if (k.startsWith("STRIPE_PRICE_ID_") || k === "STRIPE_SECRET_KEY") delete process.env[k];
+  }
+  try {
+    const list = plans.availablePlans();
+    assert.deepStrictEqual(list.map((p) => p.id), ["light", "standard", "pro", "promax"]);
+    // secret が無い間は決済不可として正直に返す（プラン自体は表示される）
+    assert.ok(list.every((p) => p.checkoutConfigured === false));
+    assert.strictEqual(plans.checkoutConfigured("light"), false);
+    // price ID はコード既定値で解決される
+    assert.strictEqual(plans.priceId("light"), "price_1UleVOFyfbGzxpuyjgU0sQYg");
+    assert.strictEqual(plans.priceId("standard"), "price_1UleXbFyfbGzxpuydZusvt6T");
+    assert.strictEqual(plans.priceId("pro"), "price_1UlMKyFyfbGzxpuyApZNWRrS");
+    assert.strictEqual(plans.priceId("promax"), "price_1UlebDFyfbGzxpuyG8o1wH6N");
+    // secret があれば全プラン決済可になる
+    process.env.STRIPE_SECRET_KEY = "sk_test_dummy";
+    assert.ok(plans.availablePlans().every((p) => p.checkoutConfigured === true));
+    // 環境変数があれば既定値を上書きできる
+    process.env.STRIPE_PRICE_ID_LIGHT = "price_override";
+    assert.strictEqual(plans.priceId("light"), "price_override");
+    delete process.env.STRIPE_PRICE_ID_LIGHT;
+    // webhook逆引き: 既定priceと旧「通常プラン」priceの両方でプランが分かる
+    assert.strictEqual(plans.planIdForPrice("price_1UleVOFyfbGzxpuyjgU0sQYg"), "light");
+    assert.strictEqual(plans.planIdForPrice("price_1UlMFPFyfbGzxpuy1b26ByR3"), "pro");
+    assert.strictEqual(plans.planIdForPrice("price_unknown"), null);
+  } finally {
+    process.env = prev;
+  }
+});

@@ -84,7 +84,8 @@ function validateSignup(body) {
 }
 
 // GET /billing/plans — 申し込み画面に出すプランと業種一覧を返す。
-// 決済設定済みのプランだけ。comingSoon のプラン（会員予約付き）は表示しない。
+// comingSoon のプラン（会員予約付き）は表示しない。決済設定が欠けていても
+// 通常プランは消さず checkoutConfigured=false で返す（画面で正直に出す）。
 async function handlePlans(req, res) {
   const industryList = industries.INDUSTRIES.map((ind) => ({
     id: ind.id,
@@ -94,7 +95,13 @@ async function handlePlans(req, res) {
     features: industries.industryPreset(ind.id),
     presetLabel: industries.industryPresetLabel(ind.id),
   }));
-  return res.status(200).send(JSON.stringify({ plans: plans.availablePlans(), industries: industryList }));
+  const planList = plans.availablePlans();
+  if (!planList.some((p) => p.checkoutConfigured)) {
+    // 決済設定（STRIPE_SECRET_KEY secret等）が欠けている。プランは表示されるが
+    // 申し込みは受け付けられない状態なので、運営がログで気づけるよう大きく残す。
+    console.error("[billing] WARNING: no plan is checkout-configured (STRIPE_SECRET_KEY secret missing?). Signup is blocked.");
+  }
+  return res.status(200).send(JSON.stringify({ plans: planList, industries: industryList }));
 }
 
 async function handleSignup(req, res) {

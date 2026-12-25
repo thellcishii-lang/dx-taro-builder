@@ -1,7 +1,14 @@
 // プラン定義と課金まわりの設定。
-// 金額（Stripe price ID）は環境変数から読む。
-// price ID が未設定のプランは申し込み画面に出さず、申し込みも受け付けない。
-// price ID を設定すれば、そのプランは自動で申し込み画面に現れる。
+// Stripe price ID は秘密情報ではないので、コード側に既定値（defaultPriceId）を持つ。
+// 環境変数 STRIPE_PRICE_ID_* があればそちらで上書きできる。
+// （2026-12-26: functions/.env 依存で本番のプラン一覧が空になり、
+//   申し込み画面に「受け付けているプランがありません」と出たため既定値化）
+// 既定値は本番 Stripe（Everyone's合同会社）で有効・月額・税込金額を照合済み:
+//   ライト ¥3,800税別→¥4,180 / スタンダード ¥8,800→¥9,680 /
+//   プロ ¥12,800→¥14,080 / プロマックス ¥29,800→¥32,780。
+// STRIPE_SECRET_KEY は秘密なのでコードに書かない。secret が欠けている場合は
+// プラン一覧は表示したまま checkoutConfigured=false を返し、画面側で
+// 「決済設定が未完了」を正直に出す（静かに全プランが消える形にしない）。
 // ただし comingSoon: true のプラン（会員予約付きプラン）は表示を眠らせている
 // （2026-12-12: 予約は全プラン入りになったため、申し込み画面に出さない）。
 // 定義自体は残し、price ID が設定されていても申し込み画面には出さず、
@@ -25,6 +32,7 @@ const PLANS = {
     trialSites: 1,
     maxPages: 30,
     priceEnv: "STRIPE_PRICE_ID_LIGHT",
+    defaultPriceId: "price_1UleVOFyfbGzxpuyjgU0sQYg",
     priceLabelEnv: "PLAN_PRICE_LABEL_LIGHT",
     defaultPriceLabel: "月額 3,800円（税別）",
   },
@@ -36,6 +44,7 @@ const PLANS = {
     trialSites: 1,
     maxPages: 120,
     priceEnv: "STRIPE_PRICE_ID_STANDARD",
+    defaultPriceId: "price_1UleXbFyfbGzxpuydZusvt6T",
     priceLabelEnv: "PLAN_PRICE_LABEL_STANDARD",
     defaultPriceLabel: "月額 8,800円（税別）",
   },
@@ -47,6 +56,9 @@ const PLANS = {
     trialSites: 3,
     maxPages: 200,
     priceEnv: "STRIPE_PRICE_ID_PRO",
+    defaultPriceId: "price_1UlMKyFyfbGzxpuyApZNWRrS",
+    // 旧「通常プラン」price（税込¥14,080／旧¥12,800）で契約した既存購読の逆引き用
+    legacyPriceIds: ["price_1UlMFPFyfbGzxpuy1b26ByR3", "price_1UkMZxFyfbGzxpuynZ8YyO36"],
     priceLabelEnv: "PLAN_PRICE_LABEL_PRO",
     defaultPriceLabel: "月額 12,800円（税別）",
   },
@@ -58,6 +70,7 @@ const PLANS = {
     trialSites: 5,
     maxPages: 1000,
     priceEnv: "STRIPE_PRICE_ID_PROMAX",
+    defaultPriceId: "price_1UlebDFyfbGzxpuyG8o1wH6N",
     priceLabelEnv: "PLAN_PRICE_LABEL_PROMAX",
     defaultPriceLabel: "月額 29,800円（税別）",
   },
@@ -135,7 +148,7 @@ function isComingSoon(planId) {
 function priceId(planId) {
   const plan = getPlan(planId);
   if (!plan) return null;
-  return process.env[plan.priceEnv] || null;
+  return process.env[plan.priceEnv] || plan.defaultPriceId || null;
 }
 
 function priceLabel(planId) {
@@ -146,8 +159,10 @@ function priceLabel(planId) {
 
 // price ID からプランを逆引き（Webhook の subscription.updated で使う）
 function planIdForPrice(price) {
+  if (!price) return null;
   for (const plan of Object.values(PLANS)) {
-    if (process.env[plan.priceEnv] && process.env[plan.priceEnv] === price) return plan.id;
+    if (priceId(plan.id) === price) return plan.id;
+    if ((plan.legacyPriceIds || []).includes(price)) return plan.id;
   }
   return null;
 }
@@ -163,17 +178,20 @@ function checkoutConfigured(planId) {
 }
 
 // 申し込み画面に出すプランの一覧。
-// 決済設定が済んだプランだけを返す。comingSoon のプラン（会員予約付きプラン）は
-// 定義を眠らせたまま表示しない。price ID 未設定の通常プランも表示されない。
+// comingSoon のプラン（会員予約付き）は定義を眠らせたまま表示しない。
+// 通常プランは決済設定（secret等）が欠けていても消さず、
+// checkoutConfigured=false 付きで返す。画面側はその場合プランを表示したまま
+// 申し込みボタンを止め、決済設定が未完了であることを正直に出す。
 function availablePlans() {
   return Object.values(PLANS)
-    .filter((plan) => checkoutConfigured(plan.id))
+    .filter((plan) => !plan.comingSoon)
     .map((plan) => ({
       id: plan.id,
       name: plan.name,
       description: plan.description,
       priceLabel: priceLabel(plan.id),
       comingSoon: !!plan.comingSoon,
+      checkoutConfigured: checkoutConfigured(plan.id),
     }));
 }
 
