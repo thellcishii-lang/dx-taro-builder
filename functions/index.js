@@ -1744,6 +1744,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           "focus-field": { field: ["site-name", "page-title", "domain-desired", "domain-candidate", "contact-email", "ga-id", "gsc-code", "chat-reply"] },
           "close-all-overlays": {},
           "reload-console": {},
+          "reload-preview": {},
           "scroll-to": { section: ["pages", "preview", "images", "pdfs", "videos", "media-usage", "versions",
             "domain", "contact", "analytics-settings", "shop-toggle", "industry", "reservation",
             "staff", "analytics", "site-kind", "delete-site", "screen-edit", "qr", "seats",

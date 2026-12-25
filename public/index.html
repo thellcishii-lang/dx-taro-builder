@@ -1248,6 +1248,7 @@
           <button type="button" data-preview-orientation="portrait" aria-pressed="false">縦向き</button>
           <button type="button" data-preview-orientation="landscape" aria-pressed="false">横向き</button>
         </span>
+        <button type="button" class="ghost" id="reloadPreviewBtn" title="最新の内容でプレビューを読み込み直します">↻ 再読み込み</button>
         <button class="orange" id="openLargePreviewBtn">大きいプレビューを見る</button>
       </div>
       <div class="preview-tabs-row">
@@ -2449,6 +2450,7 @@
         <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
         <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
         <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
+        <button type="button" class="ghost small" id="reloadLargePreviewBtn" title="最新の内容でプレビューを読み込み直します">↻ 再読み込み</button>
         <button class="small" id="closeLargePreviewBtn">閉じる</button>
       </div>
     </div>
@@ -8978,7 +8980,8 @@ function loadFrame(frame, page, opts = {}){
     delete pendingFrameRestore[frame.id];
     frameScroll[frame.id] = { x: 0, y: 0 };
   }
-  frame.srcdoc = previewHtml(page.html || "");
+  // reloadNonce付きは、内容が同じでもsrcdocが変わるので確実に読み込み直る
+  frame.srcdoc = previewHtml(page.html || "") + (opts.reloadNonce ? "\n<!--dx-reload:" + opts.reloadNonce + "-->" : "");
 }
 
 // 想定外の遷移（外部スクリプト等）が起きたら、下書き表示へ即座に戻す
@@ -9015,6 +9018,38 @@ function loadFrame(frame, page, opts = {}){
     if(p) loadFrame($(id), p);
   });
 });
+
+// 画面の再読み込み: 最新のページ内容を取り直して、プレビューを頭から表示し直す。
+// 自動反映が間に合っていない時や、動きを最初から見たい時に使う。
+let previewReloading = false;
+async function reloadPreview(){
+  if(previewReloading || !currentSite || !currentPreviewPageId) return;
+  previewReloading = true;
+  const btns = [$("reloadPreviewBtn"), $("reloadLargePreviewBtn")];
+  btns.forEach(b => { if(b) b.disabled = true; });
+  try{
+    let page = currentPages.find(x => x.id === currentPreviewPageId);
+    try{
+      const snap = await getDoc(doc(db, "sites", currentSite.id, "pages", currentPreviewPageId));
+      if(snap.exists()){
+        page = { id: snap.id, ...snap.data() };
+        currentPages = currentPages.map(x => x.id === page.id ? page : x);
+        renderPageList();
+        renderPreviewSelectors();
+        $("largePreviewTitle").textContent = (page.title || page.path || "/") + "（下書き）";
+      }
+    }catch(e){ console.error("preview reload fetch failed", e); }
+    if(page){
+      const reloadNonce = Date.now();
+      loadFrame($("previewFrame"), page, { reloadNonce });
+      if(largePreviewOpen) loadFrame($("largePreviewFrame"), page, { reloadNonce });
+      showPreviewUpdated();
+    }
+  }finally{
+    previewReloading = false;
+    btns.forEach(b => { if(b) b.disabled = false; });
+  }
+}
 
 function setPreview(pageId){
   const p = currentPages.find(x => x.id === pageId);
@@ -9440,6 +9475,7 @@ async function executePreviewCommand(d){
   }
   // サイトを開かなくてもできる表示操作（一覧側の画面・モーダル・再読み込み）
   if(d.action === "reload-console"){ location.reload(); return; }
+  if(d.action === "reload-preview"){ await reloadPreview(); return; }
   if(d.action === "close-all-overlays"){ aiCloseAllOverlays(); return; }
   if(d.action === "close-create-site"){ closeCreateSiteModal(); return; }
   if(d.action === "close-cancel-confirm"){ $("cancelConfirmModal").classList.add("hidden"); return; }
@@ -9808,6 +9844,8 @@ function closeLargePreview(){
   $("colorModeBtn").setAttribute("aria-pressed", "false");
 }
 $("openLargePreviewBtn").onclick = openLargePreview;
+$("reloadPreviewBtn").onclick = reloadPreview;
+$("reloadLargePreviewBtn").onclick = reloadPreview;
 $("largePageToggle").onclick = () => setLargePageTreeOpen(!largePageTreeOpen);
 $("closeLargePreviewBtn").onclick = closeLargePreview;
 document.addEventListener("keydown", e => {
