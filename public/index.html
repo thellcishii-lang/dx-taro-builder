@@ -72,49 +72,35 @@
   .device-switch{ display:inline-flex; gap:2px; background:#e8edf5; border:1px solid var(--line); border-radius:99px; padding:2px; flex:none; }
   .device-switch button{ background:transparent; color:var(--navy); border:none; border-radius:99px; padding:4px 12px; font-size:13px; white-space:nowrap; }
   .device-switch button.selected{ background:var(--orange); color:#fff; box-shadow:0 2px 8px rgba(255,122,26,.4); }
-  .preview-wrap.device-phone, .preview-wrap.device-tablet{ background:#e9edf3; border-radius:16px; padding:18px 10px 10px; }
-  /* 向き切り替え（スマホ・タブレットのみ。タブレットは横長が既定、スマホは縦向きが既定）。
-     枠は実寸感の縦横比を保ち、画面が狭い時はその比のまま縮む。スクロールは枠の中だけ。 */
-  /* 向きクラスが付いていない間も潰れないよう、既定の向き（スマホ縦・タブレット横長）の
+  .preview-wrap.device-phone, .preview-wrap.device-tablet{ background:#e9edf3; border-radius:16px; padding:18px 10px 10px; overflow:hidden; }
+  /* 端末枠は実機の表示寸法で固定する（スマホ内寸390×700、タブレット内寸1080×720。
+     --frame-w/hはベゼル込みの外寸）。舞台が小さい時はiframe自体を縮めず、
+     transformで見た目だけ縮小する（fitPreviewDeviceFrames）。
+     iframeを縮めると中身のviewportまで狭く低くなり、実機と違うレイアウトになる
+     （スマホのコンソールで大きいプレビューを開くと内寸が260pxほどまで潰れ、
+     スクラブが説明文に隠れて実機と全く違う見え方になっていた）。
+     向きクラスが付いていない間も潰れないよう、既定の向き（スマホ縦・タブレット横長）の
      寸法を端末クラス側にも持たせる。向きクラス側が後から上書きする。 */
-  .preview-wrap.device-phone iframe.preview{ margin:0 auto; width:min(390px,100%); height:640px; border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
-  .preview-wrap.device-phone.orient-portrait iframe.preview{ width:min(390px,100%); height:640px; }
-  .preview-wrap.device-phone.orient-landscape iframe.preview{ width:min(760px,100%); height:auto; aspect-ratio:760/390; border-radius:32px; }
-  .preview-wrap.device-tablet iframe.preview{ margin:0 auto; width:min(960px,100%); height:auto; aspect-ratio:3/2; border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
-  .preview-wrap.device-tablet.orient-landscape iframe.preview{ width:min(960px,100%); height:auto; aspect-ratio:3/2; }
-  .preview-wrap.device-tablet.orient-portrait iframe.preview{ width:min(620px,100%); height:auto; aspect-ratio:620/860; }
+  .preview-wrap.device-phone, .large-stage.device-phone{ --frame-w:410px; --frame-h:720px; }
+  .preview-wrap.device-phone.orient-landscape, .large-stage.device-phone.orient-landscape{ --frame-w:720px; --frame-h:410px; }
+  .preview-wrap.device-tablet, .large-stage.device-tablet{ --frame-w:1104px; --frame-h:744px; }
+  .preview-wrap.device-tablet.orient-portrait, .large-stage.device-tablet.orient-portrait{ --frame-w:744px; --frame-h:1104px; }
+  .preview-wrap.device-phone iframe.preview, .preview-wrap.device-tablet iframe.preview{
+    position:absolute; left:50%; top:18px; margin-left:calc(var(--frame-w) / -2);
+    width:var(--frame-w); height:var(--frame-h);
+    transform:scale(var(--device-scale,1)); transform-origin:top center; }
+  .preview-wrap.device-phone iframe.preview{ border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  .preview-wrap.device-phone.orient-landscape iframe.preview{ border-radius:32px; }
+  .preview-wrap.device-tablet iframe.preview{ border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
+  /* iframeは絶対配置なので、縮小後の見た目の高さ分だけ書庫バーを下へ回す */
+  .preview-wrap.device-phone .library-bar, .preview-wrap.device-tablet .library-bar{
+    margin-top:calc(var(--frame-h) * var(--device-scale,1) + 10px); }
   .large-stage.device-phone, .large-stage.device-tablet{ background:#e9edf3; }
   .large-stage.device-phone iframe.large-frame, .large-stage.device-phone .range-layer,
   .large-stage.device-tablet iframe.large-frame, .large-stage.device-tablet .range-layer{
-    left:50%; top:50%; right:auto; bottom:auto; transform:translate(-50%,-50%); }
-  /* 高さはaspect-ratioだけに頼らず明示する（iframeは高さautoだと既定の150pxに潰れる）。
-     コンテナ単位（cqw/cqh）が使えない環境向けに、vw/vhの指定を先に書いて上書きする。 */
-  .large-stage.device-phone iframe.large-frame, .large-stage.device-phone .range-layer,
-  .large-stage.device-phone.orient-portrait iframe.large-frame, .large-stage.device-phone.orient-portrait .range-layer{
-    width:min(390px, calc(100vw - 24px), calc((100vh - 124px) * 390 / 700));
-    height:min(700px, calc((100vw - 24px) * 700 / 390), calc(100vh - 124px));
-    width:min(390px, calc(100cqw - 24px), calc((100cqh - 24px) * 390 / 700));
-    height:min(700px, calc((100cqw - 24px) * 700 / 390), calc(100cqh - 24px));
-    aspect-ratio:390/700; }
-  .large-stage.device-phone.orient-landscape iframe.large-frame, .large-stage.device-phone.orient-landscape .range-layer{
-    width:min(760px, calc(100vw - 24px), calc((100vh - 124px) * 760 / 390));
-    height:min(390px, calc((100vw - 24px) * 390 / 760), calc(100vh - 124px));
-    width:min(760px, calc(100cqw - 24px), calc((100cqh - 24px) * 760 / 390));
-    height:min(390px, calc((100cqw - 24px) * 390 / 760), calc(100cqh - 24px));
-    aspect-ratio:760/390; }
-  .large-stage.device-tablet iframe.large-frame, .large-stage.device-tablet .range-layer,
-  .large-stage.device-tablet.orient-landscape iframe.large-frame, .large-stage.device-tablet.orient-landscape .range-layer{
-    width:min(1080px, calc(100vw - 24px), calc((100vh - 124px) * 3 / 2));
-    height:min(720px, calc((100vw - 24px) * 2 / 3), calc(100vh - 124px));
-    width:min(1080px, calc(100cqw - 24px), calc((100cqh - 24px) * 3 / 2));
-    height:min(720px, calc((100cqw - 24px) * 2 / 3), calc(100cqh - 24px));
-    aspect-ratio:3/2; }
-  .large-stage.device-tablet.orient-portrait iframe.large-frame, .large-stage.device-tablet.orient-portrait .range-layer{
-    width:min(700px, calc(100vw - 24px), calc((100vh - 124px) * 620 / 860));
-    height:min(971px, calc((100vw - 24px) * 860 / 620), calc(100vh - 124px));
-    width:min(700px, calc(100cqw - 24px), calc((100cqh - 24px) * 620 / 860));
-    height:min(971px, calc((100cqw - 24px) * 860 / 620), calc(100cqh - 24px));
-    aspect-ratio:620/860; }
+    left:50%; top:50%; right:auto; bottom:auto;
+    width:var(--frame-w); height:var(--frame-h);
+    transform:translate(-50%,-50%) scale(var(--device-scale,1)); }
   .large-stage.device-phone iframe.large-frame{ border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
   .large-stage.device-phone.orient-landscape iframe.large-frame{ border-radius:32px; }
   .large-stage.device-tablet iframe.large-frame{ border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
@@ -9318,6 +9304,41 @@ $("rangeModeBtn").onclick = () => setRangeMode(!rangeMode);
 function currentPreviewOrientation(){
   return previewDevice === "pc" ? null : previewOrientation[previewDevice];
 }
+// 端末枠の外寸（ベゼル込み）。CSSの--frame-w/hと同じ値で、
+// 舞台に収めるための縮小率だけをここで決める。中身のviewportは実機寸法のまま。
+const PREVIEW_DEVICE_FRAME_SIZE = {
+  phone: { portrait: [410, 720], landscape: [720, 410] },
+  tablet: { landscape: [1104, 744], portrait: [744, 1104] },
+};
+function previewDeviceFrameSize(){
+  const byOrient = PREVIEW_DEVICE_FRAME_SIZE[previewDevice];
+  return byOrient ? byOrient[currentPreviewOrientation()] : null;
+}
+function fitPreviewDeviceFrames(){
+  const size = previewDeviceFrameSize();
+  const wrap = $("previewWrap"), stage = $("largeStage");
+  if(!size){
+    wrap.style.removeProperty("--device-scale");
+    stage.style.removeProperty("--device-scale");
+    return;
+  }
+  const [w, h] = size;
+  // 小さいプレビューは縦に伸びてよいので、横幅だけに合わせる
+  if(wrap.clientWidth > 0){
+    wrap.style.setProperty("--device-scale", String(Math.min(1, (wrap.clientWidth - 20) / w)));
+  }
+  // 大きいプレビューは舞台の縦横どちらにも収める
+  if(stage.clientWidth > 0 && stage.clientHeight > 0){
+    stage.style.setProperty("--device-scale",
+      String(Math.min(1, (stage.clientWidth - 24) / w, (stage.clientHeight - 24) / h)));
+  }
+}
+window.addEventListener("resize", fitPreviewDeviceFrames);
+if(window.ResizeObserver){
+  const previewFrameObserver = new ResizeObserver(fitPreviewDeviceFrames);
+  previewFrameObserver.observe($("previewWrap"));
+  previewFrameObserver.observe($("largeStage"));
+}
 function applyPreviewDevice(){
   const orient = currentPreviewOrientation();
   // 端末枠へ切り替えたらヘッダーを戻して固定する（枠の大きさを安定させる）
@@ -9343,15 +9364,16 @@ function applyPreviewDevice(){
     b.classList.toggle("selected", on);
     b.setAttribute("aria-pressed", String(on));
   });
-  // 切り替えで枠の大きさが変わるので、範囲指定の四角は％から描き直す
+  fitPreviewDeviceFrames();
+  // 切り替えで枠の大きさが変わるので、範囲指定の四角は％から描き直す。
+  // 四角は縮小されたレイヤーの中にあるので、座標はレイヤーの実寸（offset）基準。
   requestAnimationFrame(() => {
     const layer = $("rangeLayer"), box = $("rangeRect");
     if(rangeSelection && box.style.display !== "none"){
-      const r = layer.getBoundingClientRect();
-      box.style.left = (rangeSelection.x / 100 * r.width) + "px";
-      box.style.top = (rangeSelection.y / 100 * r.height) + "px";
-      box.style.width = (rangeSelection.w / 100 * r.width) + "px";
-      box.style.height = (rangeSelection.h / 100 * r.height) + "px";
+      box.style.left = (rangeSelection.x / 100 * layer.offsetWidth) + "px";
+      box.style.top = (rangeSelection.y / 100 * layer.offsetHeight) + "px";
+      box.style.width = (rangeSelection.w / 100 * layer.offsetWidth) + "px";
+      box.style.height = (rangeSelection.h / 100 * layer.offsetHeight) + "px";
     }
   });
   schedulePreviewStateWrite();
@@ -9822,7 +9844,7 @@ function openLargePreview(){
   document.body.style.overflow = "hidden";
   $("largePreviewTitle").textContent = (p.title || p.path || "/") + "（下書き）";
   // 非表示中に同じsrcdocを再表示するとレイアウトが戻らないブラウザがあるため、表示後に読み込む。
-  requestAnimationFrame(() => { if(largePreviewOpen) loadFrame($("largePreviewFrame"), p); });
+  requestAnimationFrame(() => { if(largePreviewOpen){ fitPreviewDeviceFrames(); loadFrame($("largePreviewFrame"), p); } });
   clearTimeout(previewStateTimer);
   void writePreviewState();
 }
@@ -9907,12 +9929,21 @@ function updateLibrarySelectionChip(){
 function attachRangeDrag(layerId, rectId, isPopup){
   const layer = $(layerId), box = $(rectId);
   let dragStart = null;
+  // 端末枠はtransformで縮小表示されるので、画面上の座標をレイヤーの実寸座標へ直す。
+  // 直さないと四角だけ縮小率の分だけ小さくずれて描かれる（％は画面座標同士で正しい）。
+  const localPoint = e => {
+    const rect = layer.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * layer.offsetWidth / rect.width,
+      y: (e.clientY - rect.top) * layer.offsetHeight / rect.height,
+      rect,
+    };
+  };
   layer.addEventListener("pointerdown", e => {
     if(!rangeMode) return;
     if(isPopup !== libraryPopupOpen()) return;
     if(isPopup && !libraryDetail) return;
-    const rect = layer.getBoundingClientRect();
-    dragStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    dragStart = localPoint(e);
     layer.setPointerCapture(e.pointerId);
     box.style.display = "block";
     box.style.left = dragStart.x + "px";
@@ -9922,8 +9953,7 @@ function attachRangeDrag(layerId, rectId, isPopup){
   });
   layer.addEventListener("pointermove", e => {
     if(!rangeMode || !dragStart) return;
-    const rect = layer.getBoundingClientRect();
-    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const { x, y } = localPoint(e);
     box.style.left = Math.min(dragStart.x, x) + "px";
     box.style.top = Math.min(dragStart.y, y) + "px";
     box.style.width = Math.abs(x - dragStart.x) + "px";
@@ -9931,8 +9961,7 @@ function attachRangeDrag(layerId, rectId, isPopup){
   });
   layer.addEventListener("pointerup", e => {
     if(!rangeMode || !dragStart) return;
-    const rect = layer.getBoundingClientRect();
-    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const { x, y } = localPoint(e);
     const left = Math.min(dragStart.x, x), top = Math.min(dragStart.y, y);
     const width = Math.abs(x - dragStart.x), height = Math.abs(y - dragStart.y);
     dragStart = null;
@@ -9943,10 +9972,10 @@ function attachRangeDrag(layerId, rectId, isPopup){
     }
     const scroll = isPopup ? libraryScroll : frameScroll.largePreviewFrame;
     const sel = {
-      x: Math.round(left / rect.width * 100),
-      y: Math.round(top / rect.height * 100),
-      w: Math.round(width / rect.width * 100),
-      h: Math.round(height / rect.height * 100),
+      x: Math.round(left / layer.offsetWidth * 100),
+      y: Math.round(top / layer.offsetHeight * 100),
+      w: Math.round(width / layer.offsetWidth * 100),
+      h: Math.round(height / layer.offsetHeight * 100),
       // 表示範囲の％だけでは長いページのどこか分からないので、スクロール位置を必ず添える。
       // ページ全体の％と範囲内の見出し・本文は、下の問い合わせの返事で合流する。
       scrollX: Math.round(scroll.x || 0),

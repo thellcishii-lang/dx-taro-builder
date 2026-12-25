@@ -62,19 +62,33 @@ test("スマホ・タブレットは実寸枠で中央、背景固定、スク�
   assert.ok(/\.preview-wrap\.device-tablet iframe\.preview\{[^}]*border:12px solid #0b0d10;/.test(index));
   assert.ok(/\.large-stage\.device-phone iframe\.large-frame\{[^}]*border:10px solid #0b0d10;/.test(index));
   assert.ok(/\.large-stage\.device-tablet iframe\.large-frame\{[^}]*border:12px solid #0b0d10;/.test(index));
-  // 小さいプレビュー: スマホ縦390×640／横760幅、タブレット横長960幅・比3:2／縦620幅
-  assert.ok(/\.preview-wrap\.device-phone\.orient-portrait iframe\.preview\{[^}]*width:min\(390px,100%\);[^}]*height:640px;/.test(index));
-  assert.ok(/\.preview-wrap\.device-phone\.orient-landscape iframe\.preview\{[^}]*width:min\(760px,100%\);[^}]*aspect-ratio:760\/390;/.test(index));
-  assert.ok(/\.preview-wrap\.device-tablet\.orient-landscape iframe\.preview\{[^}]*width:min\(960px,100%\);[^}]*aspect-ratio:3\/2;/.test(index));
-  assert.ok(/\.preview-wrap\.device-tablet\.orient-portrait iframe\.preview\{[^}]*width:min\(620px,100%\);[^}]*aspect-ratio:620\/860;/.test(index));
-  // 大きいプレビューはど真ん中に置き、背景はグレー固定。枠はステージ内に比を保って収まる
+  // 枠は実機の表示寸法で固定（スマホ内寸390×700／横700×390、タブレット内寸1080×720／縦720×1080）。
+  // 舞台が小さい時にiframe自体を縮めると中身のviewportまで狭く低くなり、
+  // 実機と違うレイアウトになる（スクラブが説明文に隠れる等）ため、
+  // transformで見た目だけ縮小する。
+  assert.ok(index.includes(".preview-wrap.device-phone, .large-stage.device-phone{ --frame-w:410px; --frame-h:720px; }"));
+  assert.ok(index.includes(".preview-wrap.device-phone.orient-landscape, .large-stage.device-phone.orient-landscape{ --frame-w:720px; --frame-h:410px; }"));
+  assert.ok(index.includes(".preview-wrap.device-tablet, .large-stage.device-tablet{ --frame-w:1104px; --frame-h:744px; }"));
+  assert.ok(index.includes(".preview-wrap.device-tablet.orient-portrait, .large-stage.device-tablet.orient-portrait{ --frame-w:744px; --frame-h:1104px; }"));
+  assert.ok(/\.preview-wrap\.device-phone iframe\.preview, \.preview-wrap\.device-tablet iframe\.preview\{[^}]*width:var\(--frame-w\); height:var\(--frame-h\);[^}]*transform:scale\(var\(--device-scale,1\)\);/.test(index));
+  // 大きいプレビューはど真ん中に置き、背景はグレー固定。自由範囲指定レイヤーも同じ寸法・縮小に追随する
   assert.ok(index.includes(".large-stage.device-phone, .large-stage.device-tablet{ background:#e9edf3; }"));
-  assert.ok(index.includes("container-type:size;"));
-  assert.ok(/left:50%; top:50%;[^}]*transform:translate\(-50%,-50%\);/.test(index));
-  assert.ok(/\.large-stage\.device-tablet\.orient-landscape iframe\.large-frame, \.large-stage\.device-tablet\.orient-landscape \.range-layer\{[^}]*aspect-ratio:3\/2;/.test(index));
-  assert.ok(/\.large-stage\.device-phone\.orient-landscape iframe\.large-frame, \.large-stage\.device-phone\.orient-landscape \.range-layer\{[^}]*aspect-ratio:760\/390;/.test(index));
-  // 自由範囲指定レイヤーも枠に追随する（％座標が端末の表示範囲基準になる）
-  assert.ok(/\.large-stage\.device-tablet\.orient-portrait iframe\.large-frame, \.large-stage\.device-tablet\.orient-portrait \.range-layer\{[^}]*aspect-ratio:620\/860;/.test(index));
+  assert.ok(/\.large-stage\.device-phone iframe\.large-frame, \.large-stage\.device-phone \.range-layer,\s*\.large-stage\.device-tablet iframe\.large-frame, \.large-stage\.device-tablet \.range-layer\{[^}]*width:var\(--frame-w\); height:var\(--frame-h\);[^}]*transform:translate\(-50%,-50%\) scale\(var\(--device-scale,1\)\);/.test(index));
+  // 縮小率は舞台の大きさから決める（小さい方は横幅、大きい方は縦横）
+  assert.ok(index.includes("const PREVIEW_DEVICE_FRAME_SIZE = {"));
+  assert.ok(index.includes("phone: { portrait: [410, 720], landscape: [720, 410] },"));
+  assert.ok(index.includes("tablet: { landscape: [1104, 744], portrait: [744, 1104] },"));
+  assert.ok(index.includes("function fitPreviewDeviceFrames(){"));
+  assert.ok(index.includes('wrap.style.setProperty("--device-scale", String(Math.min(1, (wrap.clientWidth - 20) / w)));'));
+  assert.ok(index.includes("String(Math.min(1, (stage.clientWidth - 24) / w, (stage.clientHeight - 24) / h))"));
+  assert.ok(index.includes('window.addEventListener("resize", fitPreviewDeviceFrames);'));
+  assert.ok(index.includes('previewFrameObserver.observe($("previewWrap"));'));
+  assert.ok(index.includes('previewFrameObserver.observe($("largeStage"));'));
+  // 小さいプレビューの書庫バーは縮小後の見た目の高さ分だけ下に回る
+  assert.ok(index.includes("margin-top:calc(var(--frame-h) * var(--device-scale,1) + 10px);"));
+  // 範囲指定の四角は縮小されたレイヤーの実寸座標で描く（画面座標のままだとずれる）
+  assert.ok(index.includes("x: (e.clientX - rect.left) * layer.offsetWidth / rect.width,"));
+  assert.ok(index.includes("box.style.left = (rangeSelection.x / 100 * layer.offsetWidth) + \"px\";"));
 });
 
 test("切り替え状態はpreview-stateでAIが読める", () => {
@@ -88,16 +102,15 @@ test("切り替え状態はpreview-stateでAIが読める", () => {
 });
 
 test("向きクラスが無くても枠が潰れない（既定寸法＋明示的な高さ）", () => {
-  // iframeは高さautoだと既定の150pxに潰れるため、大きいプレビューは高さを明示する
+  // iframeは高さautoだと既定の150pxに潰れるため、端末枠は高さを明示する
   assert.ok(!/\.large-stage\.device-(phone|tablet)[^{]*\{[^}]*height:auto;/.test(index));
+  assert.ok(!/\.preview-wrap\.device-(phone|tablet)[^{]*iframe\.preview\{[^}]*height:auto;/.test(index));
   // 向きクラスが付く前でも既定の向き（スマホ縦・タブレット横長）の寸法が効く
-  assert.ok(/\.large-stage\.device-phone iframe\.large-frame, \.large-stage\.device-phone \.range-layer,/.test(index));
-  assert.ok(/\.large-stage\.device-tablet iframe\.large-frame, \.large-stage\.device-tablet \.range-layer,/.test(index));
-  assert.ok(/\.preview-wrap\.device-phone iframe\.preview\{[^}]*width:min\(390px,100%\);[^}]*height:640px;/.test(index));
-  assert.ok(/\.preview-wrap\.device-tablet iframe\.preview\{[^}]*width:min\(960px,100%\);[^}]*aspect-ratio:3\/2;/.test(index));
-  // コンテナ単位が使えない環境向けのvw/vh指定も先に書いてある
-  assert.ok(index.includes("calc((100vh - 124px) * 3 / 2)"));
-  assert.ok(index.includes("calc((100cqh - 24px) * 3 / 2)"));
+  assert.ok(index.includes(".preview-wrap.device-phone, .large-stage.device-phone{ --frame-w:410px; --frame-h:720px; }"));
+  assert.ok(index.includes(".preview-wrap.device-tablet, .large-stage.device-tablet{ --frame-w:1104px; --frame-h:744px; }"));
+  // 舞台に合わせてiframe自体を縮める指定（min(390px,100%)等）は残っていない
+  assert.ok(!index.includes("width:min(390px,100%)"));
+  assert.ok(!index.includes("calc(100cqh - 24px)"));
 });
 
 test("スマホ・タブレット枠ではヘッダーを固定し、枠が伸び縮みしない", () => {

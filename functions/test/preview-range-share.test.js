@@ -18,8 +18,8 @@ test("範囲指定の確定でスクロール位置を添え、iframeへ中身�
   assert.ok(index.includes("const scroll = isPopup ? libraryScroll : frameScroll.largePreviewFrame;"));
   assert.ok(index.includes('{ type: "dx-taro-preview-range-query", requestId, range: sel }'));
   // 既存の x/y/w/h（表示範囲の％）は互換のためそのまま残す
-  assert.ok(index.includes("x: Math.round(left / rect.width * 100),"));
-  assert.ok(index.includes("y: Math.round(top / rect.height * 100),"));
+  assert.ok(index.includes("x: Math.round(left / layer.offsetWidth * 100),"));
+  assert.ok(index.includes("y: Math.round(top / layer.offsetHeight * 100),"));
 });
 
 test("iframe側ガードが範囲情報（ページ全体の％と範囲内の要素）を返す", () => {
