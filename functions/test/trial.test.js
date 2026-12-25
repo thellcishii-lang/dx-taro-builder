@@ -109,7 +109,7 @@ test("コンソール: 試作は公開できず、書庫は種類を覚えて取
 test("AI窓口: 試作の作成・昇格・公開ガード", () => {
   assert.match(api, /trialLib\.validateKind\(body\.kind\)/);
   assert.match(api, /trialLib\.canCreate\(existing, limits, kindV\.kind\)/);
-  assert.match(api, /trialLib\.canChangeKind\(existing, me, limits, kindV\.kind\)/);
+  assert.match(api, /trialLib\.canChangeKind\(existing, me, limits, toKind\)/);
   assert.match(api, /error: "trial_site"/);
   assert.match(api, /usage: trialLib\.usage\(list\)/);
 });

@@ -74,8 +74,8 @@ function validateSignup(body) {
   if (!EMAIL_RE.test(data.email)) errors.push("メールアドレスの形式が正しくありません。");
   if (data.password.length < 6) errors.push("パスワードは6文字以上で入力してください。");
   if (!plans.getPlan(data.plan)) errors.push("プランの指定が正しくありません。");
-  // 業種: ライトは業種別プランで契約時に必須。他プランは任意
-  // （スタンダード以上はサイトごとに業種を選べる）。
+  // 業種は申し込みでは選ばせない。送られてきても保存せず、
+  // 最初の本番サイト作成時に決める（ライトはそこで固定）。
   const industryCheck = industries.validateSignupIndustry(data.plan, data.industry);
   data.industry = industryCheck.industry;
   errors.push(...industryCheck.errors);
@@ -83,7 +83,7 @@ function validateSignup(body) {
   return { data, errors };
 }
 
-// GET /billing/plans — 申し込み画面に出すプランと業種一覧を返す。
+// GET /billing/plans — 申し込み画面に出すプラン一覧を返す（業種一覧は互換のため併せて返す）。
 // comingSoon のプラン（会員予約付き）は表示しない。決済設定が欠けていても
 // 通常プランは消さず checkoutConfigured=false で返す（画面で正直に出す）。
 async function handlePlans(req, res) {

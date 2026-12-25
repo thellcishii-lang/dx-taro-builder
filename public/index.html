@@ -2170,7 +2170,7 @@
   </div>
 </div>
 
-<!-- サイト作成（名前だけ。業種はサイト詳細で選ぶ。ライトは契約業種が自動で付く） -->
+<!-- サイト作成（名前と種類。ライトは業種もここで決める。本番で固定、試作では固定しない） -->
 <div class="modal-overlay hidden" id="createSiteModal" role="dialog" aria-modal="true" aria-labelledby="createSiteTitle">
   <div class="modal-box">
     <h2 id="createSiteTitle">サイトを作る</h2>
@@ -2179,6 +2179,11 @@
     <label style="margin-top:14px">種類</label>
     <label class="row" style="gap:8px"><input type="radio" name="createSiteKind" value="production" checked style="width:auto"> 本番サイト（公開できます）</label>
     <label class="row" style="gap:8px"><input type="radio" name="createSiteKind" value="trial" style="width:auto"> 試作サイト（公開できません。MY書庫に貯められます）</label>
+    <div id="createSiteIndustryRow" class="hidden">
+      <label for="createSiteIndustry" style="margin-top:14px">業種</label>
+      <select id="createSiteIndustry"></select>
+      <p class="muted" id="createSiteIndustryNote" style="margin:6px 0 0"></p>
+    </div>
     <p class="muted" id="createSiteKindNote"></p>
     <div class="err" id="createSiteErr"></div>
     <div class="row" style="margin-top:18px; justify-content:flex-end">
@@ -2556,7 +2561,7 @@ const PLAN_NAMES = { light: "ライト", standard: "スタンダード", pro: "�
 // 飲食型／予約会計型・指名なし／予約会計型・指名あり／予約だけ型／サイトだけ型。
 // タイプごとに要らない設定は出さない（席・モバイルオーダー・ガチャ等）。
 // エステ・教室はサブスク後、小売はバーコード後、宿泊は泊数型後として前面に出さない。
-// ライトは契約時のタイプで固定、スタンダード以上はサイトごとに選べる。
+// ライトは最初の本番サイトでタイプを決めて固定（試作では試せる）。スタンダード以上はサイトごとに選べる。
 const INDUSTRY_FEATURES = {
   reservation: { name: "予約", status: "available" },
   staffNomination: { name: "担当指名", status: "available" },
@@ -2958,7 +2963,7 @@ async function loadSites(){
       <div class="grow">
         <span class="name">${escapeHtml(s.name)}</span>
         ${siteKind(s) === "trial" ? `<span class="badge trial">試作（公開できません）</span>` : `<span class="badge ${s.status === "published" ? "pub" : ""}">${s.status === "published" ? "公開中" : "下書き"}</span>`}
-        ${industryName(s.industry || (userPlan === "light" ? userIndustry : null)) ? `<span class="badge">${escapeHtml(industryName(s.industry || userIndustry))}</span>` : ""}
+        ${industryName(s.industry || (userPlan === "light" && siteKind(s) !== "trial" ? userIndustry : null)) ? `<span class="badge">${escapeHtml(industryName(s.industry || (siteKind(s) !== "trial" ? userIndustry : null)))}</span>` : ""}
         <div class="muted">${s.pageCount} ページ</div>
       </div>
       ${siteKind(s) === "trial" ? `<button class="small ghost" data-promote-site="${s.id}" ${billingRestricted ? "disabled" : ""}>本番にする</button>` : ""}
@@ -2988,14 +2993,35 @@ async function changeSiteKind(siteId, toKind){
     alert(`試作枠が上限の${MAX_TRIAL}件に達しているため、試作に戻せません。今の試作をMY書庫に入れるか削除してください。書庫に入れた試作は何個でも貯められます。`);
     return false;
   }
+  // ライトは本番になった時点で業種が固定される。未固定で業種も未設定なら先に選んでもらう。
+  let fixIndustry = null;
+  const patch = { kind: toKind, updatedAt: serverTimestamp() };
+  if(userPlan === "light" && toKind === "production"){
+    if(userIndustry){
+      patch.industry = userIndustry;
+    }else if(migrateIndustryId(site.industry)){
+      patch.industry = migrateIndustryId(site.industry);
+      fixIndustry = patch.industry;
+    }else{
+      alert("ライトプランは業種別です。本番にする前に、サイト設定の「業種選択」で業種を決めてください（本番にした時点で、その業種で固定されます）。");
+      return false;
+    }
+  }
   const message = toKind === "production"
-    ? `試作「${site.name}」を本番サイトにしますか？\n\n・本番枠を1つ使います\n・公開できるようになります（公開は改めて「公開する」が必要です）`
+    ? `試作「${site.name}」を本番サイトにしますか？\n\n・本番枠を1つ使います\n・公開できるようになります（公開は改めて「公開する」が必要です）${fixIndustry ? `\n・ライトプランの業種は「${industryName(fixIndustry)}」で固定されます` : ""}`
     : `本番サイト「${site.name}」を試作に戻しますか？\n\n・試作枠を1つ使います${site.status === "published" ? "\n・公開中のため、公開URLは止まり下書きに戻ります" : ""}`;
   if(!confirm(message)) return false;
   try{
-    const patch = { kind: toKind, updatedAt: serverTimestamp() };
     if(toKind === "trial") patch.status = "draft";
-    await updateDoc(doc(db, "sites", siteId), patch);
+    if(fixIndustry){
+      const batch = writeBatch(db);
+      batch.update(doc(db, "sites", siteId), patch);
+      batch.update(doc(db, "users", user.uid), { industry: fixIndustry, updatedAt: serverTimestamp() });
+      await batch.commit();
+      userIndustry = fixIndustry;
+    }else{
+      await updateDoc(doc(db, "sites", siteId), patch);
+    }
     await loadSites();
     return true;
   }catch(e){
@@ -3381,16 +3407,30 @@ async function restoreArchivedSite(archiveId){
   let siteRef = null;
   let copied = false;
   try{
-    siteRef = await addDoc(collection(db, "sites"), {
+    const restoreIndustry = userPlan === "light"
+      ? (restoreKind === "production" && userIndustry ? userIndustry : migrateIndustryId(archived.industry))
+      : migrateIndustryId(archived.industry);
+    if(userPlan === "light" && restoreKind === "production" && !restoreIndustry){
+      alert("ライトプランは業種別ですが、この保管サイトには業種が入っていません。本番として取り出す前に業種を決める必要があるため、取り出しを中止しました。");
+      return;
+    }
+    siteRef = doc(collection(db, "sites"));
+    const restoreBatch = writeBatch(db);
+    restoreBatch.set(siteRef, {
       ownerId: user.uid,
       name: archived.name || "",
-      industry: userPlan === "light" ? userIndustry : migrateIndustryId(archived.industry),
+      industry: restoreIndustry,
       status: "draft",
       kind: restoreKind,
       restoredFromArchiveId: archived.id,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if(userPlan === "light" && restoreKind === "production" && !userIndustry && restoreIndustry){
+      restoreBatch.update(doc(db, "users", user.uid), { industry: restoreIndustry, updatedAt: serverTimestamp() });
+    }
+    await restoreBatch.commit();
+    if(userPlan === "light" && restoreKind === "production" && restoreIndustry) userIndustry = restoreIndustry;
     await copySubcollection(["archivedSites", archived.id, "pages"], ["sites", siteRef.id, "pages"]);
     await copyVersions(["archivedSites", archived.id, "versions"], ["sites", siteRef.id, "versions"]);
     await copySubcollection(["archivedSites", archived.id, "memo"], ["sites", siteRef.id, "memo"], true);
@@ -3982,10 +4022,10 @@ $("shopSmsDepositBtn").onclick = async () => {
     if(data.url) location.href = data.url;
   }catch(e){ $("shopSmsAuthMsg").textContent = e.message; btn.disabled = false; }
 };
-// このサイトの業種タイプ（ライトは契約業種）。旧idは5タイプへ読み替える。
+// このサイトの業種タイプ。ライト本番は固定業種、試作はサイト側の業種。旧idは5タイプへ読み替える。
 function currentIndustryId(){
   if(!currentSite) return null;
-  return migrateIndustryId(currentSite.industry) || (userPlan === "light" ? userIndustry : null);
+  return migrateIndustryId(currentSite.industry) || (userPlan === "light" && siteKind(currentSite) !== "trial" ? userIndustry : null);
 }
 // タイプごとに要らない設定を出さない。
 // 飲食型=全部入り／予約会計型=席・モバイルオーダー・店員用・当たり・ガチャなし
@@ -7679,8 +7719,28 @@ $("terminalReadersList").onclick = async (ev) => {
   }
 };
 
-// サイト作成モーダルは名前だけ。業種はサイト詳細（編集画面）で選ぶ。
-// ライトは契約時の業種が自動で付き、スタンダード以上は未設定で作成して詳細で選ぶ。
+// サイト作成モーダル。ライトは業種もここで決める:
+// 本番は決めた業種で固定、試作は固定せず試せる。スタンダード以上は詳細で選ぶ。
+function syncCreateSiteIndustry(){
+  const row = $("createSiteIndustryRow");
+  if(!row) return;
+  const kind = document.querySelector('input[name="createSiteKind"]:checked')?.value === "trial" ? "trial" : "production";
+  const showRow = userPlan === "light";
+  row.classList.toggle("hidden", !showRow);
+  if(!showRow) return;
+  const sel = $("createSiteIndustry");
+  const prev = sel.value;
+  const fixed = !!userIndustry;
+  sel.innerHTML = (kind === "trial" ? '<option value="">未設定（後で選べます）</option>' : '<option value="">選択してください</option>')
+    + INDUSTRIES.map(ind => `<option value="${ind.id}">${escapeHtml(ind.name)}</option>`).join("");
+  sel.value = kind === "production" && fixed ? userIndustry : (INDUSTRIES.some(i => i.id === prev) ? prev : "");
+  sel.disabled = kind === "production" && fixed;
+  $("createSiteIndustryNote").textContent = kind === "trial"
+    ? "試作サイトでは業種は固定されません。業種を試してから、本番で決められます。"
+    : fixed
+      ? `ライトプランは業種別で、「${industryName(userIndustry)}」で固定です。`
+      : "ライトプランは業種別です。最初の本番サイトで業種を決めると、その業種で固定されます。迷う場合は試作サイトで試してから決めてください。";
+}
 function closeCreateSiteModal(){ $("createSiteModal").classList.add("hidden"); }
 // preferredKind: 一覧の試作枠の空き行から開いたときは "trial"（試作を初期選択）。
 // 本番枠が埋まっていて試作枠が空いているときも試作を初期選択にする。
@@ -7698,9 +7758,11 @@ function openCreateSiteModal(preferredKind){
   $("createSiteKindNote").textContent =
     `本番 ${productionSites().length} / ${MAX_SITES} ・ 試作 ${trialSites().length} / ${MAX_TRIAL}` +
     (prodFull && !trialFull ? "（本番枠は上限です。試作は本番とは別の枠なので作れます）" : "");
+  syncCreateSiteIndustry();
   $("createSiteModal").classList.remove("hidden");
   $("createSiteName").focus();
 }
+document.querySelectorAll('input[name="createSiteKind"]').forEach(r => r.addEventListener("change", syncCreateSiteIndustry));
 $("addSiteBtn").onclick = () => openCreateSiteModal();
 $("createSiteCancelBtn").onclick = closeCreateSiteModal;
 $("createSiteModal").addEventListener("click", (e) => { if(e.target === $("createSiteModal")) closeCreateSiteModal(); });
@@ -7708,8 +7770,16 @@ onEnterKey($("createSiteName"), () => $("createSiteOkBtn").click());
 $("createSiteOkBtn").onclick = async () => {
   const name = $("createSiteName").value.trim();
   if(!name){ $("createSiteErr").textContent = "サイトの名前を入れてください。"; $("createSiteName").focus(); return; }
-  const industry = userPlan === "light" ? userIndustry : null;
   const kind = document.querySelector('input[name="createSiteKind"]:checked')?.value === "trial" ? "trial" : "production";
+  let industry = null;
+  if(userPlan === "light"){
+    industry = migrateIndustryId($("createSiteIndustry").value) || null;
+    if(kind === "production" && !industry){
+      $("createSiteErr").textContent = "ライトプランは業種別です。最初の本番サイトの業種を選んでください（決めた業種で固定されます）。";
+      $("createSiteIndustry").focus();
+      return;
+    }
+  }
   if(kind === "production" && productionSites().length >= MAX_SITES){
     $("createSiteErr").textContent = `本番サイトは最大${MAX_SITES}件です（ご契約プランの上限）。試作として作るか、今の本番サイトを試作に戻す・書庫に入れる・削除してください。`;
     return;
@@ -7720,7 +7790,15 @@ $("createSiteOkBtn").onclick = async () => {
   }
   const btn = $("createSiteOkBtn"); btn.disabled = true;
   try{
-    await addDoc(collection(db, "sites"), { ownerId: user.uid, name, status: "draft", kind, industry, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    const siteRef = doc(collection(db, "sites"));
+    const batch = writeBatch(db);
+    batch.set(siteRef, { ownerId: user.uid, name, status: "draft", kind, industry, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    // ライト未固定で本番を作ったら、その業種でアカウントを固定する。
+    if(userPlan === "light" && kind === "production" && !userIndustry && industry){
+      batch.update(doc(db, "users", user.uid), { industry, updatedAt: serverTimestamp() });
+    }
+    await batch.commit();
+    if(userPlan === "light" && kind === "production" && industry) userIndustry = industry;
     closeCreateSiteModal();
     await loadSites();
   }catch(err){
@@ -7731,28 +7809,56 @@ $("createSiteOkBtn").onclick = async () => {
 };
 
 // サイト詳細の業種表示・変更。
-// ライトは契約時の業種で固定（表示のみ、変更は契約変更扱い）。
+// ライトは最初の本番サイトで業種が固定される。試作では自由に試せる。
 // スタンダード以上はサイトごとに選択・変更できる。
 function renderSiteIndustry(){
   const box = $("siteIndustry");
   if(!box || !currentSite) return;
-  if(userPlan === "light"){
-    const name = industryName(currentSite.industry || userIndustry);
-    box.innerHTML = `<span class="badge">${escapeHtml(name || "未設定")}</span> <span class="muted">ライトプランは業種別で、契約時の業種で固定です。業種を変える場合は契約変更が必要です。</span>`;
+  const trial = siteKind(currentSite) === "trial";
+  const current = migrateIndustryId(currentSite.industry) || "";
+  const selectHtml = (placeholder) => `<select id="siteIndustrySelect" ${billingRestricted ? "disabled" : ""}>
+      <option value="">${placeholder}</option>
+      ${INDUSTRIES.map(ind => `<option value="${ind.id}" ${ind.id === current ? "selected" : ""}>${escapeHtml(ind.name)}</option>`).join("")}
+    </select>`;
+  if(userPlan === "light" && !trial && userIndustry){
+    box.innerHTML = `<span class="badge">${escapeHtml(industryName(userIndustry) || "未設定")}</span> <span class="muted">ライトプランは業種別で、最初の本番サイトで決めた業種で固定です。業種を変える場合は契約変更が必要です。</span>`;
     return;
   }
-  const current = migrateIndustryId(currentSite.industry) || "";
-  box.innerHTML = `<select id="siteIndustrySelect" ${billingRestricted ? "disabled" : ""}>
-      <option value="">未設定</option>
-      ${INDUSTRIES.map(ind => `<option value="${ind.id}" ${ind.id === current ? "selected" : ""}>${escapeHtml(ind.name)}</option>`).join("")}
-    </select> <span class="muted">サイトごとに業種を選べます。</span>`;
+  if(userPlan === "light" && !trial && current){
+    // 旧仕様で業種だけ入っていてアカウント未固定の本番。ここで固定を確定する。
+    box.innerHTML = `<span class="badge">${escapeHtml(industryName(current))}</span> <button type="button" class="small" id="fixIndustryBtn" ${billingRestricted ? "disabled" : ""}>この業種で固定する</button> <span class="muted">ライトプランは業種別です。固定すると以後は変更できません。</span>`;
+    $("fixIndustryBtn").onclick = async () => {
+      try{
+        await updateDoc(doc(db, "users", user.uid), { industry: current, updatedAt: serverTimestamp() });
+        userIndustry = current;
+        renderSiteIndustry();
+      }catch(err){ alert("業種を固定できませんでした: " + err.message); }
+    };
+    return;
+  }
+  const note = userPlan === "light"
+    ? trial
+      ? "試作サイトでは業種は固定されません。業種を試してから、本番で決められます。"
+      : "ライトプランは業種別です。ここで業種を決めると、その業種で固定されます。"
+    : "サイトごとに業種を選べます。";
+  box.innerHTML = `${selectHtml(userPlan === "light" && !trial ? "選択してください" : "未設定")} <span class="muted">${note}</span>`;
   $("siteIndustrySelect").onchange = async (e) => {
     const industry = e.target.value || null;
+    if(userPlan === "light" && !trial && !industry){ renderSiteIndustry(); return; }
     try{
-      await updateDoc(doc(db, "sites", currentSite.id), { industry, updatedAt: serverTimestamp() });
+      if(userPlan === "light" && !trial && industry){
+        const batch = writeBatch(db);
+        batch.update(doc(db, "sites", currentSite.id), { industry, updatedAt: serverTimestamp() });
+        batch.update(doc(db, "users", user.uid), { industry, updatedAt: serverTimestamp() });
+        await batch.commit();
+        userIndustry = industry;
+      }else{
+        await updateDoc(doc(db, "sites", currentSite.id), { industry, updatedAt: serverTimestamp() });
+      }
       currentSite.industry = industry;
       const listed = sites.find(x => x.id === currentSite.id);
       if(listed) listed.industry = industry;
+      renderSiteIndustry();
       renderShopPreset();
     }catch(err){
       alert("業種を変更できませんでした: " + err.message);

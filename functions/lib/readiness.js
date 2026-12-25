@@ -34,6 +34,11 @@ function readinessCheck({ site = {}, pages = [], contact = null, shop = null } =
       "トップページから作りましょう。業種と店名を聞いて試作を出すのが早いです。");
     return { missing, checkedAt: null };
   }
+  if (!site.industry) {
+    add("industry", site.kind === "trial" ? "ask" : "should", "業種タイプが未設定です",
+      "業種タイプで、必要なお店機能だけが出る形になります。ライトプランは最初の本番サイトで決めた業種で固定されます。",
+      "業種を聞いて設定しましょう。ライトで迷っている場合は、試作で業種を試してから本番で決める形を案内してください。");
+  }
   if (!pages.some((p) => (p.path || "/") === "/")) {
     add("no-top-page", "must", "トップページ（パス /）がありません",
       "公開URLの入口が無い状態です。",

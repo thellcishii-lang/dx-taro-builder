@@ -80,13 +80,6 @@
       <label>プラン</label>
       <div id="planList"></div>
 
-      <label>業種</label>
-      <select id="industry">
-        <option value="">選択してください</option>
-      </select>
-      <p class="muted" id="industryPreset" style="margin:6px 0 0"></p>
-      <p class="muted" id="industryNote" style="margin:6px 0 0">ライトプランは業種別です。契約の時に業種を選び、その業種のサイトを作ります。スタンダードから上は、サイトごとに業種を選べます（ここでの選択は任意です）。</p>
-
       <label>引き継ぎ希望（任意）</label>
       <input type="text" id="claimUrl" maxlength="300" placeholder="例：https://dx-taro.com/maruhachi/saitama/hanno/">
       <p class="muted" style="margin:6px 0 0">八百屋まる八の市町村ページなど、引き継ぎたいページがある方は、そのURLを書いてください。先着1店です。「お母さんのライスカレー」をやってみたい方も、ここに書いてください。</p>
@@ -146,33 +139,6 @@
         </label>`).join("")
         + (checkoutReady ? "" : '<p class="err">現在、決済の設定が完了していないため、お申し込みを受け付けられません。時間をおいて再度お試しください。</p>');
       submitBtn.disabled = !checkoutReady;
-      const industrySelect = document.getElementById("industry");
-      const industryList = (data && data.industries) || [];
-      industryList.forEach((ind) => {
-        const opt = document.createElement("option");
-        opt.value = ind.id;
-        opt.textContent = ind.name;
-        industrySelect.appendChild(opt);
-      });
-      // 業種を選ぶと、その業種で使える機能（近日含む）を正直に出す。
-      const syncIndustryPreset = () => {
-        const ind = industryList.find((x) => x.id === industrySelect.value);
-        document.getElementById("industryPreset").textContent = ind
-          ? `${ind.note}。使える機能: ${ind.presetLabel || ""}`
-          : "業種を選ぶと、その業種で使える機能が最初から揃います。";
-      };
-      industrySelect.addEventListener("change", syncIndustryPreset);
-      syncIndustryPreset();
-      const syncIndustryRequirement = () => {
-        const checked = document.querySelector('input[name="plan"]:checked');
-        const isLight = checked && checked.value === "light";
-        industrySelect.required = !!isLight;
-        document.getElementById("industryNote").textContent = isLight
-          ? "ライトプランは業種別です。契約の時に業種を選び、その業種のサイトを作ります（業種の変更は契約変更が必要です）。"
-          : "スタンダードから上は、サイトごとに業種を選べます。ここでの選択は任意です。";
-      };
-      planList.querySelectorAll('input[name="plan"]').forEach((input) => input.addEventListener("change", syncIndustryRequirement));
-      syncIndustryRequirement();
     })
     .catch(() => {
       planList.innerHTML = '<p class="err">プランの読み込みに失敗しました。ページを再読み込みしてください。</p>';
@@ -211,11 +177,6 @@
       return;
     }
     const plan = planInput.value;
-    const industry = document.getElementById("industry").value;
-    if (plan === "light" && !industry) {
-      errBox.textContent = "ライトプランは業種別です。業種を選んでください。";
-      return;
-    }
     btn.disabled = true;
     btn.textContent = "送信中…";
     try {
@@ -228,7 +189,6 @@
           email: document.getElementById("email").value,
           password: document.getElementById("password").value,
           plan,
-          industry: industry || null,
           claimUrl: document.getElementById("claimUrl").value.trim() || null,
           agreedToTerms: document.getElementById("agreedToTerms").checked,
           retryPending: retryPending === true,

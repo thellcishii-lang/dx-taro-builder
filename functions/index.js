@@ -45,8 +45,9 @@ async function planLimits(uid) {
   return limitsForUser(userSnap.exists ? userSnap.data() : {});
 }
 
-// 業種まわりの判定に使うアカウント情報（実効プランと契約時の業種）。
-// ライトは契約業種で固定、スタンダード以上はサイトごとに選べる。
+// 業種まわりの判定に使うアカウント情報（実効プランと固定済みの業種）。
+// ライトは最初の本番サイト作成時に業種を決めて固定する（申し込み時は未固定）。
+// スタンダード以上はサイトごとに選べる。
 async function industryContext(uid) {
   const userSnap = await db.doc(`users/${uid}`).get();
   const d = userSnap.exists ? userSnap.data() : {};
@@ -792,6 +793,9 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         plan: ctx.planId,
         contractIndustry: ctx.userIndustry,
         contractIndustryName: industries.industryName(ctx.userIndustry),
+        // ライトで未固定なら、最初の本番サイト作成時に業種を決めて固定する。
+        // 試作サイトでは固定しないので、業種を試してから決められる。
+        industryFixed: ctx.planId !== "light" || !!ctx.userIndustry,
         canChooseSiteIndustry: industries.canChooseSiteIndustry(ctx.planId),
       });
     }
@@ -1164,12 +1168,19 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           return send(409, { error: kindV.kind === "trial" ? "trial_limit" : "site_limit", message: trialLib.limitMessage(limits, kindV.kind) });
         }
         if (!body.name) return send(400, { error: "name_required" });
-        // 業種: ライトは契約時の業種が自動で付き固定。スタンダード以上はサイトごとに指定可。
+        // 業種: ライトは最初の本番サイト作成時に決めてアカウントに固定する。
+        // 試作では固定しない。スタンダード以上はサイトごとに指定可。
         const ctx = await industryContext(uid);
-        const resolved = industries.resolveSiteIndustry({ planId: ctx.planId, userIndustry: ctx.userIndustry, requested: body.industry });
+        const resolved = industries.resolveSiteIndustry({ planId: ctx.planId, userIndustry: ctx.userIndustry, requested: body.industry, kind: kindV.kind });
         if (!resolved.ok) return send(422, { error: resolved.code, message: resolved.message });
-        const ref = await db.collection("sites").add({ ownerId: uid, name: body.name, status: "draft", kind: kindV.kind, industry: resolved.industry, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-        return send(201, { id: ref.id, name: body.name, status: "draft", kind: kindV.kind, industry: resolved.industry, industryName: industries.industryName(resolved.industry) });
+        const ref = db.collection("sites").doc();
+        const batch = db.batch();
+        batch.set(ref, { ownerId: uid, name: body.name, status: "draft", kind: kindV.kind, industry: resolved.industry, createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        if (resolved.fixIndustry) {
+          batch.update(db.doc(`users/${uid}`), { industry: resolved.industry, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        }
+        await batch.commit();
+        return send(201, { id: ref.id, name: body.name, status: "draft", kind: kindV.kind, industry: resolved.industry, industryName: industries.industryName(resolved.industry), industryFixed: ctx.planId !== "light" || !!ctx.userIndustry || resolved.fixIndustry });
       }
     }
 
@@ -1185,7 +1196,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       }
 
       // PATCH /api/v1/sites/:id { "industry"?, "kind"?, "gaMeasurementId"?, "gscVerificationCode"? }
-      // 業種の変更（スタンダード以上。ライトは契約業種固定）と、
+      // 業種の変更（ライトは最初の本番で固定。試作では自由）と、
       // 本番⇄試作の切り替え（試作→本番は昇格。本番枠に空きが要る。
       // 本番→試作は公開が止まり下書きに戻る）と、
       // アクセス解析・検索の設定（GA測定ID／Search Console所有権確認コード。
@@ -1197,28 +1208,39 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         if (blocked) return send(403, { error: "billing_inactive", message: "ご契約が有効でないため、変更できません。" });
         const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
         const result = { id: r[1] };
-        if ("industry" in body) {
+        // 業種と本番⇄試作は一緒に判定する（ライトは最初の本番で業種が固定されるため）。
+        let industryFix = null;
+        if ("industry" in body || "kind" in body) {
+          let toKind;
+          if ("kind" in body) {
+            const kindV = trialLib.validateKind(body.kind);
+            if (!kindV.ok || !body.kind) return send(400, { error: "kind_invalid", message: "kind は production（本番）か trial（試作）で送ってください。" });
+            toKind = kindV.kind;
+            const limits = await planLimits(uid);
+            const { sites } = await totalPages(uid);
+            const existing = sites.docs.map(d => ({ id: d.id, ...d.data() }));
+            const me = existing.find(x => x.id === r[1]) || { id: r[1], ...siteSnap.data() };
+            const check = trialLib.canChangeKind(existing, me, limits, toKind);
+            if (!check.ok) return send(409, { error: check.code, message: check.message });
+            patch.kind = toKind;
+            if (toKind === "trial") patch.status = "draft";
+            result.kind = toKind;
+            result.status = patch.status || siteSnap.data().status;
+          }
           const ctx = await industryContext(uid);
-          const v = industries.validateSiteIndustryChange({ planId: ctx.planId, userIndustry: ctx.userIndustry, requested: body.industry });
+          const v = industries.validateSiteIndustryChange({
+            planId: ctx.planId,
+            userIndustry: ctx.userIndustry,
+            requested: "industry" in body ? body.industry : undefined,
+            siteKind: trialLib.kindOf(siteSnap.data()),
+            currentIndustry: siteSnap.data().industry,
+            toKind,
+          });
           if (!v.ok) return send(422, { error: v.code, message: v.message });
           patch.industry = v.industry;
           result.industry = v.industry;
           result.industryName = industries.industryName(v.industry);
-        }
-        if ("kind" in body) {
-          const kindV = trialLib.validateKind(body.kind);
-          if (!kindV.ok || !body.kind) return send(400, { error: "kind_invalid", message: "kind は production（本番）か trial（試作）で送ってください。" });
-          const limits = await planLimits(uid);
-          const { sites } = await totalPages(uid);
-          const existing = sites.docs.map(d => ({ id: d.id, ...d.data() }));
-          const me = existing.find(x => x.id === r[1]) || { id: r[1], ...siteSnap.data() };
-          const check = trialLib.canChangeKind(existing, me, limits, kindV.kind);
-          if (!check.ok) return send(409, { error: check.code, message: check.message });
-          patch.kind = kindV.kind;
-          // 試作に戻すと公開は止まる（試作は公開できない）
-          if (kindV.kind === "trial") patch.status = "draft";
-          result.kind = kindV.kind;
-          result.status = patch.status || siteSnap.data().status;
+          if (v.fixIndustry) industryFix = v.industry;
         }
         if ("gaMeasurementId" in body) {
           const v = analyticsLib.normalizeGaMeasurementId(body.gaMeasurementId);
@@ -1238,7 +1260,15 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           patch.gscVerificationCode = v.value;
           result.gscVerificationCode = v.value;
         }
-        await siteRef.update(patch);
+        if (industryFix) {
+          const batch = db.batch();
+          batch.update(siteRef, patch);
+          batch.update(db.doc(`users/${uid}`), { industry: industryFix, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+          await batch.commit();
+          result.industryFixed = true;
+        } else {
+          await siteRef.update(patch);
+        }
         return send(200, result);
       }
 

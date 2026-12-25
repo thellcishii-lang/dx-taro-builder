@@ -39,10 +39,10 @@
 <h2>窓口（エンドポイント）</h2>
 <pre>
 GET    /setup-status              接続確認（最初に叩く。/ping も同じ）
-GET    /industries                業種一覧と契約業種（ライトは契約業種固定かも返る）
+GET    /industries                業種一覧と固定済み業種（ライトは industryFixed が false なら未固定。最初の本番サイト作成時に決めて固定）
 GET    /sites                     サイト一覧（kind・公開URL・業種・gaMeasurementId／gscVerificationCode の現在値つき。本番/試作の使用数 usage と上限 limits も返る）
 POST   /sites                     サイト作成 { "name": "店名", "industry"?, "kind"? }（kind は production 本番／trial 試作。省略時は本番。それぞれプランの枠まで）
-PATCH  /sites/{siteId}            業種の変更 { "industry": "restaurant" | null }（スタンダード以上のみ。ライトは契約業種固定）／本番⇄試作の切り替え { "kind": "production" | "trial" }／アクセス解析・検索の設定 { "gaMeasurementId": "G-XXXXXXXXXX" | null, "gscVerificationCode": "確認コード（metaタグ全体でも可）" | null }（下記）
+PATCH  /sites/{siteId}            業種の変更 { "industry": "restaurant" | null }（ライトは試作では自由、本番では最初の本番で決めた業種で固定。試作→本番の切り替えで固定される）／本番⇄試作の切り替え { "kind": "production" | "trial" }／アクセス解析・検索の設定 { "gaMeasurementId": "G-XXXXXXXXXX" | null, "gscVerificationCode": "確認コード（metaタグ全体でも可）" | null }（下記）
 GET    /sites/{siteId}/pages      ページ一覧（HTML含む）
 POST   /sites/{siteId}/pages      ページ作成 { "title", "path", "html", "sortOrder"? }（ページ数はプランの上限まで。sortOrder省略時は末尾）
 PATCH  /sites/{siteId}/pages/{pageId}  ページ更新 { "title"?, "path"?, "html"?, "sortOrder"? }（並び順はsortOrderの小さい順。コンソールのページ一覧でもつまみドラッグで入れ替えられます）
@@ -179,7 +179,7 @@ GET    /sites/{siteId}/contact/inquiries  お問い合わせの着信確認（�
 ・reservePayNomination（予約会計型・指名あり。美容室・理容室、ネイル、マツエク）: 予約・担当指名・POSレジ・分析（席・モバイルオーダー・店員用・当たり・ガチャは出ません）<br>
 ・reservation（予約だけ型。歯科・クリニック・士業・事務所）: 予約だけ（商品・POSレジは出ません）<br>
 ・siteonly（サイトだけ型。建設・工事・その他）: お店機能なし、サイトのみ<br>
-エステ・教室・スクールはサブスク／コースが入るまで、小売はバーコードが入るまで、宿泊は泊数型が入るまで、業種として前面に出していません（物販・サブスク・コース契約・都度払いは近日・未実装です。近日機能を「使えます」と案内しないでください）。ライトプランは業種別です。契約（申し込み）の時にタイプを選び、1サイトしか持てないので、そのタイプがそのサイトのタイプになります。ライトではタイプは変更できません（変える場合は契約変更が必要です）。スタンダードから上は、サイトごとにタイプを選べます。サイトを作るときは、ユーザーに業種を確認して <code>POST /sites</code> に <code>industry</code>（タイプID）を付けてください。美容室・理容室・ネイル・マツエクなら reservePayNomination、整体・鍼灸・動物病院なら reservePay です。後から変えるときは <code>PATCH /sites/{siteId}</code> に <code>{ "industry": "reservePayNomination" }</code> のように送ります（未設定に戻す場合は null）。タイプID・表示名・機能プリセット・契約業種・サイトごとに選べるかどうかは <code>GET /industries</code> で確認できます。タイプが決まっているサイトでは、公開側の注文・予約もそのタイプに合う物だけ受け付けます（例: 予約だけ型ではモバイルオーダーは受け付けません）。未設定のサイトは従来どおり全部使えます。旧業種ID（beauty / salon / esthetics / school / retail / hotel / clinic / office / construction / other）で保存されたデータは、5タイプへ自動で読み替えられます。</p>
+エステ・教室・スクールはサブスク／コースが入るまで、小売はバーコードが入るまで、宿泊は泊数型が入るまで、業種として前面に出していません（物販・サブスク・コース契約・都度払いは近日・未実装です。近日機能を「使えます」と案内しないでください）。ライトプランは業種別ですが、申し込み時には業種を選ばせていません。最初の本番サイトを作る時にタイプを決めて、そのタイプでアカウントが固定されます（以後変更は契約変更が必要です）。試作サイトでは固定されないので、業種を試してから本番で決められます。ライトで本番サイトを作る時は、ユーザーに業種を確認してから <code>POST /sites</code> に <code>industry</code>（タイプID）を付けてください（未指定だと industry_required で止まります）。試作→本番に切り替える時も、その試作の業種で固定されます。スタンダードから上は、サイトごとにタイプを選べます。サイトを作るときは、ユーザーに業種を確認して <code>POST /sites</code> に <code>industry</code>（タイプID）を付けてください。美容室・理容室・ネイル・マツエクなら reservePayNomination、整体・鍼灸・動物病院なら reservePay です。後から変えるときは <code>PATCH /sites/{siteId}</code> に <code>{ "industry": "reservePayNomination" }</code> のように送ります（未設定に戻す場合は null）。タイプID・表示名・機能プリセット・固定済み業種（contractIndustry / industryFixed）・サイトごとに選べるかどうかは <code>GET /industries</code> で確認できます。タイプが決まっているサイトでは、公開側の注文・予約もそのタイプに合う物だけ受け付けます（例: 予約だけ型ではモバイルオーダーは受け付けません）。未設定のサイトは従来どおり全部使えます。旧業種ID（beauty / salon / esthetics / school / retail / hotel / clinic / office / construction / other）で保存されたデータは、5タイプへ自動で読み替えられます。</p>
 <p>担当指名（reservePayNomination）: 担当スタッフを登録すると、予約フォームに「担当の指名」が出ます。登録は管理画面「サイト設定」タブ→「担当スタッフ（指名）」欄か、あなたから <code>PUT /sites/{siteId}/shop/settings</code> に <code>{ "staffMembers": [{ "id": "yamada", "name": "山田" }, { "id": "sato", "name": "佐藤" }] }</code> の形で送ってください（既存の id は変えないでください。名前だけ変えるのは可）。ユーザーが「スタッフは山田と佐藤」と言ったら、まず読み上げて確認してから登録してください。担当1人は同じ予約枠で1組までで、埋まっている担当はその枠では選べなくなります。指名なしの1名予約は空いている担当に自動で割り当てられ、全員埋まっている枠は受け付けません。予約一覧（<code>GET /sites/{siteId}/shop/reservations</code>）には staffName が入るので、「明日の予約は？」と聞かれたら担当も一緒に伝えてください。</p>
 
 <h2>お店機能（予約・POSレジ・モバイルオーダー）</h2>
@@ -256,7 +256,7 @@ document.getElementById("contact-form").addEventListener("submit", async (e) =&g
 
 <h2>料金プラン</h2>
 <p>料金はすべて月額・税別、初期費用0円、期間の縛りはありません。<br>
-・ライト: 3,800円。本番1サイト＋試作1つ、30ページまで。業種別プランで、契約の時に業種を選びます（業種の変更は契約変更が必要です）。<br>
+・ライト: 3,800円。本番1サイト＋試作1つ、30ページまで。業種別プランで、申し込み時ではなく最初の本番サイトを作る時に業種を決めて固定します（試作では固定されず、業種の変更は契約変更が必要です）。<br>
 ・スタンダード: 8,800円。本番最大3サイト＋試作1つ、全サイト合計120ページまで。サイトごとに業種を選べます。<br>
 ・プロ: 12,800円。本番最大5サイト＋試作3つ、全サイト合計200ページまで。<br>
 ・プロマックス: 29,800円。本番最大20サイト（2026年内契約なら、ずっと25サイト）＋試作5つ、全サイト合計1,000ページまで。今なら独自ドメインがアカウントで1つ無料でついてきます。<br>

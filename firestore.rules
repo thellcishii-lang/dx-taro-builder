@@ -18,10 +18,11 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/users/$(ownerId)).data.billingStatus == "active";
     }
     // 課金まわりのフィールドは本人が書き換えられないようにする（Functions のみが変更する）
-    // plan / industry も契約で決まるものなので含める（ライトは業種別で契約業種固定）。
+    // plan も契約で決まるものなので含める。industry はライトの業種固定で
+    // 本人が一度だけ書ける形にするため、ここでは別判定にする（下の industryFixOk）。
     function touchesBillingFields() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasAny(["billingStatus", "stripeCustomerId", "stripeSubscriptionId", "applicationId", "plan", "industry",
+        .hasAny(["billingStatus", "stripeCustomerId", "stripeSubscriptionId", "applicationId", "plan",
                  "cancelAtPeriodEnd", "cancelRequestedAt", "cancelEffectiveAt", "currentPeriodEndAt",
                  "cancelReasons", "cancelOtherText"]);
     }
@@ -43,20 +44,47 @@ service cloud.firestore {
         : id == "construction" || id == "other" ? "siteonly"
         : id;
     }
-    // サイト作成時の業種: ライトは契約時の業種（users.industry）と一致すること。
-    // 契約業種が未設定の既存ライトは未設定（null）のみ。スタンダード以上は自由。
-    // 旧idで保存された契約業種は新idへ読み替えて比べる（新idで書いても通る）。
+    function validIndustry(id) {
+      return migrateIndustry(id) in ["restaurant", "reservePay", "reservePayNomination", "reservation", "siteonly"];
+    }
+    // ライトの業種固定: 未固定（users.industry が無い）の時だけ、本人が有効な業種を
+    // 一度書ける。固定後は変更できない（変更は契約変更扱い）。
+    function industryFixOk(userId) {
+      return !("industry" in request.resource.data.diff(resource.data).affectedKeys())
+        || (isLightPlan(userId)
+            && migrateIndustry(resource.data.get("industry", null)) == null
+            && validIndustry(request.resource.data.get("industry", null)));
+    }
+    // サイト作成時の業種（ライト）:
+    //   試作は自由（未設定も可、固定しない）。
+    //   本番は、固定済みならその業種と一致。未固定なら有効な業種の指定が必須
+    //   （コンソールは作成と同時に users.industry へ固定する）。
+    // スタンダード以上は自由。旧idは新idへ読み替えて比べる。
     function industryCreateOk(ownerId) {
       return !isLightPlan(ownerId)
-        || migrateIndustry(request.resource.data.get("industry", null))
-           == migrateIndustry(userData(ownerId).get("industry", null));
+        || request.resource.data.get("kind", "production") == "trial"
+        || (migrateIndustry(userData(ownerId).get("industry", null)) != null
+            && migrateIndustry(request.resource.data.get("industry", null))
+               == migrateIndustry(userData(ownerId).get("industry", null)))
+        || (migrateIndustry(userData(ownerId).get("industry", null)) == null
+            && validIndustry(request.resource.data.get("industry", null)));
     }
-    // サイト更新時の業種: ライトは変更不可（契約変更扱い）。スタンダード以上は自由。
-    // 旧id→新idへの同じ業種の書き換えは変更として扱わない。
+    // サイト更新時の業種（ライト）:
+    //   試作のまま／本番→試作は自由（固定しない）。
+    //   試作→本番は、固定済みならその業種、未固定なら有効な業種が必須（そこで固定）。
+    //   本番のままは変更不可。ただし業種未設定の既存本番だけ一度選べる。
     function industryUpdateOk(ownerId) {
       return !isLightPlan(ownerId)
-        || migrateIndustry(request.resource.data.get("industry", null))
-           == migrateIndustry(resource.data.get("industry", null));
+        || request.resource.data.get("kind", "production") == "trial"
+        || (migrateIndustry(userData(ownerId).get("industry", null)) != null
+            && migrateIndustry(request.resource.data.get("industry", null))
+               == migrateIndustry(userData(ownerId).get("industry", null)))
+        || (migrateIndustry(userData(ownerId).get("industry", null)) == null
+            && validIndustry(request.resource.data.get("industry", null))
+            && (resource.data.get("kind", "production") == "trial"
+                || migrateIndustry(resource.data.get("industry", null)) == null
+                || migrateIndustry(request.resource.data.get("industry", null))
+                   == migrateIndustry(resource.data.get("industry", null))));
     }
     match /users/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
@@ -65,7 +93,7 @@ service cloud.firestore {
         && !("stripeCustomerId" in request.resource.data)
         && !("stripeSubscriptionId" in request.resource.data)
         && !("applicationId" in request.resource.data);
-      allow update: if request.auth != null && request.auth.uid == userId && !touchesBillingFields();
+      allow update: if request.auth != null && request.auth.uid == userId && !touchesBillingFields() && industryFixOk(userId);
       allow delete: if false;
     }
     // 連携AIからの表示指示（大きいプレビューを開く）。書き込みはFunctionsのみ。
