@@ -170,9 +170,11 @@
   .library-bar button{ background:var(--navy); color:#fff; border:1px solid var(--navy); border-radius:999px; padding:8px 16px; box-shadow:0 8px 22px rgba(11,30,58,.22); }
   .library-bar button.selected{ background:var(--orange); border-color:var(--orange); }
   .large-library-bar{ position:absolute; left:14px; bottom:14px; z-index:15; margin:0; }
-  .library-popup{ position:absolute; inset:14px 14px 66px; z-index:35; background:#fff; border:1px solid var(--line); border-radius:16px; box-shadow:0 24px 70px rgba(11,30,58,.38); display:flex; flex-direction:column; overflow:hidden; }
-  /* 窓として移動・リサイズした後は left/top/width/height で置く */
-  .library-popup.windowed{ right:auto; bottom:auto; }
+  /* カラーパレットと同じく、画面ヘッダー（z-index:50）の上まで上げて使える。
+     プレビュー（z-index:40）の中に入れるとヘッダーの裏に潜って掴めなくなるので、
+     body直下にfixed・z-index:55で置く（カラーはその上の60）。
+     位置と大きさはJSが画面座標で入れる（初期位置はステージ内側）。 */
+  .library-popup{ position:fixed; left:14px; top:120px; width:min(96vw,1200px); height:70dvh; z-index:55; background:#fff; border:1px solid var(--line); border-radius:16px; box-shadow:0 24px 70px rgba(11,30,58,.38); display:flex; flex-direction:column; overflow:hidden; }
   /* ヘッダーはアコーディオン: 閉じると細いバーだけ、開くと操作部。
      デフォルトは閉じた細い状態（中身を広く見せるため） */
   .library-head{ flex:none; position:relative; z-index:2; display:flex; flex-direction:column; gap:4px; padding:5px 10px; background:var(--navy); color:#fff; cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; }
@@ -196,11 +198,10 @@
   .library-resize[data-resize="sw"]{ bottom:0; left:0; width:24px; height:24px; cursor:nesw-resize; }
   .library-resize[data-resize="se"]::after{ content:""; position:absolute; right:4px; bottom:4px; width:10px; height:10px;
     border-right:2px solid #b6c2d8; border-bottom:2px solid #b6c2d8; border-bottom-right-radius:4px; }
-  /* スマホはほぼ全面表示（移動・リサイズはしない） */
+  /* スマホはほぼ全面表示。移動は出来る（ヘッダーの上まで上げられる）が、
+     リサイズつまみは出さない */
   @media (max-width:640px){
-    .library-popup{ inset:6px 6px 62px; border-radius:12px; }
-    .library-popup.windowed{ left:6px !important; top:6px !important; width:auto !important; height:auto !important; right:6px; bottom:62px; }
-    .library-head{ cursor:default; }
+    .library-popup{ border-radius:12px; }
     .library-window-hint{ display:none; }
     .library-resize{ display:none; }
   }
@@ -2451,48 +2452,6 @@
       <span id="selectionText"></span>
       <button class="small ghost" id="clearSelectionBtn">解除</button>
     </div>
-    <!-- 書庫ポップアップ: 開いている間、場所指定・自由範囲・カラーはポップアップ側だけに効く -->
-    <div class="library-popup hidden" id="libraryPopup" role="dialog" aria-label="書庫ポップアップ">
-      <div class="library-head" id="libraryHead" title="ドラッグで移動（ダブルクリックで元の大きさに戻ります）">
-        <div class="library-head-row">
-          <button class="small ghost hidden" id="libraryBackBtn">← 一覧へ</button>
-          <h2 id="libraryTitle">Base書庫</h2>
-          <button class="small ghost" id="libraryHeadToggle" aria-expanded="false" aria-controls="libraryHeadDetail">操作を開く ▾</button>
-          <span class="muted" id="libraryLinkNote" aria-live="polite"></span>
-          <div style="flex:1"></div>
-          <button class="small orange" id="closeLibraryBtn">編集プレビューに戻る</button>
-        </div>
-        <div class="library-head-detail" id="libraryHeadDetail">
-          <span class="muted" id="librarySubtitle"></span>
-          <span class="library-window-hint">ヘッダーをドラッグで移動・端をつまんで大きさ変更</span>
-        </div>
-      </div>
-      <div class="library-body">
-        <div class="library-list" id="libraryList"></div>
-        <div class="library-detail hidden" id="libraryDetail">
-          <div class="library-detail-bar" id="libraryDetailBar"></div>
-          <div class="library-stage" id="libraryStage">
-            <iframe class="library-frame" id="libraryFrame" title="書庫の参照" sandbox="allow-scripts allow-modals"></iframe>
-            <div class="library-part-stage hidden" id="libraryPartStage"></div>
-            <div class="range-layer" id="libraryRangeLayer">
-              <div class="range-rect" id="libraryRangeRect"></div>
-            </div>
-            <div class="range-chip" id="librarySelectionChip" style="bottom:12px">
-              <span id="librarySelectionText"></span>
-              <button class="small ghost" id="clearLibrarySelectionBtn">解除</button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="library-resize" data-resize="n"></div>
-      <div class="library-resize" data-resize="s"></div>
-      <div class="library-resize" data-resize="e"></div>
-      <div class="library-resize" data-resize="w"></div>
-      <div class="library-resize" data-resize="ne"></div>
-      <div class="library-resize" data-resize="nw"></div>
-      <div class="library-resize" data-resize="se"></div>
-      <div class="library-resize" data-resize="sw"></div>
-    </div>
     <div class="library-bar large-library-bar" aria-label="書庫を開く">
       <button type="button" data-open-library="base">Base書庫</button>
       <button type="button" data-open-library="parts">部品カタログ</button>
@@ -2505,6 +2464,50 @@
     <button class="orange small" data-preview-msg-send>AIに送る</button>
   </div>
 </section>
+<!-- 書庫ポップアップ（Base書庫／部品カタログ／MY書庫共通）: ヘッダーの上まで
+   動かせるよう、プレビューの外（body直下）に置く。開いている間、
+   場所指定・自由範囲・カラーはポップアップ側だけに効く -->
+<div class="library-popup hidden" id="libraryPopup" role="dialog" aria-label="書庫ポップアップ">
+  <div class="library-head" id="libraryHead" title="ドラッグで移動（ダブルクリックで元の大きさに戻ります）">
+    <div class="library-head-row">
+      <button class="small ghost hidden" id="libraryBackBtn">← 一覧へ</button>
+      <h2 id="libraryTitle">Base書庫</h2>
+      <button class="small ghost" id="libraryHeadToggle" aria-expanded="false" aria-controls="libraryHeadDetail">操作を開く ▾</button>
+      <span class="muted" id="libraryLinkNote" aria-live="polite"></span>
+      <div style="flex:1"></div>
+      <button class="small orange" id="closeLibraryBtn">編集プレビューに戻る</button>
+    </div>
+    <div class="library-head-detail" id="libraryHeadDetail">
+      <span class="muted" id="librarySubtitle"></span>
+      <span class="library-window-hint">ヘッダーをドラッグで移動・端をつまんで大きさ変更</span>
+    </div>
+  </div>
+  <div class="library-body">
+    <div class="library-list" id="libraryList"></div>
+    <div class="library-detail hidden" id="libraryDetail">
+      <div class="library-detail-bar" id="libraryDetailBar"></div>
+      <div class="library-stage" id="libraryStage">
+        <iframe class="library-frame" id="libraryFrame" title="書庫の参照" sandbox="allow-scripts allow-modals"></iframe>
+        <div class="library-part-stage hidden" id="libraryPartStage"></div>
+        <div class="range-layer" id="libraryRangeLayer">
+          <div class="range-rect" id="libraryRangeRect"></div>
+        </div>
+        <div class="range-chip" id="librarySelectionChip" style="bottom:12px">
+          <span id="librarySelectionText"></span>
+          <button class="small ghost" id="clearLibrarySelectionBtn">解除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="library-resize" data-resize="n"></div>
+  <div class="library-resize" data-resize="s"></div>
+  <div class="library-resize" data-resize="e"></div>
+  <div class="library-resize" data-resize="w"></div>
+  <div class="library-resize" data-resize="ne"></div>
+  <div class="library-resize" data-resize="nw"></div>
+  <div class="library-resize" data-resize="se"></div>
+  <div class="library-resize" data-resize="sw"></div>
+</div>
 <!-- カラーパレット: ヘッダーの上まで動かせるよう、プレビューの外（body直下）に置く -->
 <div class="color-popup" id="colorPopup">
   <div class="row color-drag" id="colorDragHandle" title="ドラッグで自由に動かせます">
@@ -10587,11 +10590,15 @@ function resetReferenceSelection(){
 let partsPreviewObserver = null; // 部品一覧プレビュー動画の再生制御
 
 // 書庫ポップアップは窓として自由に移動・リサイズできる。
-// 上下が狭いときは端をつまんで縦に伸ばし、場所も動かせる。
-// 大きさと位置はセッション中だけ覚える（閉じて開き直しても同じ窓）。
-const LIBRARY_WINDOW_KEY = "dx-taro-library-window";
+// カラーパレットと同じく、下の部分を出すために画面ヘッダーの上まで
+// 上げて使える。ポップアップ自体はヘッダーより上のレイヤー（body直下・
+// fixed・z-index:55）にあるので、ヘッダーの裏に潜ることはない。
+// 下側はAIへの書き込み欄の上で止める（書き込み欄に被って書けなく
+// ならないように）。座標は画面基準。大きさと位置はセッション中だけ
+// 覚える（閉じて開き直しても同じ窓）。
+const LIBRARY_WINDOW_KEY = "dx-taro-library-window-v2"; // 旧キーはステージ内座標なので使わない
 const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;
-let libraryWindowGeom = null; // {left, top, width, height}（largeStage内座標）
+let libraryWindowGeom = null; // {left, top, width, height}（画面座標）
 try{
   const saved = JSON.parse(sessionStorage.getItem(LIBRARY_WINDOW_KEY) || "null");
   if(saved && [saved.left, saved.top, saved.width, saved.height].every(Number.isFinite)) libraryWindowGeom = saved;
@@ -10600,57 +10607,73 @@ try{
 function libraryWindowMobile(){
   return $("largeStage").clientWidth <= 640;
 }
-function libraryWindowBounds(){
-  // 窓の上端はステージ上端（道具バーの下）より上へ出さない。
-  // 以前は大きいプレビュー上端まで動かせたため、窓のヘッダー（閉じる・
-  // ドラッグの掴み）が道具バーと画面ヘッダーの裏に隠れ、位置が保存されて
-  // 閉じることも移動も出来なくなった。ヘッダーは常に見える位置に収める。
-  const stage = $("largeStage");
-  const margin = 8;
+// 初期位置は今まで通りステージの内側（下は書庫ボタンと書き込み欄を残す）
+function defaultLibraryWindowGeom(){
+  const sr = $("largeStage").getBoundingClientRect();
+  const margin = libraryWindowMobile() ? 6 : 14;
+  const bottom = libraryWindowMobile() ? 62 : 66;
   return {
-    sw: stage.clientWidth, sh: stage.clientHeight, margin,
-    minTop: margin,
-    maxWidth: Math.max(stage.clientWidth - margin * 2, 0),
-    maxHeight: Math.max(stage.clientHeight - margin * 2, 0),
+    left: sr.left + margin, top: sr.top + margin,
+    width: sr.width - margin * 2, height: sr.height - margin - bottom,
   };
 }
-function clampLibraryWindow(g){
-  const { sw, sh, margin, minTop, maxWidth, maxHeight } = libraryWindowBounds();
-  const width = Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, maxWidth)), maxWidth);
-  const height = Math.min(Math.max(g.height, Math.min(LIBRARY_MIN_H, maxHeight)), maxHeight);
+function libraryWindowBounds(){
+  // 下端の上限はAIへの書き込み欄の上端（少し隙間を空ける）。
+  // 書き込み欄が取れない時は画面下端まで。
+  const bar = document.querySelector('[data-preview-msg-bar="large"]');
+  const barTop = bar ? bar.getBoundingClientRect().top : 0;
+  const bottomLimit = barTop > 0 ? barTop - 8 : window.innerHeight;
   return {
-    width, height,
-    left: Math.min(Math.max(g.left, margin), Math.max(sw - margin - width, margin)),
-    top: Math.min(Math.max(g.top, minTop), Math.max(sh - margin - height, minTop)),
+    viewW: window.innerWidth, viewH: window.innerHeight,
+    headH: $("libraryHead").offsetHeight || 36,
+    bottomLimit,
+    maxWidth: Math.max(window.innerWidth - 16, 0),
+    maxHeight: Math.max(bottomLimit, 0),
+  };
+}
+function clampLibraryWindow(g, mode){
+  const { viewW, headH, bottomLimit, maxWidth, maxHeight } = libraryWindowBounds();
+  const width = Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, maxWidth)), maxWidth);
+  let height = Math.min(Math.max(g.height, Math.min(LIBRARY_MIN_H, maxHeight)), maxHeight);
+  const keep = 80; // 横は掴みが80px残る範囲まで（カラーパレットと同じ）
+  let top;
+  if(mode && mode.includes("s")){
+    // 下辺リサイズは上端を固定し、下端が書き込み欄の上で止まる
+    top = Math.min(Math.max(g.top, 0), Math.max(bottomLimit - headH, 0));
+    height = Math.min(height, Math.max(bottomLimit - top, Math.min(LIBRARY_MIN_H, maxHeight)));
+  }else{
+    // 移動・復元は高さを保ったまま、下端が書き込み欄の上で止まる。
+    // 上は画面上端（ヘッダーの上）まで上げられる
+    top = Math.min(Math.max(g.top, 0), Math.max(bottomLimit - height, 0));
+  }
+  return {
+    width, height, top,
+    left: Math.min(Math.max(g.left, -(width - keep)), Math.max(viewW - keep, 0)),
   };
 }
 function applyLibraryWindow(){
   const popup = $("libraryPopup");
-  if(!libraryWindowGeom || libraryWindowMobile()){
-    popup.classList.remove("windowed");
-    popup.style.left = popup.style.top = popup.style.width = popup.style.height = "";
-    return;
+  const geom = clampLibraryWindow(libraryWindowGeom || defaultLibraryWindowGeom());
+  if(libraryWindowGeom){
+    libraryWindowGeom = geom;
+    saveLibraryWindow(); // 収めた位置で上書きする（掴めない位置を残さない）
   }
-  libraryWindowGeom = clampLibraryWindow(libraryWindowGeom);
-  saveLibraryWindow(); // 隠れた位置が保存されていた場合も、収めた位置で上書きする
-  popup.classList.add("windowed");
-  popup.style.left = libraryWindowGeom.left + "px";
-  popup.style.top = libraryWindowGeom.top + "px";
-  popup.style.width = libraryWindowGeom.width + "px";
-  popup.style.height = libraryWindowGeom.height + "px";
+  popup.style.left = geom.left + "px";
+  popup.style.top = geom.top + "px";
+  popup.style.width = geom.width + "px";
+  popup.style.height = geom.height + "px";
 }
 function saveLibraryWindow(){
   try{ sessionStorage.setItem(LIBRARY_WINDOW_KEY, JSON.stringify(libraryWindowGeom)); }catch(_e){}
 }
 function currentLibraryWindowGeom(){
-  const popup = $("libraryPopup"), stage = $("largeStage");
-  const pr = popup.getBoundingClientRect(), sr = stage.getBoundingClientRect();
-  return { left: pr.left - sr.left, top: pr.top - sr.top, width: pr.width, height: pr.height };
+  const pr = $("libraryPopup").getBoundingClientRect();
+  return { left: pr.left, top: pr.top, width: pr.width, height: pr.height };
 }
 
 let libraryWindowDrag = null; // {mode:"move"|方向, startX, startY, geom}
 function startLibraryWindowDrag(e, mode){
-  if(libraryWindowMobile()) return;
+  if(libraryWindowMobile() && mode !== "move") return; // スマホは移動だけ
   if(mode === "move" && e.target.closest("button")) return;
   libraryWindowDrag = { mode, startX: e.clientX, startY: e.clientY, geom: currentLibraryWindowGeom() };
   // ドラッグ中はiframeにポインタを奪われないようにする
@@ -10676,18 +10699,17 @@ window.addEventListener("pointermove", e => {
     if(mode.includes("w")){ g.left += dx; g.width -= dx; }
     if(mode.includes("n")){ g.top += dy; g.height -= dy; }
     // 最小サイズで止めるときは反対側の端を動かさない
-    const stage = $("largeStage");
-    const minW = Math.min(LIBRARY_MIN_W, stage.clientWidth);
-    const minH = Math.min(LIBRARY_MIN_H, stage.clientHeight);
+    const bounds = libraryWindowBounds();
+    const minW = Math.min(LIBRARY_MIN_W, bounds.maxWidth);
+    const minH = Math.min(LIBRARY_MIN_H, bounds.maxHeight);
     if(g.width < minW){ if(mode.includes("w")) g.left -= (minW - g.width); g.width = minW; }
     if(g.height < minH){ if(mode.includes("n")) g.top -= (minH - g.height); g.height = minH; }
-    // 左・上へはみ出す分は大きさを削って、反対側の端を固定する。
-    // 上端はステージ上端（道具バーの下）で止め、ヘッダーを隠さない。
-    const { margin, minTop } = libraryWindowBounds();
-    if(g.left < margin){ g.width += g.left - margin; g.left = margin; }
-    if(g.top < minTop){ g.height += g.top - minTop; g.top = minTop; }
+    // 左・上リサイズは画面端で止める（上は画面上端＝ヘッダーの上まで）。
+    // はみ出す分は大きさを削って、反対側の端を固定する。
+    if(g.left < 0){ g.width += g.left; g.left = 0; }
+    if(g.top < 0){ g.height += g.top; g.top = 0; }
   }
-  libraryWindowGeom = clampLibraryWindow(g);
+  libraryWindowGeom = clampLibraryWindow(g, mode);
   applyLibraryWindow();
 });
 function endLibraryWindowDrag(){
