@@ -173,7 +173,8 @@
   .preview-msg-bar input{ flex:1; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
   .preview-msg-note{ flex:none; font-size:12px; color:#5a6a7a; max-width:34vw; }
   @media (max-width:640px){ .preview-msg-note{ display:none; } }
-  .color-popup{ position:absolute; top:12px; right:12px; z-index:20; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
+  /* 書庫ポップアップ（z-index:35）より上。参照に色を試す時も見えて掴めるように */
+  .color-popup{ position:absolute; top:12px; right:12px; z-index:46; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
   .color-popup.show{ display:block; }
   /* 書庫ポップアップ（プレビュー下のBase書庫／部品カタログ／MY書庫） */
   .preview-wrap{ position:relative; }
@@ -7676,7 +7677,7 @@ function openCreateSiteModal(preferredKind){
 $("addSiteBtn").onclick = () => openCreateSiteModal();
 $("createSiteCancelBtn").onclick = closeCreateSiteModal;
 $("createSiteModal").addEventListener("click", (e) => { if(e.target === $("createSiteModal")) closeCreateSiteModal(); });
-$("createSiteName").addEventListener("keydown", (e) => { if(e.key === "Enter") $("createSiteOkBtn").click(); });
+onEnterKey($("createSiteName"), () => $("createSiteOkBtn").click());
 $("createSiteOkBtn").onclick = async () => {
   const name = $("createSiteName").value.trim();
   if(!name){ $("createSiteErr").textContent = "サイトの名前を入れてください。"; $("createSiteName").focus(); return; }
@@ -9178,11 +9179,30 @@ function sendPreviewMessage(bar){
   setPreviewMsgNote("AIに送りました。チャットで「送った」と声をかけてください");
   void writePreviewState();
 }
+// IMEの変換確定のEnterかどうか。確定のEnterで送信すると、確定した言葉が
+// そのまま送られて欄が空になり、次の言葉を入れた時に前の確定が消えたように見える。
+// Chrome等は isComposing 中にEnterが来て、Safariは compositionend の直後に
+// isComposing=false のEnterが来るので、両方を見る。
+function isImeConfirmEnter(e, composing, composedAt, now){
+  if(e.key !== "Enter") return false;
+  if(e.isComposing || composing || e.keyCode === 229) return true;
+  return composedAt > 0 && now - composedAt < 100;
+}
+// Enterで実行する入力欄はこれを通す（変換確定のEnterでは実行しない）
+function onEnterKey(input, fn){
+  let composing = false, composedAt = 0;
+  input.addEventListener("compositionstart", () => { composing = true; });
+  input.addEventListener("compositionend", () => { composing = false; composedAt = Date.now(); });
+  input.addEventListener("keydown", e => {
+    if(e.key !== "Enter") return;
+    if(isImeConfirmEnter(e, composing, composedAt, Date.now())) return;
+    e.preventDefault();
+    fn();
+  });
+}
 document.querySelectorAll("[data-preview-msg-bar]").forEach(bar => {
   bar.querySelector("[data-preview-msg-send]").onclick = () => sendPreviewMessage(bar);
-  bar.querySelector("[data-preview-msg-input]").addEventListener("keydown", e => {
-    if(e.key === "Enter"){ e.preventDefault(); sendPreviewMessage(bar); }
-  });
+  onEnterKey(bar.querySelector("[data-preview-msg-input]"), () => sendPreviewMessage(bar));
 });
 
 // つまんで動かした結果をページHTMLへ保存する。
@@ -9655,6 +9675,7 @@ async function executePreviewCommand(d){
         $("colorPopup").classList.add("show");
         $("colorModeBtn").className = "orange small";
         $("colorModeBtn").setAttribute("aria-pressed", "true");
+        clampColorPopupInStage();
         updateColorUI();
       }else{
         setPickMode(false); setRangeMode(false);
@@ -10018,7 +10039,7 @@ $("colorModeBtn").onclick = () => {
   $("colorPopup").classList.toggle("show", show);
   $("colorModeBtn").className = (show ? "orange" : "ghost") + " small";
   $("colorModeBtn").setAttribute("aria-pressed", String(show));
-  if(show) updateColorUI();
+  if(show){ clampColorPopupInStage(); updateColorUI(); }
 };
 $("closeColorBtn").onclick = () => {
   $("colorPopup").classList.remove("show");
@@ -10036,16 +10057,41 @@ $("resetTrialBtn").onclick = () => {
     void clearTrialAppearance();
   }
 };
-// カラーパレットは自由に動かせる（画面からはみ出してもよい。位置の制限はしない）
+// カラーパレットは自由に動かせるが、掴み（上の「カラー」の帯）が
+// ステージの外へ出ない位置で止める。制限が無いと、道具バーと画面ヘッダーの
+// 裏に隠れて掴めなくなり、移動も閉じることも出来なくなる（実機で発生）。
+// 横と下へのはみ出しは、掴みが80px残る範囲まで許す。
+function clampColorPopupPos(left, top, stageW, stageH, popupW, handleH){
+  const keep = 80;
+  return {
+    left: Math.min(Math.max(left, -(popupW - keep)), Math.max(stageW - keep, 0)),
+    top: Math.min(Math.max(top, 0), Math.max(stageH - handleH, 0)),
+  };
+}
+function placeColorPopup(left, top){
+  const popup = $("colorPopup"), stage = $("largeStage");
+  const p = clampColorPopupPos(left, top, stage.clientWidth, stage.clientHeight,
+    popup.offsetWidth, $("colorDragHandle").offsetHeight + 14);
+  popup.style.right = "auto";
+  popup.style.left = p.left + "px";
+  popup.style.top = p.top + "px";
+}
+// 開いた時・画面サイズが変わった時に、隠れた位置にあれば掴める位置へ戻す
+function clampColorPopupInStage(){
+  const popup = $("colorPopup"), stage = $("largeStage");
+  if(!popup.classList.contains("show") || !popup.style.left) return;
+  const pr = popup.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+  placeColorPopup(pr.left - sr.left, pr.top - sr.top);
+}
+window.addEventListener("resize", clampColorPopupInStage);
 let paletteDrag = null;
 $("colorDragHandle").addEventListener("pointerdown", e => {
   if(e.target.closest("button")) return;
   const popup = $("colorPopup"), stage = $("largeStage");
   const pr = popup.getBoundingClientRect(), sr = stage.getBoundingClientRect();
-  popup.style.right = "auto";
-  popup.style.left = (pr.left - sr.left) + "px";
-  popup.style.top = (pr.top - sr.top) + "px";
-  paletteDrag = { dx: e.clientX - pr.left, dy: e.clientY - pr.top };
+  placeColorPopup(pr.left - sr.left, pr.top - sr.top);
+  const placed = popup.getBoundingClientRect();
+  paletteDrag = { dx: e.clientX - placed.left, dy: e.clientY - placed.top };
   // ドラッグ中はiframeにポインタを奪われないようにする（画面外へのはみ出しも可）
   $("largePreviewFrame").style.pointerEvents = "none";
   $("rangeLayer").style.pointerEvents = "none";
@@ -10055,10 +10101,9 @@ $("colorDragHandle").addEventListener("pointerdown", e => {
 });
 window.addEventListener("pointermove", e => {
   if(!paletteDrag) return;
-  const popup = $("colorPopup"), stage = $("largeStage");
+  const stage = $("largeStage");
   const sr = stage.getBoundingClientRect();
-  popup.style.left = (e.clientX - paletteDrag.dx - sr.left) + "px";
-  popup.style.top = (e.clientY - paletteDrag.dy - sr.top) + "px";
+  placeColorPopup(e.clientX - paletteDrag.dx - sr.left, e.clientY - paletteDrag.dy - sr.top);
 });
 function endPaletteDrag(){
   if(!paletteDrag) return;
