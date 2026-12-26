@@ -20,13 +20,32 @@ test("行頭につまみがあり、Pointer Eventsでドラッグできる（タ
   assert.ok(index.includes("list.insertBefore(pageDrag.row, other)"));
 });
 
+test("行が指について来て、画面端で自動スクロールし、好きな位置まで一気に運べる", () => {
+  assert.ok(index.includes("function positionPageDragRow()"));
+  assert.ok(index.includes("pageDrag.row.style.transform = `translateY(${pageDrag.transform}px)`"));
+  assert.ok(index.includes("function pageDragAutoScroll()"));
+  assert.ok(index.includes("window.scrollBy(0, dy)"));
+  assert.ok(index.includes("requestAnimationFrame(pageDragAutoScroll)"));
+  assert.ok(index.includes("cancelAnimationFrame(pageDrag.raf)"));
+});
+
+test("キーボードでも一気に動かせる（PageUp/PageDown・Home/End）", () => {
+  assert.ok(index.includes('g.addEventListener("keydown", onPageGripKeydown)'));
+  assert.ok(index.includes('e.key === "PageUp") to = from - 5'));
+  assert.ok(index.includes('e.key === "PageDown") to = from + 5'));
+  assert.ok(index.includes('e.key === "Home") to = 0'));
+  assert.ok(index.includes('e.key === "End") to = ids.length - 1'));
+});
+
 test("離した位置で確定し、sortOrderをbatchで保存してタブ順も変える", () => {
   assert.ok(index.includes("const batch = writeBatch(db);"));
   assert.ok(index.includes("{ sortOrder: i * 10 }"));
+  const save = index.slice(index.indexOf("async function savePageOrder"), index.indexOf("async function endPageDrag"));
+  assert.ok(save.includes("renderPageList();"));
+  assert.ok(save.includes("renderPreviewSelectors();"));
+  assert.ok(save.includes("await batch.commit();"));
   const end = index.slice(index.indexOf("async function endPageDrag"), index.indexOf("async function loadPages"));
-  assert.ok(end.includes("renderPageList();"));
-  assert.ok(end.includes("renderPreviewSelectors();"));
-  assert.ok(end.includes("await batch.commit();"));
+  assert.ok(end.includes("await savePageOrder(ids);"));
 });
 
 test("並び順の規則は sortOrder → createdAt → id で、読み込み・自動反映の両方に効く", () => {
