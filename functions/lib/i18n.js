@@ -4,7 +4,7 @@ const LANGS = ["ja", "en", "de", "fr", "it", "ko", "zh"];
 const PRODUCT_NAMES = {
   ja: "じぶんでサイト作成",
   en: "BUiLD YOUR SiTE YOURSELF",
-  de: "Bau dir deine Website",
+  de: "Mach deine Website selbst",
   fr: "Crée ton site toi-même",
   it: "Crea il tuo sito da te",
   ko: "내 사이트 직접 만들기",

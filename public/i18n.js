@@ -11,7 +11,7 @@
   var PRODUCT_NAMES = {
     ja: "じぶんでサイト作成",
     en: "BUiLD YOUR SiTE YOURSELF",
-    de: "Bau dir deine Website",
+    de: "Mach deine Website selbst",
     fr: "Crée ton site toi-même",
     it: "Crea il tuo sito da te",
     ko: "내 사이트 직접 만들기",
@@ -33,11 +33,11 @@
   // [ja, en, de, fr, it, ko, zh]
   var ENTRIES = [
     // 製品名・共通
-    ["じぶんでサイト作成", "BUiLD YOUR SiTE YOURSELF", "Bau dir deine Website", "Crée ton site toi-même", "Crea il tuo sito da te", "내 사이트 직접 만들기", "自己做网站"],
-    ["DX-taro じぶんでサイト作成 — 管理画面", "DX-taro BUiLD YOUR SiTE YOURSELF — Console", "DX-taro Bau dir deine Website — Konsole", "DX-taro Crée ton site toi-même — Console", "DX-taro Crea il tuo sito da te — Console", "DX-taro 내 사이트 직접 만들기 — 관리 화면", "DX-taro 自己做网站 — 管理后台"],
-    ["DX-taro じぶんでサイト作成 — AI接続ガイド", "DX-taro BUiLD YOUR SiTE YOURSELF — AI Connection Guide", "DX-taro Bau dir deine Website — KI-Verbindungsanleitung", "DX-taro Crée ton site toi-même — Guide de connexion IA", "DX-taro Crea il tuo sito da te — Guida alla connessione IA", "DX-taro 내 사이트 직접 만들기 — AI 연결 가이드", "DX-taro 自己做网站 — AI 连接指南"],
-    ["お申し込み — DX-taro じぶんでサイト作成", "Sign up — DX-taro BUiLD YOUR SiTE YOURSELF", "Anmeldung — DX-taro Bau dir deine Website", "Inscription — DX-taro Crée ton site toi-même", "Iscrizione — DX-taro Crea il tuo sito da te", "신청 — DX-taro 내 사이트 직접 만들기", "申请 — DX-taro 自己做网站"],
-    ["お申し込みを受け付けました — DX-taro じぶんでサイト作成", "Application received — DX-taro BUiLD YOUR SiTE YOURSELF", "Anmeldung erhalten — DX-taro Bau dir deine Website", "Inscription reçue — DX-taro Crée ton site toi-même", "Iscrizione ricevuta — DX-taro Crea il tuo sito da te", "신청이 접수되었습니다 — DX-taro 내 사이트 직접 만들기", "申请已受理 — DX-taro 自己做网站"],
+    ["じぶんでサイト作成", "BUiLD YOUR SiTE YOURSELF", "Mach deine Website selbst", "Crée ton site toi-même", "Crea il tuo sito da te", "내 사이트 직접 만들기", "自己做网站"],
+    ["DX-taro じぶんでサイト作成 — 管理画面", "DX-taro BUiLD YOUR SiTE YOURSELF — Console", "DX-taro Mach deine Website selbst — Konsole", "DX-taro Crée ton site toi-même — Console", "DX-taro Crea il tuo sito da te — Console", "DX-taro 내 사이트 직접 만들기 — 관리 화면", "DX-taro 自己做网站 — 管理后台"],
+    ["DX-taro じぶんでサイト作成 — AI接続ガイド", "DX-taro BUiLD YOUR SiTE YOURSELF — AI Connection Guide", "DX-taro Mach deine Website selbst — KI-Verbindungsanleitung", "DX-taro Crée ton site toi-même — Guide de connexion IA", "DX-taro Crea il tuo sito da te — Guida alla connessione IA", "DX-taro 내 사이트 직접 만들기 — AI 연결 가이드", "DX-taro 自己做网站 — AI 连接指南"],
+    ["お申し込み — DX-taro じぶんでサイト作成", "Sign up — DX-taro BUiLD YOUR SiTE YOURSELF", "Anmeldung — DX-taro Mach deine Website selbst", "Inscription — DX-taro Crée ton site toi-même", "Iscrizione — DX-taro Crea il tuo sito da te", "신청 — DX-taro 내 사이트 직접 만들기", "申请 — DX-taro 自己做网站"],
+    ["お申し込みを受け付けました — DX-taro じぶんでサイト作成", "Application received — DX-taro BUiLD YOUR SiTE YOURSELF", "Anmeldung erhalten — DX-taro Mach deine Website selbst", "Inscription reçue — DX-taro Crée ton site toi-même", "Iscrizione ricevuta — DX-taro Crea il tuo sito da te", "신청이 접수되었습니다 — DX-taro 내 사이트 직접 만들기", "申请已受理 — DX-taro 自己做网站"],
     ["お店機能 — DX-taro", "Shop features — DX-taro", "Shop-Funktionen — DX-taro", "Fonctions boutique — DX-taro", "Funzioni negozio — DX-taro", "매장 기능 — DX-taro", "店铺功能 — DX-taro"],
     ["ログイン", "Log in", "Anmelden", "Se connecter", "Accedi", "로그인", "登录"],
     ["ログアウト", "Log out", "Abmelden", "Se déconnecter", "Esci", "로그아웃", "退出登录"],
@@ -139,7 +139,7 @@
     ["新規お申し込み", "Sign up", "Anmeldung", "Inscription", "Iscrizione", "신규 신청", "新申请"],
     ["DX-taro じぶんでサイト作成のご利用申し込みです。内容をご入力のうえ、お申し込みください。お申し込み後、お支払いのご案内メールをお送りします。お支払い完了後、すぐにご利用を開始できます。",
       "Sign up for DX-taro BUiLD YOUR SiTE YOURSELF. Fill in the form and submit. We will email you payment instructions; once payment is complete you can start right away.",
-      "Anmeldung für DX-taro Bau dir deine Website. Füllen Sie das Formular aus und senden Sie es ab. Wir senden Ihnen die Zahlungsanleitung per E-Mail; nach der Zahlung können Sie sofort starten.",
+      "Anmeldung für DX-taro Mach deine Website selbst. Füllen Sie das Formular aus und senden Sie es ab. Wir senden Ihnen die Zahlungsanleitung per E-Mail; nach der Zahlung können Sie sofort starten.",
       "Inscription à DX-taro Crée ton site toi-même. Remplissez le formulaire et envoyez-le. Nous vous enverrons les instructions de paiement par e-mail ; dès le paiement effectué, vous pouvez commencer.",
       "Iscrizione a DX-taro Crea il tuo sito da te. Compila il modulo e invialo. Ti invieremo le istruzioni di pagamento via e-mail; completato il pagamento potrai iniziare subito.",
       "DX-taro 내 사이트 직접 만들기 이용 신청입니다. 내용을 입력한 뒤 신청해 주세요. 신청 후 결제 안내 메일을 보내드립니다. 결제 완료 후 바로 이용을 시작할 수 있습니다.",
