@@ -82,7 +82,7 @@
 
       <label>引き継ぎ希望（任意）</label>
       <input type="text" id="claimUrl" maxlength="300" placeholder="例：https://dx-taro.com/maruhachi/saitama/hanno/">
-      <p class="muted" style="margin:6px 0 0">八百屋まる八の市町村ページなど、引き継ぎたいページがある方は、そのURLを書いてください。先着1店です。「お母さんのライスカレー」をやってみたい方も、ここに書いてください。</p>
+      <p class="muted" id="claimHelp" style="margin:6px 0 0">八百屋まる八・お母さんのライスカレー・世界の餃子・世界の串焼きの市町村ページなど、引き継ぎたいページがある方は、そのURLを書いてください。先着1店です。</p>
 
       <label style="display:flex; gap:8px; align-items:center; font-weight:400">
         <input type="checkbox" id="agreedToTerms" required style="width:auto">
@@ -149,11 +149,32 @@
       planList.innerHTML = '<p class="err">プランの読み込みに失敗しました。ページを再読み込みしてください。</p>';
     });
 
-  // まる八の町ページ等から「このURLで申し込む」で来た場合、引き継ぎ希望に自動で入れる。
+  // 全国先着URLページから「このURLで申し込む」で来た場合、引き継ぎ希望に
+  // 自動で入れ、説明文と入力例もそのシリーズ（まる八／カレー／餃子／串焼き）に合わせる。
+  const CLAIM_SERIES = {
+    maruhachi: { name: "八百屋まる八", example: "https://dx-taro.com/maruhachi/saitama/hanno/" },
+    curry: { name: "お母さんのライスカレー", example: "https://dx-taro.com/curry/saitama/hanno/" },
+    gyoza: { name: "世界の餃子", example: "https://dx-taro.com/gyoza/saitama/hanno/" },
+    kushiyaki: { name: "世界の串焼き", example: "https://dx-taro.com/kushiyaki/saitama/hanno/" },
+  };
+  const claimInput = document.getElementById("claimUrl");
+  const claimHelp = document.getElementById("claimHelp");
+  function updateClaimHelp() {
+    const m = claimInput.value.match(/dx-taro\.com\/(maruhachi|curry|gyoza|kushiyaki)\//);
+    const s = m && CLAIM_SERIES[m[1]];
+    if (s) {
+      claimHelp.textContent = `「${s.name}」の市町村ページを引き継ぎたい方は、そのURLを書いてください。先着1店です。`;
+      claimInput.placeholder = `例：${s.example}`;
+    } else {
+      claimHelp.textContent = "八百屋まる八・お母さんのライスカレー・世界の餃子・世界の串焼きの市町村ページなど、引き継ぎたいページがある方は、そのURLを書いてください。先着1店です。";
+    }
+  }
   const claimParam = new URLSearchParams(location.search).get("claim");
   if (claimParam) {
-    document.getElementById("claimUrl").value = claimParam.slice(0, 300);
+    claimInput.value = claimParam.slice(0, 300);
   }
+  updateClaimHelp();
+  claimInput.addEventListener("input", updateClaimHelp);
 
   if (new URLSearchParams(location.search).get("canceled")) {
     document.getElementById("canceledNotice").classList.remove("hidden");
