@@ -50,8 +50,9 @@
     var params = new URLSearchParams(location.search);
     var plan = params.get("plan") || "";
     var sessionId = params.get("session_id") || "";
-    // 決済完了の戻りでない直接訪問では数えない
-    if (!sessionId && !plan) return;
+    // 決済完了の戻り（Stripe の success_url が付ける session_id）でない
+    // 直接訪問では数えない。?plan= だけのURLを踏んでも数えない。
+    if (!sessionId) return;
     var VALUES = { light: 4180, standard: 9680, pro: 14080, promax: 32780 };
     var value = VALUES[plan] || null;
     // 再読み込みでの二重送信を避ける（同じセッションIDでは1回だけ）
@@ -61,11 +62,26 @@
       sessionStorage.setItem(key, "1");
     } catch (e) {}
     window.dataLayer = window.dataLayer || [];
-    window.dataLayer.push({ event: "sign_up", method: "checkout_complete", plan: plan || undefined });
+    window.dataLayer.push({
+      event: "sign_up",
+      method: "checkout_complete",
+      plan: plan || undefined,
+      value: value || undefined,
+      currency: "JPY",
+    });
+    // 前の ecommerce を残さない（GTM の GA4 purchase タグは
+    // 「ecommerce データを送信: データレイヤー」でこの形を読む）
+    window.dataLayer.push({ ecommerce: null });
     window.dataLayer.push({
       event: "purchase",
+      // GTM 側でイベントパラメータとして拾う場合にも使えるよう、
+      // ecommerce と同じ値をトップレベルにも置く
+      transaction_id: sessionId,
+      value: value || undefined,
+      currency: "JPY",
+      plan: plan || undefined,
       ecommerce: {
-        transaction_id: sessionId || undefined,
+        transaction_id: sessionId,
         currency: "JPY",
         value: value || undefined,
         items: plan ? [{ item_id: plan, item_name: plan, price: value || undefined, quantity: 1 }] : [],

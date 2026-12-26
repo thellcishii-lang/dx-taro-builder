@@ -143,6 +143,11 @@ test("計測: 申込み送信は begin_signup、決済完了で sign_up / purcha
   assert.ok(complete.includes('event: "sign_up"'));
   assert.ok(complete.includes('event: "purchase"'));
   assert.ok(complete.includes("transaction_id"));
+  // 決済完了の戻り（session_id 付き）でだけ数える。?plan= だけでは数えない
+  assert.ok(complete.includes("if (!sessionId) return;"));
+  // GTM の GA4 purchase タグが読む ecommerce 形と、その前のクリア
+  assert.ok(complete.includes("window.dataLayer.push({ ecommerce: null });"));
+  assert.ok(complete.includes("ecommerce: {"));
   const billing = read("functions/billing.js");
   assert.ok(billing.includes("session_id={CHECKOUT_SESSION_ID}"));
 });
