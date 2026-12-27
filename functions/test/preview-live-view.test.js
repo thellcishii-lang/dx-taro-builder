@@ -53,6 +53,10 @@ test("閉じた参照は状態から消える（部品カタログを閉じた�
 test("部品カタログの棚・項目が届いたら windows に入る", () => {
   assert.ok(index.includes('if(e.data.type === "dx-taro-parts-view" && fromLibrary){'));
   assert.ok(index.includes("shelf: partsView,"));
+  // 公開カタログとtesto側カタログの両方の送信を受ける
+  assert.ok(index.includes('e.origin !== "https://dx-taro.com" && e.origin !== "https://dx-taro.web.app"'));
+  assert.ok(index.includes("shelfLabel: e.data.shelfLabel"));
+  assert.ok(index.includes("itemName: e.data.itemName"));
 });
 
 test("functions は view / windows / 鮮度を落とさず返す", () => {

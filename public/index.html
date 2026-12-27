@@ -9519,7 +9519,8 @@ window.addEventListener("message", e => {
     return;
   }
   if(e.data.type === "dx-taro-parts-view" && fromLibrary){
-    if(e.origin !== "https://dx-taro.com") return;
+    // 公開カタログ（dx-taro.com）とtesto側カタログ（dx-taro.web.app）の両方から受ける
+    if(e.origin !== "https://dx-taro.com" && e.origin !== "https://dx-taro.web.app") return;
     if(!libraryPopupOpen()) return;
     partsView = {
       shelfId: e.data.shelfId || e.data.cat || null,
