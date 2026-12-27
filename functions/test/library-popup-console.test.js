@@ -35,12 +35,21 @@ test("ポップアップの中でBase・部品・MY書庫が開く", () => {
   assert.ok(index.includes("archivedPages"));
 });
 
-test("道具はポップアップ中は参照側だけ、閉じると編集プレビューに戻る", () => {
-  assert.ok(index.includes("enabled: pickMode && !popup"));
+test("道具は書庫窓が開いていても編集中と参照の両方で効き、指した側がカラー対象になる", () => {
+  // 場所指定・自由範囲は両側で効く（部品カタログを開いたまま88 Nails等を指せる）
+  assert.ok(index.includes('enabled: pickMode }, "*")'));
   assert.ok(index.includes("enabled: pickMode && popup && !!libraryDetail"));
-  assert.ok(index.includes('classList.toggle("active", rangeMode && !popup)'));
+  assert.ok(index.includes('classList.toggle("active", rangeMode)'));
   assert.ok(index.includes('classList.toggle("active", rangeMode && popup && !!libraryDetail)'));
-  assert.ok(index.includes("if(libraryPopupOpen()) return; // ポップアップ中は編集プレビュー側の道具を止める"));
+  assert.ok(!index.includes("ポップアップ中は編集プレビュー側の道具を止める"));
+  // 最後に指した側がカラーの対象
+  assert.ok(index.includes('let toolTarget = "main"'));
+  assert.ok(index.includes('toolTarget = "main";'));
+  assert.ok(index.includes('toolTarget = "library";'));
+  assert.ok(index.includes("function toolTargetIsLibrary()"));
+  assert.ok(index.includes("if(toolTargetIsLibrary()){"));
+  // カラーの「部分」で指定がまだなら場所指定になり、クリックで指せる
+  assert.ok(index.includes("if(!hasSel){ setRangeMode(false); setPickMode(true); }"));
   assert.ok(index.includes("closeLibraryPopup"));
 });
 

@@ -2662,12 +2662,14 @@ let rangeTrialColor = null;
 let themeColor = null;
 let selectedPart = null; // 部品カタログで選んだ部品 {id,name,videoUrl}。AIがpreview-stateで読む
 // 書庫ポップアップで開いた参照（Base／部品／MY書庫）。
-// ポップアップが開いている間、場所指定・自由範囲・カラーは参照側だけに効く。
+// 場所指定・自由範囲・カラーは、書庫窓が開いていても編集中プレビューと
+// 参照側の両方で使える。カラーの対象は最後に指した側（toolTarget）。
 // 閉じても reference は preview-state に残り、AIが「ここのこの感じ」を読める。
 let reference = null; // {source:"base"|"part"|"myarchive", id, name, ...}
 let libraryKind = null; // "base" | "parts" | "my"
 let libraryDetail = null; // 開いている参照の中身 {pages, pageIndex, variant, part}
 let refElements = [], refRange = null;
+let toolTarget = "main"; // "main"（編集中）| "library"（参照）。最後に指した側
 let refTrialColors = {}, refRangeTrialColor = null, refThemeColor = null;
 let previewStateTimer = null;
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
@@ -9551,18 +9553,22 @@ window.addEventListener("message", e => {
     if(fromBase || fromAux) return;
     if(fromLibrary){
       if(!libraryDetail) return;
+      toolTarget = "library";
       refElements = Array.isArray(e.data.elements) ? e.data.elements : [];
       if(refElements.length || e.data.cleared) refRange = null;
       if(e.data.cleared) $("libraryRangeRect").style.display = "none";
       updateLibrarySelectionChip();
     }else{
-      if(libraryPopupOpen()) return; // ポップアップ中は編集プレビュー側の道具を止める
+      // 書庫窓が開いていても、編集中プレビューを指したらそちらが対象になる
+      toolTarget = "main";
       elementSelection = Array.isArray(e.data.elements) ? e.data.elements : [];
       if(elementSelection.length || e.data.cleared) rangeSelection = null;
       if(e.data.cleared) $("rangeRect").style.display = "none";
       updateSelectionChip();
     }
     updateColorUI();
+    // カラーの「部分」を選んだ状態で場所を指したら、その場で色を付ける
+    if(colorMode === "part" && (elementSelection.length || refElements.length)) applyPickedColor();
     schedulePreviewStateWrite();
   }
 });
@@ -9680,11 +9686,14 @@ $("pickHint").textContent = isMac
 function libraryPopupOpen(){
   return !$("libraryPopup").classList.contains("hidden");
 }
-// 道具の対象: ポップアップが開いていれば参照側だけ、閉じていれば編集プレビューだけ。
+// 場所指定は編集中プレビューと参照側の両方で効く。指した側がカラーの対象になる。
 function sendPickMode(){
   const popup = libraryPopupOpen();
-  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode && !popup }, "*");
+  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode }, "*");
   $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode && popup && !!libraryDetail }, "*");
+}
+function toolTargetIsLibrary(){
+  return toolTarget === "library" && libraryPopupOpen() && !!libraryDetail;
 }
 function sendLibraryAppearance(){
   const trials = Object.entries(refTrialColors).map(([path, t]) => ({ path, color: t.color }));
@@ -9899,7 +9908,7 @@ function setRangeMode(on){
 
 function updateRangeLayers(){
   const popup = libraryPopupOpen();
-  $("rangeLayer").classList.toggle("active", rangeMode && !popup);
+  $("rangeLayer").classList.toggle("active", rangeMode);
   $("libraryRangeLayer").classList.toggle("active", rangeMode && popup && !!libraryDetail);
 }
 $("pickModeBtn").onclick = () => setPickMode(!pickMode);
@@ -10510,14 +10519,15 @@ function updateSelectionChip(){
   $("selectionText").textContent = desc ? `指定した場所: ${desc}` : "";
 }
 
-function clearSelectionState(){
-  if(libraryPopupOpen() && libraryDetail){
+function clearSelectionState(side){
+  if(side !== "main"){
     refElements = [];
     refRange = null;
     $("libraryRangeRect").style.display = "none";
     $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
     updateLibrarySelectionChip();
-  }else{
+  }
+  if(side !== "library"){
     elementSelection = [];
     rangeSelection = null;
     $("rangeRect").style.display = "none";
@@ -10527,8 +10537,8 @@ function clearSelectionState(){
   updateColorUI();
   schedulePreviewStateWrite();
 }
-$("clearSelectionBtn").onclick = clearSelectionState;
-$("clearLibrarySelectionBtn").onclick = clearSelectionState;
+$("clearSelectionBtn").onclick = () => clearSelectionState("main");
+$("clearLibrarySelectionBtn").onclick = () => clearSelectionState("library");
 function updateLibrarySelectionChip(){
   const desc = selectionDescription(refElements, refRange);
   $("librarySelectionChip").classList.toggle("show", !!desc);
@@ -10536,8 +10546,7 @@ function updateLibrarySelectionChip(){
 }
 
 // 自由範囲指定（Photoshop式の自由な四角）。
-// ポップアップが開いている間はポップアップ側のレイヤーだけが動き、
-// 編集プレビュー側のレイヤーは止まる（updateRangeLayers）。
+// 書庫窓が開いていても、編集中プレビューと参照側の両方で囲める。
 function attachRangeDrag(layerId, rectId, isPopup){
   const layer = $(layerId), box = $(rectId);
   let dragStart = null;
@@ -10553,8 +10562,8 @@ function attachRangeDrag(layerId, rectId, isPopup){
   };
   layer.addEventListener("pointerdown", e => {
     if(!rangeMode) return;
-    if(isPopup !== libraryPopupOpen()) return;
-    if(isPopup && !libraryDetail) return;
+    if(isPopup && !(libraryPopupOpen() && libraryDetail)) return;
+    toolTarget = isPopup ? "library" : "main";
     dragStart = localPoint(e);
     layer.setPointerCapture(e.pointerId);
     box.style.display = "block";
@@ -10579,7 +10588,7 @@ function attachRangeDrag(layerId, rectId, isPopup){
     dragStart = null;
     if(width < 8 || height < 8){
       // 空クリックで選択を解除する
-      clearSelectionState();
+      clearSelectionState(isPopup ? "library" : "main");
       return;
     }
     const scroll = isPopup ? libraryScroll : frameScroll.largePreviewFrame;
@@ -10647,7 +10656,7 @@ function hexToHsl(hex){
 // 全体モード＝テーマカラーを回して全体色を合わせる。部分モード＝指定した場所だけ試す。
 function applyPickedColor(){
   currentColor = exactColor || hslToHex(colorHue, colorSat, colorLight);
-  if(libraryPopupOpen() && libraryDetail){
+  if(toolTargetIsLibrary()){
     // 参照側の試し色。参照先にも編集中サイトにも保存しない。
     if(colorMode === "whole"){
       refThemeColor = currentColor;
@@ -10712,9 +10721,10 @@ $("colorPartBtn").onclick = () => {
   colorMode = "part";
   updateColorUI();
   schedulePreviewStateWrite();
-  const hasSel = (libraryPopupOpen() && libraryDetail)
+  const hasSel = toolTargetIsLibrary()
     ? selectionDescription(refElements, refRange) : selectionDescription();
-  if(!hasSel) setRangeMode(true);
+  // 指定がまだなら場所指定にして、色を付けたい所をクリックで指せるようにする
+  if(!hasSel){ setRangeMode(false); setPickMode(true); }
 };
 $("colorModeBtn").onclick = () => {
   const show = !$("colorPopup").classList.contains("show");
@@ -10729,7 +10739,7 @@ $("closeColorBtn").onclick = () => {
   $("colorModeBtn").setAttribute("aria-pressed", "false");
 };
 $("resetTrialBtn").onclick = () => {
-  if(libraryPopupOpen() && libraryDetail){
+  if(toolTargetIsLibrary()){
     refTrialColors = {};
     refRangeTrialColor = null;
     refThemeColor = null;
@@ -11468,6 +11478,7 @@ function closeLibraryPopup(){
   // 閉じるときもiframeを作り直して文書を捨てる（次回真っ白防止）
   freshPreviewFrame($("libraryFrame"));
   libraryDetail = null;
+  toolTarget = "main";
   showLibraryDetailBar();
   document.querySelectorAll("[data-open-library]").forEach(b => b.classList.remove("selected"));
   sendPickMode();
@@ -11532,7 +11543,7 @@ function renderLibraryDetailBar(){
   if(d.scrubHtml){
     html += `<button type="button" class="small ghost" id="libraryScrubToggleBtn">${d.variant === "scrub" ? "通常版で見る" : "動画スクラブ版で見る"}</button>`;
   }
-  html += `<span class="muted">場所指定・自由範囲・カラーはこのポップアップだけに効きます</span>`;
+  html += `<span class="muted">場所指定・自由範囲・カラーは、指した側（この参照／編集中プレビュー）に効きます</span>`;
   $("libraryDetailBar").innerHTML = html;
   document.querySelectorAll("[data-library-page]").forEach(b => b.onclick = () => {
     d.pageIndex = Number(b.dataset.libraryPage);
