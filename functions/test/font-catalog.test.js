@@ -116,6 +116,6 @@ test("字体枠リンク/P-32を押すと直接全見本が開き、戻るボタ
   assert.ok(index.includes("if(d.partSample){"));
   assert.ok(index.includes("src.includes(SAMPLE_PAGE_PARTS[d.partSample])"));
   // 全見本表示中は詳細バーにその旨と戻るボタンが出る
-  assert.ok(index.includes("の見本を全部表示中"));
+  assert.ok(index.includes("部品カタログに戻る")); // 説明帯は出さず、戻るボタンだけ
   assert.ok(index.includes("libraryPartSampleBackBtn"));
 });

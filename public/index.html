@@ -154,9 +154,9 @@
   .preview-tabs-row > .muted{ flex:none; white-space:nowrap; }
   .large-stage{ position:relative; flex:1; min-height:0; container-type:size; }
   iframe.large-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
-  .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; }
-  .range-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }
-  .range-rect{ position:absolute; border:2px solid var(--orange); background:rgba(255,122,26,.16); box-shadow:0 0 0 1px #fff inset; display:none; }
+  .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; background:transparent; display:none; }
+  .range-layer.active{ display:block; pointer-events:auto; cursor:crosshair; touch-action:none; }
+  .range-rect{ position:absolute; border:2px solid var(--orange); background:transparent; box-shadow:0 0 0 1px #fff inset; display:none; }
   .range-chip{ position:absolute; left:12px; bottom:66px; z-index:6; max-width:min(92vw,560px); background:var(--navy); color:#fff; border-radius:10px; padding:10px 12px; font-size:13px; display:none; align-items:center; gap:8px; flex-wrap:wrap; }
   .range-chip.show{ display:flex; }
   /* プレビュー下のAI書き込み欄（囲った場所と一緒に送る。回答はAIのチャット側） */
@@ -181,15 +181,12 @@
      body直下にfixed・z-index:55で置く（カラーはその上の60）。
      位置と大きさはJSが画面座標で入れる（初期位置はステージ内側）。 */
   .library-popup{ position:fixed; left:14px; top:120px; width:min(96vw,1200px); height:70dvh; z-index:55; background:#fff; border:1px solid var(--line); border-radius:16px; box-shadow:0 24px 70px rgba(11,30,58,.38); display:flex; flex-direction:column; overflow:hidden; }
-  /* ヘッダーはアコーディオン: 閉じると細いバーだけ、開くと操作部。
-     デフォルトは閉じた細い状態（中身を広く見せるため） */
+  /* ヘッダーは細い1行だけ（題字と説明。中身を広く見せるため、
+     開閉ボタンや説明のシートは被せない） */
   .library-head{ flex:none; position:relative; z-index:2; display:flex; flex-direction:column; gap:4px; padding:5px 10px; background:var(--navy); color:#fff; cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; }
   .library-head:active{ cursor:grabbing; }
   .library-head button{ cursor:pointer; padding:3px 10px; font-size:12px; white-space:nowrap; }
   .library-head-row{ display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:26px; }
-  .library-head-detail{ display:none; align-items:center; gap:8px; flex-wrap:wrap; padding:2px 0 4px; }
-  .library-head.open .library-head-detail{ display:flex; }
-  .library-window-hint{ font-size:11px; color:#8fa3c4; white-space:nowrap; }
   #librarySubtitle{ font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   #libraryLinkNote{ font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   /* 端・角のリサイズつまみ */
@@ -208,7 +205,7 @@
      リサイズつまみは出さない */
   @media (max-width:640px){
     .library-popup{ border-radius:12px; }
-    .library-window-hint{ display:none; }
+    #librarySubtitle{ display:none; }
     .library-resize{ display:none; }
   }
   .library-head h2{ margin:0; color:#fff; font-size:14px; white-space:nowrap; }
@@ -242,7 +239,7 @@
   .library-detail-bar.slim{ flex-wrap:nowrap; padding:3px 10px; min-height:0; }
   .library-parts-note{ font-size:11px; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   .library-stage{ position:relative; flex:1; min-height:0; background:#fff; }
-  iframe.library-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
+  iframe.library-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; opacity:1; filter:none; }
   .library-part-stage{ position:absolute; inset:0; overflow:auto; background:#101827; color:#fff; padding:22px; }
   .library-part-stage video{ width:min(920px,100%); max-height:calc(100% - 92px); display:block; margin:0 auto; border-radius:12px; background:#000; }
   .library-part-caption{ width:min(920px,100%); margin:14px auto 0; }
@@ -2513,18 +2510,14 @@
    動かせるよう、プレビューの外（body直下）に置く。開いている間、
    場所指定・自由範囲・カラーはポップアップ側だけに効く -->
 <div class="library-popup hidden" id="libraryPopup" role="dialog" aria-label="書庫ポップアップ">
-  <div class="library-head" id="libraryHead" title="ドラッグで移動（ダブルクリックで元の大きさに戻ります）">
+  <div class="library-head" id="libraryHead" title="ヘッダーをドラッグで移動・端をつまんで大きさ変更（ダブルクリックで元の大きさに戻ります）">
     <div class="library-head-row">
       <button class="small ghost hidden" id="libraryBackBtn">← 一覧へ</button>
       <h2 id="libraryTitle">Base書庫</h2>
-      <button class="small ghost" id="libraryHeadToggle" aria-expanded="false" aria-controls="libraryHeadDetail">操作を開く ▾</button>
+      <span class="muted" id="librarySubtitle"></span>
       <span class="muted" id="libraryLinkNote" aria-live="polite"></span>
       <div style="flex:1"></div>
       <button class="small orange" id="closeLibraryBtn">編集プレビューに戻る</button>
-    </div>
-    <div class="library-head-detail" id="libraryHeadDetail">
-      <span class="muted" id="librarySubtitle"></span>
-      <span class="library-window-hint">ヘッダーをドラッグで移動・端をつまんで大きさ変更</span>
     </div>
   </div>
   <div class="library-body">
@@ -11436,11 +11429,12 @@ async function openLibrary(kind){
   auxPreviewLoadExpected.libraryFrame = true;
   frame.setAttribute("sandbox", "allow-scripts allow-modals");
   const [title, subtitle] = LIBRARY_TITLES[kind];
-  // 部品カタログは題字を出さない（細い説明文だけ残す）
   $("libraryTitle").textContent = title;
-  $("libraryTitle").classList.toggle("hidden", kind === "parts");
   $("librarySubtitle").textContent = subtitle;
-  setLibraryHeadOpen(false);
+  // 開いた直後は場所指定・自由範囲を切る。透明なレイヤーが中身に
+  // 被さったままだと、棚タブのスクロールもタップも効かなくなるため。
+  if(pickMode) setPickMode(false);
+  if(rangeMode) setRangeMode(false);
   $("libraryBackBtn").classList.add("hidden");
   $("libraryDetail").classList.add("hidden");
   $("libraryList").classList.remove("hidden");
@@ -11479,15 +11473,6 @@ function closeLibraryPopup(){
 }
 $("closeLibraryBtn").onclick = closeLibraryPopup;
 $("libraryBackBtn").onclick = () => { void openLibrary(libraryKind); };
-// ヘッダーのアコーディオン（デフォルトは閉じた細いバー）
-function setLibraryHeadOpen(open){
-  $("libraryHead").classList.toggle("open", open);
-  const t = $("libraryHeadToggle");
-  t.setAttribute("aria-expanded", open ? "true" : "false");
-  t.textContent = open ? "操作を閉じる ▴" : "操作を開く ▾";
-}
-$("libraryHeadToggle").onclick = () =>
-  setLibraryHeadOpen(!$("libraryHead").classList.contains("open"));
 // キーボード操作で詳細バー内（ページタブ等）へ来たら必ず出す
 $("libraryDetailBar").addEventListener("focusin", () => setLibraryDetailBarHidden(false));
 document.querySelectorAll("[data-open-library]").forEach(b => {
@@ -11516,7 +11501,7 @@ function showLibraryDetail(detail, ref){
 function renderLibraryDetailBar(){
   const d = libraryDetail;
   const bar = $("libraryDetailBar");
-  if(!d){ bar.innerHTML = ""; bar.classList.remove("slim"); return; }
+  if(!d){ bar.innerHTML = ""; bar.classList.remove("slim"); bar.classList.add("hidden"); return; }
   // 部品カタログ: 選択した部品名は出さない。細い1行に説明文だけ小さく。
   if(d.partsSite){
     bar.classList.add("slim");
@@ -11527,16 +11512,15 @@ function renderLibraryDetailBar(){
     const sampleBtn = d.partSample
       ? `<button type="button" class="small ghost" id="libraryPartSampleBackBtn">部品カタログに戻る</button>`
       : "";
-    const sampleName = d.partSample === "font" ? "字体カタログ" : d.partSample;
-    const note = d.partSample
-      ? `${escapeHtml(sampleName)}の見本を全部表示中。気に入ったものをAIに「これ付けて」と言えば伝わります`
-      : "サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります";
-    bar.innerHTML = sampleBtn + `<span class="muted library-parts-note">${note}</span>`;
+    // 説明文の帯は中身の上に被せない。見本表示中の戻るボタンだけ出す。
+    bar.innerHTML = sampleBtn;
+    bar.classList.toggle("hidden", !sampleBtn);
     const bb = $("libraryPartSampleBackBtn");
     if(bb) bb.onclick = () => { void openLibrary("parts"); };
     return;
   }
   bar.classList.remove("slim");
+  bar.classList.remove("hidden");
   let html = `<span class="name">${escapeHtml(reference ? reference.name : "")}</span>`;
   if(d.pages && d.pages.length > 1){
     html += d.pages.map((pg, i) =>

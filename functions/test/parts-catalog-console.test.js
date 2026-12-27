@@ -47,11 +47,12 @@ test("AIマニュアルにselectedPartと「このやつ付けて」の作法が
   assert.ok(manual.includes("preview-state"));
 });
 
-test("部品ポップアップのヘッダーは細い1行で、選択名を出さない", () => {
+test("部品ポップアップのヘッダーは細い1行で、説明帯を被せない", () => {
   assert.ok(index.includes("library-detail-bar slim") || index.includes('bar.classList.add("slim")'));
   assert.ok(index.includes(".library-detail-bar.slim{ flex-wrap:nowrap; padding:3px 10px;"));
-  assert.ok(index.includes("サイトのまま表示中。部品をクリックすると選択され、場所指定・自由範囲・カラーはこのポップアップだけに効きます。AIに「これ付けて」と言えば伝わります"));
-  assert.ok(!index.includes("AIに「このやつ付けて」と言えば伝わります</span>"));
-  // 題字「部品カタログ」はポップアップヘッダーに出さない
-  assert.ok(index.includes('$("libraryTitle").classList.toggle("hidden", kind === "parts")'));
+  // 説明文の帯は出さない（見本表示中の戻るボタンだけ）。題字は出す
+  assert.ok(!index.includes("サイトのまま表示中。部品をクリックすると選択され"));
+  assert.ok(index.includes('bar.classList.toggle("hidden", !sampleBtn);'));
+  assert.ok(!index.includes('$("libraryTitle").classList.toggle("hidden", kind === "parts")'));
+  assert.ok(!index.includes("操作を開く"));
 });

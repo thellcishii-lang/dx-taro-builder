@@ -98,14 +98,22 @@ test("ヘッダーの上まで動かせて、裏に潜らない。カラーと�
   assert.ok(!index.includes("inset:14px 14px 66px"));
 });
 
-test("ヘッダーはアコーディオンで、デフォルトは閉じた細いバー", () => {
-  assert.ok(index.includes('id="libraryHeadToggle"'));
-  assert.ok(index.includes('aria-expanded="false"'));
-  assert.ok(index.includes(".library-head-detail{ display:none;"));
-  assert.ok(index.includes(".library-head.open .library-head-detail{ display:flex; }"));
-  assert.ok(index.includes("function setLibraryHeadOpen(open)"));
-  // 開くたび閉じた状態に戻る
-  assert.ok(index.includes("setLibraryHeadOpen(false);"));
+test("ヘッダーは細い1行で、開閉ボタンや説明シートを被せない", () => {
+  // 「操作を開く」は何のボタンか分からないので置かない。題字は部品でも出す
+  assert.ok(!index.includes("libraryHeadToggle"));
+  assert.ok(!index.includes("操作を開く"));
+  assert.ok(!index.includes("library-head-detail"));
+  assert.ok(!index.includes('classList.toggle("hidden", kind === "parts")'));
+  assert.ok(index.includes('id="librarySubtitle"'));
+  // 開いた直後は場所指定・自由範囲を切り、透明レイヤーを被せない
+  assert.ok(index.includes("if(pickMode) setPickMode(false);"));
+  assert.ok(index.includes("if(rangeMode) setRangeMode(false);"));
+  // 中身に曇ったシートを被せない: 範囲レイヤーは無効時消え、矩形は枠だけ、iframeは不透明
+  assert.ok(index.includes(".range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; background:transparent; display:none; }"));
+  assert.ok(index.includes(".range-rect{ position:absolute; border:2px solid var(--orange); background:transparent;"));
+  assert.ok(index.includes("iframe.library-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; opacity:1; filter:none; }"));
+  // 部品カタログでは説明文の帯を出さない（見本の戻るボタンだけ）
+  assert.ok(index.includes('bar.classList.toggle("hidden", !sampleBtn);'));
   // 細いバー: 小さい余白・1行
   assert.ok(index.includes("padding:5px 10px; background:var(--navy)"));
   assert.ok(index.includes(".library-head-row{ display:flex;"));
