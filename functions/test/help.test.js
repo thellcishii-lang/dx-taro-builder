@@ -86,9 +86,12 @@ test("コンソール: 言語切替はヘッダー、ヘルプは操作ページ
   // 言語切替の置き場所はヘッダーの中（ヘルプがあった場所）
   assert.ok(html.indexOf('id="langSwitcherSlot"') < html.indexOf("</header>"));
   assert.ok(i18n.includes('getElementById("langSwitcherSlot")'));
-  // 言語ボタンは入力欄用CSSの余白を継がず、小さく固定する（デカ過ぎ防止）
-  assert.ok(i18n.includes("padding:0;margin:0;width:auto;height:20px"));
-  assert.ok(i18n.includes("height:28px"));
+  // 言語ボタンは現在の言語名だけの小さいボタン（selectは最長選択肢の幅で広がる）
+  assert.ok(!i18n.includes('createElement("select")'));
+  assert.ok(i18n.includes("height:26px"));
+  assert.ok(i18n.includes("height:24px!important"));
+  // 古いi18n.jsがキャッシュに残っても、ヘッダー側CSSで小さく抑える
+  assert.ok(html.includes("#langSwitcherSlot [data-dx-lang-switcher]{ height:26px !important;"));
   // 古いi18n.jsがブラウザキャッシュに残ると直らないので、版付きURL＋no-cacheにする
   assert.ok(html.includes('/i18n.js?v='));
   assert.ok(read("firebase.json").includes('"/i18n.js"'));

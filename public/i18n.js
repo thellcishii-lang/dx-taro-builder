@@ -1314,22 +1314,48 @@
     // コンソールはヘッダーのヘルプがあった場所（#langSwitcherSlot）へ入れる。
     // プレビューの書き込み欄などに被らないよう、左下固定は置き場所が無いページだけ。
     var slot = document.getElementById("langSwitcherSlot");
-    wrap.style.cssText = slot
-      ? "display:inline-flex;align-items:center;height:28px;box-sizing:border-box;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:0 8px;font-size:12px;line-height:1.2"
-      : "position:fixed;left:10px;bottom:10px;z-index:2147483000;display:inline-flex;align-items:center;height:28px;box-sizing:border-box;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:0 8px;font-size:12px;line-height:1.2;box-shadow:0 1px 6px rgba(0,0,0,.18)";
-    var sel = document.createElement("select");
-    sel.setAttribute("aria-label", "Language");
-    // ページ側の入力欄用CSS（select{padding:10px 12px;width:100%}等）を継ぐと
-    // ヘッダーの言語ボタンがデカくなるので、余白と幅をここで小さく固定する。
-    sel.style.cssText = "border:none;background:transparent;font-size:12px;cursor:pointer;padding:0;margin:0;width:auto;height:20px;min-height:0;line-height:1.2";
+    // ネイティブのselectは一番長い選択肢（Français等）の幅で広がり、
+    // ページ側の入力欄用CSSも継いでヘッダーでデカく見えた。
+    // 現在の言語名だけの小さいボタン＋開いた時だけ出る一覧にする。
+    wrap.style.cssText = (slot
+      ? "position:relative;display:inline-flex;align-items:center;height:26px"
+      : "position:fixed;left:10px;bottom:10px;z-index:2147483000;display:inline-flex;align-items:center;height:26px")
+      + ";box-sizing:border-box;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:0;font-size:12px;line-height:1.2"
+      + (slot ? "" : ";box-shadow:0 1px 6px rgba(0,0,0,.18)");
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("aria-label", "Language");
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    btn.textContent = "🌐 " + LANG_NAMES[api.lang] + " ▾";
+    btn.style.cssText = "border:none!important;background:transparent!important;color:#1c2733!important;font-size:12px!important;font-weight:400!important;cursor:pointer;padding:0 9px!important;margin:0!important;width:auto!important;height:24px!important;min-height:0!important;line-height:1.2!important;border-radius:999px!important;white-space:nowrap";
+    var menu = document.createElement("div");
+    menu.setAttribute("role", "listbox");
+    menu.style.cssText = "display:none;position:absolute;" + (slot ? "top:calc(100% + 6px);right:0" : "bottom:calc(100% + 6px);left:0")
+      + ";z-index:2147483000;min-width:128px;background:#fff;border:1px solid #ccc;border-radius:10px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.18)";
     LANGS.forEach(function (code) {
-      var opt = document.createElement("option");
-      opt.value = code; opt.textContent = "🌐 " + LANG_NAMES[code];
-      if (code === api.lang) opt.selected = true;
-      sel.appendChild(opt);
+      var item = document.createElement("button");
+      item.type = "button";
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", code === api.lang ? "true" : "false");
+      item.textContent = (code === api.lang ? "✓ " : "") + LANG_NAMES[code];
+      item.style.cssText = "display:block;width:100%!important;text-align:left;border:none!important;background:"
+        + (code === api.lang ? "#eef2f8" : "transparent")
+        + "!important;color:#1c2733!important;font-size:13px!important;font-weight:400!important;cursor:pointer;padding:7px 10px!important;margin:0!important;border-radius:6px!important;white-space:nowrap";
+      item.addEventListener("click", function () { setLang(code); });
+      menu.appendChild(item);
     });
-    sel.addEventListener("change", function () { setLang(sel.value); });
-    wrap.appendChild(sel);
+    function closeMenu() { menu.style.display = "none"; btn.setAttribute("aria-expanded", "false"); }
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var open = menu.style.display !== "block";
+      menu.style.display = open ? "block" : "none";
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.addEventListener("click", function (e) { if (!wrap.contains(e.target)) closeMenu(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMenu(); });
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
     if (slot) slot.appendChild(wrap);
     else document.body.appendChild(wrap);
   }
