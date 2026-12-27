@@ -50,6 +50,17 @@ test("カラーパレットはヘッダーの上まで動かせて、裏に潜�
   assert.ok(index.includes("function resetColorPopupPos()"));
 });
 
+test("部分の文字色は中の文字にも付く（全体の色が中の要素に直接付いていても変わる）", () => {
+  // 全体のテーマ色は全要素へインラインで付く。名前のように1文字ずつspanに
+  // 分かれた文字は、親だけ色を変えても中のspanの色が勝って変わらない。
+  const applyTrials = index.slice(index.indexOf("function applyTrials("),
+    index.indexOf("// ---- つまんで動かす"));
+  assert.ok(applyTrials.includes('el.querySelectorAll("*").forEach(function(child){'));
+  assert.ok(applyTrials.includes("child.style.color = t.color;"));
+  // 中の要素も元の色を控えて、試し色を戻す時に一緒に戻る
+  assert.ok(applyTrials.includes("markTrial(child);"));
+});
+
 test("IME変換確定のEnterでは送信しない（確定分が消えない）", () => {
   const enter = { key: "Enter" };
   // Chrome等: 変換中にEnter

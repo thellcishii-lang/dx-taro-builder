@@ -9108,15 +9108,18 @@ function previewHtml(html){
         trialOriginals.delete(el);
         el.removeAttribute("data-dx-trial");
       });
+      function markTrial(el){
+        if(!trialOriginals.has(el)){
+          trialOriginals.set(el, { bg: el.style.backgroundColor || "", color: el.style.color || "", border: el.style.borderColor || "" });
+        }
+        el.setAttribute("data-dx-trial", "1");
+      }
       (trials || []).forEach(function(t){
         if(!t.path || !t.color) return;
         var el = null;
         try{ el = document.querySelector(t.path); }catch(_){}
         if(!el) return;
-        if(!trialOriginals.has(el)){
-          trialOriginals.set(el, { bg: el.style.backgroundColor || "", color: el.style.color || "", border: el.style.borderColor || "" });
-        }
-        el.setAttribute("data-dx-trial", "1");
+        markTrial(el);
         var cs = getComputedStyle(el);
         var bg = parseRgb(cs.backgroundColor);
         var tag = el.tagName.toLowerCase();
@@ -9125,6 +9128,12 @@ function previewHtml(html){
           if(parseFloat(cs.borderTopWidth) > 0) el.style.borderColor = t.color;
         }else{
           el.style.color = t.color;
+          // 中の文字（1文字ずつのspan等）にも付ける。全体のテーマ色は
+          // 中の要素へ直接付いているので、親だけ変えても文字色が変わらない。
+          el.querySelectorAll("*").forEach(function(child){
+            markTrial(child);
+            child.style.color = t.color;
+          });
         }
       });
     }
