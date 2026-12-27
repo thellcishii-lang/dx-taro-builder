@@ -32,6 +32,8 @@ firebase functions:secrets:set INFOMAIL_USER
 firebase functions:secrets:set INFOMAIL_PASS
 ```
 
+差出人・返信先は `info@dx-taro.com` に固定です（`functions/lib/mail.js` の `MAIL_FROM_ADDRESS`。`MAIL_FROM` 環境変数は使いません）。SMTP認証は `INFOMAIL_USER`（admin@agent-partners.space）なので、Zoho側で info@dx-taro.com がそのアカウントの別名として送信できる状態にしてください。別名送信が許可されていない場合、メールは認証アドレスで再送され、エラー記録に残ります。
+
 price ID は秘密ではないので、ファイルに書きます（このファイルは Git に含まれません）。
 
 `functions/.env` を作って、以下を記入:

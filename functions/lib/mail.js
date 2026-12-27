@@ -1,4 +1,8 @@
-// メール送信（全製品共通: Zoho Mail SMTP / 差出人 admin@agent-partners.space）。
+// メール送信（Zoho Mail SMTP）。
+// 差出人・返信先は DX-taro の窓口 info@dx-taro.com に揃える（2026-12-27）。
+// SMTP認証は他製品共通の INFOMAIL_USER（admin@agent-partners.space）で、
+// info@dx-taro.com はその別名として送る。環境変数で差出人が静かに
+// 戻らないよう、差出人はコード固定にする（MAIL_FROM は使わない）。
 // 認証情報は Firebase シークレット INFOMAIL_USER / INFOMAIL_PASS から読む。
 // 未設定の場合は送信だけをスキップし、処理全体は止めない。ただし無言で
 // 止まると気づけないため、エラー記録（errorLogs）にも残す（2026-12-26。
@@ -8,6 +12,7 @@
 const nodemailer = require("nodemailer");
 const i18n = require("./i18n");
 
+const MAIL_FROM_ADDRESS = "info@dx-taro.com";
 const PRODUCT_NAME = "DX-taro じぶんでサイト作成";
 const LOGIN_URL = "https://dx-taro.web.app/";
 const ACCENT = "#f97316"; // DX-taro のオレンジ
@@ -39,21 +44,53 @@ async function sendMail({ to, subject, text, html, replyTo }, opts = {}) {
     }
     return { sent: false, reason: "not_configured" };
   }
-  const from = process.env.MAIL_FROM || process.env.INFOMAIL_USER;
   const transporter = nodemailer.createTransport({
     host: "smtp.zoho.jp",
     port: 465,
     secure: true,
     auth: { user: process.env.INFOMAIL_USER, pass: process.env.INFOMAIL_PASS },
   });
+  // 返信先の指定が無いメール（申込・決済・領収書など）も窓口へ返るようにする。
+  // 問い合わせ転送のように返信先＝送信者本人と指定されたものはそのまま。
+  const message = {
+    from: `"${PRODUCT_NAME}" <${MAIL_FROM_ADDRESS}>`,
+    replyTo: replyTo || MAIL_FROM_ADDRESS,
+    to,
+    subject,
+    text,
+  };
+  if (html) message.html = html;
   try {
-    const message = { from: `"${PRODUCT_NAME}" <${from}>`, to, subject, text };
-    if (replyTo) message.replyTo = replyTo;
-    if (html) message.html = html;
     await transporter.sendMail(message);
     console.log(`[mail] sent: to=${to} subject=${subject}`);
     return { sent: true };
   } catch (e) {
+    // Zoho側で別名（info@dx-taro.com）からの送信が許可されていないと
+    // 差出人を理由に弾かれる。その場合だけ認証アドレスで再送して
+    // メール自体は届け、エラー記録で運営が気づけるようにする
+    // （全メールが静かに止まる形にしない）。
+    const detail = String((e && e.message) || e);
+    const senderRejected = /553|sender.*(reject|not allowed)|from address.*not allowed|not authorized to send/i.test(detail);
+    if (senderRejected && process.env.INFOMAIL_USER && process.env.INFOMAIL_USER !== MAIL_FROM_ADDRESS) {
+      try {
+        await transporter.sendMail({ ...message, from: `"${PRODUCT_NAME}" <${process.env.INFOMAIL_USER}>` });
+        console.error(`[mail] from ${MAIL_FROM_ADDRESS} rejected, resent as ${process.env.INFOMAIL_USER}: to=${to} subject=${subject}`, e);
+        if (!opts.skipErrorLog) {
+          try {
+            await require("./errorlog").logError({
+              type: "mail",
+              source: "lib/mail.sendMail",
+              summary: `差出人 ${MAIL_FROM_ADDRESS} で送信できず、認証アドレスで再送しました（件名: ${subject}）`,
+              detail,
+              email: Array.isArray(to) ? to.join(", ") : to,
+            });
+          } catch (_) {}
+        }
+        return { sent: true, fallbackFrom: process.env.INFOMAIL_USER };
+      } catch (_) {
+        // 再送も失敗したら下の通常の失敗処理へ
+      }
+    }
     // 送信失敗でも申し込み・課金処理は止めない
     console.error(`[mail] failed: to=${to} subject=${subject}`, e);
     if (!opts.skipErrorLog) {
@@ -267,7 +304,7 @@ ${app.claimUrl ? `
 
 // ---- 運営者への申し込み通知（申し込み受付 / 決済完了・利用開始） ----
 // 宛先はサイトのメールと運営者のGmailの両方（2026-12-09 ユーザー指示）。
-const OPERATOR_NOTIFY_TO = ["info@dx-taro.com", "everyone.s.ishii@gmail.com"];
+const OPERATOR_NOTIFY_TO = [MAIL_FROM_ADDRESS, "everyone.s.ishii@gmail.com"];
 
 const OPERATOR_EVENTS = {
   received: "申し込み受付",
@@ -516,7 +553,7 @@ function siteContactAutoReplyMail({ sourceLabel, inquiry }) {
   const name = inquiry.name || "";
   return {
     to: inquiry.email,
-    replyTo: "info@dx-taro.com",
+    replyTo: MAIL_FROM_ADDRESS,
     subject: `お問い合わせを受け付けました（${sourceLabel || "DX-taro"}）`,
     text: [
       `${name} 様`,
@@ -641,11 +678,11 @@ function helpInquiryMail(inq) {
 
 // ヘルプ問い合わせの自動返信（送信者へ）。返信先は受付窓口。
 function helpInquiryAutoReplyMail(inq) {
-  const loc = localizedMail("helpAutoReply", { ...inq, companyName: inq.contactName || inq.companyName }, {}, null, [inq.categoryLabel || "", inq.message || ""]); if (loc) return { ...loc, replyTo: "info@dx-taro.com" };
+  const loc = localizedMail("helpAutoReply", { ...inq, companyName: inq.contactName || inq.companyName }, {}, null, [inq.categoryLabel || "", inq.message || ""]); if (loc) return { ...loc, replyTo: MAIL_FROM_ADDRESS };
   const name = inq.contactName || inq.companyName || "";
   return {
     to: inq.email,
-    replyTo: "info@dx-taro.com",
+    replyTo: MAIL_FROM_ADDRESS,
     subject: "お問い合わせを受け付けました（じぶんでサイト作成）",
     text: [
       name ? `${name} 様` : "お問い合わせありがとうございます。",
@@ -838,7 +875,7 @@ function domainReceivedMail(req) {
   if (req.siteName) rows.push(["サイト", req.siteName]);
   return {
     to: req.email,
-    replyTo: "info@dx-taro.com",
+    replyTo: MAIL_FROM_ADDRESS,
     subject: `独自ドメインのお申し込みを受け付けました（${req.domain || ""}）`,
     text: [
       name ? `${name} 様` : "独自ドメインのお申し込みありがとうございます。",
@@ -870,7 +907,7 @@ function domainCompletedMail(req) {
   if (req.siteName) rows.push(["サイト", req.siteName]);
   return {
     to: req.email,
-    replyTo: "info@dx-taro.com",
+    replyTo: MAIL_FROM_ADDRESS,
     subject: `独自ドメインの設定が完了しました（${req.domain || ""}）`,
     text: [
       name ? `${name} 様` : "独自ドメインの設定が完了しました。",
@@ -922,6 +959,7 @@ module.exports = {
   sendOperatorTestNotification,
   formatAmount,
   OPERATOR_NOTIFY_TO,
+  MAIL_FROM_ADDRESS,
   mailConfigured,
   PRODUCT_NAME,
   LOGIN_URL,
