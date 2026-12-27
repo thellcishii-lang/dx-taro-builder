@@ -157,6 +157,7 @@
     <div class="card">
       <h2>契約（ユーザー）</h2>
       <p class="muted">「自社用」のアカウント（運営者自身のもの）は、集計の申し込み・契約数・ユーザー総数・サイト数・ページ数から除外されます。申し込み経由でないレガシーアカウントは既定で自社用扱いです。各行のボタンで切り替えられます。</p>
+      <p class="muted">知り合いなどに使わせる場合は、相手に通常どおりメールアドレスとパスワードで登録してもらい、その行の「無課金枠にする」を押してください。ライト相当（1サイト・30ページ・試作1つ）で使えるようになり、Stripe契約があればその場で止まって以後の請求は発生しません。売上・契約数の集計にも入りません。オフにすると使えなくなります（データと公開済みサイトは残ります）。止めたStripe契約は自動で戻らないため、有料に戻す場合は通常の申し込みをやり直してもらいます。</p>
       <div id="userList"></div>
       <div id="userDetail" class="hidden" style="margin-top:14px"></div>
     </div>
@@ -297,8 +298,10 @@ async function loadStats(){
     return '<div class="stat"><div class="num">' + esc(c.num) + '</div><div class="lbl">' + esc(c.lbl) + "</div></div>";
   }).join("");
   var it = s.internal || {};
+  var fr = s.free || {};
   $("statsNote").textContent = "自社用アカウント " + (it.users || 0) + " 件（申し込み " + (it.applications || 0) +
-    " 件・サイト " + (it.sites || 0) + " 件・ページ " + (it.pages || 0) + " 件）は上の集計から除外しています。";
+    " 件・サイト " + (it.sites || 0) + " 件・ページ " + (it.pages || 0) + " 件）は上の集計から除外しています。" +
+    "うち無課金枠 " + (fr.users || 0) + " 件（サイト " + (fr.sites || 0) + " 件）も売上・契約数には数えていません。";
 }
 
 async function loadErrors(){
@@ -500,18 +503,27 @@ async function loadUsers(){
   }
   $("userList").innerHTML = usersCache.map(function(u){
     var btns = "";
-    if(u.billingStatus !== "active" && u.billingStatus !== "legacy") btns += '<button class="small orange" data-activate="' + esc(u.uid) + '">有効化</button> ';
-    // レガシーも停止できる（心当たりの無いレガシーアカウントを止めるため）
-    if(u.billingStatus === "active" || u.billingStatus === "legacy") btns += '<button class="small danger" data-suspend="' + esc(u.uid) + '">停止</button> ';
-    btns += u.internal
-      ? '<button class="small ghost" data-internal-off="' + esc(u.uid) + '">自社用を解除</button> '
-      : '<button class="small ghost" data-internal-on="' + esc(u.uid) + '">自社用にする</button> ';
+    if(u.freeAccount){
+      btns += u.freeEnabled
+        ? '<button class="small danger" data-free-off="' + esc(u.uid) + '">無課金枠をオフ</button> '
+        : '<button class="small orange" data-free-on="' + esc(u.uid) + '">無課金枠をオン</button> ';
+    } else {
+      if(u.billingStatus !== "active" && u.billingStatus !== "legacy") btns += '<button class="small orange" data-activate="' + esc(u.uid) + '">有効化</button> ';
+      // レガシーも停止できる（心当たりの無いレガシーアカウントを止めるため）
+      if(u.billingStatus === "active" || u.billingStatus === "legacy") btns += '<button class="small danger" data-suspend="' + esc(u.uid) + '">停止</button> ';
+      btns += u.internal
+        ? '<button class="small ghost" data-internal-off="' + esc(u.uid) + '">自社用を解除</button> '
+        : '<button class="small ghost" data-internal-on="' + esc(u.uid) + '">自社用にする</button> ';
+      btns += '<button class="small ghost" data-free-on="' + esc(u.uid) + '">無課金枠にする</button> ';
+    }
     return '<div class="item"><div class="grow clickable" data-user="' + esc(u.uid) + '">' +
       '<span class="name">' + esc(u.companyName || u.email || "(名称なし)") + "</span> " +
-      '<span class="badge ' + (BILLING_BADGE[u.billingStatus] || "") + '">' + esc(BILLING_LABELS[u.billingStatus] || u.billingStatus) + "</span> " +
-      '<span class="badge">' + esc(planLabel(u.plan)) + "</span> " +
+      (u.freeAccount
+        ? '<span class="badge ' + (u.freeEnabled ? "ok" : "bad") + '">無課金枠（' + (u.freeEnabled ? "利用中" : "停止中") + "）</span> "
+        : '<span class="badge ' + (BILLING_BADGE[u.billingStatus] || "") + '">' + esc(BILLING_LABELS[u.billingStatus] || u.billingStatus) + "</span> ") +
+      '<span class="badge">' + esc(planLabel(u.plan)) + (u.freeAccount ? "相当" : "") + "</span> " +
       (industryLabel(u.industry) ? '<span class="badge">' + esc(industryLabel(u.industry)) + "</span> " : "") +
-      (u.internal ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
+      (u.internal && !u.freeAccount ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
       '<div class="muted">' + esc(u.email || "") + " ・ サイト " + esc(u.sites) + " 件 ・ 登録 " + fmtDate(u.createdAt) + "</div>" +
       "</div>" + btns + "</div>";
   }).join("");
@@ -530,6 +542,27 @@ async function loadUsers(){
   Array.prototype.forEach.call(document.querySelectorAll("[data-internal-off]"), function(el){
     el.onclick = function(){ changeInternal(el.getAttribute("data-internal-off"), false); };
   });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-free-on]"), function(el){
+    el.onclick = function(){ changeFree(el.getAttribute("data-free-on"), true); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-free-off]"), function(el){
+    el.onclick = function(){ changeFree(el.getAttribute("data-free-off"), false); };
+  });
+}
+
+async function changeFree(uid, enabled){
+  var u = usersCache.find(function(x){ return x.uid === uid; });
+  var name = u ? (u.companyName || u.email || uid) : uid;
+  var email = u && u.email ? u.email : "";
+  var msg = enabled
+    ? "「" + name + "」（" + email + "）を無課金枠にしますか？\n\nライト相当（1サイト・30ページ・試作1つ）で使えるようになり、Stripe契約があればその場で止まって以後の請求は発生しません。売上・契約数の集計にも入りません。止めたStripe契約は自動で戻りません。"
+    : "「" + name + "」（" + email + "）の無課金枠をオフにしますか？\n\nコンソールとAI連携が使えなくなります。データと公開済みサイトは残ります。有料に戻す場合は通常の申し込みのやり直しが必要です。";
+  if(!confirm(msg)) return;
+  try{
+    var r = await api("POST", "/users/" + encodeURIComponent(uid) + "/free", { enabled: enabled });
+    if(enabled && r.stripeStopped) alert("無課金枠にしました。Stripe契約は止めました。以後の請求は発生しません。");
+    await Promise.all([loadUsers(), loadStats(), loadSites()]);
+  }catch(e){ alert("切り替えできませんでした: " + e.message); }
 }
 
 async function changeInternal(uid, internal){
@@ -562,8 +595,9 @@ async function showUserDetail(uid){
     var u = r.user;
     var rows = [
       ["会社名（屋号）", u.companyName], ["ご担当者名", u.contactName], ["メール", u.email],
-      ["プラン", planLabel(u.plan)], ["業種", industryLabel(u.industry)], ["契約状態", BILLING_LABELS[u.billingStatus] || u.billingStatus],
-      ["集計区分", u.internal ? "自社用（集計対象外）" + (u.internalExplicit ? "" : " ※レガシー既定") : "お客様（集計対象）"],
+      ["プラン", planLabel(u.plan) + (u.freeAccount ? "相当（無課金枠）" : "")], ["業種", industryLabel(u.industry)],
+      ["契約状態", u.freeAccount ? "無課金枠（" + (u.freeEnabled ? "利用中" : "停止中") + "）" : (BILLING_LABELS[u.billingStatus] || u.billingStatus)],
+      ["集計区分", u.freeAccount ? "無課金枠（集計対象外）" : u.internal ? "自社用（集計対象外）" + (u.internalExplicit ? "" : " ※レガシー既定") : "お客様（集計対象）"],
       ["登録日時", fmtDate(u.createdAt)], ["ユーザーID", u.uid], ["申し込みID", u.applicationId],
       ["Stripe顧客ID", u.stripeCustomerId], ["StripeサブスクリプションID", u.stripeSubscriptionId],
       ["AI窓口", u.apiEnabled ? "ON" : "OFF"],
@@ -590,7 +624,7 @@ async function loadSites(){
     return '<div class="item"><div class="grow">' +
       '<span class="name">' + esc(s.name) + "</span> " +
       '<span class="badge ' + (s.status === "published" ? "ok" : "") + '">' + (s.status === "published" ? "公開中" : "下書き") + "</span> " +
-      (s.ownerInternal ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
+      (s.ownerFree ? '<span class="badge gray">無課金枠（集計対象外）</span>' : s.ownerInternal ? '<span class="badge gray">自社用（集計対象外）</span>' : "") +
       '<div class="muted">' + esc(s.ownerEmail || "") + " ・ " + esc(s.pages) + ' ページ</div></div>' +
       (s.status === "published" ? '<a href="' + esc(s.publicUrl) + '" target="_blank" rel="noopener">公開ページ →</a>' : "") +
       "</div>";

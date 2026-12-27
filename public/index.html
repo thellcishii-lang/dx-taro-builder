@@ -2843,17 +2843,26 @@ async function loadBilling(){
   $("trialLimit").textContent = MAX_TRIAL;
   const status = d.billingStatus;
   billingRestricted = status !== "active";
+  // 無課金枠（運営が付けたライト相当・請求なし）。有料契約と混ぜて表示しない。
+  const isFree = d.accountType === "free";
+  const freeOn = isFree && d.freeEnabled === true;
   $("billingCard").classList.remove("hidden");
-  $("billingStatusLabel").textContent = (PLAN_NAMES[d.plan] ? PLAN_NAMES[d.plan] + "・" : "") + (BILLING_LABELS[status] || status);
-  $("billingText").textContent =
-    status === "active" ? "ご契約は有効です。" + (promaxBonus ? "年内契約特典で、25サイトまで使えます。" : "") :
+  $("billingStatusLabel").textContent = isFree
+    ? "ライト・無課金枠（" + (freeOn ? "利用中" : "停止中") + "）"
+    : (PLAN_NAMES[d.plan] ? PLAN_NAMES[d.plan] + "・" : "") + (BILLING_LABELS[status] || status);
+  $("billingText").textContent = isFree
+    ? (freeOn
+        ? "無課金枠で利用中です。月額料金はかかりません。ライト相当（1サイト・30ページまで＋試作1つ）で使えます。"
+        : "無課金枠が停止中のため、サイトの作成・公開とAI連携は使えません。データは残っています。再開は運営にお問い合わせください。")
+    : status === "active" ? "ご契約は有効です。" + (promaxBonus ? "年内契約特典で、25サイトまで使えます。" : "") :
     status === "pending" ? "お申し込みを受け付けています。お支払いが完了すると、サイトの作成・公開ができるようになります。" :
     status === "suspended" ? "お支払いが確認できていないため、サイトの作成・公開を停止しています。" :
     "ご契約は終了しています。サイトの作成・公開はできません。";
-  $("billingHelp").classList.toggle("hidden", status === "active");
+  $("billingHelp").classList.toggle("hidden", freeOn || (!isFree && status === "active"));
   // 解約ボタン: 契約中（解約予約前）だけ出す。解約予約済みなら期限を表示する。
-  const cancelScheduled = d.cancelAtPeriodEnd === true;
-  $("cancelRow").classList.toggle("hidden", !(status === "active" || cancelScheduled));
+  // 無課金枠には解約手続きが無いので出さない。
+  const cancelScheduled = !isFree && d.cancelAtPeriodEnd === true;
+  $("cancelRow").classList.toggle("hidden", isFree || !(status === "active" || cancelScheduled));
   $("cancelBtn").classList.toggle("hidden", cancelScheduled || status !== "active");
    $("cancelUndoBtn").classList.toggle("hidden", !cancelScheduled);
   if(cancelScheduled){

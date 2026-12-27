@@ -33,6 +33,7 @@ const stampStore = require("./lib/stamp-store");
 const signupRetry = require("./lib/signup-retry");
 const reconcileLib = require("./lib/billing-reconcile");
 const accountGate = require("./lib/account-gate");
+const freeAccount = require("./lib/free-account");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -210,6 +211,9 @@ async function handleSignup(req, res) {
     claimUrl: data.claimUrl,
     lang: data.lang,
     billingStatus: "pending",
+    // 無課金枠オフから有料へ戻る再申込では、無課金枠の印を外す
+    accountType: null,
+    freeEnabled: false,
     // お客様アカウントとして明示（自社用フラグ。運営管理画面で切替可能。
     // 集計除外の判定は operator.js の isInternalUser を参照）
     internal: false,
@@ -367,6 +371,44 @@ async function handleCheckoutCompleted(session) {
 async function activateApplication(appRef, app, payment) {
   const userSnap = await db().doc(`users/${app.uid}`).get();
   const user = userSnap.exists ? userSnap.data() : null;
+  // 無課金枠オンの間に古いCheckoutリンクで決済された場合:
+  // 有料契約として有効化せず、作られたStripe契約をその場で止める。
+  // 利用開始メール・運営の売上通知も出さない（売上に数えない）。
+  if (freeAccount.isFreeEnabled(user)) {
+    let stopped = !payment.subscriptionId;
+    if (payment.subscriptionId) {
+      const stripe = stripeClient();
+      if (stripe) {
+        try {
+          await stripe.subscriptions.cancel(payment.subscriptionId);
+          stopped = true;
+        } catch (e) {
+          console.error("[billing] free account checkout subscription cancel failed", e && e.message);
+        }
+      }
+    }
+    await appRef.update({
+      status: "completed",
+      stripeCustomerId: payment.customerId || app.stripeCustomerId || null,
+      stripeSubscriptionId: payment.subscriptionId || app.stripeSubscriptionId || null,
+      completedAt: app.completedAt || admin.firestore.FieldValue.serverTimestamp(),
+      activationMailSentAt: app.activationMailSentAt || admin.firestore.FieldValue.serverTimestamp(),
+      freeCheckoutStoppedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    if (!stopped) {
+      await errorlog.logError({
+        type: "payment",
+        source: "billing.activateApplication free account",
+        summary: "無課金枠アカウントのCheckout決済で作られたStripe契約を止められませんでした",
+        detail: `application: ${appRef.id} / subscription: ${payment.subscriptionId || "-"}`,
+        uid: app.uid,
+        email: app.email || null,
+      });
+    }
+    console.log(`[billing] free account checkout stopped: application=${appRef.id} uid=${app.uid} stopped=${stopped}`);
+    return false;
+  }
   if (!reconcileLib.activationNeeded(app, user)) return false;
 
   const now = admin.firestore.FieldValue.serverTimestamp();
@@ -522,6 +564,8 @@ async function handleSubscriptionUpdated(subscription) {
   }
   const userDoc = await findUserByCustomer(subscription.customer);
   if (!userDoc) return;
+  // 無課金枠はStripe側の状態で契約状態・プランを上書きしない
+  if (freeAccount.isFreeAccount(userDoc.data())) return;
   const patch = { stripeSubscriptionId: subscription.id };
   // 解約予約（cancel_at_period_end）と次回引落日をコンソール表示用に同期する。
   // 解約予約中も status は active のままなので billingStatus は変えない。
@@ -552,6 +596,14 @@ async function handleSubscriptionDeleted(subscription) {
   const userDoc = await findUserByCustomer(subscription.customer);
   if (!userDoc) return;
   const user = userDoc.data();
+  // 無課金枠への切替で止めた契約の削除イベント。契約終了扱いにせず、
+  // 契約終了メールも送らない（無課金枠のオン／オフは運営画面で決める）。
+  if (freeAccount.isFreeAccount(user)) {
+    await userDoc.ref.update({
+      stripeSubscriptionStoppedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    return;
+  }
   const patch = { billingStatus: "cancelled", cancelAtPeriodEnd: false };
   if (!user.contractEndedAt) patch.contractEndedAt = admin.firestore.FieldValue.serverTimestamp();
   // 契約終了メール（本人宛て・1回だけ）。未決済 pending のまま終わった場合は送らない。
@@ -649,6 +701,8 @@ async function handleInvoice(invoice, failed) {
   const userDoc = await findUserForInvoice(invoice);
   if (!userDoc) return;
   const user = userDoc.data();
+  // 無課金枠は請求イベントで停止・回復させない（領収書メールも出さない）
+  if (freeAccount.isFreeAccount(user)) return;
   const current = user.billingStatus;
   if (current === "cancelled") return;
   if (failed) {
@@ -797,6 +851,9 @@ async function loadCancellableUser(uid) {
   const snap = await db().doc(`users/${uid}`).get();
   if (!snap.exists) return { error: [404, "user_not_found", "アカウントが見つかりません。"] };
   const user = snap.data();
+  if (freeAccount.isFreeAccount(user)) {
+    return { error: [409, "free_account", "無課金枠のため、解約手続きはありません。"] };
+  }
   if (!("billingStatus" in user) || !user.stripeSubscriptionId) {
     return { error: [409, "no_subscription", "解約できるご契約がありません。"] };
   }

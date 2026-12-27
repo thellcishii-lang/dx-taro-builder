@@ -11,11 +11,15 @@ const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const mail = require("./lib/mail");
+const plans = require("./lib/plans");
+const freeAccount = require("./lib/free-account");
 
 const OPERATOR_SETUP_TOKEN = defineSecret("OPERATOR_SETUP_TOKEN");
 // テスト通知メール送信用（billing と同じ Zoho SMTP 認証情報）
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
+// 無課金枠へ切り替える時に Stripe 契約を止めるため（billing と同じ secret）
+const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const KEY_PREFIX = "opk_";
 const RATE_LIMIT_PER_MIN = 120;
 
@@ -87,6 +91,8 @@ async function siteCountsByOwner() {
 //     対象外。運営者本人のコンソール登録アカウントを含む）は既定で集計対象外。
 //     申し込み経由のアカウントは billing.js が internal:false を明示する。
 function isInternalUser(d) {
+  // 無課金枠は売上・契約数の集計に入れない（表示は「無課金枠」と別に出す）
+  if (freeAccount.isFreeAccount(d)) return true;
   if (d.internal === true) return true;
   if (d.internal === false) return false;
   return !("billingStatus" in d);
@@ -123,8 +129,15 @@ function computeStats(users, applications, sites) {
   }
   let customerSites = 0, publishedSites = 0, customerPages = 0;
   let internalSites = 0, internalPublishedSites = 0, internalPages = 0;
+  const freeUids = new Set(users.filter((u) => freeAccount.isFreeAccount(u.data)).map((u) => u.id));
+  let freeSites = 0, freePublishedSites = 0, freePages = 0;
   for (const s of sites) {
     const pages = s.pageCount || 0;
+    if (s.data.ownerId && freeUids.has(s.data.ownerId)) {
+      freeSites++;
+      if (s.data.status === "published") freePublishedSites++;
+      freePages += pages;
+    }
     if (s.data.ownerId && internalUids.has(s.data.ownerId)) {
       internalSites++;
       if (s.data.status === "published") internalPublishedSites++;
@@ -140,6 +153,13 @@ function computeStats(users, applications, sites) {
     applications: { total: customerApps, byStatus: byAppStatus },
     sites: { total: customerSites, published: publishedSites },
     pages: { total: customerPages },
+    // 無課金枠の内訳（internal の中の一部。売上には数えない）
+    free: {
+      users: freeUids.size,
+      sites: freeSites,
+      publishedSites: freePublishedSites,
+      pages: freePages,
+    },
     internal: {
       users: internalUids.size,
       applications: internalApps,
@@ -169,6 +189,10 @@ function userView(doc, siteCount) {
     // （未設定のレガシーは既定で自社用扱い）。
     internal: isInternalUser(d),
     internalExplicit: d.internal === true || d.internal === false,
+    // 無課金枠（ライト相当・Stripe請求なし・集計対象外）
+    accountType: d.accountType || null,
+    freeAccount: freeAccount.isFreeAccount(d),
+    freeEnabled: freeAccount.isFreeEnabled(d),
     sites: siteCount,
     createdAt: d.createdAt ? d.createdAt.toDate().toISOString() : null,
   };
@@ -238,8 +262,38 @@ function inquiryReplyView(x) {
   };
 }
 
+// ---- 無課金枠への切替（運営画面の「無課金枠」ボタン） ----
+// 登録は通常のメール＋パスワード。ここでは登録済みアカウントを無課金枠にし、
+// Stripe 契約があればその場で止める（即時解約。次回請求は発生しない）。
+// 止められなかった場合は無課金枠にしない（請求が続いたまま「無課金」と
+// 表示される形を防ぐ）。オフにしても止めた契約は自動で戻らない。
+function stripeClient() {
+  const key = plans.stripeSecretKey();
+  if (!key) return null;
+  return require("stripe")(key);
+}
+
+// Stripe 契約を止める。戻り値: { stopped:true } / { stopped:false, reason }
+// 既に解約済み・存在しない契約は「止まっている」として扱う。
+async function stopStripeSubscription(subscriptionId) {
+  if (!subscriptionId) return { stopped: true, hadSubscription: false };
+  const stripe = stripeClient();
+  if (!stripe) return { stopped: false, reason: "stripe_not_configured" };
+  try {
+    await stripe.subscriptions.cancel(subscriptionId);
+    return { stopped: true, hadSubscription: true };
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if ((e && e.code === "resource_missing") || /already canceled|already cancelled/i.test(msg)) {
+      return { stopped: true, hadSubscription: true, alreadyStopped: true };
+    }
+    console.error("[operator] stripe subscription cancel failed", subscriptionId, msg);
+    return { stopped: false, reason: msg.slice(0, 200) };
+  }
+}
+
 exports.operatorApi = onRequest(
-  { region: "asia-northeast1", secrets: [OPERATOR_SETUP_TOKEN, INFOMAIL_USER, INFOMAIL_PASS] },
+  { region: "asia-northeast1", secrets: [OPERATOR_SETUP_TOKEN, INFOMAIL_USER, INFOMAIL_PASS, STRIPE_SECRET_KEY] },
   async (req, res) => {
   res.set("Content-Type", "application/json");
   const send = (code, obj) => res.status(code).send(JSON.stringify(obj));
@@ -333,7 +387,58 @@ exports.operatorApi = onRequest(
           const sites = sitesSnap.docs.map((d) => ({ id: d.id, name: d.data().name, status: d.data().status }));
           return send(200, { user: userView(userSnap, sites.length), sites });
         }
+        // POST /operator-api/v1/users/:uid/free — 無課金枠のオン／オフ。
+        // body: { enabled: true|false }。オンでライト相当・集計対象外になり、
+        // Stripe 契約があればその場で止める。オフで使えなくなる
+        // （止めた Stripe 契約は自動で戻らない。有料に戻る場合は通常申し込み）。
+        if (req.method === "POST" && r.length === 3 && r[2] === "free") {
+          if (body.enabled !== true && body.enabled !== false) {
+            return send(422, { error: "validation", message: "enabled は true か false で指定してください。" });
+          }
+          const current = userSnap.data();
+          if (body.enabled === false && !freeAccount.isFreeAccount(current)) {
+            return send(409, { error: "not_free_account", message: "このアカウントは無課金枠ではありません。" });
+          }
+          if (body.enabled === true) {
+            if (freeAccount.isFreeEnabled(current)) {
+              return send(200, { ok: true, uid: r[1], freeAccount: true, freeEnabled: true, alreadyFree: true });
+            }
+            const stopped = await stopStripeSubscription(
+              current.stripeSubscriptionStoppedAt ? null : (current.stripeSubscriptionId || null));
+            if (!stopped.stopped) {
+              return send(502, {
+                error: "stripe_stop_failed",
+                message: "Stripe契約を止められなかったため、無課金枠にしていません。請求が続いていないか確認してください。",
+                reason: stopped.reason || "unknown",
+              });
+            }
+            await userRef.update({
+              ...freeAccount.freeOnFields(current),
+              ...(stopped.hadSubscription
+                ? { stripeSubscriptionStoppedAt: admin.firestore.FieldValue.serverTimestamp() }
+                : {}),
+              freeUpdatedBy: "operator-api",
+              freeUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+            console.log(`[operator] user ${r[1]} -> free account ON (stripe stopped: ${stopped.hadSubscription === true}, by key: ${auth.label})`);
+            return send(200, {
+              ok: true, uid: r[1], freeAccount: true, freeEnabled: true,
+              plan: "light", stripeStopped: stopped.hadSubscription === true,
+            });
+          }
+          await userRef.update({
+            ...freeAccount.freeOffFields(),
+            freeUpdatedBy: "operator-api",
+            freeUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+          console.log(`[operator] user ${r[1]} -> free account OFF (by key: ${auth.label})`);
+          return send(200, { ok: true, uid: r[1], freeAccount: true, freeEnabled: false });
+        }
         if (req.method === "POST" && r.length === 3 && (r[2] === "activate" || r[2] === "suspend")) {
+          // 無課金枠のオン／オフは専用ボタン（/free）でだけ切り替える
+          if (freeAccount.isFreeAccount(userSnap.data())) {
+            return send(409, { error: "free_account", message: "無課金枠アカウントです。「無課金枠」ボタンでオン／オフしてください。" });
+          }
           const next = r[2] === "activate" ? "active" : "suspended";
           await userRef.update({
             billingStatus: next,
@@ -347,6 +452,10 @@ exports.operatorApi = onRequest(
         // body: { internal: true|false }。true のアカウントは売上・契約数・
         // 申し込み・サイト・ページの集計から除外される（契約状態は変えない）。
         if (req.method === "POST" && r.length === 3 && r[2] === "internal") {
+          // 無課金枠は常に集計対象外（自社用トグルでは変えられない）
+          if (freeAccount.isFreeAccount(userSnap.data())) {
+            return send(409, { error: "free_account", message: "無課金枠アカウントは常に集計対象外です。" });
+          }
           if (body.internal !== true && body.internal !== false) {
             return send(422, { error: "validation", message: "internal は true か false で指定してください。" });
           }
@@ -436,6 +545,7 @@ exports.operatorApi = onRequest(
           ownerId: d.data().ownerId,
           ownerEmail: ownerSnap.exists ? ownerSnap.data().email || null : null,
           ownerInternal: ownerSnap.exists ? isInternalUser(ownerSnap.data()) : false,
+          ownerFree: ownerSnap.exists ? freeAccount.isFreeAccount(ownerSnap.data()) : false,
           publicUrl: `https://dx-taro.web.app/s/${d.id}/`,
         });
       }
@@ -664,4 +774,4 @@ exports.operatorApi = onRequest(
 );
 
 // スタブテスト用（本番経路では使わない）
-exports._test = { isInternalUser, computeStats, validateInquiryReply, inquiryReplyView };
+exports._test = { isInternalUser, computeStats, validateInquiryReply, inquiryReplyView, stopStripeSubscription };

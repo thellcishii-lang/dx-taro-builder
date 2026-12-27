@@ -27,7 +27,9 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys()
         .hasAny(["billingStatus", "stripeCustomerId", "stripeSubscriptionId", "applicationId", "plan",
                  "cancelAtPeriodEnd", "cancelRequestedAt", "cancelEffectiveAt", "currentPeriodEndAt",
-                 "cancelReasons", "cancelOtherText"]);
+                 "cancelReasons", "cancelOtherText",
+                 // 無課金枠と集計区分は運営だけが切り替える（本人が自分を無課金化・集計除外できない）
+                 "accountType", "freeEnabled", "freePreviousPlan", "internal"]);
     }
     function userData(ownerId) {
       return get(/databases/$(database)/documents/users/$(ownerId)).data;

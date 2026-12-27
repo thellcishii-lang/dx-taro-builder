@@ -36,6 +36,7 @@ const mediaUsageStore = require("./lib/media-usage-store");
 const connectLinkLib = require("./lib/connect-link");
 const publishStore = require("./lib/publish-store");
 const accountGate = require("./lib/account-gate");
+const freeAccount = require("./lib/free-account");
 const INFOMAIL_USER = defineSecret("INFOMAIL_USER");
 const INFOMAIL_PASS = defineSecret("INFOMAIL_PASS");
 
@@ -114,6 +115,10 @@ async function authenticate(req) {
   if (userSnap.data().apiEnabled !== true) {
     return fail("api_disabled", "AI窓口がOFFです。管理画面でAI窓口をONにしてください。");
   }
+  // 無課金枠オフの間はAI連携も止める（読み取りも含む）
+  if (freeAccount.isFreeAccount(userSnap.data()) && !freeAccount.isFreeEnabled(userSnap.data())) {
+    return fail("free_disabled", "無課金枠が停止中のため、AI連携は使えません。運営にお問い合わせください。");
+  }
   keySnap.ref.update({ lastUsedAt: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
   return { uid };
 }
@@ -191,6 +196,11 @@ async function totalPages(uid) {
 // 独自ドメイン申し込みの受付（アカウントで1件、特典で1つ無料）。
 // 実際の取得・DNS設定は運営が行う。ここでは受付と運営通知だけ。
 async function createDomainRequest(uid, body, source, email) {
+  // 独自ドメイン特典は有料契約の特典。無課金枠では受け付けない。
+  const domainUserSnap = await db.doc(`users/${uid}`).get();
+  if (domainUserSnap.exists && freeAccount.isFreeAccount(domainUserSnap.data())) {
+    return { status: 403, body: { error: "free_account", message: "無課金枠では独自ドメイン特典は対象外です。" } };
+  }
   const v = validateDomainRequest(body);
   if (!v.ok) return { status: 400, body: { error: v.code, message: v.message } };
   const blocked = await billingBlockedStatus(uid);
@@ -635,7 +645,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           const uid = keySnap.data().uid;
           const userSnap = await db.doc(`users/${uid}`).get();
           if (userSnap.exists) userLang = i18nLib.normalizeLang(userSnap.data().lang);
-          if (userSnap.exists && userSnap.data().apiEnabled === true) {
+          if (userSnap.exists && userSnap.data().apiEnabled === true
+              && !(freeAccount.isFreeAccount(userSnap.data()) && !freeAccount.isFreeEnabled(userSnap.data()))) {
             status = await buildSetupStatus(uid);
           }
         }

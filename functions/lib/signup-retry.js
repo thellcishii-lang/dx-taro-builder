@@ -21,6 +21,11 @@ const PENDING_RETRY_MESSAGE =
 //   "in_use"        … 決済済み・契約中・レガシー等。再申込は受け付けない
 function classifyExistingUser(userData) {
   if (!userData) return "in_use"; // Authだけあってusersが無い等は安全側に倒す
+  // 無課金枠オフのアカウントは、通常申し込みで有料に戻れる（パスワード不変）。
+  // 無課金枠オンの間は再申込を受け付けない（Stripe請求を復活させない）。
+  if (userData.accountType === "free") {
+    return userData.freeEnabled === true ? "in_use" : "pending_retry";
+  }
   if (userData.billingStatus === "pending" && !userData.stripeSubscriptionId) {
     return "pending_retry";
   }
