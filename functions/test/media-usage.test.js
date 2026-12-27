@@ -66,7 +66,7 @@ test("転送量追加オプション: 30GB 1,800円／100GB 4,500円・準備中
   assert.equal(b.comingSoon, true);
   assert.equal(stamp.STAMP_OPTIONS.transfer50, undefined);
   assert.ok(!stamp.STAMP_OPTIONS.full.features.includes("transfer"));
-  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 5300); // バラ合計には入れない
+  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 3800); // バラ合計には入れない
 });
 
 test("月キー（JST）と参照バイト数の近似", () => {

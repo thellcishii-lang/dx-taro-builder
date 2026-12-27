@@ -38,7 +38,9 @@
 </head>
 <body>
 <div class="wrap">
+  <img id="pushHero" class="hidden" alt="" style="width:100%;border-radius:18px;margin:0 0 14px;display:block">
   <h1 id="title">スタンプカード</h1>
+  <p class="muted hidden" id="pushMessage"></p>
   <p class="shop" id="shopName">読み込んでいます…</p>
 
   <div class="card" id="stampCard">
@@ -132,9 +134,23 @@ function render(shopData, state) {
   $("chatCard").classList.toggle("hidden", !shop.chatEnabled);
   $("couponCard").classList.toggle("hidden", !features.coupon);
   if (shop.chatEnabled) loadChat();
-  document.title = `${shop.siteName || "お店"} スタンプカード`;
-  document.documentElement.style.setProperty("--stamp", shop.design.color);
-  $("title").textContent = shop.design.title;
+  const pd = shop.pushDesign || {};
+  const pushOnly = features.push && !features.stamp;
+  if (features.push) {
+    document.documentElement.style.setProperty("--bg", pd.backgroundColor || "#fffaf3");
+    document.documentElement.style.setProperty("--ink", pd.textColor || "#222222");
+    document.documentElement.style.setProperty("--stamp", pd.accentColor || shop.design.color);
+    if (pd.imageUrl) { $("pushHero").src = pd.imageUrl; $("pushHero").classList.remove("hidden"); }
+    $("pushMessage").textContent = pd.message || "";
+    $("pushMessage").classList.toggle("hidden", !pd.message);
+    if (pd.buttonLabel) $("pushBtn").textContent = pd.buttonLabel;
+  } else {
+    document.documentElement.style.setProperty("--stamp", shop.design.color);
+  }
+  document.title = pushOnly
+    ? `${shop.siteName || "お店"} ${pd.title || "お知らせ"}`
+    : `${shop.siteName || "お店"} スタンプカード`;
+  $("title").textContent = pushOnly ? (pd.title || "お知らせ") : shop.design.title;
   $("shopName").textContent = shop.siteName || "";
   const manifest = document.createElement("link");
   manifest.rel = "manifest";
@@ -279,7 +295,9 @@ async function main() {
         ? (data.state && data.state.stampedToday
             ? "今日のスタンプは押してあります。また明日どうぞ。"
             : "下の「スタンプの押し方」を見てください。")
-        : "このお店では今スタンプを押していません。";
+        : (data.shop.features && data.shop.features.push && !data.shop.features.stamp
+            ? "下のボタンからお知らせを受け取れます。"
+            : "このお店では今スタンプを押していません。");
     }
   } catch (e) {
     $("msg").textContent = e.message;

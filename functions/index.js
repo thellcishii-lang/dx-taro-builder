@@ -31,6 +31,7 @@ const seoLib = require("./lib/seo");
 const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
+const { ensureVapid } = require("./lib/vapid-store");
 const mediaLib = require("./lib/media-usage");
 const mediaUsageStore = require("./lib/media-usage-store");
 const connectLinkLib = require("./lib/connect-link");
@@ -1843,7 +1844,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
             if (!v.ok) return send(422, { error: "validation", messages: v.errors });
             if (v.value.stampEnabled === true || v.value.chatEnabled === true
                 || v.value.chatSiteWidgetEnabled === true
-                || v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) {
+                || v.value.menuPages !== undefined || v.value.menuPagesEnabled === true
+              || v.value.pushDesign !== undefined) {
               const userSnap = await db.doc(`users/${uid}`).get();
               const features = stampLib.entitledFeatures(current, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
               if (v.value.stampEnabled === true && !features.stamp) {
@@ -1855,6 +1857,9 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
               if ((v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) && !features.menu) {
                 return send(403, { error: "menu_option_required", message: "メニューページは別料金オプションです（現在準備中・価格未定）。開始後に申し込めるようになります。" });
               }
+            if (v.value.pushDesign !== undefined && !features.push) {
+              return send(403, { error: "push_option_required", message: "通知画面の編集はプッシュ通知オプション（月額5,000円・税別）の機能です。管理画面からお申し込みください。" });
+            }
             }
             return send(200, { settings: await shopStore.updateSettings(db, siteId, v.value) });
           }
@@ -1900,6 +1905,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         // （stampEnabled / chatEnabled / stampGoal / stampRewardText / stampDesign）。
         // ここは状態確認と通知送信。お客さんの個人情報・購読先はAIに出さない（人数と送信履歴だけ）。
         if (r[3] === "stamp" && r.length === 4 && req.method === "GET") {
+          await ensureVapid(db).catch(() => null);
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
           const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
@@ -2012,7 +2018,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
           const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
-          if (!features.push) return send(403, { error: "push_option_required", message: "プッシュ通知は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。管理画面からお申し込みください。" });
+          if (!features.push) return send(403, { error: "push_option_required", message: "プッシュ通知は別料金オプション（月額5,000円・税別）です。管理画面からお申し込みください。" });
+          await ensureVapid(db).catch(() => null);
           if (!stampLib.vapidConfig().configured) {
             return send(503, { error: "push_not_configured", message: "プッシュ通知の鍵（VAPID）がまだ設定されていません。運営側の設定後に使えます。" });
           }

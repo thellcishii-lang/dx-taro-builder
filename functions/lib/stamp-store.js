@@ -15,6 +15,7 @@ const admin = require("firebase-admin");
 const stamp = require("./stamp");
 const shop = require("./shop");
 const push = require("./push");
+const { ensureVapid } = require("./vapid-store");
 
 function iso(v) { return v && v.toDate ? v.toDate().toISOString() : null; }
 function now() { return admin.firestore.FieldValue.serverTimestamp(); }
@@ -733,6 +734,7 @@ async function listSubscriptions(db, siteId) {
 
 // ---- プッシュ送信（店側・AI窓口） ----
 async function sendPushToAll(db, siteId, message, sentBy, sender = push.sendPush) {
+  await ensureVapid(db).catch(() => null);
   const subs = await listSubscriptions(db, siteId);
   const payload = {
     title: message.title, body: message.body,
@@ -989,6 +991,7 @@ async function markChatRead(db, siteId, customerId, reader) {
 // そのお客さんの購読だけへ送る。送信履歴（pushMessages）には残さない
 // （一斉送信の履歴と混ぜない。件数は戻り値だけ）。
 async function sendPushToCustomer(db, siteId, customerId, message, sender = push.sendPush) {
+  await ensureVapid(db).catch(() => null);
   const subs = (await listSubscriptions(db, siteId)).filter(s => s.customerId === customerId);
   const payload = {
     title: message.title, body: message.body,

@@ -346,6 +346,7 @@ const DEFAULT_SETTINGS = {
   stampRewardText: stampLib.DEFAULT_STAMP_SETTINGS.stampRewardText,
   stampCouponValidDays: stampLib.DEFAULT_STAMP_SETTINGS.stampCouponValidDays,
   stampDesign: stampLib.DEFAULT_STAMP_SETTINGS.stampDesign,
+  pushDesign: stampLib.DEFAULT_STAMP_SETTINGS.pushDesign,
   stampDailyLimit: stampLib.DEFAULT_STAMP_SETTINGS.stampDailyLimit,
   stampTriggers: stampLib.DEFAULT_STAMP_SETTINGS.stampTriggers,
   chatEnabled: false,
@@ -1310,7 +1311,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / closedWeekdays / closedDates / courses / courseSelectionEnabled / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / squareEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / closedWeekdays / closedDates / courses / courseSelectionEnabled / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / squareEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / pushDesign / stampDailyLimit / stampTriggers / couponRules / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 

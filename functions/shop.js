@@ -24,6 +24,7 @@ const contactStore = require("./lib/contact-store");
 const industries = require("./lib/industries");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
+const { ensureVapid } = require("./lib/vapid-store");
 const errorlog = require("./lib/errorlog");
 const webhookGuard = require("./lib/stripe-webhook-guard");
 const accountGate = require("./lib/account-gate");
@@ -100,6 +101,7 @@ function stampPublicShape(site, settings, features, targetItemNames = []) {
     kindUnit: s.stampKindUnit,
     rewardText: s.stampRewardText,
     design: s.stampDesign,
+    pushDesign: s.pushDesign,
     dailyLimit: s.stampDailyLimit,
     triggers: s.stampTriggers,
     guide: s.stampEnabled && f.stamp ? stampLib.stampTriggerGuide(settings, targetItemNames) : [],
@@ -381,6 +383,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       return send(200, { ok: true, verificationId: reserved.verificationId, expiresInMinutes: 10 });
     }
 
+    // プッシュ通知の鍵は初回に自動生成して保管する（env設定があればそちら）
+    if (r.includes("stamp") || r.includes("stamp-manifest")) {
+      await ensureVapid(db()).catch(() => null);
+    }
     // ---- 公開: サイト毎オプション（お客さん画面 stamp.html）----
     // GET  /shop-api/public/{siteId}/stamp           店の設定と今日の種類・使える機能
     // POST /shop-api/public/{siteId}/stamp/claim     QRコードでスタンプを押す（スタンプ契約時）
@@ -400,14 +406,17 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const targetNames = await stampTargetItemNames(siteId, settings);
       const shape = () => stampPublicShape(site, settings, features, targetNames);
       if (r[2] === "stamp-manifest" && r.length === 3 && req.method === "GET") {
-        const name = `${site.name || "お店"} スタンプ`;
+        const pd = stampLib.resolvePushDesign(settings.pushDesign);
+        const name = features.push && !features.stamp
+          ? `${site.name || "お店"} ${pd.title}` : `${site.name || "お店"} スタンプ`;
         res.set("Content-Type", "application/manifest+json");
         return res.status(200).send(JSON.stringify({
           name, short_name: name.slice(0, 12),
           start_url: `/stamp.html?site=${siteId}`,
           scope: "/", display: "standalone",
-          background_color: "#ffffff",
-          theme_color: stampLib.resolveStampSettings(settings).stampDesign.color,
+          background_color: features.push ? pd.backgroundColor : "#ffffff",
+          theme_color: features.push ? pd.accentColor
+            : stampLib.resolveStampSettings(settings).stampDesign.color,
           icons: [
             { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
             { src: "/favicon-32.png", sizes: "32x32", type: "image/png" },
@@ -599,7 +608,8 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });
           if (v.value.stampEnabled === true || v.value.chatEnabled === true
               || v.value.chatSiteWidgetEnabled === true
-              || v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) {
+              || v.value.menuPages !== undefined || v.value.menuPagesEnabled === true
+              || v.value.pushDesign !== undefined) {
             const features = await featuresFor(site, settings);
             if (v.value.stampEnabled === true && !features.stamp) {
               return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
@@ -609,6 +619,9 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
             }
             if ((v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) && !features.menu) {
               return send(403, { error: "menu_option_required", message: "メニューページは別料金オプションです（現在準備中・価格未定）。開始後に申し込めるようになります。" });
+            }
+            if (v.value.pushDesign !== undefined && !features.push) {
+              return send(403, { error: "push_option_required", message: "通知画面の編集はプッシュ通知オプション（月額5,000円・税別）の機能です。先にオプションをお申し込みください。" });
             }
           }
           return send(200, { settings: await store.updateSettings(db(), siteId, v.value) });
@@ -1280,6 +1293,8 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
               optionFeatures: o.features, comingSoon: o.comingSoon === true,
               status: contracted[o.id] ? contracted[o.id].status : null,
               active: !!(contracted[o.id] && contracted[o.id].status === "active"),
+              canCancel: !!(contracted[o.id] && contracted[o.id].status === "active"
+                && contracted[o.id].subscriptionId),
               checkoutConfigured: !!(plans.stripeSecretKey() && stampLib.stampOptionPriceId(o.id)),
             })),
             settings: stampLib.resolveStampSettings(settings),
@@ -1302,7 +1317,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
             dailyUrl: `${base}/stamp.html?site=${siteId}&code=${codes.dailyCode}` } });
         }
         if (rest.length === 2 && rest[1] === "push" && req.method === "POST") {
-          if (!features.push) return send(403, { error: "push_option_required", message: "プッシュ通知は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。先にオプションをお申し込みください。" });
+          if (!features.push) return send(403, { error: "push_option_required", message: "プッシュ通知は別料金オプション（月額5,000円・税別）です。先にオプションをお申し込みください。" });
           if (!stampLib.vapidConfig().configured) {
             return send(503, { error: "push_not_configured", message: "プッシュ通知の鍵（VAPID）がまだ設定されていません。運営側の設定後に使えます。" });
           }
@@ -1322,9 +1337,30 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           const result = await stampStore.issueCouponsByRequest(db(), siteId, settings, features, body);
           return send(result.status, result.body);
         }
+        if (rest.length === 2 && rest[1] === "option-cancel" && req.method === "POST") {
+          const option = stampLib.stampOption(body.option || body.tier);
+          if (!option) return send(422, { error: "validation", messages: ["option を送ってください。"] });
+          const entry = contracted[option.id];
+          if (!entry || entry.status !== "active" || !entry.subscriptionId) {
+            return send(409, { error: "option_not_active", message: `${option.name}は契約中ではありません。` });
+          }
+          const stripe = stripeClient();
+          if (!stripe) return send(503, { error: "stripe_not_configured", message: "決済設定がまだできていません。" });
+          try {
+            // 次回お支払い日で止まる（それまでは使える）。webhookで cancelled に同期される
+            const sub = await stripe.subscriptions.update(entry.subscriptionId,
+              { cancel_at_period_end: true });
+            return send(200, { ok: true, option: option.id, cancelAtPeriodEnd: true,
+              currentPeriodEnd: sub.current_period_end
+                ? new Date(sub.current_period_end * 1000).toISOString() : null });
+          } catch (e) {
+            console.error("stamp option cancel failed", e && e.message);
+            return send(502, { error: "stamp_option_cancel_failed", message: "解約手続きができませんでした。", detail: String(e && e.message || e).slice(0, 300) });
+          }
+        }
         if (rest.length === 2 && rest[1] === "option-checkout" && req.method === "POST") {
           const option = stampLib.stampOption(body.option || body.tier);
-          if (!option) return send(422, { error: "validation", messages: ["option は stamp（月額500円・税別）/ push（月額1,500円・税別）/ coupon（クーポン11・月額1,800円・税別）/ chat（月額1,500円・税別）/ menu（メニューページ・価格未定・準備中）/ transfer30（転送量追加30GB・月額1,800円・税別・準備中）/ transfer100（転送量追加100GB・月額4,500円・税別・準備中）/ full（月額3,800円・税別）で送ってください。"] });
+          if (!option) return send(422, { error: "validation", messages: ["option は stamp（月額500円・税別・準備中）/ push（月額5,000円・税別）/ coupon（クーポン11・月額1,800円・税別・準備中）/ chat（月額1,500円・税別・準備中）/ menu（メニューページ・価格未定・準備中）/ transfer30（転送量追加30GB・月額1,800円・税別・準備中）/ transfer100（転送量追加100GB・月額4,500円・税別・準備中）/ full（スタンプ＋クーポン＋チャット・月額3,800円・税別・準備中。プッシュ通知は含まれません）で送ってください。"] });
           if (option.comingSoon) {
             return send(409, { error: "option_coming_soon",
               message: `${option.name}は準備中です。開始後に申し込めるようになります。` });
@@ -1332,7 +1368,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           if (contracted[option.id] && contracted[option.id].status === "active") {
             return send(409, { error: "option_already_active", message: `${option.name}は既に契約中です。` });
           }
-          if (option.id !== "full" && option.id !== "menu" && !option.features.includes("transfer") && contracted.full && contracted.full.status === "active") {
+          if (option.id !== "full" && option.id !== "menu" && option.id !== "push" && !option.features.includes("transfer") && contracted.full && contracted.full.status === "active") {
             return send(409, { error: "option_already_active", message: "フルセット契約中なので、バラのオプションは不要です。" });
           }
           const stripe = stripeClient();

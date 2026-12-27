@@ -48,19 +48,24 @@ STRIPE_PRICE_ID_EC=price_（会員予約付きプランの price ID。内部ID�
 
 ### サイト毎オプション（スタンプ・通知・クーポン・チャット）の料金
 
-オプションも同じく商品カタログで定期（月次）料金を5つ作り、`functions/.env` に追記します。
+プッシュ通知（月額5,000円・税別／税込5,500円）の料金は2026-12-28にStripe本番で作成済みで、
+price IDは `functions/lib/stamp.js` の defaultPriceId に書いてあります（env設定は不要。
+上書きしたい時だけ `STRIPE_PRICE_ID_PUSH` を書きます）。
+他オプションは開始時に商品カタログで定期（月次）料金を作り、`functions/.env` に追記します。
 金額は税込で作ります（表示は税別）。未設定のオプションは管理画面で「準備中」になり申し込めません。
-2026-12-16時点で4オプション＋フルセットはすべて「準備中」（申込不可）です。価格作成とenv設定は開始時で構いません。
+フルセットはスタンプ＋クーポン＋チャットで、プッシュ通知は含まれません。
 
 ```
 STRIPE_PRICE_ID_STAMP=price_（スタンプ ¥500税別／税込¥550 の price ID）
-STRIPE_PRICE_ID_PUSH=price_（プッシュ通知 ¥1,500税別／税込¥1,650 の price ID）
+STRIPE_PRICE_ID_PUSH=price_（プッシュ通知 ¥5,000税別／税込¥5,500。作成済み・通常は未設定でよい）
 STRIPE_PRICE_ID_COUPON=price_（クーポン11 ¥1,800税別／税込¥1,980 の price ID）
 STRIPE_PRICE_ID_CHAT=price_（チャット ¥1,500税別／税込¥1,650 の price ID）
 STRIPE_PRICE_ID_FULL=price_（フルセット ¥3,800税別／税込¥4,180 の price ID）
 ```
 
-プッシュ通知の送信には VAPID 鍵も必要です（未設定の間は送信だけ止まります）。
+プッシュ通知の VAPID 鍵は、初回利用時にサーバーが自動生成して Firestore
+（settings/vapid、クライアントからは読めません）に保管します。手作業は不要です。
+自分で用意した鍵を使いたい時だけ `functions/.env` に書きます（その場合は両方）。
 
 ```
 VAPID_PUBLIC_KEY=（公開鍵）

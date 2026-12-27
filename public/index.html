@@ -1785,10 +1785,10 @@
       </div>
     </div>
     <div id="shopPaneOptions" class="hidden">
-      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャット・メニューページは、サイト毎の別料金オプションです（現在すべて準備中です）。</p>
+      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャット・メニューページは、サイト毎の別料金オプションです。プッシュ通知（月額5,000円・税別）は申し込めます。他は準備中です。</p>
       <div class="shop-section" id="shopStampSection">
         <h3>オプション（スタンプ・通知・クーポン11・チャット・メニューページ）</h3>
-        <p class="muted">サイト毎の別料金オプションです。スタンプ 月額500円（税別・準備中）／プッシュ通知 月額1,500円（税別・準備中）／クーポン11 月額1,800円（税別・準備中）／チャット 月額1,500円（税別・準備中）／メニューページ 価格未定（準備中・フルセットには含まれません）／転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中・フルセットには含まれません）。バラで全部付けると合計5,300円（税別）ですが、フルセットなら月額3,800円（税別・準備中）で1,500円引きです（現在すべて準備中で、開始後に申し込めます）。必要なものだけ単体でも契約できます（例: チャットだけ、クーポン11だけ）。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
+        <p class="muted">サイト毎の別料金オプションです。<strong>プッシュ通知 月額5,000円（税別）は申し込めます。</strong>サイトと一体で、お客さんがホーム画面にしまう画面までお店の世界観（文言・色・写真）に編集できます。スタンプ 月額500円（税別・準備中）／クーポン11 月額1,800円（税別・準備中）／チャット 月額1,500円（税別・準備中）／メニューページ 価格未定（準備中・フルセットには含まれません）／転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中・フルセットには含まれません）／フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中・プッシュ通知は含まれません）。必要なものだけ単体でも契約できます。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="row" id="stampOptionBtns"></div>
         <div id="stampBody" class="hidden">
@@ -1863,6 +1863,21 @@
           </div>
           </div>
           <div id="pushBlock">
+          <h4 style="margin:20px 0 4px">お客さん画面を、お店の世界観にする</h4>
+          <p class="muted">お客さんがホーム画面にしまう画面の文言・色・写真を変えられます。AIに「通知の画面をうちの店らしくして」と頼んでも変えられます。ここは確認・微調整用です。</p>
+          <div class="terminal-grid">
+            <div><label for="pushDesignTitle">画面の見出し</label><input id="pushDesignTitle" type="text" maxlength="40" placeholder="例: お知らせ"></div>
+            <div><label for="pushDesignButton">ボタンの文言</label><input id="pushDesignButton" type="text" maxlength="30" placeholder="例: お知らせを受け取る"></div>
+            <div><label for="pushDesignBg">背景色</label><input id="pushDesignBg" type="color"></div>
+            <div><label for="pushDesignText">文字色</label><input id="pushDesignText" type="color"></div>
+            <div><label for="pushDesignAccent">差し色（ボタン）</label><input id="pushDesignAccent" type="color"></div>
+            <div><label for="pushDesignImage">画面上部の写真URL（任意）</label><input id="pushDesignImage" type="text" placeholder="https://…（空で写真なし）"></div>
+          </div>
+          <div style="margin-top:8px"><label for="pushDesignMessage">案内文</label><textarea id="pushDesignMessage" rows="2" maxlength="200" style="width:100%" placeholder="例: 今日のおすすめやお得な日を、プッシュ通知でお送りします。"></textarea></div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="orange" id="pushDesignSaveBtn">通知画面を保存</button>
+            <span class="muted" id="pushDesignMsg"></span>
+          </div>
           <h4 style="margin:20px 0 4px">プッシュ通知を送る</h4>
           <p class="muted" id="stampPushState"></p>
           <div class="terminal-grid">
@@ -7740,7 +7755,7 @@ async function saveShopSettings(opts = {}){
   }catch(e){ $("shopErr").textContent = e.message; return false; }
 }
 
-// サイト毎オプション（スタンプ500円・通知1,500円・クーポン11 1,800円・チャット1,500円、バラ合計5,300円／フルセット3,800円・税別）
+// サイト毎オプション（プッシュ通知5,000円で開始。他は準備中。フルセット3,800円はスタンプ＋クーポン＋チャットでプッシュ含まず・税別）
 let stampData = null;
 function stampQrHtml(label, url, note){
   return `<div style="text-align:center">
@@ -7755,14 +7770,15 @@ function renderStampSection(){
   const d = stampData, st = d.settings;
   const features = d.features || {};
   const activeOptions = (d.options || []).filter(o => o.active);
-  const priceNote = "バラ合計5,300円（税別）のところ、フルセットは月額3,800円（税別）で1,500円引き。サイト毎の契約です。現在すべて準備中です（開始後に申し込めます）。";
+  const priceNote = "サイト毎の契約です。プッシュ通知は単体だけです（フルセットには含まれません）。他オプションとフルセットは準備中です。";
   $("stampPlanState").innerHTML = activeOptions.length
     ? `契約中: <strong>${activeOptions.map(o => escapeHtml(o.name)).join("・")}</strong>。下で設定して使えます。${priceNote}`
-    : `別料金オプションです。<strong>スタンプ 月額500円（税別・準備中）</strong>／<strong>プッシュ通知 月額1,500円（税別・準備中）</strong>／<strong>クーポン11 月額1,800円（税別・準備中）</strong>／<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>メニューページ 価格未定（準備中）</strong>／<strong>転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</strong>／<strong>フルセット 月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
+    : `別料金オプションです。<strong>プッシュ通知 月額5,000円（税別）</strong>は下のボタンから申し込めます。お客さんの画面までお店の世界観に編集できます。<strong>スタンプ 月額500円（税別・準備中）</strong>／<strong>クーポン11 月額1,800円（税別・準備中）</strong>／<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>メニューページ 価格未定（準備中）</strong>／<strong>転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</strong>／<strong>フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
   const fullActive = activeOptions.some(o => o.id === "full");
   $("stampOptionBtns").innerHTML = (d.options || []).map(o => {
-    if(o.active) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（契約中）</button>`;
-    if(fullActive && o.id !== "menu" && !(o.features || []).includes("transfer")) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（フルセットに含まれています）</button>`;
+    if(o.active) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（契約中）</button>`
+      + (o.canCancel ? `<button type="button" class="ghost" data-stamp-option-cancel="${o.id}">${escapeHtml(o.name)}を解約する</button>` : "");
+    if(fullActive && o.id !== "menu" && o.id !== "push" && !(o.features || []).includes("transfer")) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（フルセットに含まれています）</button>`;
     if(o.comingSoon) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
     if(!o.checkoutConfigured) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
     return `<button type="button" class="orange" data-stamp-option="${o.id}">${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}で申し込む</button>`;
@@ -7772,6 +7788,15 @@ function renderStampSection(){
     try{
       const data = await shopApi("stamp/option-checkout", { method: "POST", body: { option: btn.dataset.stampOption } });
       if(data.url) location.href = data.url;
+    }catch(e){ $("stampPlanState").textContent = e.message; btn.disabled = false; }
+  });
+  document.querySelectorAll("[data-stamp-option-cancel]").forEach(btn => btn.onclick = async () => {
+    if(!confirm("解約しますか？次回お支払い日までは使えて、その日に止まります。")) return;
+    btn.disabled = true;
+    try{
+      const data = await shopApi("stamp/option-cancel", { method: "POST", body: { option: btn.dataset.stampOptionCancel } });
+      $("stampPlanState").textContent = "解約手続きをしました。次回お支払い日までは使えます。";
+      await loadStampSection();
     }catch(e){ $("stampPlanState").textContent = e.message; btn.disabled = false; }
   });
   const anyFeature = features.stamp || features.push || features.coupon || features.chat;
@@ -7815,6 +7840,14 @@ function renderStampSection(){
   $("stampTitle").value = st.stampDesign.title;
   $("stampImageUrl").value = st.stampDesign.imageUrl || "";
   $("stampCouponValidDays").value = st.stampCouponValidDays;
+  const pd = st.pushDesign || {};
+  $("pushDesignTitle").value = pd.title || "お知らせ";
+  $("pushDesignMessage").value = pd.message || "";
+  $("pushDesignButton").value = pd.buttonLabel || "お知らせを受け取る";
+  $("pushDesignBg").value = pd.backgroundColor || "#fffaf3";
+  $("pushDesignText").value = pd.textColor || "#222222";
+  $("pushDesignAccent").value = pd.accentColor || "#c0392b";
+  $("pushDesignImage").value = pd.imageUrl || "";
   $("stampKinds").value = (st.stampDesign.kinds || []).map(k => k.label).join("\n");
   const trg = st.stampTriggers || {};
   $("stampTrigQr").checked = trg.qr !== false;
@@ -7962,6 +7995,23 @@ $("stampPrintBtn").onclick = () => {
     <p>スマホで読み取るとスタンプが押されます。<br>無くさないように、ホーム画面にしまってね。</p>
     <script>window.onload = () => window.print()<\/script></body></html>`);
   w.document.close();
+};
+$("pushDesignSaveBtn").onclick = async () => {
+  if(!currentSite) return;
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT", body: { pushDesign: {
+      title: $("pushDesignTitle").value,
+      message: $("pushDesignMessage").value,
+      buttonLabel: $("pushDesignButton").value,
+      backgroundColor: $("pushDesignBg").value,
+      textColor: $("pushDesignText").value,
+      accentColor: $("pushDesignAccent").value,
+      imageUrl: $("pushDesignImage").value.trim(),
+    }}});
+    shopLastSettings = settings;
+    await loadStampSection();
+    $("pushDesignMsg").textContent = "保存しました。お客さん画面にそのまま出ます。";
+  }catch(e){ $("pushDesignMsg").textContent = e.message; }
 };
 $("pushSendBtn").onclick = async () => {
   if(!currentSite) return;

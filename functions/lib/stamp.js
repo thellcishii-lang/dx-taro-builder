@@ -1,7 +1,9 @@
 // サイト毎オプション（スタンプ／プッシュ通知／クーポン／チャット／メニューページ／フルセット）の純粋ロジック。
-// 料金（2026-12-16決定・税別月額・サイト毎）: スタンプ500円、プッシュ通知1,500円、
-// クーポン11 1,800円、チャット1,500円（バラ合計5,300円）、フルセット3,800円（1,500円引き）。
-// 2026-12-16時点で4オプション＋フルセット全部「準備中」（まだ売らない）。
+// 料金（税別月額・サイト毎）: スタンプ500円、プッシュ通知5,000円（2026-12-26決定。
+// サイト一体型で客向け画面までお店の世界観に編集できる版。単体push-taro 3,800円より高い）、
+// クーポン11 1,800円、チャット1,500円、フルセット3,800円（スタンプ＋クーポン＋チャット。
+// プッシュ通知は割引セットに入れず単体だけ。フルセットは準備中）。
+// プッシュ通知以外は「準備中」（まだ売らない）。
 // 旧2段（スタンプ＋通知1,000円／フル3,800円、2026-12-15）は置き換え。
 // ライトプラン等への別料金オプション。今はpush-taroと離して売る。
 // 将来push-taroの上にくっつけられるよう、お客さん・購読・送信履歴・チャットの形は
@@ -18,15 +20,15 @@ const crypto = require("node:crypto");
 
 // ---- オプション料金（サイト毎・税別月額）----
 // 機能は4つ（stamp / push / coupon / chat）。バラ契約は機能ごとに単体で効き、
-// フルセット（full）は4機能全部。価格IDは env（税込額でStripeに作る:
-// スタンプ550円／通知・チャット各1,650円／クーポン11 1,980円／フル4,180円）。
+// フルセット（full）はスタンプ・クーポン・チャットの3機能（プッシュは含めない）。
+// 価格IDは env（税込額でStripeに作る: スタンプ550円／通知5,500円／チャット1,650円／
+// クーポン11 1,980円／フル4,180円）。
 // 価格IDは秘密情報ではないので defaultPriceId にコード既定値を持てる。
-// 環境変数があれば上書きが勝つ。2026-12-26時点でオプションの料金は
-// Stripe 未作成（全て準備中）のため defaultPriceId は null。作成したら
-// ここへ price_... を書く（.env 依存で静かに準備中に戻らないため）。
+// 環境変数があれば上書きが勝つ。プッシュ通知の料金は2026-12-28にStripe本番で
+// 作成し defaultPriceId に書いた（.env 依存で静かに準備中に戻らないため）。
+// 他オプションは Stripe 未作成で defaultPriceId は null。
 // 既定値も env も無いオプションは申し込めない（画面では「準備中」）。
-// 2026-12-16時点で4オプション＋フルセット全部 comingSoon（準備中・まだ売らない）。
-// 価格はそのまま残し、開始するものから comingSoon を外す。
+// 開始するものから comingSoon を外す（2026-12-28: プッシュ通知を開始）。
 // 実装・ゲート・送信コードは残し、運営自社（課金対象外）のドッグフードは可。
 const OPTION_FEATURES = ["stamp", "push", "coupon", "chat"];
 const STAMP_OPTIONS = {
@@ -36,9 +38,10 @@ const STAMP_OPTIONS = {
     priceLabel: "月額 500円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP", defaultPriceId: null,
   },
   push: {
-    id: "push", name: "プッシュ通知", features: ["push"], comingSoon: true,
-    priceYenExTax: 1500, priceYenInTax: 1650,
-    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_PUSH", defaultPriceId: null,
+    id: "push", name: "プッシュ通知", features: ["push"], comingSoon: false,
+    priceYenExTax: 5000, priceYenInTax: 5500,
+    priceLabel: "月額 5,000円（税別）", priceEnv: "STRIPE_PRICE_ID_PUSH",
+    defaultPriceId: "price_1UrQmDFyfbGzxpuytSc8wFZc",
   },
   coupon: {
     id: "coupon", name: "クーポン11", features: ["coupon"], comingSoon: true,
@@ -70,8 +73,8 @@ const STAMP_OPTIONS = {
     priceLabel: "月額 4,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER100", defaultPriceId: null,
   },
   full: {
-    id: "full", name: "フルセット（スタンプ＋プッシュ通知＋クーポン＋チャット）", comingSoon: true,
-    features: [...OPTION_FEATURES],
+    id: "full", name: "フルセット（スタンプ＋クーポン＋チャット）", comingSoon: true,
+    features: ["stamp", "coupon", "chat"],
     priceYenExTax: 3800, priceYenInTax: 4180,
     priceLabel: "月額 3,800円（税別）", priceEnv: "STRIPE_PRICE_ID_FULL", defaultPriceId: null,
     // 旧env名（STRIPE_PRICE_ID_STAMP_FULL）は互換で読むだけ。表示・新規設定はFULLに統一。
@@ -79,8 +82,10 @@ const STAMP_OPTIONS = {
   },
 };
 const OPTION_IDS = Object.keys(STAMP_OPTIONS);
-// バラ合計（500+1,500+1,800+1,500=5,300円）とフルとの差（1,500円）。表示文の根拠。
-const OPTIONS_SUM_YEN_EX_TAX = OPTION_FEATURES.reduce((a, f) => a + STAMP_OPTIONS[f].priceYenExTax, 0);
+// フルセットに含まれる3機能のバラ合計（500+1,800+1,500=3,800円）。表示文の根拠。
+// プッシュ通知（5,000円）はフルセットに含めず、この合計にも入れない。
+const OPTIONS_SUM_YEN_EX_TAX = STAMP_OPTIONS.full.features
+  .reduce((a, f) => a + STAMP_OPTIONS[f].priceYenExTax, 0);
 function stampOption(id) { return STAMP_OPTIONS[id] || null; }
 function stampOptionPriceId(id) {
   const o = stampOption(id);
@@ -356,6 +361,16 @@ const DEFAULT_STAMP_SETTINGS = {
     title: "スタンプカード", // お客さん画面の見出し
     kinds: [], // 種類 [{id,label,color?,text?,imageUrl?}]。複数あると日替わりで回る
   },
+  // プッシュ通知の客向け画面（お店の世界観に編集できる。文言・色・画像）
+  pushDesign: {
+    title: "お知らせ", // 画面の見出し
+    message: "今日のおすすめやお得な日を、プッシュ通知でお送りします。",
+    buttonLabel: "お知らせを受け取る",
+    backgroundColor: "#fffaf3",
+    textColor: "#222222",
+    accentColor: "#c0392b",
+    imageUrl: "", // 画面上部の画像（任意。サイトの写真など）
+  },
   options: {}, // 契約中オプション集合 { stamp|push|coupon|chat|full: {status, subscriptionId} }（サーバーだけが書く）
   stampPlan: null, // 旧形式の段（読み取り互換のみ。新規は options に書く）
   stampPlanStatus: null, // 旧形式の状態（読み取り互換のみ）
@@ -436,6 +451,48 @@ function resolveStampDesign(design) {
     imageUrl: isHttpUrlOrPath(d.imageUrl) ? d.imageUrl : "",
     title: typeof d.title === "string" && d.title.trim() ? d.title.trim().slice(0, 40) : def.title,
     kinds: kinds.ok ? kinds.value : [],
+  };
+}
+// プッシュ通知の客向け画面デザイン。文言・色・画像をお店の世界観に合わせられる。
+function validatePushDesign(input, current) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["通知画面のデザイン（pushDesign）は { title?, message?, buttonLabel?, backgroundColor?, textColor?, accentColor?, imageUrl? } の形で送ってください。"] };
+  }
+  const out = { ...resolvePushDesign(current) }; const errors = [];
+  const text = (field, label, max) => {
+    if (input[field] === undefined) return;
+    if (typeof input[field] !== "string" || !input[field].trim() || input[field].trim().length > max) {
+      errors.push(`通知画面の${label}（pushDesign.${field}）は1〜${max}字で送ってください。`);
+    } else out[field] = input[field].trim();
+  };
+  text("title", "見出し", 40);
+  text("message", "案内文", 200);
+  text("buttonLabel", "ボタンの文言", 30);
+  for (const [field, label] of [["backgroundColor", "背景色"], ["textColor", "文字色"], ["accentColor", "差し色"]]) {
+    if (input[field] === undefined) continue;
+    if (!COLOR_RE.test(input[field] || "")) errors.push(`通知画面の${label}（pushDesign.${field}）は #rrggbb 形式で送ってください。`);
+    else out[field] = input[field].toLowerCase();
+  }
+  if (input.imageUrl !== undefined) {
+    if (input.imageUrl === null || input.imageUrl === "") out.imageUrl = "";
+    else if (!isHttpUrlOrPath(input.imageUrl)) errors.push("通知画面の画像（pushDesign.imageUrl）は https:// か / で始まるURLで送ってください（空文字で画像なし）。");
+    else out.imageUrl = input.imageUrl;
+  }
+  return { ok: !errors.length, value: out, errors };
+}
+function resolvePushDesign(design) {
+  const d = design && typeof design === "object" ? design : {};
+  const def = DEFAULT_STAMP_SETTINGS.pushDesign;
+  const pick = (v, max, fallback) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : fallback);
+  const color = (v, fallback) => (COLOR_RE.test(v || "") ? v.toLowerCase() : fallback);
+  return {
+    title: pick(d.title, 40, def.title),
+    message: pick(d.message, 200, def.message),
+    buttonLabel: pick(d.buttonLabel, 30, def.buttonLabel),
+    backgroundColor: color(d.backgroundColor, def.backgroundColor),
+    textColor: color(d.textColor, def.textColor),
+    accentColor: color(d.accentColor, def.accentColor),
+    imageUrl: isHttpUrlOrPath(d.imageUrl) ? d.imageUrl : "",
   };
 }
 const STAMP_TRIGGER_KEYS = ["qr", "order", "orderItem", "reservation", "checkout", "amount"];
@@ -598,6 +655,7 @@ function resolveStampSettings(settings) {
       ? s.stampRewardText.trim().slice(0, 100) : DEFAULT_STAMP_SETTINGS.stampRewardText,
     stampCouponValidDays: Math.min(365, Math.max(1, validDays)),
     stampDesign: resolveStampDesign(s.stampDesign),
+    pushDesign: resolvePushDesign(s.pushDesign),
     stampDailyLimit: Number.isInteger(s.stampDailyLimit)
       ? Math.min(STAMP_DAILY_LIMIT_MAX, Math.max(1, s.stampDailyLimit)) : DEFAULT_STAMP_SETTINGS.stampDailyLimit,
     stampTriggers: resolveStampTriggers(s.stampTriggers),
@@ -659,6 +717,10 @@ function validateStampSettingsPatch(body, currentSettings) {
   if (b.stampDesign !== undefined) {
     const v = validateStampDesign(b.stampDesign, currentSettings && currentSettings.stampDesign);
     if (!v.ok) errors.push(...v.errors); else out.stampDesign = v.value;
+  }
+  if (b.pushDesign !== undefined) {
+    const v = validatePushDesign(b.pushDesign, currentSettings && currentSettings.pushDesign);
+    if (!v.ok) errors.push(...v.errors); else out.pushDesign = v.value;
   }
   if (b.chatEnabled !== undefined) {
     if (typeof b.chatEnabled !== "boolean") errors.push("chatEnabled は true / false で送ってください。");
@@ -835,12 +897,10 @@ function validateChatMessage(body) {
   }
   return { ok: true, value: { text }, errors: [] };
 }
-// VAPID設定。秘密鍵は functions/.env か Secret Manager に置く。コードに書かない。
-// 公開鍵はお客さん画面へ渡す公開値なのでコード既定値を持てるが、秘密鍵と
-// 対でなければならない。実値はデプロイ機の .env にしか無く未記入
-// （2026-12-26）。記入する場合は秘密鍵と対の公開鍵を写すこと。鍵を作り直した
-// 時は .env の VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY の両方を上書きするか、
-// ここの既定値も一緒に差し替える（片方だけ古いとプッシュが送れない）。
+// VAPID設定。env（VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY）があればそれを使う。
+// 無ければ lib/vapid-store.js が初回に鍵の組を生成して Firestore
+// （settings/vapid、クライアントからは読めない）に保管し、process.env へ入れる。
+// 秘密鍵はコード・画面・報告に出さない。
 const DEFAULT_VAPID_PUBLIC_KEY = "";
 function vapidConfig(env) {
   const e = env || process.env;
@@ -856,6 +916,7 @@ module.exports = {
   resolveOptions, entitledFeatures, hasFeature, normalizeFeatures,
   DEFAULT_STAMP_SETTINGS, STAMP_GOAL_MIN, STAMP_GOAL_MAX,
   validateStampKinds, validateStampDesign, resolveStampDesign,
+  validatePushDesign, resolvePushDesign,
   resolveStampSettings, validateStampSettingsPatch, kindForDate,
   STAMP_TRIGGER_KEYS, STAMP_DAILY_LIMIT_MAX, resolveStampTriggers, validateStampTriggers,
   amountStampCount, kindForTrigger, stampTriggerGuide, kindProgress, STAMP_GOAL_MODES,

@@ -7,30 +7,37 @@ const industries = require("../lib/industries");
 const fs = require("node:fs");
 const path = require("node:path");
 
-test("オプション料金: バラ500/1,500/1,800/1,500円（合計5,300円）／フル3,800円（税別・サイト毎）", () => {
+test("オプション料金: プッシュ5,000円で開始／他は準備中／フル3,800円はプッシュ含まず（税別・サイト毎）", () => {
   assert.equal(stamp.STAMP_OPTIONS.stamp.priceYenExTax, 500);
-  assert.equal(stamp.STAMP_OPTIONS.push.priceYenExTax, 1500);
+  assert.equal(stamp.STAMP_OPTIONS.push.priceYenExTax, 5000);
   assert.equal(stamp.STAMP_OPTIONS.coupon.priceYenExTax, 1800);
   assert.equal(stamp.STAMP_OPTIONS.coupon.name, "クーポン11");
   assert.equal(stamp.STAMP_OPTIONS.chat.priceYenExTax, 1500);
   assert.equal(stamp.STAMP_OPTIONS.full.priceYenExTax, 3800);
-  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 5300);
-  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX - stamp.STAMP_OPTIONS.full.priceYenExTax, 1500);
+  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 3800); // フル内3機能のバラ合計。プッシュは入れない
   // 税込額（Stripe価格はこの額で作る）
   assert.equal(stamp.STAMP_OPTIONS.stamp.priceYenInTax, 550);
-  assert.equal(stamp.STAMP_OPTIONS.push.priceYenInTax, 1650);
+  assert.equal(stamp.STAMP_OPTIONS.push.priceYenInTax, 5500);
   assert.equal(stamp.STAMP_OPTIONS.coupon.priceYenInTax, 1980);
   assert.equal(stamp.STAMP_OPTIONS.chat.priceYenInTax, 1650);
   assert.equal(stamp.STAMP_OPTIONS.full.priceYenInTax, 4180);
-  assert.deepEqual(stamp.STAMP_OPTIONS.full.features, ["stamp", "push", "coupon", "chat"]);
-  // 4オプション＋フルセット全部が準備中（申込不可。実装とゲートは残す）
-  for (const id of stamp.OPTION_IDS) assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, true, id);
+  assert.deepEqual(stamp.STAMP_OPTIONS.full.features, ["stamp", "coupon", "chat"]);
+  // プッシュだけ開始。他は準備中（申込不可。実装とゲートは残す）
+  assert.equal(stamp.STAMP_OPTIONS.push.comingSoon, false);
+  for (const id of stamp.OPTION_IDS.filter(x => x !== "push")) {
+    assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, true, id);
+  }
   // price ID は env 参照（未設定なら申し込めない形＝画面では準備中）
   for (const env of ["STRIPE_PRICE_ID_STAMP", "STRIPE_PRICE_ID_PUSH", "STRIPE_PRICE_ID_COUPON",
     "STRIPE_PRICE_ID_CHAT", "STRIPE_PRICE_ID_FULL", "STRIPE_PRICE_ID_STAMP_FULL"]) {
     delete process.env[env];
   }
-  for (const id of stamp.OPTION_IDS) assert.equal(stamp.stampOptionPriceId(id), null);
+  for (const id of stamp.OPTION_IDS.filter(x => x !== "push")) {
+    assert.equal(stamp.stampOptionPriceId(id), null, id);
+  }
+  // プッシュはStripe本番価格を作成済みで既定値を持つ（env無しでも申し込める）
+  assert.match(stamp.stampOptionPriceId("push"), /^price_/);
+  assert.equal(stamp.stampTierForPrice(stamp.stampOptionPriceId("push")), "push");
   process.env.STRIPE_PRICE_ID_STAMP = "price_test_stamp";
   process.env.STRIPE_PRICE_ID_CHAT = "price_test_chat";
   assert.equal(stamp.stampOptionPriceId("stamp"), "price_test_stamp");
@@ -53,7 +60,7 @@ test("使える機能: 単体契約はその機能だけ効く。フルは全部
   assert.deepEqual(only("push"), { stamp: false, push: true, coupon: false, chat: false, menu: false, transfer: false });
   assert.deepEqual(only("coupon"), { stamp: false, push: false, coupon: true, chat: false, menu: false, transfer: false });
   assert.deepEqual(only("chat"), { stamp: false, push: false, coupon: false, chat: true, menu: false, transfer: false });
-  assert.deepEqual(only("full"), { stamp: true, push: true, coupon: true, chat: true, menu: false, transfer: false });
+  assert.deepEqual(only("full"), { stamp: true, push: false, coupon: true, chat: true, menu: false, transfer: false });
   // 複数バラ契約の組み合わせ
   const combo = stamp.entitledFeatures(
     { options: { stamp: { status: "active" }, chat: { status: "active" } } }, owner);
@@ -78,7 +85,7 @@ test("旧形式の移行読み: 旧stamp=stamp+push、旧full=full。新形式�
     { stamp: true, push: true, coupon: false, chat: false, menu: false, transfer: false });
   assert.deepEqual(
     stamp.entitledFeatures({ stampPlan: "full", stampPlanStatus: "active" }, owner),
-    { stamp: true, push: true, coupon: true, chat: true, menu: false, transfer: false });
+    { stamp: true, push: false, coupon: true, chat: true, menu: false, transfer: false });
   assert.deepEqual(
     stamp.entitledFeatures({ stampPlan: "full", stampPlanStatus: "cancelled" }, owner),
     { stamp: false, push: false, coupon: false, chat: false, menu: false, transfer: false });
@@ -338,19 +345,20 @@ test("画面と説明書にスタンプ・通知・クーポン・チャット�
   const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
   assert.match(consoleHtml, /shopStampSection/);
   assert.match(consoleHtml, /スタンプ 月額500円（税別・準備中）/);
-  assert.match(consoleHtml, /プッシュ通知 月額1,500円（税別・準備中）/);
+  assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）は申し込めます/);
   assert.match(consoleHtml, /クーポン11 月額1,800円（税別・準備中）/);
   assert.match(consoleHtml, /チャット 月額1,500円（税別・準備中）/);
-  assert.match(consoleHtml, /フルセット 月額3,800円（税別・準備中）/);
-  assert.match(consoleHtml, /バラ合計5,300円/);
-  assert.match(consoleHtml, /1,500円引き/);
+  assert.match(consoleHtml, /フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中・プッシュ通知は含まれません）/);
+  assert.doesNotMatch(consoleHtml, /バラ合計5,300円/);
+  assert.match(consoleHtml, /pushDesignSaveBtn/);
+  assert.match(consoleHtml, /data-stamp-option-cancel/);
   assert.match(consoleHtml, /chatToggle/);
   const stampHtml = fs.readFileSync(path.join(root, "public/stamp.html"), "utf8");
   assert.match(stampHtml, /ホーム画面にしまってね/);
   assert.match(stampHtml, /stamp-sw\.js/);
   const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
   assert.match(manual, /スタンプ・通知・クーポン・チャット（サイト毎の別料金オプション）/);
-  assert.match(manual, /合計5,300円/);
+  assert.match(manual, /プッシュ通知 月額5,000円（申し込めます）/);
   assert.match(manual, /shop\/chat/);
   assert.match(manual, /shop\/push/);
   assert.match(manual, /stampTriggers/);
@@ -942,11 +950,11 @@ test("画面と説明書にクーポン11と準備中が入っている", () => 
   const root = path.join(__dirname, "..", "..");
   const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
   assert.match(consoleHtml, /クーポン11は11種類/);
-  assert.match(consoleHtml, /プッシュ通知 月額1,500円（税別・準備中）/);
+  assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）は申し込めます/);
   assert.match(consoleHtml, /couponRulesList/);
   const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
   assert.match(manual, /クーポン11（11種類のクーポン。月額1,800円・税別。現在は準備中/);
-  assert.match(manual, /すべて準備中/);
+  assert.match(manual, /プッシュ通知は割引セットに入れず単体だけ/);
   assert.match(manual, /couponRules/);
   assert.match(manual, /weatherLat/);
   assert.match(manual, /coupon-issue/);
@@ -954,4 +962,51 @@ test("画面と説明書にクーポン11と準備中が入っている", () => 
   assert.match(stampHtml, /誕生日クーポン/);
   assert.match(stampHtml, /紹介リンクをコピー/);
   assert.match(stampHtml, /仮発行です。ご来店で確定します/);
+});
+
+test("通知画面デザイン: 文言・色・写真を編集でき、部分更新で他を残す", () => {
+  const v = stamp.validateStampSettingsPatch({ pushDesign: {
+    title: "まる八からのお知らせ", message: "今日の特売を送ります。",
+    buttonLabel: "特売を受け取る", backgroundColor: "#FFF7E8",
+    textColor: "#332211", accentColor: "#E4572E",
+    imageUrl: "https://example.com/shop.jpg",
+  }});
+  assert.equal(v.ok, true);
+  assert.equal(v.value.pushDesign.backgroundColor, "#fff7e8");
+  assert.equal(v.value.pushDesign.accentColor, "#e4572e");
+  const merged = stamp.validatePushDesign({ title: "新しい見出し" }, v.value.pushDesign);
+  assert.equal(merged.ok, true);
+  assert.equal(merged.value.title, "新しい見出し");
+  assert.equal(merged.value.message, "今日の特売を送ります。");
+  assert.equal(stamp.validatePushDesign({ backgroundColor: "red" }).ok, false);
+  assert.equal(stamp.validatePushDesign({ imageUrl: "http://example.com/x.jpg" }).ok, false);
+  assert.equal(stamp.resolveStampSettings({}).pushDesign.title, "お知らせ");
+  // 設定検証（shop/settings）でも受け付ける
+  const sv = shop.validateSettings({ pushDesign: { title: "お知らせ" } }, {});
+  assert.equal(sv.ok, true);
+  assert.equal(sv.value.pushDesign.title, "お知らせ");
+});
+
+test("VAPID: envが無ければ生成して保管し、次回は同じ鍵を使う", async () => {
+  const { ensureVapid, _resetForTest } = require("../lib/vapid-store");
+  _resetForTest();
+  const saved = { pub: process.env.VAPID_PUBLIC_KEY, priv: process.env.VAPID_PRIVATE_KEY };
+  delete process.env.VAPID_PUBLIC_KEY; delete process.env.VAPID_PRIVATE_KEY;
+  const docs = new Map();
+  const db = { doc: (path) => ({
+    get: async () => ({ exists: docs.has(path), data: () => docs.get(path) }),
+    create: async (data) => { if (docs.has(path)) throw new Error("exists"); docs.set(path, data); },
+    set: async (data) => docs.set(path, data),
+  })};
+  try {
+    const cfg = await ensureVapid(db);
+    assert.equal(cfg.configured, true);
+    assert.ok(cfg.publicKey.length > 20);
+    assert.ok(docs.get("settings/vapid").privateKey.length > 10);
+    const again = await ensureVapid(db);
+    assert.equal(again.publicKey, cfg.publicKey);
+  } finally {
+    if (saved.pub) process.env.VAPID_PUBLIC_KEY = saved.pub; else delete process.env.VAPID_PUBLIC_KEY;
+    if (saved.priv) process.env.VAPID_PRIVATE_KEY = saved.priv; else delete process.env.VAPID_PRIVATE_KEY;
+  }
 });

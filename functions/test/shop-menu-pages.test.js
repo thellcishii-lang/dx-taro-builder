@@ -32,7 +32,7 @@ test("メニューページはオプション: 準備中・価格未定・フル
   assert.equal(menu.priceYenExTax, null);
   assert.equal(menu.priceLabel, "価格未定");
   assert.ok(!stamp.stampOption("full").features.includes("menu"), "フルセットに含めない");
-  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 5300, "バラ合計は従来どおり");
+  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 3800, "フル内3機能の合計。プッシュは入れない");
   // 未契約は使えない。運営ドッグフード（課金対象外）は使える
   assert.equal(stamp.entitledFeatures({}, { billingStatus: "active" }).menu, false);
   assert.equal(stamp.entitledFeatures({}, {}).menu, true);
