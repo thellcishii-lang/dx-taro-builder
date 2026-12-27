@@ -59,7 +59,7 @@ test("フロント辞書は全行7言語そろい、重複キーが無い", () =
 
 test("対象画面すべてに共通 i18n スクリプトが入っている", () => {
   for (const f of ["index.html", "signup.html", "signup-complete.html", "shop.html", "ai-connect.html"]) {
-    assert.ok(read(`../../public/${f}`).includes('<script src="/i18n.js" defer></script>'), f);
+    assert.ok(/<script src="\/i18n\.js(\?v=[^"]+)?" defer><\/script>/.test(read(`../../public/${f}`)), f);
   }
   // ai-manual は日本語のまま
   assert.ok(!read("../../public/ai-manual.html").includes("/i18n.js"));

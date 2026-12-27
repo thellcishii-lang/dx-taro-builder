@@ -1315,13 +1315,13 @@
     // プレビューの書き込み欄などに被らないよう、左下固定は置き場所が無いページだけ。
     var slot = document.getElementById("langSwitcherSlot");
     wrap.style.cssText = slot
-      ? "background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:3px 8px;font-size:12px;line-height:1.2"
-      : "position:fixed;left:10px;bottom:10px;z-index:2147483000;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:3px 8px;font-size:12px;line-height:1.2;box-shadow:0 1px 6px rgba(0,0,0,.18)";
+      ? "display:inline-flex;align-items:center;height:28px;box-sizing:border-box;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:0 8px;font-size:12px;line-height:1.2"
+      : "position:fixed;left:10px;bottom:10px;z-index:2147483000;display:inline-flex;align-items:center;height:28px;box-sizing:border-box;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:0 8px;font-size:12px;line-height:1.2;box-shadow:0 1px 6px rgba(0,0,0,.18)";
     var sel = document.createElement("select");
     sel.setAttribute("aria-label", "Language");
     // ページ側の入力欄用CSS（select{padding:10px 12px;width:100%}等）を継ぐと
     // ヘッダーの言語ボタンがデカくなるので、余白と幅をここで小さく固定する。
-    sel.style.cssText = "border:none;background:transparent;font:inherit;cursor:pointer;padding:0;margin:0;width:auto;height:auto;line-height:1.2";
+    sel.style.cssText = "border:none;background:transparent;font-size:12px;cursor:pointer;padding:0;margin:0;width:auto;height:20px;min-height:0;line-height:1.2";
     LANGS.forEach(function (code) {
       var opt = document.createElement("option");
       opt.value = code; opt.textContent = "🌐 " + LANG_NAMES[code];

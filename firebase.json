@@ -26,6 +26,15 @@
         ]
       },
       {
+        "source": "/i18n.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
         "source": "/bases/**",
         "headers": [
           {

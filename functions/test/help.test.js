@@ -87,7 +87,11 @@ test("コンソール: 言語切替はヘッダー、ヘルプは操作ページ
   assert.ok(html.indexOf('id="langSwitcherSlot"') < html.indexOf("</header>"));
   assert.ok(i18n.includes('getElementById("langSwitcherSlot")'));
   // 言語ボタンは入力欄用CSSの余白を継がず、小さく固定する（デカ過ぎ防止）
-  assert.ok(i18n.includes("padding:0;margin:0;width:auto;height:auto"));
+  assert.ok(i18n.includes("padding:0;margin:0;width:auto;height:20px"));
+  assert.ok(i18n.includes("height:28px"));
+  // 古いi18n.jsがブラウザキャッシュに残ると直らないので、版付きURL＋no-cacheにする
+  assert.ok(html.includes('/i18n.js?v='));
+  assert.ok(read("firebase.json").includes('"/i18n.js"'));
   // ヘルプボタンはヘッダーの外・右下固定。大きいプレビューとログインでは出さない
   assert.ok(html.indexOf('id="helpBtn"') > html.indexOf("</header>"));
   assert.ok(html.includes("#helpBtn{ position:fixed; right:16px;"));
