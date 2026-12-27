@@ -43,8 +43,10 @@ test("ヘッダードラッグで移動、ボタン上では移動しない", ()
   assert.ok(index.includes('startLibraryWindowDrag(e, "move")'));
   assert.ok(index.includes('if(mode === "move" && e.target.closest("button")) return;'));
   assert.ok(index.includes("ヘッダーをドラッグで移動・端をつまんで大きさ変更"));
-  // ダブルクリックで元の大きさに戻る
+  // ダブルクリックで元の大きさに戻る（ヘッダー／書庫ボタン共通）
   assert.ok(index.includes('$("libraryHead").addEventListener("dblclick"'));
+  assert.ok(index.includes("function resetLibraryWindow()"));
+  assert.ok(index.includes('b.addEventListener("dblclick", () => resetLibraryWindow());'));
 });
 
 test("ヘッダーの上まで動かせて、裏に潜らない。下は書き込み欄の上で止まる", () => {
@@ -60,9 +62,9 @@ test("ヘッダーの上まで動かせて、裏に潜らない。下は書き�
   const resized = clampLibraryWindow({ left: 100, top: 100, width: 600, height: 5000 }, "s");
   assert.equal(resized.top, 100);
   assert.equal(resized.top + resized.height, 624);
-  // 横は掴みが80px残る範囲まで（カラーパレットと同じ）
-  assert.equal(clampLibraryWindow({ left: -5000, top: 10, width: 600, height: 400 }, "move").left, -520);
-  assert.equal(clampLibraryWindow({ left: 5000, top: 10, width: 600, height: 400 }, "move").left, 920);
+  // 横もブラウザの外へ出ない（窓全体が画面内、カラーパレットと同じ）
+  assert.equal(clampLibraryWindow({ left: -5000, top: 10, width: 600, height: 400 }, "move").left, 0);
+  assert.equal(clampLibraryWindow({ left: 5000, top: 10, width: 600, height: 400 }, "move").left, 400);
   // 最小・最大サイズ
   const small = clampLibraryWindow({ left: 100, top: 100, width: 10, height: 10 }, "move");
   assert.equal(small.width, 320);

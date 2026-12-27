@@ -26,15 +26,15 @@ const isImeConfirmEnter = eval(`(${extractFn("isImeConfirmEnter")})`);
 test("カラーパレットはヘッダーの上まで動かせて、裏に潜らない", () => {
   // 下の部分を出すためにヘッダーの上（画面上端）まで上げられる。
   // 止まるのは画面上端だけ（掴みの帯が画面内に残る）
-  assert.equal(clampColorPopupPos(100, 0, 1000, 700, 300, 48).top, 0);
-  assert.equal(clampColorPopupPos(100, -500, 1000, 700, 300, 48).top, 0);
-  // 下へ動かしても掴みの帯が画面内に残る
-  assert.equal(clampColorPopupPos(100, 5000, 1000, 700, 300, 48).top, 652);
-  // 横は掴みが80px残る範囲まで
-  assert.equal(clampColorPopupPos(-5000, 10, 1000, 700, 300, 48).left, -220);
-  assert.equal(clampColorPopupPos(5000, 10, 1000, 700, 300, 48).left, 920);
+  assert.equal(clampColorPopupPos(100, 0, 1000, 700, 300, 480).top, 0);
+  assert.equal(clampColorPopupPos(100, -500, 1000, 700, 300, 480).top, 0);
+  // 下へ動かしてもパレット全体（高さ480想定）が画面内に収まる
+  assert.equal(clampColorPopupPos(100, 5000, 1000, 700, 300, 480).top, 220);
+  // 横もブラウザの外へ出ない（全体が画面内）
+  assert.equal(clampColorPopupPos(-5000, 10, 1000, 700, 300, 480).left, 0);
+  assert.equal(clampColorPopupPos(5000, 10, 1000, 700, 300, 480).left, 700);
   // 中の位置はそのまま
-  assert.deepEqual(clampColorPopupPos(100, 100, 1000, 700, 300, 48), { left: 100, top: 100 });
+  assert.deepEqual(clampColorPopupPos(100, 100, 1000, 700, 300, 480), { left: 100, top: 100 });
   // ヘッダー（z-index:50）より上のレイヤーで、body直下にfixed。
   // プレビュー（z-index:40）の中にあると、z-indexを上げてもヘッダーの裏に入る
   assert.ok(index.includes(".color-popup{ position:fixed; top:12px; right:12px; z-index:60;"));
@@ -43,9 +43,13 @@ test("カラーパレットはヘッダーの上まで動かせて、裏に潜�
   // ドラッグ・開いた時・リサイズ・AIのset-preview-tool、全部この収めを通る
   assert.ok(index.includes("placeColorPopup(e.clientX - paletteDrag.dx, e.clientY - paletteDrag.dy);"));
   assert.ok(index.includes('window.addEventListener("resize", clampColorPopupInView);'));
-  assert.equal(index.split("clampColorPopupInView();").length - 1, 2);
+  assert.equal(index.split("clampColorPopupInView();").length - 1, 3);
   // ステージ内に止める旧形は残っていない
   assert.ok(!index.includes("clampColorPopupInStage"));
+  // 行き過ぎたら「カラー」ボタン／掴みの帯のダブルクリックで元の場所へ
+  assert.ok(index.includes('$("colorModeBtn").addEventListener("dblclick"'));
+  assert.ok(index.includes('$("colorDragHandle").addEventListener("dblclick"'));
+  assert.ok(index.includes("function resetColorPopupPos()"));
 });
 
 test("IME変換確定のEnterでは送信しない（確定分が消えない）", () => {

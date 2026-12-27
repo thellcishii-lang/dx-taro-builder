@@ -162,7 +162,7 @@
   /* 画面ヘッダー（z-index:50）より上に出す。下の部分を出すためにヘッダーの
      上まで上げて使うので、プレビューの中（z-index:40）に入れると
      ヘッダーの裏に潜って掴めなくなる。body直下にfixedで置く。 */
-  .color-popup{ position:fixed; top:12px; right:12px; z-index:60; width:min(92vw,300px); background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
+  .color-popup{ position:fixed; top:12px; right:12px; z-index:60; width:min(92vw,300px); max-height:calc(100dvh - 16px); overflow:auto; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(11,30,58,.28); padding:14px; display:none; }
   .color-popup.show{ display:block; }
   /* 書庫ポップアップ（プレビュー下のBase書庫／部品カタログ／MY書庫） */
   .preview-wrap{ position:relative; }
@@ -1253,9 +1253,9 @@
       <div class="preview-wrap" id="previewWrap">
         <iframe class="preview" id="previewFrame" title="プレビュー" sandbox="allow-scripts allow-modals"></iframe>
         <div class="library-bar" aria-label="書庫を開く">
-          <button type="button" data-open-library="base">Base書庫</button>
-          <button type="button" data-open-library="parts">部品カタログ</button>
-          <button type="button" data-open-library="my">MY書庫</button>
+          <button type="button" data-open-library="base" title="ダブルクリックで元の場所・大きさに戻ります">Base書庫</button>
+          <button type="button" data-open-library="parts" title="ダブルクリックで元の場所・大きさに戻ります">部品カタログ</button>
+          <button type="button" data-open-library="my" title="ダブルクリックで元の場所・大きさに戻ります">MY書庫</button>
         </div>
       </div>
       <div class="preview-msg-bar compact" data-preview-msg-bar="small">
@@ -2449,7 +2449,7 @@
         </span>
         <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
         <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
-        <button class="ghost small" id="colorModeBtn" aria-pressed="false">カラー</button>
+        <button class="ghost small" id="colorModeBtn" aria-pressed="false" title="ダブルクリックで元の場所に戻ります">カラー</button>
         <button type="button" class="ghost small" id="reloadLargePreviewBtn" title="最新の内容でプレビューを読み込み直します">↻ 再読み込み</button>
         <button class="small" id="closeLargePreviewBtn">閉じる</button>
       </div>
@@ -2466,9 +2466,9 @@
       <button class="small ghost" id="clearSelectionBtn">解除</button>
     </div>
     <div class="library-bar large-library-bar" aria-label="書庫を開く">
-      <button type="button" data-open-library="base">Base書庫</button>
-      <button type="button" data-open-library="parts">部品カタログ</button>
-      <button type="button" data-open-library="my">MY書庫</button>
+      <button type="button" data-open-library="base" title="ダブルクリックで元の場所・大きさに戻ります">Base書庫</button>
+      <button type="button" data-open-library="parts" title="ダブルクリックで元の場所・大きさに戻ります">部品カタログ</button>
+      <button type="button" data-open-library="my" title="ダブルクリックで元の場所・大きさに戻ります">MY書庫</button>
     </div>
   </div>
   <div class="preview-msg-bar" data-preview-msg-bar="large">
@@ -2523,7 +2523,7 @@
 </div>
 <!-- カラーパレット: ヘッダーの上まで動かせるよう、プレビューの外（body直下）に置く -->
 <div class="color-popup" id="colorPopup">
-  <div class="row color-drag" id="colorDragHandle" title="ドラッグで自由に動かせます">
+  <div class="row color-drag" id="colorDragHandle" title="ドラッグで動かせます（ダブルクリックで元の場所に戻ります）">
     <h2 class="grow" style="margin:0">カラー</h2>
     <button class="small ghost" id="closeColorBtn">閉じる</button>
   </div>
@@ -10365,22 +10365,20 @@ $("resetTrialBtn").onclick = () => {
     void clearTrialAppearance();
   }
 };
-// カラーパレットはヘッダーの上まで自由に動かせる（下の部分を出すために
+// カラーパレットはヘッダーの上まで動かせる（下の部分を出すために
 // 上へ上げる使い方）。パレット自体はヘッダーより上のレイヤー（fixed・
-// z-index:60）にあるので、ヘッダーの裏に潜ることはない。位置の制限は
-// 画面外へ出過ぎない程度だけ: 上は画面上端まで（掴みの帯が画面内に残る）、
-// 横と下は掴みが80px残る範囲まで。
-function clampColorPopupPos(left, top, viewW, viewH, popupW, handleH){
-  const keep = 80;
+// z-index:60）にあるので、ヘッダーの裏に潜ることはない。ただし
+// ブラウザの外へは出さない: パレット全体が画面内に収まる範囲で止める。
+function clampColorPopupPos(left, top, viewW, viewH, popupW, popupH){
   return {
-    left: Math.min(Math.max(left, -(popupW - keep)), Math.max(viewW - keep, 0)),
-    top: Math.min(Math.max(top, 0), Math.max(viewH - handleH, 0)),
+    left: Math.min(Math.max(left, 0), Math.max(viewW - popupW, 0)),
+    top: Math.min(Math.max(top, 0), Math.max(viewH - popupH, 0)),
   };
 }
 function placeColorPopup(left, top){
   const popup = $("colorPopup");
   const p = clampColorPopupPos(left, top, window.innerWidth, window.innerHeight,
-    popup.offsetWidth, $("colorDragHandle").offsetHeight + 14);
+    popup.offsetWidth, popup.offsetHeight);
   popup.style.right = "auto";
   popup.style.left = p.left + "px";
   popup.style.top = p.top + "px";
@@ -10399,6 +10397,27 @@ function clampColorPopupInView(){
   }
 }
 window.addEventListener("resize", clampColorPopupInView);
+// 行き過ぎて戻せなくなった時用: 「カラー」ボタン（または掴みの帯）の
+// ダブルクリックで普通の場所（ステージ右上）に戻す。
+function resetColorPopupPos(){
+  const popup = $("colorPopup");
+  popup.style.left = "";
+  popup.style.top = "";
+  popup.style.right = "";
+  if(popup.classList.contains("show")) clampColorPopupInView();
+}
+$("colorModeBtn").addEventListener("dblclick", () => {
+  // ダブルクリックの2回のclickで閉じてしまった分も含め、開いた状態で戻す
+  $("colorPopup").classList.add("show");
+  $("colorModeBtn").className = "orange small";
+  $("colorModeBtn").setAttribute("aria-pressed", "true");
+  resetColorPopupPos();
+  updateColorUI();
+});
+$("colorDragHandle").addEventListener("dblclick", e => {
+  if(e.target.closest("button")) return;
+  resetColorPopupPos();
+});
 let paletteDrag = null;
 $("colorDragHandle").addEventListener("pointerdown", e => {
   if(e.target.closest("button")) return;
@@ -10407,7 +10426,7 @@ $("colorDragHandle").addEventListener("pointerdown", e => {
   placeColorPopup(pr.left, pr.top);
   const placed = popup.getBoundingClientRect();
   paletteDrag = { dx: e.clientX - placed.left, dy: e.clientY - placed.top };
-  // ドラッグ中はiframeにポインタを奪われないようにする（画面外へのはみ出しも可）
+  // ドラッグ中はiframeにポインタを奪われないようにする
   $("largePreviewFrame").style.pointerEvents = "none";
   $("rangeLayer").style.pointerEvents = "none";
   $("libraryFrame").style.pointerEvents = "none";
@@ -10916,7 +10935,7 @@ function clampLibraryWindow(g, mode){
   const { viewW, headH, bottomLimit, maxWidth, maxHeight } = libraryWindowBounds();
   const width = Math.min(Math.max(g.width, Math.min(LIBRARY_MIN_W, maxWidth)), maxWidth);
   let height = Math.min(Math.max(g.height, Math.min(LIBRARY_MIN_H, maxHeight)), maxHeight);
-  const keep = 80; // 横は掴みが80px残る範囲まで（カラーパレットと同じ）
+  // 横もブラウザの外へは出さない: 窓全体が画面内に収まる範囲で止める
   let top;
   if(mode && mode.includes("s")){
     // 下辺リサイズは上端を固定し、下端が書き込み欄の上で止まる
@@ -10929,7 +10948,7 @@ function clampLibraryWindow(g, mode){
   }
   return {
     width, height, top,
-    left: Math.min(Math.max(g.left, -(width - keep)), Math.max(viewW - keep, 0)),
+    left: Math.min(Math.max(g.left, 0), Math.max(viewW - width, 0)),
   };
 }
 function applyLibraryWindow(){
@@ -11004,12 +11023,15 @@ function endLibraryWindowDrag(){
 }
 window.addEventListener("pointerup", endLibraryWindowDrag);
 window.addEventListener("pointercancel", endLibraryWindowDrag);
-// ヘッダーのダブルクリックで元の大きさ・位置に戻す
-$("libraryHead").addEventListener("dblclick", e => {
-  if(e.target.closest("button")) return;
+// 元の大きさ・位置に戻す（ヘッダー／書庫ボタンのダブルクリック共通）
+function resetLibraryWindow(){
   libraryWindowGeom = null;
   try{ sessionStorage.removeItem(LIBRARY_WINDOW_KEY); }catch(_e){}
-  applyLibraryWindow();
+  if(libraryPopupOpen()) applyLibraryWindow();
+}
+$("libraryHead").addEventListener("dblclick", e => {
+  if(e.target.closest("button")) return;
+  resetLibraryWindow();
 });
 // 画面サイズが変わったら窓がはみ出さないよう収める
 window.addEventListener("resize", () => { if(libraryPopupOpen()) applyLibraryWindow(); });
@@ -11081,8 +11103,12 @@ $("libraryHeadToggle").onclick = () =>
   setLibraryHeadOpen(!$("libraryHead").classList.contains("open"));
 // キーボード操作で詳細バー内（ページタブ等）へ来たら必ず出す
 $("libraryDetailBar").addEventListener("focusin", () => setLibraryDetailBarHidden(false));
-document.querySelectorAll("[data-open-library]").forEach(b =>
-  b.onclick = () => { void openLibrary(b.dataset.openLibrary); });
+document.querySelectorAll("[data-open-library]").forEach(b => {
+  b.onclick = () => { void openLibrary(b.dataset.openLibrary); };
+  // 行き過ぎて戻せなくなった時用: ボタンのダブルクリックで
+  // 普通の場所・大きさに戻す（開いた状態のまま）
+  b.addEventListener("dblclick", () => resetLibraryWindow());
+});
 
 // 一覧 → 詳細（ポップアップの中で開く）
 function showLibraryDetail(detail, ref){
