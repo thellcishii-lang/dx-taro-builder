@@ -105,3 +105,20 @@ test("AI連携URL表示は言語で出し分け、日本語は従来文面", () 
   assert.ok(index.includes("langFromAcceptLanguage"));
   assert.ok(index.includes("lang: userLang || connectLang"));
 });
+
+test("管理画面・申込み画面の静的な説明文は全言語に訳がある", () => {
+  // 説明文が辞書に無く日本語のまま出る、を再発させない。
+  // ai-connect.html はAI向け案内なので対象外。
+  const keys = new Set(front.ENTRIES.map((r) => r[0]));
+  const unescape = (t) => t.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  for (const f of ["index.html", "signup.html", "signup-complete.html", "shop.html"]) {
+    const body = read(`../../public/${f}`)
+      .replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, "");
+    const vals = [...body.matchAll(/>([^<]+)</g)].map((m) => m[1])
+      .concat([...body.matchAll(/(?:placeholder|title|aria-label)="([^"]+)"/g)].map((m) => m[1]));
+    const missing = [...new Set(vals.map((t) => unescape(t).trim())
+      .filter((t) => t && /[ぁ-んァ-ヶ一-龠]/.test(t) && !keys.has(t)))];
+    assert.deepEqual(missing, [], `${f}: ${missing.slice(0, 5).join(" / ")}`);
+  }
+});
