@@ -181,8 +181,14 @@
         <button id="issueKeyBtn">キーを発行</button>
       </div>
       <div id="newKeyBox" class="hidden" style="margin-top:12px">
-        <label>発行されたキー（この画面でしか表示されません。大切に保管してください）</label>
-        <input type="text" id="newKeyValue" readonly>
+        <label>発行されたキー（この画面でしか表示されません。目のマークで表示して保管し、終わったら隠してください）</label>
+        <div class="pw-wrap">
+          <input type="password" id="newKeyValue" readonly autocomplete="off">
+          <button type="button" class="pw-eye" data-pw-eye="newKeyValue" aria-label="パスワードを表示" aria-pressed="false"></button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="ghost small" id="hideNewKeyBtn">キーを隠して消す</button>
+        </div>
       </div>
       <p class="muted">キーの無効化は取り消せません。使用中のキーを無効化すると、この画面からも接続できなくなります。</p>
     </div>
@@ -658,6 +664,27 @@ async function loadKeys(){
   });
 }
 
+// 発行されたキーは画面に出っ放しにしない。伏せ字で出し、隠す時は値も消す
+function showNewKey(v){
+  var input = $("newKeyValue");
+  input.type = "password";
+  input.value = v || "";
+  var eye = document.querySelector('[data-pw-eye="newKeyValue"]');
+  if(eye){
+    eye.setAttribute("aria-pressed", "false");
+    eye.setAttribute("aria-label", "パスワードを表示");
+    eye.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  }
+  $("newKeyBox").classList.remove("hidden");
+}
+function hideNewKey(){
+  var input = $("newKeyValue");
+  input.value = "";
+  input.type = "password";
+  $("newKeyBox").classList.add("hidden");
+}
+$("hideNewKeyBtn").onclick = hideNewKey;
+
 $("connectBtn").onclick = async function(){
   var v = $("keyInput").value.trim();
   if(!v){ $("keyErr").textContent = "キーを入力してください。"; return; }
@@ -674,21 +701,22 @@ $("connectBtn").onclick = async function(){
 };
 $("reloadBtn").onclick = function(){ connect(); };
 $("changeKeyBtn").onclick = function(){
+  hideNewKey();
   showKeyView("");
-  $("keyInput").value = apiKey;
+  $("keyInput").value = "";
   $("keyInput").focus();
 };
 $("clearKeyBtn").onclick = function(){
   if(!confirm("保存されている運営キーを消しますか？（このブラウザから接続できなくなります）")) return;
   localStorage.removeItem(LS_KEY);
   apiKey = "";
+  hideNewKey();
   showKeyView("");
 };
 $("issueKeyBtn").onclick = async function(){
   try{
     var r = await api("POST", "/keys", { label: $("newKeyLabel").value.trim() || "運営キー" });
-    $("newKeyValue").value = r.apiKey || "";
-    $("newKeyBox").classList.remove("hidden");
+    showNewKey(r.apiKey || "");
     $("newKeyLabel").value = "";
     await loadKeys();
   }catch(e){ alert("発行できませんでした: " + e.message); }
@@ -732,9 +760,8 @@ $("reissueBtn").onclick = async function(){
     apiKey = data.apiKey;
     localStorage.setItem(LS_KEY, apiKey);
     await connect();
-    // 発行されたキーはこの1回しか表示されないので、キー管理欄に出して保管してもらう
-    $("newKeyValue").value = data.apiKey;
-    $("newKeyBox").classList.remove("hidden");
+    // 発行されたキーはこの1回しか表示されないので、キー管理欄に伏せ字で出して保管してもらう
+    showNewKey(data.apiKey);
     $("newKeyBox").scrollIntoView({ behavior: "smooth" });
   }catch(e){
     $("reissueErr").textContent = "発行できませんでした: " + e.message;

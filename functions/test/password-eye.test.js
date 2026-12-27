@@ -8,7 +8,7 @@ const pages = {
   "index.html": ["password"],
   "signup.html": ["password"],
   "shop.html": ["password"],
-  "admin.html": ["keyInput", "setupTokenInput"],
+  "admin.html": ["keyInput", "setupTokenInput", "newKeyValue"],
 };
 
 test("目のマーク: パスワード欄全部に、押すと見える目のボタンが付いている", () => {
