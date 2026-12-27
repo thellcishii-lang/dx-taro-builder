@@ -21,6 +21,12 @@
   header .logo .dot{ color:var(--orange); }
   header .spacer{ flex:1; }
   header .user{ font-size:13px; color:#c8d3e6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* ヘルプは操作ページの右下。大きいプレビュー中とログイン画面では出さない。
+     ヘッダーの中に入れるとヘッダーのtransformに引きずられるのでbody直下に置く。 */
+  #helpBtn{ position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom)); z-index:45; border-radius:999px; padding:10px 18px; box-shadow:0 8px 22px rgba(11,30,58,.28); }
+  body.large-preview-open #helpBtn, body.auth-view #helpBtn{ display:none; }
+  /* 言語切替はヘッダーのヘルプがあった場所（i18n.jsがここへ入れる） */
+  #langSwitcherSlot{ flex:none; display:inline-flex; align-items:center; }
   button{ font:inherit; cursor:pointer; border:none; border-radius:8px; padding:9px 16px; background:var(--navy); color:#fff; font-weight:700; }
   button.orange{ background:var(--orange); }
   button.ghost{ background:#fff; color:var(--navy); border:1px solid var(--line); }
@@ -969,9 +975,10 @@
   <div class="muted" style="color:#c8d3e6">じぶんでサイト作成</div>
   <div class="spacer"></div>
   <div class="user" id="userInfo"></div>
-  <button class="ghost small" id="helpBtn">ヘルプ</button>
+  <span id="langSwitcherSlot"></span>
   <button class="ghost small hidden" id="logoutBtn">ログアウト</button>
 </header>
+<button class="ghost" id="helpBtn">ヘルプ</button>
 
 <main>
   <!-- 認証 -->
@@ -1031,51 +1038,6 @@
       </div>
     </div>
 
-
-    <!-- ヘルプ: AI接続案内 → FAQ → 問い合わせフォーム -->
-    <div class="modal-overlay hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
-      <div class="modal-box" style="max-width:640px; max-height:88vh; overflow:auto">
-        <div class="row"><h2 id="helpTitle" class="grow" style="margin:0">ヘルプ</h2>
-        <button class="ghost small" id="helpCloseBtn">閉じる</button></div>
-
-        <h3 style="margin:18px 0 6px">まずは、あなたのAIに聞いてください</h3>
-        <p class="muted">このシステムは、あなたのAI（Museなど）が接続して作る形です。接続すると、AIがこの管理画面を開いて見せながら案内できます。「予約の設定どこ？」「Squareを付けたい」のように話すだけで大丈夫です。</p>
-        <p class="muted">まだ繋いでいない方は、下の「AI-DXシステム（AI窓口）」でAI窓口をONにしてAI連携URLを発行し、表示されるURLをそのままコピーして、あなたのAIに渡してください。</p>
-        <div class="row" style="margin-top:10px"><button class="orange" id="helpAiWindowBtn">AI窓口を開く</button></div>
-
-        <h3 style="margin:22px 0 6px">よくある質問</h3>
-        <details><summary>解約（退会）したい</summary>
-          <p class="muted">サイト一覧上部の契約欄「解約する」から手続きできます。退会してもすぐには止まらず、お支払い済みの期間は次回お支払い日の前日まで使えて、次の支払い日で課金が止まります。契約終了後30日間データを保持し、その後削除します。解約予約中は同じ契約欄から取り消しもできます。</p></details>
-        <details><summary>AIが繋がらない・キーが分からない</summary>
-          <p class="muted">「AI-DXシステム（AI窓口）」でAI窓口がONになっているか確認し、AI連携URLを新しく発行して、そのURLをそのままAIに渡し直してください。古いキーは一覧から無効にできます。</p></details>
-        <details><summary>店でカード決済を受けたい</summary>
-          <p class="muted">対面の単発決済はSquareがおすすめです。Squareアカウントと、レジに使うスマホ・タブレットのSquare POSレジアプリを用意し、POSタブの「Square決済（対面）」をオンにしてください。ネット販売やサブスクはStripeが便利です。手順はAIに「Squareを付けたい」と言えば、画面を開いて見せながら案内します。</p></details>
-        <details><summary>画像・動画の容量は？</summary>
-          <p class="muted">画像・動画合わせて1サイト300MB、転送は1サイト月30GBまでです。上位プランはサイト数分をアカウント全体で合算します。動画も同じ300MBの中で、本数の上限はありません。</p></details>
-        <details><summary>独自ドメインは使えますか？</summary>
-          <p class="muted">はい。アカウントで1つ、特典として付けられます。サイト設定の独自ドメイン欄から申し込んでください。</p></details>
-        <details><summary>間違えて大きく変えてしまった</summary>
-          <p class="muted">公開のたびにバージョン履歴が残ります。サイト編集のバージョン履歴から、前の状態に戻せます。</p></details>
-
-        <h3 style="margin:22px 0 6px">運営へ問い合わせる</h3>
-        <p class="muted">AIで解決しないこと（課金・不具合など）は、ここからどうぞ。返信はご登録のメールアドレスへお送りします。</p>
-        <label>種別</label>
-        <select id="helpCategory" style="width:100%">
-          <option value="howto">使い方</option>
-          <option value="billing">料金・契約・解約</option>
-          <option value="payment">カード決済（Square・Stripe）</option>
-          <option value="trouble">不具合・うまくいかない</option>
-          <option value="other">その他</option>
-        </select>
-        <label style="margin-top:10px">内容</label>
-        <textarea id="helpMessage" maxlength="2000" rows="5" style="width:100%" placeholder="お問い合わせの内容を書いてください"></textarea>
-        <div class="err" id="helpErr"></div>
-        <div class="muted" id="helpMsg" style="margin-top:8px"></div>
-        <div class="row" style="margin-top:14px">
-          <button class="orange" id="helpSendBtn">送信する</button>
-        </div>
-      </div>
-    </div>
 
     <div class="card">
       <div class="row">
@@ -2163,6 +2125,51 @@
   </section>
 </main>
 
+  <!-- ヘルプ: AI接続案内 → FAQ → 問い合わせフォーム -->
+  <div class="modal-overlay hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-box" style="max-width:640px; max-height:88vh; overflow:auto">
+      <div class="row"><h2 id="helpTitle" class="grow" style="margin:0">ヘルプ</h2>
+      <button class="ghost small" id="helpCloseBtn">閉じる</button></div>
+
+      <h3 style="margin:18px 0 6px">まずは、あなたのAIに聞いてください</h3>
+      <p class="muted">このシステムは、あなたのAI（Museなど）が接続して作る形です。接続すると、AIがこの管理画面を開いて見せながら案内できます。「予約の設定どこ？」「Squareを付けたい」のように話すだけで大丈夫です。</p>
+      <p class="muted">まだ繋いでいない方は、下の「AI-DXシステム（AI窓口）」でAI窓口をONにしてAI連携URLを発行し、表示されるURLをそのままコピーして、あなたのAIに渡してください。</p>
+      <div class="row" style="margin-top:10px"><button class="orange" id="helpAiWindowBtn">AI窓口を開く</button></div>
+
+      <h3 style="margin:22px 0 6px">よくある質問</h3>
+      <details><summary>解約（退会）したい</summary>
+        <p class="muted">サイト一覧上部の契約欄「解約する」から手続きできます。退会してもすぐには止まらず、お支払い済みの期間は次回お支払い日の前日まで使えて、次の支払い日で課金が止まります。契約終了後30日間データを保持し、その後削除します。解約予約中は同じ契約欄から取り消しもできます。</p></details>
+      <details><summary>AIが繋がらない・キーが分からない</summary>
+        <p class="muted">「AI-DXシステム（AI窓口）」でAI窓口がONになっているか確認し、AI連携URLを新しく発行して、そのURLをそのままAIに渡し直してください。古いキーは一覧から無効にできます。</p></details>
+      <details><summary>店でカード決済を受けたい</summary>
+        <p class="muted">対面の単発決済はSquareがおすすめです。Squareアカウントと、レジに使うスマホ・タブレットのSquare POSレジアプリを用意し、POSタブの「Square決済（対面）」をオンにしてください。ネット販売やサブスクはStripeが便利です。手順はAIに「Squareを付けたい」と言えば、画面を開いて見せながら案内します。</p></details>
+      <details><summary>画像・動画の容量は？</summary>
+        <p class="muted">画像・動画合わせて1サイト300MB、転送は1サイト月30GBまでです。上位プランはサイト数分をアカウント全体で合算します。動画も同じ300MBの中で、本数の上限はありません。</p></details>
+      <details><summary>独自ドメインは使えますか？</summary>
+        <p class="muted">はい。アカウントで1つ、特典として付けられます。サイト設定の独自ドメイン欄から申し込んでください。</p></details>
+      <details><summary>間違えて大きく変えてしまった</summary>
+        <p class="muted">公開のたびにバージョン履歴が残ります。サイト編集のバージョン履歴から、前の状態に戻せます。</p></details>
+
+      <h3 style="margin:22px 0 6px">運営へ問い合わせる</h3>
+      <p class="muted">AIで解決しないこと（課金・不具合など）は、ここからどうぞ。返信はご登録のメールアドレスへお送りします。</p>
+      <label>種別</label>
+      <select id="helpCategory" style="width:100%">
+        <option value="howto">使い方</option>
+        <option value="billing">料金・契約・解約</option>
+        <option value="payment">カード決済（Square・Stripe）</option>
+        <option value="trouble">不具合・うまくいかない</option>
+        <option value="other">その他</option>
+      </select>
+      <label style="margin-top:10px">内容</label>
+      <textarea id="helpMessage" maxlength="2000" rows="5" style="width:100%" placeholder="お問い合わせの内容を書いてください"></textarea>
+      <div class="err" id="helpErr"></div>
+      <div class="muted" id="helpMsg" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="orange" id="helpSendBtn">送信する</button>
+      </div>
+    </div>
+  </div>
+
 <!-- 全ページ置き換えの確認 -->
 <div class="modal-overlay hidden" id="baseConfirmModal" role="dialog" aria-modal="true">
   <div class="modal-box">
@@ -2728,6 +2735,7 @@ function show(view){
     $("basePreviewFrame").srcdoc = "";
   }
   ["authView","sitesView","siteView","baseView"].forEach(v => $(v).classList.toggle("hidden", v !== view));
+  document.body.classList.toggle("auth-view", view === "authView");
 }
 
 async function loadConsole(){
@@ -2892,6 +2900,8 @@ $("helpCloseBtn").onclick = closeHelp;
 $("helpModal").addEventListener("click", (e) => { if(e.target === $("helpModal")) closeHelp(); });
 $("helpAiWindowBtn").onclick = () => {
   closeHelp();
+  if(largePreviewOpen) closeLargePreview();
+  show("sitesView"); // AI窓口カードはサイト一覧側にある。編集画面からでも見えるように切り替える
   const el = $("aiWindowCard");
   if(el){ el.scrollIntoView({ behavior: "smooth", block: "start" }); }
 };
@@ -10073,6 +10083,8 @@ function openLargePreview(){
   const p = currentPages.find(x => x.id === currentPreviewPageId);
   if(!p) return;
   largePreviewOpen = true;
+  document.body.classList.add("large-preview-open");
+  closeHelp();
   showHeader(); // 開いたときは上部ヘッダーを出す
   headerAutoHideY.large = 0;
   setLargePageTreeOpen(false);
@@ -10092,6 +10104,7 @@ function closeLargePreview(){
   clearTimeout(previewStateTimer);
   void writePreviewState();
   largePreviewOpen = false;
+  document.body.classList.remove("large-preview-open");
   showHeader();
   headerAutoHideY.window = window.scrollY;
   setLargePageTreeOpen(false);

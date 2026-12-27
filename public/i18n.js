@@ -815,7 +815,12 @@
     if (document.querySelector("[data-dx-lang-switcher]")) return;
     var wrap = document.createElement("div");
     wrap.setAttribute("data-dx-lang-switcher", "");
-    wrap.style.cssText = "position:fixed;left:10px;bottom:10px;z-index:2147483000;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:3px 8px;font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.18)";
+    // コンソールはヘッダーのヘルプがあった場所（#langSwitcherSlot）へ入れる。
+    // プレビューの書き込み欄などに被らないよう、左下固定は置き場所が無いページだけ。
+    var slot = document.getElementById("langSwitcherSlot");
+    wrap.style.cssText = slot
+      ? "background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:2px 8px;font-size:13px;line-height:1.4"
+      : "position:fixed;left:10px;bottom:10px;z-index:2147483000;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:999px;padding:3px 8px;font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.18)";
     var sel = document.createElement("select");
     sel.setAttribute("aria-label", "Language");
     sel.style.cssText = "border:none;background:transparent;font:inherit;cursor:pointer";
@@ -827,7 +832,8 @@
     });
     sel.addEventListener("change", function () { setLang(sel.value); });
     wrap.appendChild(sel);
-    document.body.appendChild(wrap);
+    if (slot) slot.appendChild(wrap);
+    else document.body.appendChild(wrap);
   }
 
   function init() {

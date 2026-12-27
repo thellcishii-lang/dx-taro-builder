@@ -79,3 +79,22 @@ test("フルコンシェルジュ: open-help は開いて見せるだけ", () =>
   assert.ok(manual.includes("ヘルプと解約の案内"));
   assert.ok(manual.includes("open-help"));
 });
+
+test("コンソール: 言語切替はヘッダー、ヘルプは操作ページ右下でプレビューでは出ない", () => {
+  const html = read("public/index.html");
+  const i18n = read("public/i18n.js");
+  // 言語切替の置き場所はヘッダーの中（ヘルプがあった場所）
+  assert.ok(html.indexOf('id="langSwitcherSlot"') < html.indexOf("</header>"));
+  assert.ok(i18n.includes('getElementById("langSwitcherSlot")'));
+  // ヘルプボタンはヘッダーの外・右下固定。大きいプレビューとログインでは出さない
+  assert.ok(html.indexOf('id="helpBtn"') > html.indexOf("</header>"));
+  assert.ok(html.includes("#helpBtn{ position:fixed; right:16px;"));
+  assert.ok(html.includes("body.large-preview-open #helpBtn, body.auth-view #helpBtn{ display:none; }"));
+  assert.ok(html.includes('document.body.classList.add("large-preview-open")'));
+  assert.ok(html.includes('document.body.classList.remove("large-preview-open")'));
+  // ヘルプモーダルは画面切替で隠れる場所（sitesViewの中）に置かない。
+  // 編集画面でヘルプを押しても何も出なかった原因はこれ。
+  assert.ok(html.indexOf('id="helpModal"') > html.indexOf("</main>"));
+  // 「AI窓口を開く」はサイト一覧側へ切り替えてからスクロールする
+  assert.ok(html.includes('show("sitesView"); // AI窓口カードはサイト一覧側にある'));
+});
