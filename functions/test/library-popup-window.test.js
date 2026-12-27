@@ -49,22 +49,23 @@ test("ヘッダードラッグで移動、ボタン上では移動しない", ()
   assert.ok(index.includes('b.addEventListener("dblclick", () => resetLibraryWindow());'));
 });
 
-test("ヘッダーの上まで動かせて、裏に潜らない。下は画面下端まで行ける", () => {
+test("ヘッダーの上まで動かせて、裏に潜らない。カラーと同じくブラウザの外まではみ出せる", () => {
   assert.ok(index.includes("const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;"));
   // 上は画面上端（ヘッダーの上）まで上げられる
   assert.equal(clampLibraryWindow({ left: 100, top: 0, width: 600, height: 400 }, "move").top, 0);
   assert.equal(clampLibraryWindow({ left: 100, top: -500, width: 600, height: 400 }, "move").top, 0);
-  // 下へ動かすと下端が画面下端（700）まで行き、高さは保つ
+  // 下へ動かすとヘッダー（36）が画面下端に残る所まで行き、高さは保つ
+  // （窓の下側はブラウザの外へ出る。カラーパレットと同じ）
   const moved = clampLibraryWindow({ left: 100, top: 5000, width: 600, height: 400 }, "move");
-  assert.equal(moved.top, 300);
-  assert.equal(moved.top + moved.height, 700);
+  assert.equal(moved.top, 664);
+  assert.equal(moved.height, 400);
   // 下辺リサイズは上端固定で、下端が画面下端で止まる
   const resized = clampLibraryWindow({ left: 100, top: 100, width: 600, height: 5000 }, "s");
   assert.equal(resized.top, 100);
   assert.equal(resized.top + resized.height, 700);
-  // 横もブラウザの外へ出ない（窓全体が画面内、カラーパレットと同じ）
-  assert.equal(clampLibraryWindow({ left: -5000, top: 10, width: 600, height: 400 }, "move").left, 0);
-  assert.equal(clampLibraryWindow({ left: 5000, top: 10, width: 600, height: 400 }, "move").left, 400);
+  // 横もブラウザの外まではみ出せる（掴みの帯80pxだけ画面内に残す）
+  assert.equal(clampLibraryWindow({ left: -5000, top: 10, width: 600, height: 400 }, "move").left, -520);
+  assert.equal(clampLibraryWindow({ left: 5000, top: 10, width: 600, height: 400 }, "move").left, 920);
   // 最小・最大サイズ
   const small = clampLibraryWindow({ left: 100, top: 100, width: 10, height: 10 }, "move");
   assert.equal(small.width, 320);
@@ -72,7 +73,7 @@ test("ヘッダーの上まで動かせて、裏に潜らない。下は画面�
   const big = clampLibraryWindow({ left: 100, top: 100, width: 5000, height: 5000 }, "move");
   assert.equal(big.width, 984);
   assert.equal(big.height, 700);
-  assert.equal(big.top, 0);
+  assert.equal(big.top, 100);
   // ヘッダー（z-index:50）より上のレイヤーで、body直下にfixed。
   // プレビュー（z-index:40）の中にあるとヘッダーの裏に入る。カラー（60）はその上
   assert.ok(index.includes(".library-popup{ position:fixed;"));
