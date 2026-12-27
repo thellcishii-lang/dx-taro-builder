@@ -3148,6 +3148,12 @@ async function loadStorage(){
     $("archiveErr").textContent = "MY書庫を読み込めませんでした: " + e.message;
   }
   renderStorage();
+  // MY書庫の窓やページ追加の選択欄が開いたまま保管したときも、
+  // 入れた名前でその場で並び直す（開き直すまで古い名前が残らない）。
+  if(libraryKind === "my" && libraryPopupOpen() && !$("libraryList").classList.contains("hidden")){
+    renderLibraryMyList();
+  }
+  if(!$("myArchiveChooser").classList.contains("hidden")) renderMyArchiveChooser();
 }
 
 // MY書庫のフォルダ。サイト単位とページ単位で別々に持ち、
@@ -3405,8 +3411,11 @@ async function deleteSiteTree(collectionName, siteId){
 async function archiveSite(siteId){
   const site = sites.find(s => s.id === siteId);
   if(!site) return;
+  const enteredName = prompt("書庫に入れる名前", site.name || "無題のサイト");
+  if(enteredName === null) return;
+  const archiveName = enteredName.trim() || site.name || "無題のサイト";
   const message =
-    `サイト「${site.name}」をMY書庫に入れますか？\n\n` +
+    `サイト「${archiveName}」をMY書庫に入れますか？\n\n` +
     `・プランのサイト・ページ上限には数えなくなります\n` +
     `・現在の公開URLは止まり、保管中は公開されません\n` +
     `・ページと公開履歴は書庫に残ります\n` +
@@ -3419,7 +3428,7 @@ async function archiveSite(siteId){
   try{
     archiveRef = await addDoc(collection(db, "archivedSites"), {
       ownerId: user.uid,
-      name: site.name || "",
+      name: archiveName,
       industry: migrateIndustryId(site.industry),
       originalSiteId: site.id,
       statusBeforeArchive: site.status || "draft",
@@ -3546,10 +3555,11 @@ async function archivePage(pageId){
   if(!page || !currentSite) return;
   const name = prompt("書庫に入れる名前", page.title || page.path || "無題のページ");
   if(name === null) return;
+  const archiveName = name.trim() || page.title || page.path || "無題のページ";
   const note = prompt("メモ（任意。空欄でも大丈夫です）", "");
   if(note === null) return;
   const message =
-    `ページ「${page.title || page.path || "(無題)"}」をMY書庫に入れますか？\n\n` +
+    `ページ「${archiveName}」をMY書庫に入れますか？\n\n` +
     `・このサイトからは外れ、プランのページ上限には数えなくなります\n` +
     `・公開中のサイトでも、次に「公開する」までは公開版は変わりません\n` +
     `・取り出すときは、選んだサイトに新しいページとして入ります。取り出した後も書庫の保管は残ります`;
@@ -3557,7 +3567,7 @@ async function archivePage(pageId){
   try{
     await addDoc(collection(db, "archivedPages"), {
       ownerId: user.uid,
-      name: name.trim() || page.title || page.path || "無題のページ",
+      name: archiveName,
       note: note.trim(),
       title: page.title || "",
       path: page.path || "/",
@@ -3622,7 +3632,7 @@ async function restoreArchivedPage(archivePageId){
   try{
     const destPages = await getDocs(collection(db, "sites", site.id, "pages"));
     await addDoc(collection(db, "sites", site.id, "pages"), {
-      title: archived.title || archived.name || "",
+      title: archived.name || archived.title || "",
       path,
       html: archived.html || "",
       sortOrder: nextSortOrder(destPages.docs.map(d => d.data())),
@@ -10999,7 +11009,7 @@ function renderMyArchiveChooser(){
     if(!pg) return;
     try{
       await createPageFromChosen(
-        { title: pg.title || pg.name || "", path: pg.path || "/", html: pg.html || "" },
+        { title: pg.name || pg.title || "", path: pg.path || "/", html: pg.html || "" },
         { targetPageId: editingPageId });
     }catch(e){ $("myArchiveChooserErr").textContent = "作成できませんでした: " + e.message; }
   });
@@ -11811,9 +11821,9 @@ async function openLibraryMy(kind, id){
       const archived = archivedPages.find(x => x.id === id);
       if(!archived) throw new Error("保管中のページが見つかりません");
       showLibraryDetail(
-        { pages: [{ title: archived.title || archived.name || "", path: archived.path || "/", html: archived.html || "" }], pageIndex: 0, variant: null },
+        { pages: [{ title: archived.name || archived.title || "", path: archived.path || "/", html: archived.html || "" }], pageIndex: 0, variant: null },
         { source: "myarchive", id, name: archived.name || archived.title || "(無題のページ)",
-          unit: "page", pageTitle: archived.title || "", pagePath: archived.path || "/", variant: null });
+          unit: "page", pageTitle: archived.name || archived.title || "", pagePath: archived.path || "/", variant: null });
     }else{
       const stored = parts.find(x => x.id === id);
       if(!stored) throw new Error("パーツが見つかりません");

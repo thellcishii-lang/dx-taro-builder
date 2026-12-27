@@ -35,6 +35,27 @@ test("コンソール: MY書庫に保管中のページ一覧・取り出し・�
   assert.ok((del.slice(0, 600).match(/confirm\(/g) || []).length >= 2);
 });
 
+test("コンソール: 書庫に入れる名前が確認・一覧・取り出し先まで反映される", () => {
+  // ページ単位: 入力した名前を確認画面と保存の両方に使う
+  const archivePage = index.slice(index.indexOf("async function archivePage(pageId){"), index.indexOf("async function restoreArchivedPage"));
+  assert.ok(archivePage.includes('const archiveName = name.trim() || page.title || page.path || "無題のページ";'));
+  assert.ok(archivePage.includes("ページ「${archiveName}」をMY書庫に入れますか？"));
+  assert.ok(archivePage.includes("name: archiveName,"));
+  // サイト単位も名前を聞いて、その名前で保存する
+  const archiveSite = index.slice(index.indexOf("async function archiveSite(siteId){"), index.indexOf("async function restoreArchivedSite"));
+  assert.ok(archiveSite.includes('prompt("書庫に入れる名前", site.name || "無題のサイト")'));
+  assert.ok(archiveSite.includes("サイト「${archiveName}」をMY書庫に入れますか？"));
+  assert.ok(archiveSite.includes("name: archiveName,"));
+  // 取り出したページの名前は書庫で付けた名前を優先する（元のタイトルに戻らない）
+  assert.ok(index.includes("title: archived.name || archived.title || \"\","));
+  assert.ok(index.includes("{ title: pg.name || pg.title || \"\", path: pg.path || \"/\", html: pg.html || \"\" }"));
+  assert.ok(index.includes("pageTitle: archived.name || archived.title || \"\""));
+  // MY書庫の窓・選択欄が開いたままでも再読み込みで名前が並び直る
+  const loadStorage = index.slice(index.indexOf("async function loadStorage(){"), index.indexOf("// MY書庫のフォルダ"));
+  assert.ok(loadStorage.includes("renderLibraryMyList();"));
+  assert.ok(loadStorage.includes("renderMyArchiveChooser();"));
+});
+
 test("API: archived-pages の GET/POST/GET:id/DELETE がある", () => {
   assert.ok(api.includes('r[0] === "archived-pages"'));
   assert.ok(api.includes('db.collection("archivedPages")'));
