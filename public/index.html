@@ -10745,12 +10745,14 @@ $("resetTrialBtn").onclick = () => {
 };
 // カラーパレットはヘッダーの上まで動かせる（下の部分を出すために
 // 上へ上げる使い方）。パレット自体はヘッダーより上のレイヤー（fixed・
-// z-index:60）にあるので、ヘッダーの裏に潜ることはない。ただし
-// ブラウザの外へは出さない: パレット全体が画面内に収まる範囲で止める。
+// z-index:60）にあるので、ヘッダーの裏に潜ることはない。
+// ブラウザの外まではみ出せる（上下左右とも80pxだけ画面内に残す）。
+// 行き過ぎたら「カラー」ボタンのダブルクリックで元の場所に戻る。
 function clampColorPopupPos(left, top, viewW, viewH, popupW, popupH){
+  const keepX = Math.min(80, popupW), keepY = Math.min(80, popupH);
   return {
-    left: Math.min(Math.max(left, 0), Math.max(viewW - popupW, 0)),
-    top: Math.min(Math.max(top, 0), Math.max(viewH - popupH, 0)),
+    left: Math.min(Math.max(left, -(popupW - keepX)), Math.max(viewW - keepX, 0)),
+    top: Math.min(Math.max(top, -(popupH - keepY)), Math.max(viewH - keepY, 0)),
   };
 }
 function placeColorPopup(left, top){
@@ -11316,16 +11318,19 @@ function clampLibraryWindow(g, mode){
   // 掴みの帯（ヘッダーと横80px）だけ画面内に残すので、戻せなくはならない
   // （書庫ボタンのダブルクリックでも元の場所に戻る）。
   const keep = Math.min(80, width);
+  const keepY = Math.min(80, height);
   let top;
   if(mode && mode.includes("s")){
     // 下辺リサイズは上端を固定し、下端が画面下端で止まる
-    top = Math.min(Math.max(g.top, 0), Math.max(bottomLimit - headH, 0));
+    // （上へはみ出した位置からでも、窓が画面内へ跳ね戻らない）
+    top = Math.min(Math.max(g.top, -(height - keepY)), Math.max(bottomLimit - headH, 0));
     height = Math.min(height, Math.max(bottomLimit - top, Math.min(LIBRARY_MIN_H, maxHeight)));
   }else{
-    // 移動・復元は高さを保ったまま、下はヘッダーが画面下端に残る所まで
-    // 下ろせる（窓の下側はブラウザの外へ出る）。
-    // 上は画面上端（ヘッダーの上）まで上げられる
-    top = Math.min(Math.max(g.top, 0), Math.max(bottomLimit - headH, 0));
+    // 移動・復元は高さを保ったまま、ブラウザの外まではみ出せる。
+    // 下はヘッダーが画面下端に残る所まで下ろせ、上は窓の下側80pxだけ
+    // 画面内に残る所まで上げられる（カラーパレットと同じ）。
+    // 行き過ぎたら書庫ボタンのダブルクリックで元の場所に戻る。
+    top = Math.min(Math.max(g.top, -(height - keepY)), Math.max(bottomLimit - headH, 0));
   }
   return {
     width, height, top,
@@ -11387,8 +11392,9 @@ window.addEventListener("pointermove", e => {
     if(g.height < minH){ if(mode.includes("n")) g.top -= (minH - g.height); g.height = minH; }
     // 左・上リサイズは画面端で止める（上は画面上端＝ヘッダーの上まで）。
     // はみ出す分は大きさを削って、反対側の端を固定する。
-    if(g.left < 0){ g.width += g.left; g.left = 0; }
-    if(g.top < 0){ g.height += g.top; g.top = 0; }
+    // 移動ではみ出した位置からの他方向リサイズでは、窓を跳ね戻さない。
+    if(mode.includes("w") && g.left < 0){ g.width += g.left; g.left = 0; }
+    if(mode.includes("n") && g.top < 0){ g.height += g.top; g.top = 0; }
   }
   libraryWindowGeom = clampLibraryWindow(g, mode);
   applyLibraryWindow();

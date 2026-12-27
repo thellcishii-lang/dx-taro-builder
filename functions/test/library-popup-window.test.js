@@ -51,9 +51,10 @@ test("ヘッダードラッグで移動、ボタン上では移動しない", ()
 
 test("ヘッダーの上まで動かせて、裏に潜らない。カラーと同じくブラウザの外まではみ出せる", () => {
   assert.ok(index.includes("const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;"));
-  // 上は画面上端（ヘッダーの上）まで上げられる
+  // 上もブラウザの外まではみ出せる（窓の下側80pxだけ画面内に残す。
+  // カラーパレットと同じ。行き過ぎたら書庫ボタンのダブルクリックで戻る）
   assert.equal(clampLibraryWindow({ left: 100, top: 0, width: 600, height: 400 }, "move").top, 0);
-  assert.equal(clampLibraryWindow({ left: 100, top: -500, width: 600, height: 400 }, "move").top, 0);
+  assert.equal(clampLibraryWindow({ left: 100, top: -500, width: 600, height: 400 }, "move").top, -320);
   // 下へ動かすとヘッダー（36）が画面下端に残る所まで行き、高さは保つ
   // （窓の下側はブラウザの外へ出る。カラーパレットと同じ）
   const moved = clampLibraryWindow({ left: 100, top: 5000, width: 600, height: 400 }, "move");
@@ -87,9 +88,10 @@ test("ヘッダーの上まで動かせて、裏に潜らない。カラーと�
   // 初期位置はステージ内側、座標は画面基準
   assert.ok(index.includes("function defaultLibraryWindowGeom()"));
   assert.ok(index.includes("left: sr.left + margin, top: sr.top + margin,"));
-  // 左・上リサイズで反対側の端が動かない（上は画面上端まで）
-  assert.ok(index.includes("if(g.left < 0){ g.width += g.left; g.left = 0; }"));
-  assert.ok(index.includes("if(g.top < 0){ g.height += g.top; g.top = 0; }"));
+  // 左・上リサイズで反対側の端が動かない（上は画面上端まで）。
+  // 移動ではみ出した位置からの他方向リサイズでは跳ね戻さない
+  assert.ok(index.includes('if(mode.includes("w") && g.left < 0){ g.width += g.left; g.left = 0; }'));
+  assert.ok(index.includes('if(mode.includes("n") && g.top < 0){ g.height += g.top; g.top = 0; }'));
   assert.ok(index.includes("libraryWindowGeom = clampLibraryWindow(g, mode);"));
   // ステージ内に止める旧形は残っていない
   assert.ok(!index.includes("minTop"));

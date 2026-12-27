@@ -24,15 +24,13 @@ const clampColorPopupPos = eval(`(${extractFn("clampColorPopupPos")})`);
 const isImeConfirmEnter = eval(`(${extractFn("isImeConfirmEnter")})`);
 
 test("カラーパレットはヘッダーの上まで動かせて、裏に潜らない", () => {
-  // 下の部分を出すためにヘッダーの上（画面上端）まで上げられる。
-  // 止まるのは画面上端だけ（掴みの帯が画面内に残る）
+  // ブラウザの外まではみ出せる（上下左右とも80pxだけ画面内に残す）。
+  // 行き過ぎたら「カラー」ボタンのダブルクリックで元の場所に戻る
   assert.equal(clampColorPopupPos(100, 0, 1000, 700, 300, 480).top, 0);
-  assert.equal(clampColorPopupPos(100, -500, 1000, 700, 300, 480).top, 0);
-  // 下へ動かしてもパレット全体（高さ480想定）が画面内に収まる
-  assert.equal(clampColorPopupPos(100, 5000, 1000, 700, 300, 480).top, 220);
-  // 横もブラウザの外へ出ない（全体が画面内）
-  assert.equal(clampColorPopupPos(-5000, 10, 1000, 700, 300, 480).left, 0);
-  assert.equal(clampColorPopupPos(5000, 10, 1000, 700, 300, 480).left, 700);
+  assert.equal(clampColorPopupPos(100, -500, 1000, 700, 300, 480).top, -400);
+  assert.equal(clampColorPopupPos(100, 5000, 1000, 700, 300, 480).top, 620);
+  assert.equal(clampColorPopupPos(-5000, 10, 1000, 700, 300, 480).left, -220);
+  assert.equal(clampColorPopupPos(5000, 10, 1000, 700, 300, 480).left, 920);
   // 中の位置はそのまま
   assert.deepEqual(clampColorPopupPos(100, 100, 1000, 700, 300, 480), { left: 100, top: 100 });
   // ヘッダー（z-index:50）より上のレイヤーで、body直下にfixed。
