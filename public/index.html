@@ -3415,7 +3415,7 @@ async function archiveSite(siteId){
   if(enteredName === null) return;
   const archiveName = enteredName.trim() || site.name || "無題のサイト";
   const message =
-    `サイト「${archiveName}」をMY書庫に入れますか？\n\n` +
+    `書庫での名前「${archiveName}」でMY書庫に入れますか？\n\n` +
     `・プランのサイト・ページ上限には数えなくなります\n` +
     `・現在の公開URLは止まり、保管中は公開されません\n` +
     `・ページと公開履歴は書庫に残ります\n` +
@@ -3559,7 +3559,7 @@ async function archivePage(pageId){
   const note = prompt("メモ（任意。空欄でも大丈夫です）", "");
   if(note === null) return;
   const message =
-    `ページ「${archiveName}」をMY書庫に入れますか？\n\n` +
+    `書庫での名前「${archiveName}」でMY書庫に入れますか？\n\n` +
     `・このサイトからは外れ、プランのページ上限には数えなくなります\n` +
     `・公開中のサイトでも、次に「公開する」までは公開版は変わりません\n` +
     `・取り出すときは、選んだサイトに新しいページとして入ります。取り出した後も書庫の保管は残ります`;

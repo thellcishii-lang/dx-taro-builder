@@ -39,12 +39,14 @@ test("コンソール: 書庫に入れる名前が確認・一覧・取り出し
   // ページ単位: 入力した名前を確認画面と保存の両方に使う
   const archivePage = index.slice(index.indexOf("async function archivePage(pageId){"), index.indexOf("async function restoreArchivedPage"));
   assert.ok(archivePage.includes('const archiveName = name.trim() || page.title || page.path || "無題のページ";'));
-  assert.ok(archivePage.includes("ページ「${archiveName}」をMY書庫に入れますか？"));
+  assert.ok(archivePage.includes("書庫での名前「${archiveName}」でMY書庫に入れますか？"));
+  assert.ok(!archivePage.includes("ページ「${page.title"));
   assert.ok(archivePage.includes("name: archiveName,"));
   // サイト単位も名前を聞いて、その名前で保存する
   const archiveSite = index.slice(index.indexOf("async function archiveSite(siteId){"), index.indexOf("async function restoreArchivedSite"));
   assert.ok(archiveSite.includes('prompt("書庫に入れる名前", site.name || "無題のサイト")'));
-  assert.ok(archiveSite.includes("サイト「${archiveName}」をMY書庫に入れますか？"));
+  assert.ok(archiveSite.includes("書庫での名前「${archiveName}」でMY書庫に入れますか？"));
+  assert.ok(!archiveSite.includes("サイト「${site.name}」をMY書庫に入れますか？"));
   assert.ok(archiveSite.includes("name: archiveName,"));
   // 取り出したページの名前は書庫で付けた名前を優先する（元のタイトルに戻らない）
   assert.ok(index.includes("title: archived.name || archived.title || \"\","));
