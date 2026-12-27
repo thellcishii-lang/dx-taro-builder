@@ -154,8 +154,8 @@ test("問い合わせ通知はPOSレジ右上: 未読件数バッジ・新着ト
   assert.match(manual, /POSレジ画面の右上に「✉ お問い合わせ」の通知/);
 });
 
-test("自社サイトのお問い合わせ: 送信元は自社サイトと全国版4シリーズ、宛先はinfo@dx-taro.com、返信先は送信者", () => {
-  assert.equal(contact.SITE_CONTACT_TO, "info@dx-taro.com");
+test("自社サイトのお問い合わせ: 送信元は自社サイトと全国版4シリーズ、宛先はinfo@dx-taro.comとdxtaro90@gmail.com、返信先は送信者", () => {
+  assert.deepEqual(contact.SITE_CONTACT_TO, ["info@dx-taro.com", "dxtaro90@gmail.com"]);
   assert.equal(contact.siteContactSourceLabel("dx-taro"), "DX-taro");
   assert.equal(contact.siteContactSourceLabel("builder"), "じぶんでサイト作成");
   assert.equal(contact.siteContactSourceLabel("maruhachi"), "八百屋まる八");
@@ -168,7 +168,7 @@ test("自社サイトのお問い合わせ: 送信元は自社サイトと全国
     sourceLabel: "じぶんでサイト作成", to: contact.SITE_CONTACT_TO,
     inquiry: { name: "山田", email: "yamada@example.com", subject: "", message: "相談です" },
   });
-  assert.equal(msg.to, "info@dx-taro.com");
+  assert.deepEqual(msg.to, ["info@dx-taro.com", "dxtaro90@gmail.com"]);
   assert.equal(msg.replyTo, "yamada@example.com");
   assert.match(msg.subject, /じぶんでサイト作成/);
   assert.match(msg.text, /相談です/);

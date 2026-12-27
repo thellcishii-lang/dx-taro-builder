@@ -78,8 +78,9 @@ function validateImap(im) {
 }
 
 // 自社サイト（DX-taroトップ／じぶんでサイト作成／全国版4シリーズ）のお問い合わせ受付。
-// 宛先は info@dx-taro.com 固定。source は下記だけ受ける。
-const SITE_CONTACT_TO = "info@dx-taro.com";
+// 宛先は info@dx-taro.com と dxtaro90@gmail.com 固定（2026-12-27 ユーザー指示）。
+// source は下記だけ受ける。
+const SITE_CONTACT_TO = ["info@dx-taro.com", "dxtaro90@gmail.com"];
 const SITE_CONTACT_SOURCES = {
   "dx-taro": "DX-taro",
   builder: "じぶんでサイト作成",

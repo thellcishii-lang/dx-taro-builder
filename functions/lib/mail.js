@@ -303,8 +303,9 @@ ${app.claimUrl ? `
 }
 
 // ---- 運営者への申し込み通知（申し込み受付 / 決済完了・利用開始） ----
-// 宛先はサイトのメールと運営者のGmailの両方（2026-12-09 ユーザー指示）。
-const OPERATOR_NOTIFY_TO = [MAIL_FROM_ADDRESS, "everyone.s.ishii@gmail.com"];
+// 宛先はサイトのメールと運営者のGmail（2026-12-09 ユーザー指示）に、
+// dxtaro90@gmail.com を追加（2026-12-27 ユーザー指示。全製品の問い合わせ・申し込み通知をここにも届ける）。
+const OPERATOR_NOTIFY_TO = [MAIL_FROM_ADDRESS, "everyone.s.ishii@gmail.com", "dxtaro90@gmail.com"];
 
 const OPERATOR_EVENTS = {
   received: "申し込み受付",

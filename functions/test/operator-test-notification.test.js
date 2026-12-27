@@ -106,11 +106,11 @@ const res = await call({ headers: { authorization: `Bearer ${TEST_KEY}`}});
 assert.equal(res.code, 200);
 assert.equal(res.body.ok, true);
 assert.equal(res.body.sent, true);
-assert.deepEqual(res.body.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com"]);
+assert.deepEqual(res.body.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com", "dxtaro90@gmail.com"]);
 
 assert.equal(sent.length, 1);
 const msg = sent[0];
-assert.deepEqual(msg.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com"]);
+assert.deepEqual(msg.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com", "dxtaro90@gmail.com"]);
 assert.ok(msg.subject.includes("【テスト】"), "subject should include 【テスト】");
 assert.match(msg.subject, /じぶんでサイト作成/);
 assert.ok(msg.text.includes("テスト送信"), "text should say it is a test");

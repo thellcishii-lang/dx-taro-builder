@@ -38,7 +38,7 @@ test("申し込み受付の通知が両宛先に送られる", async () => {
   assert.equal(r.sent, true);
   assert.equal(sent.length, 1);
   const msg = sent[0];
-  assert.deepEqual(msg.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com"]);
+  assert.deepEqual(msg.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com", "dxtaro90@gmail.com"]);
   assert.match(msg.subject, /\[じぶんでサイト作成\] 申し込み受付: テスト商店/);
   for (const needle of [
     "じぶんでサイト作成",
@@ -62,7 +62,7 @@ test("決済完了・利用開始の通知が両宛先に送られ、金額が�
   assert.equal(r.sent, true);
   assert.equal(sent.length, 1);
   const msg = sent[0];
-  assert.deepEqual(msg.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com"]);
+  assert.deepEqual(msg.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com", "dxtaro90@gmail.com"]);
   assert.match(msg.subject, /\[じぶんでサイト作成\] 決済完了・利用開始: テスト商店/);
   for (const needle of ["じぶんでサイト作成", "決済完了・利用開始", "テスト商店", "yamada@example.com", "通常プラン", "14,080"]) {
     assert.ok(msg.text.includes(needle), `text should include: ${needle}`);

@@ -121,7 +121,7 @@ headers: { authorization: `Bearer ${res.body.apiKey}`},
 });
 assert.equal(mailRes.code, 200);
 assert.equal(mailRes.body.sent, true);
-assert.deepEqual(mailRes.body.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com"]);
+assert.deepEqual(mailRes.body.to, ["info@dx-taro.com", "everyone.s.ishii@gmail.com", "dxtaro90@gmail.com"]);
 assert.equal(sent.length, 1);
 assert.ok(sent[0].subject.includes(""));
 });
