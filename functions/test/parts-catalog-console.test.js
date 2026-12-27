@@ -36,8 +36,8 @@ test("部品は字体別枠を除く全32件で、動画URLは公開カタログ
 
 test("選んだ部品はpreview-stateのselectedPartに入る", () => {
   assert.ok(index.includes("let selectedPart = null"));
-  assert.ok(index.includes("selectedPart,"));
-  assert.ok(index.includes("reference: reference ? {"));
+  assert.ok(index.includes("selectedPart: libraryOpen ? selectedPart : null,"));
+  assert.ok(index.includes("reference: libraryOpen && libraryDetail && reference ? {"));
   assert.ok(index.includes("schedulePreviewStateWrite()"));
 });
 

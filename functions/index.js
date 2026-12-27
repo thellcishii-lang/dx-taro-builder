@@ -2049,16 +2049,28 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       }
 
       // GET /api/v1/sites/:id/preview-state
-      // ユーザーがコンソールのプレビューで指定した場所・試しの色・テーマカラーを読む。
-      // これは「ここ」「この感じで」を伝えるための共有状態で、サイトの内容ではない。
+      // ユーザーが今見ている画面そのもの（開いているページ・スクロール位置・
+      // 見えている見出しと文字・書庫／色の窓の開閉）と、指定した場所・試しの色を読む。
+      // 閉じた参照は reference にも windows にも残らない。capturedAt / ageSec で鮮度が分かる。
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], pageId: null, pageTitle: null, pagePath: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, updatedAt: null });
+          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, updatedAt: null });
         }
         const d = snap.data();
+        const updatedAtIso = d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null;
         return send(200, {
           siteId: r[1],
+          siteName: d.siteName ?? null,
+          // 今見えている画面: scrollX/scrollY/scrollPercent・pageWidth/pageHeight・
+          // viewportWidth/viewportHeight・visibleHeadings/visibleTexts・frameWidth/frameHeight・
+          // consoleWidth/consoleHeight・tabVisible・capturedAt
+          view: d.view ?? null,
+          // 窓の開閉: windows.library.open/kind/showing/detail（棚 shelf・項目・参照側の見えている範囲 view）、
+          // windows.color.open、windows.largePreview.open、windows.tools
+          windows: d.windows ?? null,
+          capturedAt: d.capturedAt ?? null,
+          ageSec: updatedAtIso ? Math.max(0, Math.round((Date.now() - Date.parse(updatedAtIso)) / 1000)) : null,
           pageId: d.pageId ?? null,
           pageTitle: d.pageTitle ?? null,
           pagePath: d.pagePath ?? null,
@@ -2084,7 +2096,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           lastMessage: d.lastMessage ?? null,
           // つまんで動かした結果（dx/dy/scale/transform。ページHTMLへ保存済み）
           dragResult: d.dragResult ?? null,
-          updatedAt: d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null,
+          updatedAt: updatedAtIso,
         });
       }
 

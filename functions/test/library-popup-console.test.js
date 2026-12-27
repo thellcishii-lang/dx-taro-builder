@@ -53,12 +53,12 @@ test("道具は書庫窓が開いていても編集中と参照の両方で効�
   assert.ok(index.includes("closeLibraryPopup"));
 });
 
-test("参照はpreview-stateのreferenceに残り、APIとマニュアルで読める", () => {
+test("参照は開いている間だけpreview-stateのreferenceに入り、APIとマニュアルで読める", () => {
   assert.ok(index.includes("let reference = null"));
   assert.ok(index.includes('source: "base"'));
   assert.ok(index.includes('source: "part"'));
   assert.ok(index.includes('source: "myarchive"'));
-  assert.ok(/reference: reference \? \{/.test(index));
+  assert.ok(index.includes("reference: libraryOpen && libraryDetail && reference ? {"));
   assert.ok(api.includes("reference: d.reference ?? null"));
   assert.ok(api.includes("reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, updatedAt: null"));
   assert.ok(manual.includes("<code>reference</code>"));

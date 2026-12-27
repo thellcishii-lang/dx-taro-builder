@@ -2664,8 +2664,11 @@ let selectedPart = null; // 部品カタログで選んだ部品 {id,name,videoU
 // 書庫ポップアップで開いた参照（Base／部品／MY書庫）。
 // 場所指定・自由範囲・カラーは、書庫窓が開いていても編集中プレビューと
 // 参照側の両方で使える。カラーの対象は最後に指した側（toolTarget）。
-// 閉じても reference は preview-state に残り、AIが「ここのこの感じ」を読める。
+// 閉じたら reference は preview-state から消える（今開いているものだけが今の状態）。
 let reference = null; // {source:"base"|"part"|"myarchive", id, name, ...}
+let previewView = null; // プレビューiframeが知らせる今見えている範囲（スクロール・見出し・文字）
+let libraryView = null; // 参照側iframe（MY書庫等）の今見えている範囲
+let partsView = null; // 部品カタログ側が知らせる棚・項目（届いた場合）
 let libraryKind = null; // "base" | "parts" | "my"
 let libraryDetail = null; // 開いている参照の中身 {pages, pageIndex, variant, part}
 let refElements = [], refRange = null;
@@ -8440,6 +8443,9 @@ async function openSite(siteId){
   currentSite = s;
   reference = null;
   selectedPart = null;
+  previewView = null;
+  libraryView = null;
+  partsView = null;
   resetReferenceSelection();
   trialColors = {};
   rangeTrialColor = null;
@@ -8966,6 +8972,35 @@ function previewHtml(html){
       });
       return info;
     }
+    // 今見えている範囲そのものを親へ知らせる（AIと同じ画面を見るための共有）。
+    // スクロール位置（pxと％）・ページ全体の大きさ・表示範囲の大きさ・
+    // 今見えている見出しと文字を返す。
+    function viewInfo(){
+      var info = rangeInfo({ x: 0, y: 0, w: 100, h: 100 });
+      var maxY = Math.max(0, info.pageHeight - innerHeight);
+      var maxX = Math.max(0, info.pageWidth - innerWidth);
+      return {
+        scrollX: info.scrollX, scrollY: info.scrollY,
+        scrollPercent: maxY > 0 ? Math.round(info.scrollY / maxY * 1000) / 10 : 0,
+        scrollPercentX: maxX > 0 ? Math.round(info.scrollX / maxX * 1000) / 10 : 0,
+        pageWidth: info.pageWidth, pageHeight: info.pageHeight,
+        viewportWidth: innerWidth, viewportHeight: innerHeight,
+        visibleTopPercent: info.pageY,
+        visibleBottomPercent: Math.round((info.pageY + info.pageH) * 10) / 10,
+        visibleHeadings: info.elements.filter(function(el){ return /^h[1-6]$/.test(el.tag); }),
+        visibleTexts: info.elements
+      };
+    }
+    var viewTimer = null;
+    function sendView(){
+      if(viewTimer) return;
+      viewTimer = setTimeout(function(){
+        viewTimer = null;
+        try{
+          window.parent.postMessage({ type: "dx-taro-preview-view", view: viewInfo() }, "*");
+        }catch(_){}
+      }, 350);
+    }
     function highlight(el, on){
       if(on){
         if(!prevStyles.has(el)) prevStyles.set(el, { outline: el.style.outline, outlineOffset: el.style.outlineOffset });
@@ -9328,8 +9363,13 @@ function previewHtml(html){
       requestAnimationFrame(function(){
         scrollTick = false;
         window.parent.postMessage({ type: "dx-taro-preview-scroll", x: window.scrollX, y: window.scrollY }, "*");
+        sendView();
       });
     }, { passive: true });
+    window.addEventListener("resize", sendView);
+    if(document.readyState === "complete") sendView();
+    else window.addEventListener("load", sendView);
+    setTimeout(sendView, 700);
     document.addEventListener("click", onClick, true);
     document.addEventListener("auxclick", onClick, true);
     document.addEventListener("selectstart", function(e){ if(pickMode) e.preventDefault(); }, true);
@@ -9464,6 +9504,34 @@ window.addEventListener("message", e => {
     || e.source === $("partPreviewFrame").contentWindow;
   if(!fromSmall && !fromLarge && !fromLibrary && !fromBase && !fromAux) return;
   if(!e.data) return;
+  if(e.data.type === "dx-taro-preview-view"){
+    const view = e.data.view;
+    if(!view || typeof view !== "object") return;
+    if(fromLibrary){
+      if(libraryPopupOpen()){
+        libraryView = { ...view, capturedAt: new Date().toISOString() };
+        schedulePreviewStateWrite();
+      }
+    }else if(fromLarge || (fromSmall && !largePreviewOpen)){
+      previewView = { ...view, capturedAt: new Date().toISOString() };
+      schedulePreviewStateWrite();
+    }
+    return;
+  }
+  if(e.data.type === "dx-taro-parts-view" && fromLibrary){
+    if(e.origin !== "https://dx-taro.com") return;
+    if(!libraryPopupOpen()) return;
+    partsView = {
+      shelfId: e.data.shelfId || e.data.cat || null,
+      shelfLabel: e.data.shelfLabel || e.data.label || null,
+      itemId: e.data.itemId || e.data.id || null,
+      itemName: e.data.itemName || e.data.name || null,
+      scrollY: Number(e.data.scrollY) || 0,
+      capturedAt: new Date().toISOString(),
+    };
+    schedulePreviewStateWrite();
+    return;
+  }
   if(e.data.type === "dx-taro-preview-scroll"){
     const id = fromLarge ? "largePreviewFrame" : fromSmall ? "previewFrame" : null;
     if(id) frameScroll[id] = { x: Number(e.data.x) || 0, y: Number(e.data.y) || 0 };
@@ -9505,6 +9573,13 @@ window.addEventListener("message", e => {
     const part = PARTS_CATALOG.find(x => x.id === e.data.id);
     if(!part || !libraryDetail || !libraryDetail.partsSite) return;
     selectedPart = { ...part };
+    if(e.data.shelfId || e.data.shelfLabel || e.data.cat){
+      partsView = { ...(partsView || {}),
+        shelfId: e.data.shelfId || e.data.cat || null,
+        shelfLabel: e.data.shelfLabel || null,
+        itemId: part.id, itemName: part.name,
+        capturedAt: new Date().toISOString() };
+    }
     reference = { source: "part", id: part.id, name: part.name, videoUrl: part.videoUrl,
       pageTitle: null, pagePath: null, variant: null };
     // 見本ページのある部品（P-32）は、押したらそのまま全見本を開く。
@@ -9695,6 +9770,7 @@ function setPreview(pageId){
     el.textContent = p.title || p.path || "/";
   });
   if(changed){
+    previewView = null;
     trialColors = {};
     rangeTrialColor = null;
     themeColor = null;
@@ -9770,8 +9846,54 @@ function schedulePreviewStateWrite(){
 async function writePreviewState(){
   if(!user || !currentSite) return;
   const page = currentPages.find(p => p.id === currentPreviewPageId);
+  const libraryOpen = libraryPopupOpen();
+  const frame = largePreviewOpen ? $("largePreviewFrame") : $("previewFrame");
+  const capturedAt = new Date().toISOString();
   const state = {
     siteId: currentSite.id,
+    siteName: currentSite.name || null,
+    capturedAt,
+    // 今見えている画面そのもの。スクロール位置・見えている見出しと文字・
+    // 窓（書庫／色）の開閉まで含める。閉じた参照はここにも reference にも残らない。
+    view: {
+      ...(previewView || {}),
+      largePreviewOpen,
+      device: previewDevice,
+      orientation: currentPreviewOrientation(),
+      frameWidth: frame ? frame.clientWidth : null,
+      frameHeight: frame ? frame.clientHeight : null,
+      consoleWidth: window.innerWidth,
+      consoleHeight: window.innerHeight,
+      tabVisible: document.visibilityState === "visible",
+      capturedAt: previewView ? previewView.capturedAt : null,
+    },
+    windows: {
+      largePreview: { open: largePreviewOpen },
+      library: {
+        open: libraryOpen,
+        kind: libraryOpen ? libraryKind : null,
+        showing: libraryOpen ? (libraryDetail ? "detail" : "list") : null,
+        detail: libraryOpen && libraryDetail ? {
+          source: reference ? reference.source : null,
+          id: reference ? reference.id : null,
+          name: reference ? reference.name : null,
+          pageTitle: reference ? (reference.pageTitle ?? null) : null,
+          pagePath: reference ? (reference.pagePath ?? null) : null,
+          variant: reference ? (reference.variant ?? null) : null,
+          unit: reference ? (reference.unit ?? null) : null,
+          partSample: libraryDetail.partSample || null,
+          shelf: partsView,
+          scroll: { ...libraryScroll },
+          view: libraryView,
+        } : null,
+      },
+      color: {
+        open: $("colorPopup").classList.contains("show"),
+        mode: colorMode,
+        currentColor,
+      },
+      tools: { pickMode, rangeMode, toolTarget },
+    },
     pageId: currentPreviewPageId || null,
     pageTitle: page ? (page.title || "") : null,
     pagePath: page ? (page.path || "/") : null,
@@ -9783,12 +9905,12 @@ async function writePreviewState(){
     colorMode,
     device: previewDevice,
     orientation: currentPreviewOrientation(),
-    selectedPart,
+    selectedPart: libraryOpen ? selectedPart : null,
     messages: previewMessages,
     lastMessage: previewMessages.length ? previewMessages[previewMessages.length - 1] : null,
     dragResult,
     imageEdit: imageEditSelectionShare,
-    reference: reference ? {
+    reference: libraryOpen && libraryDetail && reference ? {
       ...reference,
       elements: refElements,
       range: refRange,
@@ -9802,6 +9924,19 @@ async function writePreviewState(){
     await setDoc(doc(db, "sites", currentSite.id, "previewState", "current"), state);
   }catch(e){ console.error("preview state write failed", e); }
 }
+
+// 今の状態を常時出す。窓の開閉は監視してすぐ書き、開いたままの間は
+// 15秒ごとに鮮度を更新する。タブを離れた時も1回書いて、古い状態と分かる形にする。
+try{
+  const windowObserver = new MutationObserver(() => schedulePreviewStateWrite());
+  windowObserver.observe($("libraryPopup"), { attributes: true, attributeFilter: ["class"] });
+  windowObserver.observe($("colorPopup"), { attributes: true, attributeFilter: ["class"] });
+}catch(_e){}
+setInterval(() => {
+  if(document.visibilityState === "visible") schedulePreviewStateWrite();
+}, 15000);
+document.addEventListener("visibilitychange", () => schedulePreviewStateWrite());
+window.addEventListener("resize", () => schedulePreviewStateWrite());
 
 function resetTrialAppearance(){
   trialColors = {};
@@ -9840,7 +9975,7 @@ function sendPreviewMessage(bar){
     pagePath: page ? (page.path || "/") : null,
     elements: elementSelection,
     range: rangeSelection,
-    reference: reference ? { source: reference.source || null, id: reference.id || null, name: reference.name || null, elements: refElements, range: refRange } : null,
+    reference: libraryPopupOpen() && libraryDetail && reference ? { source: reference.source || null, id: reference.id || null, name: reference.name || null, elements: refElements, range: refRange } : null,
     device: previewDevice,
     orientation: currentPreviewOrientation(),
     sentAt: new Date().toISOString(),
@@ -11187,9 +11322,9 @@ function updatePublicUrl(){
 // ---- 書庫ポップアップ（Base書庫／部品カタログ／MY書庫） ----
 // プレビューの下に並ぶ3つのボタンから、プレビューの上にポップアップで開く。
 // 中のサイト・部品・保管ページはポップアップの中で開き、場所指定・自由範囲・
-// カラーはポップアップ側だけに効く。閉じると道具は編集プレビューに戻る。
-// 指定した場所と試し色は preview-state の reference に残り、AIが
-// 「ここのこの感じ」を読める。試し色は表示だけで、どこにも保存しない。
+// 場所指定・自由範囲・カラーは指した側（参照／編集中プレビュー）に効く。
+// 閉じると reference は preview-state から消える（今開いているものだけが今の状態）。
+// 試し色は表示だけで、どこにも保存しない。
 // 字体カタログは部品番号を持たない別枠（"font"）。P-32だけ部品。
 const SAMPLE_PAGE_PARTS = { "font": "/font-catalog.html", "P-32": "/card-hover.html" };
 const FONT_CATALOG_PART = { id: "font", name: "字体カタログ",
@@ -11462,6 +11597,9 @@ async function openLibrary(kind){
   if(!largePreviewOpen) openLargePreview();
   libraryKind = kind;
   libraryDetail = null;
+  reference = null;
+  libraryView = null;
+  partsView = null;
   showLibraryDetailBar();
   $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
   if(partsPreviewObserver){ partsPreviewObserver.disconnect(); partsPreviewObserver = null; }
@@ -11481,6 +11619,7 @@ async function openLibrary(kind){
   $("libraryList").classList.remove("hidden");
   $("libraryPopup").classList.remove("hidden");
   applyLibraryWindow();
+  schedulePreviewStateWrite();
   document.querySelectorAll("[data-open-library]").forEach(b =>
     b.classList.toggle("selected", b.dataset.openLibrary === kind));
   sendPickMode();
@@ -11496,7 +11635,7 @@ async function openLibrary(kind){
 }
 
 function closeLibraryPopup(){
-  // 閉じると参照側の試し色表示は戻る。指定と色の記録は reference に残る。
+  // 閉じると参照は今の状態から消える。AIには「今開いているもの」だけが伝わる。
   $("libraryPartStage").querySelectorAll("video").forEach(v => v.pause());
   if(partsPreviewObserver){ partsPreviewObserver.disconnect(); partsPreviewObserver = null; }
   $("libraryFrame").contentWindow?.postMessage(
@@ -11506,6 +11645,9 @@ function closeLibraryPopup(){
   // 閉じるときもiframeを作り直して文書を捨てる（次回真っ白防止）
   freshPreviewFrame($("libraryFrame"));
   libraryDetail = null;
+  reference = null;
+  libraryView = null;
+  partsView = null;
   toolTarget = "main";
   showLibraryDetailBar();
   document.querySelectorAll("[data-open-library]").forEach(b => b.classList.remove("selected"));
