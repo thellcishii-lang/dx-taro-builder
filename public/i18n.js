@@ -710,6 +710,7 @@
     ["新しい画像として保存", "Save as new image", "Als neues Bild speichern", "Enregistrer comme nouvelle image", "Salva come nuova immagine", "새 이미지로 저장", "另存为新图片"],
     ["上書き保存", "Overwrite", "Überschreiben", "Écraser", "Sovrascrivi", "덮어쓰기 저장", "覆盖保存"],
     ["再読み込み", "Reload", "Neu laden", "Recharger", "Ricarica", "새로고침", "重新加载"],
+    ["コンソールの新しい版が出ています。再読み込みしてください。", "A new version of the console is available. Please reload.", "Eine neue Version der Konsole ist verfügbar. Bitte laden Sie neu.", "Une nouvelle version de la console est disponible. Veuillez recharger.", "È disponibile una nuova versione della console. Ricarica la pagina.", "콘솔의 새 버전이 나왔습니다. 새로고침해 주세요.", "控制台有新版本，请重新加载。"],
     ["色", "Color", "Farbe", "Couleur", "Colore", "색", "颜色"],
     ["配置", "Layout", "Anordnung", "Disposition", "Disposizione", "배치", "布局"],
     ["標準", "Standard", "Standard", "Standard", "Standard", "표준", "标准"],

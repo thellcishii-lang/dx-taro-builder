@@ -39,13 +39,13 @@ test("コンソール: 書庫に入れる名前が確認・一覧・取り出し
   // ページ単位: 入力した名前を確認画面と保存の両方に使う
   const archivePage = index.slice(index.indexOf("async function archivePage(pageId){"), index.indexOf("async function restoreArchivedPage"));
   assert.ok(archivePage.includes('const archiveName = name.trim() || page.title || page.path || "無題のページ";'));
-  assert.ok(archivePage.includes("書庫での名前「${archiveName}」でMY書庫に入れますか？"));
+  assert.ok(archivePage.includes("書庫での名前『${archiveName}』でMY書庫に入れますか？"));
   assert.ok(!archivePage.includes("ページ「${page.title"));
   assert.ok(archivePage.includes("name: archiveName,"));
   // サイト単位も名前を聞いて、その名前で保存する
   const archiveSite = index.slice(index.indexOf("async function archiveSite(siteId){"), index.indexOf("async function restoreArchivedSite"));
   assert.ok(archiveSite.includes('prompt("書庫に入れる名前", site.name || "無題のサイト")'));
-  assert.ok(archiveSite.includes("書庫での名前「${archiveName}」でMY書庫に入れますか？"));
+  assert.ok(archiveSite.includes("書庫での名前『${archiveName}』でMY書庫に入れますか？"));
   assert.ok(!archiveSite.includes("サイト「${site.name}」をMY書庫に入れますか？"));
   assert.ok(archiveSite.includes("name: archiveName,"));
   // 取り出したページの名前は書庫で付けた名前を優先する（元のタイトルに戻らない）
@@ -56,6 +56,24 @@ test("コンソール: 書庫に入れる名前が確認・一覧・取り出し
   const loadStorage = index.slice(index.indexOf("async function loadStorage(){"), index.indexOf("// MY書庫のフォルダ"));
   assert.ok(loadStorage.includes("renderLibraryMyList();"));
   assert.ok(loadStorage.includes("renderMyArchiveChooser();"));
+});
+
+test("コンソール: 新しい版が出たら知らせ、古い画面のまま書庫に入れない", () => {
+  // デプロイ前に開いたタブは古い画面のまま動き、直したはずの確認画面が
+  // 変更前の名前で出る（2026-12-27報告）。index.htmlのETagを見張って知らせる。
+  assert.ok(index.includes('id="consoleUpdateBanner"'));
+  assert.ok(index.includes("コンソールの新しい版が出ています。再読み込みしてください。"));
+  assert.ok(index.includes('fetch("/index.html", { method: "HEAD", cache: "no-store"'));
+  assert.ok(index.includes("window.__dxCheckConsoleUpdate = checkConsoleUpdate;"));
+  // 書庫に入れる2つの流れとも、名前を聞く前に新しい版を確かめて止まる
+  for (const [fn, next] of [["async function archivePage(pageId){", "async function restoreArchivedPage"],
+                            ["async function archiveSite(siteId){", "async function restoreArchivedSite"]]) {
+    const body = index.slice(index.indexOf(fn), index.indexOf(next));
+    const guardAt = body.indexOf("await window.__dxCheckConsoleUpdate()");
+    const promptAt = body.indexOf('prompt("書庫に入れる名前"');
+    assert.ok(guardAt >= 0 && promptAt > guardAt, fn);
+    assert.ok(body.includes("再読み込みしてから、もう一度書庫に入れてください"), fn);
+  }
 });
 
 test("API: archived-pages の GET/POST/GET:id/DELETE がある", () => {
