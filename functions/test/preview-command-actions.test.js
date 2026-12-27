@@ -99,13 +99,15 @@ test("先回りチェック: readiness が不足を返し、説明書に作法�
   for (const id of ["industry", "tokushoho", "privacy", "terms", "cancel-policy", "hours", "address", "contact-notify", "seats"])
     assert.ok(ids.includes(id), id);
   assert.equal(shop.missing.find((m) => m.id === "tokushoho").severity, "must");
+  const seoHead = (t) => `<title>${t}</title><meta name="description" content="${t}の説明">`
+    + `<meta property="og:title" content="${t}"><h1>${t}</h1>`;
   const done = readinessCheck({
     site: { kind: "production", industry: "restaurant", gaMeasurementId: "G-X" },
     pages: [
-      { title: "トップ", path: "/", html: "営業時間 9-18 定休日 月曜 住所 〒123-4567 問い合わせ キャンセル" },
-      { title: "特定商取引法に基づく表記", path: "/tokushoho/", html: "" },
-      { title: "プライバシーポリシー", path: "/privacy/", html: "" },
-      { title: "利用規約", path: "/terms/", html: "" },
+      { title: "トップ", path: "/", html: seoHead("トップ") + "営業時間 9-18 定休日 月曜 住所 〒123-4567 問い合わせ キャンセル" },
+      { title: "特定商取引法に基づく表記", path: "/tokushoho/", html: seoHead("特定商取引法に基づく表記") },
+      { title: "プライバシーポリシー", path: "/privacy/", html: seoHead("プライバシーポリシー") },
+      { title: "利用規約", path: "/terms/", html: seoHead("利用規約") },
     ],
     contact: { enabled: true, notifyEmail: "info@example.com" },
     shop: { enabled: true, reservationWindows: [{}], seats: [{ id: "c1", name: "カウンター1" }] },

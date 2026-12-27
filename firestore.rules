@@ -281,6 +281,18 @@ service cloud.firestore {
       match /mediaTransferSeen/{docId} {
         allow read, write: if false;
       }
+      // Google連携（Search Console / GA4）の接続情報とレポート。
+      // refresh token（暗号化済み）を含むため Functions 経由のみ。
+      match /googleConnection/{docId} {
+        allow read, write: if false;
+      }
+      match /seoReports/{docId} {
+        allow read, write: if false;
+      }
+    }
+    // Google連携OAuthのstate（ハッシュ保存・10分有効）。Functions経由のみ。
+    match /googleOAuthStates/{stateId} {
+      allow read, write: if false;
     }
     // マイ書庫に保管中のサイト。sites とは別コレクションなので、
     // 5サイト・全200ページの上限には数えない。公開URLも持たない。

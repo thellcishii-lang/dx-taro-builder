@@ -148,13 +148,51 @@ else {
             if(htmlOpen) return html.slice(0, htmlOpen.index + htmlOpen[0].length) + "<head>" + head + "</head>" + html.slice(htmlOpen.index + htmlOpen[0].length);
             return head + html;
           };
+          // 検索・共有向けの補完（canonical／title／og:）。保存HTMLは変えず、
+          // 公開配信時だけ head に入れる（プレビューには出ない）。ページ側に
+          // 既にあるものは触らず、足りないものだけ補う。meta description は
+          // 推測で作らないので、無くても入れない。
+          const seoInject = (html, site) => {
+            const canonicalUrl = `https://dx-taro.web.app/s/${siteId}` + (pagePath === "/" ? "/" : encodeURI(pagePath));
+            const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+            const attrValue = (tag, name) => {
+              const m = tag.match(new RegExp(name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+              return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
+            };
+            const linkTags = html.match(/<link\b[^>]*>/gi) || [];
+            const hasCanonical = linkTags.some(t => (attrValue(t, "rel") || "").toLowerCase().split(/\s+/).includes("canonical"));
+            const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+            const titleText = titleMatch
+              ? titleMatch[1].replace(/<[^>]*>/g, "")
+                  .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"')
+                  .replace(/&#0?39;|&apos;/gi, "'").replace(/&amp;/gi, "&").trim()
+              : "";
+            const siteName = typeof site.name === "string" ? site.name.trim() : "";
+            const effectiveTitle = titleText || siteName;
+            const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
+            const hasOg = prop => metaTags.some(t => (attrValue(t, "property") || "").toLowerCase() === prop);
+            let head = "";
+            if(!hasCanonical) head += `<link rel="canonical" href="${canonicalUrl}">`;
+            if(!titleText && siteName) head += `<title>${esc(siteName)}</title>`;
+            if(effectiveTitle && !hasOg("og:title")) head += `<meta property="og:title" content="${esc(effectiveTitle)}">`;
+            if(!hasOg("og:url")) head += `<meta property="og:url" content="${canonicalUrl}">`;
+            if(!head) return html;
+            const headOpen = html.match(/<head\b[^>]*>/i);
+            if(headOpen) return html.slice(0, headOpen.index + headOpen[0].length) + head + html.slice(headOpen.index + headOpen[0].length);
+            const htmlOpen = html.match(/<html\b[^>]*>/i);
+            if(htmlOpen) return html.slice(0, htmlOpen.index + htmlOpen[0].length) + "<head>" + head + "</head>" + html.slice(htmlOpen.index + htmlOpen[0].length);
+            return head + html;
+          };
           const html = analyticsInject(pageHtml, siteSnap.data());
           // 問い合わせチャット入口。出すかどうかは chat-widget.js がサーバーの
           // 公開設定で判定する（チャットオプション契約＋オン＋入口オンの時だけ出る）。
           const chatWidget = `<script src="/chat-widget.js" data-site-id="${siteId}" defer><\/script>`;
           const inject = fix + credit + chatWidget;
-          const bodyEnd = html.toLowerCase().lastIndexOf("</body");
-          const out = bodyEnd >= 0 ? html.slice(0, bodyEnd) + inject + html.slice(bodyEnd) : html + inject;
+          // 末尾注入は、seo補完（canonical等）まで済んだHTMLに対して行う。
+          const out = ((html) => {
+            const bodyEnd = html.toLowerCase().lastIndexOf("</body");
+            return bodyEnd >= 0 ? html.slice(0, bodyEnd) + inject + html.slice(bodyEnd) : html + inject;
+          })(seoInject(html, siteSnap.data()));
           document.open(); document.write(out); document.close();
         }
       }

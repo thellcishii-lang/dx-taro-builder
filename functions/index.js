@@ -2,6 +2,7 @@
 // Bearer dxk_ キーで認証。キーは SHA-256 ダイジェストのみを apiKeys/{digest} に保存。
 // 申し込み・課金は ./billing.js、運営用窓口は ./operator.js を参照。
 const { onRequest } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
@@ -26,6 +27,7 @@ const contactLib = require("./lib/contact");
 const analyticsLib = require("./lib/analytics");
 const contactStore = require("./lib/contact-store");
 const readinessLib = require("./lib/readiness");
+const seoLib = require("./lib/seo");
 const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
@@ -440,6 +442,134 @@ async function handleSiteContactSubmit(req) {
   return { status: 201, body: { ok: true, message: "お問い合わせを受け付けました。" } };
 }
 
+// ---- Google Search Console / GA4 連携（読み取り専用） ----
+// 設定は環境変数（GOOGLE_OAUTH_CLIENT_ID 等）。未設定なら configured=false で
+// 安全に無効。refresh token は暗号化して sites/{siteId}/googleConnection/current
+// に保存し、クライアントからは直接読めない（firestore.rules）。
+function seoPublicUrl(siteId) {
+  return `https://dx-taro.web.app/s/${siteId}/`;
+}
+async function getGoogleConnection(siteId) {
+  const snap = await db.doc(`sites/${siteId}/googleConnection/current`).get();
+  return snap.exists ? snap.data() : null;
+}
+async function getLatestSeoReport(siteId) {
+  const snap = await db.doc(`sites/${siteId}/seoReports/latest`).get();
+  return snap.exists ? snap.data() : null;
+}
+async function seoStatus(siteId) {
+  const config = seoLib.getConfig();
+  const [conn, report] = await Promise.all([
+    getGoogleConnection(siteId), getLatestSeoReport(siteId),
+  ]);
+  const connected = !!(conn && conn.connected);
+  return {
+    configured: config.configured,
+    connected,
+    googleEmail: connected ? (conn.googleEmail || null) : null,
+    gscSiteUrl: connected ? (conn.gscSiteUrl || null) : null,
+    gaPropertyId: connected ? (conn.gaPropertyId || null) : null,
+    gaPropertyName: connected ? (conn.gaPropertyName || null) : null,
+    gscProperties: connected && Array.isArray(conn.gscProperties) ? conn.gscProperties : [],
+    gaProperties: connected && Array.isArray(conn.gaProperties) ? conn.gaProperties : [],
+    lastSyncAt: conn ? isoTime(conn.lastSyncAt) : null,
+    lastError: conn ? (conn.lastError || null) : null,
+    report: report || null,
+    sitemapUrl: `${seoPublicUrl(siteId)}sitemap.xml`,
+    robotsUrl: `${seoPublicUrl(siteId)}robots.txt`,
+    publicUrl: seoPublicUrl(siteId),
+  };
+}
+// 公開中の最新版の全ページ（旧形式 pages 配列・format2 両対応）。
+async function readPublishedPages(siteId) {
+  const vSnap = await db.collection(`sites/${siteId}/versions`)
+    .orderBy("publishedAt", "desc").limit(1).get();
+  if (vSnap.empty) return [];
+  const version = vSnap.docs[0];
+  const vData = version.data();
+  if (Array.isArray(vData.pages)) {
+    return vData.pages.map((p) => ({ title: p.title || "", path: p.path || "/", html: p.html || "" }));
+  }
+  const pagesSnap = await version.ref.collection("pages").get();
+  const pages = [];
+  for (const doc of pagesSnap.docs) pages.push(await publishStore.decodeStoredPage(doc));
+  return pages.filter(Boolean)
+    .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+}
+// 接続済みサイトのレポート取得・保存。失敗は lastError に記録して投げる
+// （buildReport 内の片側失敗は report.errors に入って正常終了する）。
+async function syncSeoReport(siteId, siteData) {
+  const config = seoLib.getConfig();
+  if (!config.configured) {
+    const err = new Error("Google連携はまだ運営側の設定が済んでいません。");
+    err.code = "google_oauth_not_configured";
+    throw err;
+  }
+  const conn = await getGoogleConnection(siteId);
+  if (!conn || !conn.connected || !conn.encryptedRefreshToken) {
+    const err = new Error("Google連携がまだ済んでいません。コンソールのサイト設定「アクセス解析・検索の設定」から連携してください。");
+    err.code = "google_not_connected";
+    throw err;
+  }
+  const connRef = db.doc(`sites/${siteId}/googleConnection/current`);
+  try {
+    const refreshToken = seoLib.decryptToken(conn.encryptedRefreshToken, config.encryptionKey);
+    const token = await seoLib.refreshAccessToken(fetch, config, refreshToken);
+    // 候補が未取得ならここで取り、自動選択も試みる。
+    let { gscProperties, gaProperties, gscSiteUrl, gaPropertyId, gaPropertyName } = conn;
+    if (!Array.isArray(gscProperties) || !Array.isArray(gaProperties)) {
+      [gscProperties, gaProperties] = await Promise.all([
+        seoLib.listGscProperties(fetch, token.access_token).catch(() => []),
+        seoLib.listGaProperties(fetch, token.access_token).catch(() => []),
+      ]);
+      if (!gscSiteUrl) gscSiteUrl = seoLib.matchGscProperty(gscProperties, seoPublicUrl(siteId));
+      if (!gaPropertyId) {
+        gaPropertyId = seoLib.matchGaProperty(gaProperties, siteData && siteData.gaMeasurementId);
+      }
+      const gaHit = (gaProperties || []).find((p) => p.propertyId === gaPropertyId);
+      gaPropertyName = gaHit ? gaHit.displayName : (gaPropertyName || null);
+      await connRef.update({
+        gscProperties, gaProperties,
+        gscSiteUrl: gscSiteUrl || null,
+        gaPropertyId: gaPropertyId || null,
+        gaPropertyName: gaPropertyName || null,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+    const pages = await readPublishedPages(siteId).catch(() => []);
+    const base = seoPublicUrl(siteId).replace(/\/$/, "");
+    const inspectionUrls = pages.slice(0, 10).map((p) => {
+      const path = publishStore.normalizePath(p.path);
+      return path === "/" ? `${base}/` : base + path;
+    });
+    const report = await seoLib.buildReport({
+      fetchFn: fetch,
+      accessToken: token.access_token,
+      gscSiteUrl: gscSiteUrl || null,
+      gaPropertyId: gaPropertyId || null,
+      periods: seoLib.computePeriods(),
+      inspectionUrls,
+    });
+    const dateId = seoLib.formatDate(new Date(Date.now() + 9 * 60 * 60 * 1000));
+    await Promise.all([
+      db.doc(`sites/${siteId}/seoReports/latest`).set(report),
+      db.doc(`sites/${siteId}/seoReports/${dateId}`).set(report),
+    ]);
+    await connRef.update({
+      lastSyncAt: admin.firestore.FieldValue.serverTimestamp(),
+      lastError: report.errors.length ? report.errors.join("\n").slice(0, 1000) : null,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    return report;
+  } catch (e) {
+    await connRef.update({
+      lastError: String((e && e.message) || e).slice(0, 1000),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }).catch(() => {});
+    throw e;
+  }
+}
+
 // memory 512MiB: 画像5MB・動画20MBのbase64受け取り＋sharp配信版生成で
 // 既定256MiBだと大きいファイルで落ちうるため。
 exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: [INFOMAIL_USER, INFOMAIL_PASS] }, async (req, res) => {
@@ -771,6 +901,230 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         error: (e && e.code) || "internal",
         message: e && e.expose ? reason : `画像・PDF・動画の操作に失敗しました。（理由: ${reason}）`,
       });
+    }
+  }
+  // Google連携のOAuthコールバック（公開・stateで検証）。
+  // GET /api/v1/google/callback?code&state → コンソールへ302リダイレクト。
+  if (seg0.join("/") === "api/v1/google/callback") {
+    const redirectError = (message) => {
+      res.set("Content-Type", "text/html; charset=utf-8");
+      return res.redirect(302, `/?google=error&message=${encodeURIComponent(message)}`);
+    };
+    try {
+      if (req.method !== "GET") return redirectError("Google連携の戻り先が正しくありません。");
+      const config = seoLib.getConfig();
+      if (!config.configured) return redirectError("Google連携はまだ運営側の設定が済んでいません。");
+      const code = typeof req.query.code === "string" ? req.query.code : "";
+      const state = typeof req.query.state === "string" ? req.query.state : "";
+      if (req.query.error) return redirectError("Google連携がキャンセルされました。");
+      if (!code || !state) return redirectError("Google連携の情報が不足しています。もう一度お試しください。");
+      const stateRef = db.doc(`googleOAuthStates/${sha256(state)}`);
+      const stateSnap = await stateRef.get();
+      await stateRef.delete().catch(() => {}); // stateは一度だけ使う
+      if (!stateSnap.exists) return redirectError("連携の有効期限が切れています。もう一度お試しください。");
+      const stateData = stateSnap.data();
+      const expiresAtMillis = stateData.expiresAt && stateData.expiresAt.toMillis
+        ? stateData.expiresAt.toMillis() : (stateData.expiresAtMillis || 0);
+      if (!expiresAtMillis || expiresAtMillis < Date.now()) {
+        return redirectError("連携の有効期限が切れています。もう一度お試しください。");
+      }
+      const { uid: ownerUid, siteId } = stateData;
+      const siteSnap = await db.doc(`sites/${siteId}`).get();
+      if (!siteSnap.exists || siteSnap.data().ownerId !== ownerUid) {
+        return redirectError("サイトが見つかりませんでした。");
+      }
+      const token = await seoLib.exchangeCode(fetch, config, code);
+      const existing = await getGoogleConnection(siteId);
+      const refreshToken = token.refresh_token
+        || (existing && existing.encryptedRefreshToken
+          ? seoLib.decryptToken(existing.encryptedRefreshToken, config.encryptionKey) : null);
+      if (!refreshToken) {
+        return redirectError("Google連携の許可が完了しませんでした。もう一度お試しください。");
+      }
+      let googleEmail = seoLib.emailFromIdToken(token.id_token);
+      if (!googleEmail) {
+        googleEmail = await seoLib.fetchGoogleEmail(fetch, token.access_token).catch(() => null);
+      }
+      // 候補取得と自動選択（失敗しても接続自体は成功扱い）。
+      let gscProperties = [];
+      let gaProperties = [];
+      let lastError = null;
+      try {
+        [gscProperties, gaProperties] = await Promise.all([
+          seoLib.listGscProperties(fetch, token.access_token),
+          seoLib.listGaProperties(fetch, token.access_token),
+        ]);
+      } catch (e) {
+        lastError = `連携先の候補を取得できませんでした: ${e.message}`.slice(0, 1000);
+      }
+      const keepGsc = existing && gscProperties.some((p) => p.siteUrl === existing.gscSiteUrl)
+        ? existing.gscSiteUrl : null;
+      const keepGa = existing && gaProperties.some((p) => p.propertyId === existing.gaPropertyId)
+        ? existing.gaPropertyId : null;
+      const gscSiteUrl = keepGsc || seoLib.matchGscProperty(gscProperties, seoPublicUrl(siteId));
+      const gaPropertyId = keepGa
+        || seoLib.matchGaProperty(gaProperties, siteSnap.data().gaMeasurementId);
+      const gaHit = gaProperties.find((p) => p.propertyId === gaPropertyId);
+      await db.doc(`sites/${siteId}/googleConnection/current`).set({
+        connected: true,
+        ownerId: ownerUid,
+        encryptedRefreshToken: seoLib.encryptToken(refreshToken, config.encryptionKey),
+        scopes: seoLib.SCOPES,
+        googleEmail: googleEmail || null,
+        gscProperties,
+        gaProperties,
+        gscSiteUrl: gscSiteUrl || null,
+        gaPropertyId: gaPropertyId || null,
+        gaPropertyName: gaHit ? gaHit.displayName : null,
+        lastError,
+        connectedAt: existing && existing.connectedAt
+          ? existing.connectedAt : admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      // 初回sync（失敗しても接続は成功扱い。lastErrorはsync側で記録）。
+      await syncSeoReport(siteId, siteSnap.data()).catch(() => {});
+      res.set("Content-Type", "text/html; charset=utf-8");
+      return res.redirect(302, `/?google=connected&siteId=${encodeURIComponent(siteId)}`);
+    } catch (e) {
+      console.error(e);
+      return redirectError("Google連携に失敗しました。時間をおいてもう一度お試しください。");
+    }
+  }
+  // 公開サイトの sitemap.xml / robots.txt（公開・認証なし）。
+  // GET /s/{siteId}/sitemap.xml | robots.txt（firebase.json の rewrites でここへ）
+  // GET /api/v1/public/sites/{siteId}/sitemap.xml | robots.txt
+  const seoPublicFile = (seg0.length === 3 && seg0[0] === "s"
+      && (seg0[2] === "sitemap.xml" || seg0[2] === "robots.txt"))
+    ? { siteId: seg0[1], file: seg0[2] }
+    : (seg0.length === 6 && seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "public"
+      && seg0[3] === "sites" && (seg0[5] === "sitemap.xml" || seg0[5] === "robots.txt"))
+      ? { siteId: seg0[4], file: seg0[5] } : null;
+  if (seoPublicFile) {
+    try {
+      if (req.method !== "GET") return send(404, { error: "not_found" });
+      const { siteId, file } = seoPublicFile;
+      const siteSnap = await db.doc(`sites/${siteId}`).get();
+      if (!siteSnap.exists || siteSnap.data().status !== "published"
+          || (siteSnap.data().kind || "production") === "trial") {
+        res.set("Content-Type", "text/plain; charset=utf-8");
+        return res.status(404).send("not found\n");
+      }
+      if (file === "robots.txt") {
+        res.set("Content-Type", "text/plain; charset=utf-8");
+        res.set("Cache-Control", "public, max-age=3600");
+        return res.status(200).send(seoLib.buildRobotsTxt(`${seoPublicUrl(siteId)}sitemap.xml`));
+      }
+      const pages = await readPublishedPages(siteId);
+      res.set("Content-Type", "application/xml; charset=utf-8");
+      res.set("Cache-Control", "public, max-age=3600");
+      return res.status(200).send(seoLib.buildSitemapXml(seoPublicUrl(siteId), pages));
+    } catch (e) {
+      console.error(e);
+      res.set("Content-Type", "text/plain; charset=utf-8");
+      return res.status(500).send("error\n");
+    }
+  }
+  // コンソール（Firebaseログイン）のGoogle連携（Search Console / GA4）。
+  // GET/PUT/DELETE /api/v1/console/sites/{siteId}/seo
+  // POST .../seo/connect（認可URL発行）／ POST .../seo/sync（今すぐ取得）
+  if (seg0[0] === "api" && seg0[1] === "v1" && seg0[2] === "console" && seg0[3] === "sites"
+      && seg0[5] === "seo"
+      && (seg0.length === 6 || (seg0.length === 7 && (seg0[6] === "connect" || seg0[6] === "sync")))) {
+    try {
+      const m = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/);
+      if (!m) return send(401, { error: "unauthorized", message: "ログインが必要です。" });
+      let decoded;
+      try {
+        decoded = await admin.auth().verifyIdToken(m[1]);
+      } catch {
+        return send(401, { error: "unauthorized", message: "ログインを確認できませんでした。" });
+      }
+      const siteId = seg0[4];
+      const siteSnap = await db.doc(`sites/${siteId}`).get();
+      if (!siteSnap.exists || siteSnap.data().ownerId !== decoded.uid) {
+        return send(404, { error: "site_not_found", message: "サイトが見つかりません。" });
+      }
+      const config = seoLib.getConfig();
+      if (seg0.length === 7 && seg0[6] === "connect") {
+        if (req.method !== "POST") return send(404, { error: "not_found" });
+        if (!config.configured) {
+          return send(503, {
+            error: "google_oauth_not_configured",
+            message: "Google連携はまだ運営側の設定が済んでいません。設定が終わるまでお待ちください。",
+          });
+        }
+        const state = crypto.randomBytes(32).toString("base64url");
+        await db.doc(`googleOAuthStates/${sha256(state)}`).set({
+          uid: decoded.uid,
+          siteId,
+          expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 10 * 60 * 1000),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return send(200, { authUrl: seoLib.buildAuthUrl(config, state) });
+      }
+      if (seg0.length === 7 && seg0[6] === "sync") {
+        if (req.method !== "POST") return send(404, { error: "not_found" });
+        try {
+          const report = await syncSeoReport(siteId, siteSnap.data());
+          return send(200, { ok: true, report });
+        } catch (e) {
+          if (e.code === "google_oauth_not_configured") {
+            return send(503, { error: e.code, message: "Google連携はまだ運営側の設定が済んでいません。設定が終わるまでお待ちください。" });
+          }
+          if (e.code === "google_not_connected") return send(409, { error: e.code, message: e.message });
+          console.error(e);
+          return send(502, { error: "google_sync_failed", message: `Googleのデータ取得に失敗しました。${e.message}` });
+        }
+      }
+      if (req.method === "GET") return send(200, await seoStatus(siteId));
+      if (req.method === "PUT") {
+        const conn = await getGoogleConnection(siteId);
+        if (!conn || !conn.connected) {
+          return send(409, { error: "google_not_connected", message: "Google連携がまだ済んでいません。先に連携してください。" });
+        }
+        const body0 = req.body || {};
+        const patch = { updatedAt: admin.firestore.FieldValue.serverTimestamp() };
+        if ("gscSiteUrl" in body0) {
+          if (body0.gscSiteUrl === null || body0.gscSiteUrl === "") {
+            patch.gscSiteUrl = null;
+          } else if ((conn.gscProperties || []).some((p) => p.siteUrl === body0.gscSiteUrl)) {
+            patch.gscSiteUrl = body0.gscSiteUrl;
+          } else {
+            return send(400, { error: "gsc_property_not_found", message: "選んだSearch Consoleプロパティが候補にありません。" });
+          }
+        }
+        if ("gaPropertyId" in body0) {
+          if (body0.gaPropertyId === null || body0.gaPropertyId === "") {
+            patch.gaPropertyId = null;
+            patch.gaPropertyName = null;
+          } else {
+            const hit = (conn.gaProperties || [])
+              .find((p) => p.propertyId === String(body0.gaPropertyId));
+            if (!hit) {
+              return send(400, { error: "ga_property_not_found", message: "選んだGoogle Analyticsプロパティが候補にありません。" });
+            }
+            patch.gaPropertyId = hit.propertyId;
+            patch.gaPropertyName = hit.displayName || null;
+          }
+        }
+        await db.doc(`sites/${siteId}/googleConnection/current`).update(patch);
+        return send(200, await seoStatus(siteId));
+      }
+      if (req.method === "DELETE") {
+        const conn = await getGoogleConnection(siteId);
+        if (conn && conn.encryptedRefreshToken && config.configured) {
+          try {
+            const refreshToken = seoLib.decryptToken(conn.encryptedRefreshToken, config.encryptionKey);
+            await seoLib.revokeToken(fetch, refreshToken);
+          } catch { /* 失効はベストエフォート。接続削除は必ず行う */ }
+        }
+        await db.doc(`sites/${siteId}/googleConnection/current`).delete();
+        return send(200, { ok: true });
+      }
+      return send(404, { error: "not_found" });
+    } catch (e) {
+      console.error(e);
+      return send(500, { error: "internal", message: "Google連携の操作に失敗しました。" });
     }
   }
   const auth = await authenticate(req);
@@ -1896,20 +2250,81 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         return send(200, { ok: true, action, siteId: r[1], pageId, imageId, imageLabel, imageScope, itemId, customerId, baseId, color, selector, path: dragPath, ...fields });
       }
 
+      // GET /api/v1/sites/:id/seo-report — Google連携（Search Console / GA4）の
+      // 状態と最新レポート。未接続なら連携の案内、接続済みなら findings を返す。
+      if (r[2] === "seo-report" && r.length === 3 && req.method === "GET") {
+        const status = await seoStatus(r[1]);
+        const guidance = [];
+        const nextSteps = [];
+        if (!status.configured) {
+          guidance.push("Google連携（Search Console / Analytics）は運営側の設定が済むまで使えません。設定が終われば、公開後の検索・アクセスを監視して直した方がいい所が分かるようになります。");
+          nextSteps.push("今は連携を案内せず、title・meta description・見出し等の土台（GET /sites/{siteId}/readiness のSEO項目）を整える提案をしてください。");
+        } else if (!status.connected) {
+          guidance.push("公開後の流れとしてGoogle連携（Search Console / Analytics）をすると、検索での表示・クリックやアクセスの変化を監視でき、直した方がいい所が分かります。");
+          guidance.push("連携はコンソールのサイト設定「アクセス解析・検索の設定」から本人がGoogleで許可する形です。AIが代わりに許可することはできません。");
+          nextSteps.push("preview-command scroll-to analytics-settings で設定画面へ案内し、本人に連携してもらってください。連携できたら GET /sites/{siteId}/seo-report で結果を確認できます。");
+        } else {
+          const findings = (status.report && status.report.findings) || [];
+          if (!status.gscSiteUrl && !status.gaPropertyId) {
+            guidance.push("Google連携は済んでいますが、見るプロパティ（Search Console / Analytics）が選ばれていません。");
+            nextSteps.push("コンソールのサイト設定「アクセス解析・検索の設定」でプロパティを選んでもらってください（preview-command scroll-to analytics-settings）。");
+          } else if (findings.length) {
+            guidance.push(`直近のレポートに指摘が${findings.length}件あります（findings参照）。重要度の高いものから、根拠の数字と一緒に本人へ伝えてください。`);
+            nextSteps.push("本人の同意の上で、title・meta description・見出し・本文・内部リンクを直してください。順位やクリックが上がる保証はしないでください。");
+            nextSteps.push("直したら公開し、次回レポート（週次自動取得、または POST /sites/{siteId}/seo-sync）で変化を確認してください。");
+          } else {
+            guidance.push("Google連携済みで、直近のレポートに大きな指摘はありません。");
+            nextSteps.push("数字の推移を短く伝えるだけにし、無理に直す提案はしないでください。");
+          }
+          if (status.lastError) {
+            guidance.push(`前回の取得でエラーがありました: ${status.lastError}`);
+          }
+        }
+        return send(200, {
+          siteId: r[1],
+          configured: status.configured,
+          connected: status.connected,
+          googleEmail: status.googleEmail,
+          gscSiteUrl: status.gscSiteUrl,
+          gaPropertyId: status.gaPropertyId,
+          lastSyncAt: status.lastSyncAt,
+          report: status.report,
+          guidance,
+          nextSteps,
+        });
+      }
+
+      // POST /api/v1/sites/:id/seo-sync — 今すぐGoogleのデータを取得して保存。
+      if (r[2] === "seo-sync" && r.length === 3 && req.method === "POST") {
+        try {
+          const report = await syncSeoReport(r[1], siteSnap.data());
+          return send(200, { ok: true, report });
+        } catch (e) {
+          if (e.code === "google_oauth_not_configured") {
+            return send(503, { error: e.code, message: "Google連携はまだ運営側の設定が済んでいません。" });
+          }
+          if (e.code === "google_not_connected") return send(409, { error: e.code, message: e.message });
+          console.error(e);
+          return send(502, { error: "google_sync_failed", message: `Googleのデータ取得に失敗しました。${e.message}` });
+        }
+      }
+
       // GET /api/v1/sites/:id/readiness
       // フルコンシェルジュの先回りチェック。法務ページ・基本情報・導線などの
       // 不足を既存ページと設定から判定して返すだけ（作成・公開はしない）。
       if (r[2] === "readiness" && r.length === 3 && req.method === "GET") {
         const siteSnap = await db.doc(`sites/${r[1]}`).get();
         const site = siteSnap.exists ? siteSnap.data() : {};
-        const [pagesSnap, contactSnap, shopSnap] = await Promise.all([
+        const [pagesSnap, contactSnap, shopSnap, googleConn] = await Promise.all([
           db.collection(`sites/${r[1]}/pages`).get(),
           db.doc(`sites/${r[1]}/contactSettings/current`).get(),
           db.doc(`sites/${r[1]}/shopSettings/current`).get(),
+          getGoogleConnection(r[1]),
         ]);
         const result = readinessLib.readinessCheck({
           site: { name: site.name, status: site.status, kind: site.kind, industry: site.industry,
-            gaMeasurementId: site.gaMeasurementId || null, gscVerificationCode: site.gscVerificationCode || null },
+            gaMeasurementId: site.gaMeasurementId || null, gscVerificationCode: site.gscVerificationCode || null,
+            googleConnected: !!(googleConn && googleConn.connected) },
           pages: pagesSnap.docs.map(d => ({ title: d.data().title, path: d.data().path, html: d.data().html })),
           contact: contactSnap.exists ? contactSnap.data() : null,
           shop: shopSnap.exists ? shopSnap.data() : null,
@@ -2021,6 +2436,57 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
   } catch (e) {
     console.error(e);
     return send(500, { error: "internal", message: String(e && e.message || e) });
+  }
+});
+
+// Google連携の週次取得（毎週月曜9時 Asia/Tokyo）。
+// 連携済みサイトを回してレポートを保存し、重要度の高い指摘があれば
+// 所有者へメールで知らせる。1件の失敗で全体を止めない。
+exports.seoWeeklySync = onSchedule({
+  schedule: "0 9 * * 1",
+  timeZone: "Asia/Tokyo",
+  region: "asia-northeast1",
+  secrets: [INFOMAIL_USER, INFOMAIL_PASS],
+}, async () => {
+  if (!seoLib.getConfig().configured) return;
+  const snap = await db.collectionGroup("googleConnection")
+    .where("connected", "==", true).get();
+  for (const doc of snap.docs) {
+    const siteId = doc.ref.parent.parent && doc.ref.parent.parent.id;
+    if (!siteId) continue;
+    try {
+      const siteSnap = await db.doc(`sites/${siteId}`).get();
+      if (!siteSnap.exists) continue;
+      const site = siteSnap.data();
+      const report = await syncSeoReport(siteId, site);
+      const high = (report.findings || []).filter((f) => f.severity === "high");
+      if (!high.length) continue;
+      let email = null;
+      try {
+        const user = await admin.auth().getUser(site.ownerId);
+        email = user.email || null;
+      } catch { /* メールが引けなくても同期自体は済んでいる */ }
+      if (!email) {
+        const userSnap = await db.doc(`users/${site.ownerId}`).get();
+        email = userSnap.exists ? (userSnap.data().email || null) : null;
+      }
+      if (!email) continue;
+      const lines = high.map((f) => `■ ${f.title}\n${f.evidence}\n${f.suggestion}`);
+      await mail.sendMail({
+        to: email,
+        subject: `【DX-taro】「${site.name || "サイト"}」の検索・アクセスで気になる点があります`,
+        text: [
+          `「${site.name || "サイト"}」のGoogle Search Console / Analyticsを週次で確認したところ、気になる点が${high.length}件ありました。`,
+          "",
+          ...lines,
+          "",
+          "詳しくはコンソールのサイト設定「アクセス解析・検索の設定」で確認できます。連携したAIに相談すると、同意の上でページの直しまで進められます。",
+          seoPublicUrl(siteId),
+        ].join("\n"),
+      }).catch(() => {});
+    } catch (e) {
+      console.error(`seoWeeklySync failed for a site: ${e && e.message}`);
+    }
   }
 });
 

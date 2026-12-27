@@ -150,4 +150,5 @@ module.exports = {
   decodePage,
   publishSite,
   readPublishedPage,
+  decodeStoredPage,
 };

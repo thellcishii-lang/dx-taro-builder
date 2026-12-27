@@ -1,1 +1,1 @@
-{"fieldOverrides":[{"collectionGroup":"shopSettings","fieldPath":"connectAccountId","indexes":[{"order":"ASCENDING","queryScope":"COLLECTION_GROUP"}]}],"indexes":[]}
+{"fieldOverrides": [{"collectionGroup": "shopSettings", "fieldPath": "connectAccountId", "indexes": [{"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}]}, {"collectionGroup": "googleConnection", "fieldPath": "connected", "indexes": [{"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"}]}], "indexes": []}

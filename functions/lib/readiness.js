@@ -15,7 +15,8 @@ function anyText(pages, re) {
   return pages.some((p) => re.test(textOf(p)));
 }
 
-// site: { name, status, kind, industry, gaMeasurementId, gscVerificationCode }
+// site: { name, status, kind, industry, gaMeasurementId, gscVerificationCode,
+//         googleConnected }（googleConnected は GSC/GA 連携済みか）
 // pages: [{ title, path, html }]
 // contact: { enabled, notifyEmail } | null
 // shop: shopSettings | null（enabled, reservationWindows, seats, chatEnabled 等）
@@ -110,6 +111,69 @@ function readinessCheck({ site = {}, pages = [], contact = null, shop = null } =
     add("analytics", "ask", "アクセス解析・検索の設定が未設定です",
       "公開後に見られているか分かりません。急ぎではありません。",
       "Google Analytics / Search Console を使うか聞いて、使うなら設定画面を出しましょう。");
+  }
+  // 公開後の監視（GSC/GA連携）。連携すると検索・アクセスの変化と
+  // 直した方がいい所が分かる。許可は本人がコンソールから行う。
+  if (site.status === "published" && !site.googleConnected) {
+    add("seo-connection", "ask", "公開後の監視のためにGoogle連携（Search Console / Analytics）を提案しましょう",
+      "連携すると、検索での表示・クリックやアクセスの変化を監視でき、直した方がいい所が分かります。",
+      "コンソールのサイト設定「アクセス解析・検索の設定」から本人がGoogleで許可する形です。preview-command scroll-to analytics-settings でその画面へ案内できます。");
+  }
+
+  // SEO土台チェック（ページ単位でなく集計して件数で指摘する）
+  const htmlOf = (p) => String(p.html || "");
+  const count = (fn) => pages.filter(fn).length;
+  const titleMissing = count((p) => !/<title\b[^>]*>\s*\S[\s\S]*?<\/title>/i.test(htmlOf(p)));
+  if (titleMissing) {
+    add("seo-title", "should", `titleタグが無いページが${titleMissing}件あります（全${pages.length}ページ）`,
+      "titleは検索結果に出る見出しです。無いと検索で何のページか伝わりません。",
+      "ページごとに内容が分かるtitleを付けましょう。店名だけの繰り返しではなく、そのページの言葉を入れます。");
+  }
+  const descriptionMissing = count((p) =>
+    !/<meta\b[^>]*\bname\s*=\s*(?:"description"|'description'|description\b)[^>]*>/i.test(htmlOf(p)));
+  if (descriptionMissing) {
+    add("seo-description", "should", `meta descriptionが無いページが${descriptionMissing}件あります（全${pages.length}ページ）`,
+      "検索結果の説明文の材料になります。無いと本文の断片が勝手に使われます。",
+      "ページの内容を1〜2文で書いたmeta descriptionを付けましょう。");
+  }
+  const ogMissing = count((p) => !/<meta\b[^>]*\bproperty\s*=\s*(?:"og:title"|'og:title'|og:title\b)/i.test(htmlOf(p)));
+  if (ogMissing) {
+    add("seo-og", "ask", `og:title（SNS共有時の見出し）が無いページが${ogMissing}件あります（全${pages.length}ページ）`,
+      "LINEやSNSで共有された時の見え方が整います。急ぎではありません。",
+      "og:titleとog:description、できればog:imageを付けましょう。");
+  }
+  const h1Missing = count((p) => !/<h1\b[^>]*>[\s\S]*?<\/h1>/i.test(htmlOf(p)));
+  if (h1Missing) {
+    add("seo-h1", "should", `h1見出しが無いページが${h1Missing}件あります（全${pages.length}ページ）`,
+      "h1はそのページの主題を検索エンジンと読者に伝える見出しです。",
+      "ページの主題をh1で1つ置きましょう。見た目の大きさはCSSで調整できます。");
+  }
+  let imgTotal = 0;
+  let imgAltMissing = 0;
+  for (const p of pages) {
+    for (const tag of htmlOf(p).match(/<img\b[^>]*>/gi) || []) {
+      imgTotal += 1;
+      const alt = tag.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const value = alt ? (alt[1] ?? alt[2] ?? alt[3] ?? "") : null;
+      if (value === null || !String(value).trim()) imgAltMissing += 1;
+    }
+  }
+  if (imgAltMissing >= 5) {
+    add("seo-img-alt", "ask", `alt（画像の説明）が無い画像が${imgAltMissing}件あります（画像${imgTotal}件中）`,
+      "altは画像検索や読み上げで使われます。装飾だけの画像は空で構いません。",
+      "内容のある写真（料理・店内・商品）には何が写っているか一言入れましょう。");
+  }
+  const noindexPages = pages.filter((p) => {
+    const tags = htmlOf(p).match(/<meta\b[^>]*>/gi) || [];
+    return tags.some((tag) =>
+      /\bname\s*=\s*(?:"robots"|'robots'|robots\b)/i.test(tag)
+      && /\bcontent\s*=\s*(?:"[^"]*\bnoindex\b|'[^']*\bnoindex\b|[^\s>]*noindex)/i.test(tag));
+  });
+  if (noindexPages.length) {
+    add("seo-noindex", "should",
+      `noindex（検索に出さない指定）が付いたページが${noindexPages.length}件あります`,
+      `対象: ${noindexPages.map((p) => p.path || "/").join("、")}。公開ページに付いていると検索に出ません。意図したものなら問題ありません。`,
+      "意図していない場合はmeta robotsのnoindexを外しましょう。");
   }
 
   const order = { must: 0, should: 1, ask: 2 };

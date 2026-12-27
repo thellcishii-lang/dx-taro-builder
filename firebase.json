@@ -37,6 +37,20 @@
     ],
     "rewrites": [
       {
+        "source": "/s/*/sitemap.xml",
+        "function": {
+          "functionId": "api",
+          "region": "asia-northeast1"
+        }
+      },
+      {
+        "source": "/s/*/robots.txt",
+        "function": {
+          "functionId": "api",
+          "region": "asia-northeast1"
+        }
+      },
+      {
         "source": "/s/**",
         "destination": "/view.html"
       },
