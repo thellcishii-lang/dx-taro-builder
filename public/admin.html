@@ -67,6 +67,10 @@
   .clickable:hover{ background:#f7f9fc; }
   .conn-ok{ color:#1e7d46; font-weight:800; }
   .conn-bad{ color:#c0392b; font-weight:800; }
+  .admin-nav{ position:sticky; top:0; z-index:10; display:flex; gap:8px; flex-wrap:wrap; background:var(--bg); padding:10px 0 12px; margin-bottom:4px; }
+  .admin-nav button{ background:#fff; color:var(--navy); border:1px solid var(--line); padding:8px 14px; }
+  .admin-nav button.active{ background:var(--navy); color:#fff; border-color:var(--navy); }
+  .back-main{ margin-bottom:12px; }
 </style>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -109,6 +113,18 @@
   </section>
 
   <section id="dashView" class="hidden">
+    <nav class="admin-nav" id="adminNav">
+      <button type="button" data-admin-nav="main">メイン</button>
+      <button type="button" data-admin-nav="users">契約ユーザー</button>
+      <button type="button" data-admin-nav="apps">申し込み</button>
+      <button type="button" data-admin-nav="domains">ドメイン申し込み</button>
+      <button type="button" data-admin-nav="sites">サイト</button>
+      <button type="button" data-admin-nav="inquiries">問い合わせ</button>
+      <button type="button" data-admin-nav="errors">エラー</button>
+    </nav>
+    <div class="err" id="dashErr" style="margin:0 0 12px"></div>
+
+    <div class="admin-page" data-admin-page="main">
     <div class="card">
       <div class="row">
         <div class="grow">
@@ -119,7 +135,6 @@
         <button class="ghost small" id="changeKeyBtn">キーを変更</button>
         <button class="danger small" id="clearKeyBtn">キーを消す</button>
       </div>
-      <div class="err" id="dashErr"></div>
     </div>
 
     <div class="card">
@@ -135,41 +150,6 @@
       <h2>集計</h2>
       <div class="stats" id="statsGrid"></div>
       <p class="muted" id="statsNote" style="margin:12px 0 0"></p>
-    </div>
-
-    <div class="card">
-      <h2>エラー <span class="muted" id="errCount"></span></h2>
-      <div id="errorList"></div>
-    </div>
-
-    <div class="card">
-      <h2>問い合わせ <span class="muted" id="inqCount"></span></h2>
-      <p class="muted">自社サイト（dx-taro.com等）の問い合わせフォームと、コンソールのヘルプ入口からの問い合わせです。「通知メール未送信」は運営宛メールが届いていない分で、ここで拾えます。各問い合わせの「返信する」から、info@dx-taro.com を差出人にして問い合わせ者へ返信できます。</p>
-      <div id="inquiryList"></div>
-    </div>
-
-    <div class="card">
-      <h2>申し込み</h2>
-      <div id="appList"></div>
-      <div id="appDetail" class="hidden" style="margin-top:14px"></div>
-    </div>
-
-    <div class="card">
-      <h2>契約（ユーザー）</h2>
-      <p class="muted">「自社用」のアカウント（運営者自身のもの）は、集計の申し込み・契約数・ユーザー総数・サイト数・ページ数から除外されます。申し込み経由でないレガシーアカウントは既定で自社用扱いです。各行のボタンで切り替えられます。</p>
-      <p class="muted">知り合いなどに使わせる場合は、相手に通常どおりメールアドレスとパスワードで登録してもらい、その行の「無課金枠にする」を押してください。ライト相当（1サイト・30ページ・試作1つ）で使えるようになり、Stripe契約があればその場で止まって以後の請求は発生しません。売上・契約数の集計にも入りません。オフにすると使えなくなります（データと公開済みサイトは残ります）。止めたStripe契約は自動で戻らないため、有料に戻す場合は通常の申し込みをやり直してもらいます。</p>
-      <div id="userList"></div>
-      <div id="userDetail" class="hidden" style="margin-top:14px"></div>
-    </div>
-
-    <div class="card">
-      <h2>独自ドメイン申し込み</h2>
-      <div id="domainList"></div>
-    </div>
-
-    <div class="card">
-      <h2>サイト</h2>
-      <div id="siteList"></div>
     </div>
 
     <div class="card">
@@ -192,6 +172,67 @@
       </div>
       <p class="muted">キーの無効化は取り消せません。使用中のキーを無効化すると、この画面からも接続できなくなります。</p>
     </div>
+    </div>
+
+    <div class="admin-page hidden" data-admin-page="users">
+      <button type="button" class="ghost small back-main" data-admin-nav="main">← メインに戻る</button>
+    <div class="card">
+      <h2>契約（ユーザー）</h2>
+      <p class="muted">「自社用」のアカウント（運営者自身のもの）は、集計の申し込み・契約数・ユーザー総数・サイト数・ページ数から除外されます。申し込み経由でないレガシーアカウントは既定で自社用扱いです。各行のボタンで切り替えられます。</p>
+      <p class="muted">知り合いなどに使わせる場合は、相手に通常どおりメールアドレスとパスワードで登録してもらい、その行の「無課金枠にする」を押してください。ライト相当（1サイト・30ページ・試作1つ）で使えるようになり、Stripe契約があればその場で止まって以後の請求は発生しません。売上・契約数の集計にも入りません。オフにすると使えなくなります（データと公開済みサイトは残ります）。止めたStripe契約は自動で戻らないため、有料に戻す場合は通常の申し込みをやり直してもらいます。</p>
+      <div id="userList"></div>
+      <div id="userDetail" class="hidden" style="margin-top:14px"></div>
+    </div>
+
+    </div>
+
+    <div class="admin-page hidden" data-admin-page="apps">
+      <button type="button" class="ghost small back-main" data-admin-nav="main">← メインに戻る</button>
+    <div class="card">
+      <h2>申し込み</h2>
+      <div id="appList"></div>
+      <div id="appDetail" class="hidden" style="margin-top:14px"></div>
+    </div>
+
+    </div>
+
+    <div class="admin-page hidden" data-admin-page="domains">
+      <button type="button" class="ghost small back-main" data-admin-nav="main">← メインに戻る</button>
+    <div class="card">
+      <h2>独自ドメイン申し込み</h2>
+      <div id="domainList"></div>
+    </div>
+
+    </div>
+
+    <div class="admin-page hidden" data-admin-page="sites">
+      <button type="button" class="ghost small back-main" data-admin-nav="main">← メインに戻る</button>
+    <div class="card">
+      <h2>サイト</h2>
+      <div id="siteList"></div>
+    </div>
+
+    </div>
+
+    <div class="admin-page hidden" data-admin-page="inquiries">
+      <button type="button" class="ghost small back-main" data-admin-nav="main">← メインに戻る</button>
+    <div class="card">
+      <h2>問い合わせ <span class="muted" id="inqCount"></span></h2>
+      <p class="muted">自社サイト（dx-taro.com等）の問い合わせフォームと、コンソールのヘルプ入口からの問い合わせです。「通知メール未送信」は運営宛メールが届いていない分で、ここで拾えます。各問い合わせの「返信する」から、info@dx-taro.com を差出人にして問い合わせ者へ返信できます。</p>
+      <div id="inquiryList"></div>
+    </div>
+
+    </div>
+
+    <div class="admin-page hidden" data-admin-page="errors">
+      <button type="button" class="ghost small back-main" data-admin-nav="main">← メインに戻る</button>
+    <div class="card">
+      <h2>エラー <span class="muted" id="errCount"></span></h2>
+      <div id="errorList"></div>
+    </div>
+
+    </div>
+
   </section>
 </main>
 
@@ -238,7 +279,27 @@ function showKeyView(msg){
 function showDash(){
   $("keyView").classList.add("hidden");
   $("dashView").classList.remove("hidden");
+  showAdminPage((location.hash || "").replace(/^#/, "") || "main", true);
 }
+
+var ADMIN_PAGES = ["main", "users", "apps", "domains", "sites", "inquiries", "errors"];
+function showAdminPage(name, keepHash){
+  if(ADMIN_PAGES.indexOf(name) < 0) name = "main";
+  Array.prototype.forEach.call(document.querySelectorAll("[data-admin-page]"), function(el){
+    el.classList.toggle("hidden", el.getAttribute("data-admin-page") !== name);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("#adminNav [data-admin-nav]"), function(btn){
+    btn.classList.toggle("active", btn.getAttribute("data-admin-nav") === name);
+  });
+  if(!keepHash && location.hash !== "#" + name) location.hash = name;
+  window.scrollTo(0, 0);
+}
+Array.prototype.forEach.call(document.querySelectorAll("[data-admin-nav]"), function(btn){
+  btn.onclick = function(){ showAdminPage(btn.getAttribute("data-admin-nav")); };
+});
+window.addEventListener("hashchange", function(){
+  if(!$("dashView").classList.contains("hidden")) showAdminPage((location.hash || "").replace(/^#/, "") || "main", true);
+});
 
 async function connect(){
   $("keyErr").textContent = "";
