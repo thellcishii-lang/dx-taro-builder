@@ -86,6 +86,8 @@ test("コンソール: 言語切替はヘッダー、ヘルプは操作ページ
   // 言語切替の置き場所はヘッダーの中（ヘルプがあった場所）
   assert.ok(html.indexOf('id="langSwitcherSlot"') < html.indexOf("</header>"));
   assert.ok(i18n.includes('getElementById("langSwitcherSlot")'));
+  // 言語ボタンは入力欄用CSSの余白を継がず、小さく固定する（デカ過ぎ防止）
+  assert.ok(i18n.includes("padding:0;margin:0;width:auto;height:auto"));
   // ヘルプボタンはヘッダーの外・右下固定。大きいプレビューとログインでは出さない
   assert.ok(html.indexOf('id="helpBtn"') > html.indexOf("</header>"));
   assert.ok(html.includes("#helpBtn{ position:fixed; right:16px;"));
