@@ -9,7 +9,7 @@ const path = require("path");
 const index = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
 
 // 純粋関数だけ切り出して実際に動かす（boundsは固定値に差し替える）
-// 画面1000x700、書き込み欄の上端632 → 下端上限624
+// 画面1000x700、下端上限は画面下端700（カラーと同じ）
 function extractFn(name){
   const start = index.indexOf(`function ${name}(`);
   assert.ok(start >= 0, name);
@@ -23,7 +23,7 @@ function extractFn(name){
 const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;
 const clampLibraryWindow = new Function("libraryWindowBounds", "LIBRARY_MIN_W", "LIBRARY_MIN_H",
   `return (${extractFn("clampLibraryWindow")});`)(
-  () => ({ viewW: 1000, viewH: 700, headH: 36, bottomLimit: 624, maxWidth: 984, maxHeight: 624 }),
+  () => ({ viewW: 1000, viewH: 700, headH: 36, bottomLimit: 700, maxWidth: 984, maxHeight: 700 }),
   LIBRARY_MIN_W, LIBRARY_MIN_H);
 
 test("端・角の8方向にリサイズつまみがある", () => {
@@ -49,19 +49,19 @@ test("ヘッダードラッグで移動、ボタン上では移動しない", ()
   assert.ok(index.includes('b.addEventListener("dblclick", () => resetLibraryWindow());'));
 });
 
-test("ヘッダーの上まで動かせて、裏に潜らない。下は書き込み欄の上で止まる", () => {
+test("ヘッダーの上まで動かせて、裏に潜らない。下は画面下端まで行ける", () => {
   assert.ok(index.includes("const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;"));
   // 上は画面上端（ヘッダーの上）まで上げられる
   assert.equal(clampLibraryWindow({ left: 100, top: 0, width: 600, height: 400 }, "move").top, 0);
   assert.equal(clampLibraryWindow({ left: 100, top: -500, width: 600, height: 400 }, "move").top, 0);
-  // 下へ動かしても下端が書き込み欄の上（624）で止まり、高さは保つ
+  // 下へ動かすと下端が画面下端（700）まで行き、高さは保つ
   const moved = clampLibraryWindow({ left: 100, top: 5000, width: 600, height: 400 }, "move");
-  assert.equal(moved.top, 224);
-  assert.equal(moved.top + moved.height, 624);
-  // 下辺リサイズは上端固定で、下端が書き込み欄の上で止まる
+  assert.equal(moved.top, 300);
+  assert.equal(moved.top + moved.height, 700);
+  // 下辺リサイズは上端固定で、下端が画面下端で止まる
   const resized = clampLibraryWindow({ left: 100, top: 100, width: 600, height: 5000 }, "s");
   assert.equal(resized.top, 100);
-  assert.equal(resized.top + resized.height, 624);
+  assert.equal(resized.top + resized.height, 700);
   // 横もブラウザの外へ出ない（窓全体が画面内、カラーパレットと同じ）
   assert.equal(clampLibraryWindow({ left: -5000, top: 10, width: 600, height: 400 }, "move").left, 0);
   assert.equal(clampLibraryWindow({ left: 5000, top: 10, width: 600, height: 400 }, "move").left, 400);
@@ -71,7 +71,7 @@ test("ヘッダーの上まで動かせて、裏に潜らない。下は書き�
   assert.equal(small.height, 240);
   const big = clampLibraryWindow({ left: 100, top: 100, width: 5000, height: 5000 }, "move");
   assert.equal(big.width, 984);
-  assert.equal(big.height, 624);
+  assert.equal(big.height, 700);
   assert.equal(big.top, 0);
   // ヘッダー（z-index:50）より上のレイヤーで、body直下にfixed。
   // プレビュー（z-index:40）の中にあるとヘッダーの裏に入る。カラー（60）はその上
@@ -79,10 +79,10 @@ test("ヘッダーの上まで動かせて、裏に潜らない。下は書き�
   assert.ok(index.includes("z-index:55; background:#fff; border:1px solid var(--line); border-radius:16px;"));
   const sectionEnd = index.indexOf("</section>", index.indexOf('id="largePreview"'));
   assert.ok(index.indexOf('id="libraryPopup"') > sectionEnd, "libraryPopupはlargePreviewの外");
-  // 下端の上限はAIへの書き込み欄の上端から取る
+  // 下端の上限は画面下端（カラーパレットと同じ。書き込み欄の上で止めない）
   assert.ok(index.includes("function libraryWindowBounds()"));
-  assert.ok(index.includes("document.querySelector('[data-preview-msg-bar=\"large\"]')"));
-  assert.ok(index.includes("const bottomLimit = barTop > 0 ? barTop - 8 : window.innerHeight;"));
+  assert.ok(index.includes("const bottomLimit = window.innerHeight;"));
+  assert.ok(!index.includes("barTop - 8"));
   // 初期位置はステージ内側、座標は画面基準
   assert.ok(index.includes("function defaultLibraryWindowGeom()"));
   assert.ok(index.includes("left: sr.left + margin, top: sr.top + margin,"));

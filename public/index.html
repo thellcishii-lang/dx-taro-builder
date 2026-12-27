@@ -10893,8 +10893,8 @@ let partsPreviewObserver = null; // 部品一覧プレビュー動画の再生�
 // カラーパレットと同じく、下の部分を出すために画面ヘッダーの上まで
 // 上げて使える。ポップアップ自体はヘッダーより上のレイヤー（body直下・
 // fixed・z-index:55）にあるので、ヘッダーの裏に潜ることはない。
-// 下側はAIへの書き込み欄の上で止める（書き込み欄に被って書けなく
-// ならないように）。座標は画面基準。大きさと位置はセッション中だけ
+// 下側もカラーパレットと同じく画面下端まで下ろせる（AIへの書き込み欄
+// の上にも被せて、どんどん下へ行ける）。座標は画面基準。大きさと位置はセッション中だけ
 // 覚える（閉じて開き直しても同じ窓）。
 const LIBRARY_WINDOW_KEY = "dx-taro-library-window-v2"; // 旧キーはステージ内座標なので使わない
 const LIBRARY_MIN_W = 320, LIBRARY_MIN_H = 240;
@@ -10918,11 +10918,8 @@ function defaultLibraryWindowGeom(){
   };
 }
 function libraryWindowBounds(){
-  // 下端の上限はAIへの書き込み欄の上端（少し隙間を空ける）。
-  // 書き込み欄が取れない時は画面下端まで。
-  const bar = document.querySelector('[data-preview-msg-bar="large"]');
-  const barTop = bar ? bar.getBoundingClientRect().top : 0;
-  const bottomLimit = barTop > 0 ? barTop - 8 : window.innerHeight;
+  // 下端の上限は画面下端（カラーパレットと同じ。書き込み欄の上でも止めない）。
+  const bottomLimit = window.innerHeight;
   return {
     viewW: window.innerWidth, viewH: window.innerHeight,
     headH: $("libraryHead").offsetHeight || 36,
@@ -10938,11 +10935,11 @@ function clampLibraryWindow(g, mode){
   // 横もブラウザの外へは出さない: 窓全体が画面内に収まる範囲で止める
   let top;
   if(mode && mode.includes("s")){
-    // 下辺リサイズは上端を固定し、下端が書き込み欄の上で止まる
+    // 下辺リサイズは上端を固定し、下端が画面下端で止まる
     top = Math.min(Math.max(g.top, 0), Math.max(bottomLimit - headH, 0));
     height = Math.min(height, Math.max(bottomLimit - top, Math.min(LIBRARY_MIN_H, maxHeight)));
   }else{
-    // 移動・復元は高さを保ったまま、下端が書き込み欄の上で止まる。
+    // 移動・復元は高さを保ったまま、下端が画面下端で止まる。
     // 上は画面上端（ヘッダーの上）まで上げられる
     top = Math.min(Math.max(g.top, 0), Math.max(bottomLimit - height, 0));
   }
