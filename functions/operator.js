@@ -195,6 +195,49 @@ function applicationView(doc, internalUids) {
   };
 }
 
+// ---- 問い合わせへの返信（運営画面から） ----
+// 宛先は保存済み問い合わせの email のみ。任意アドレスへの送信にはしない。
+const INQUIRY_COLLECTIONS = { site: "siteInquiries", help: "helpInquiries" };
+const REPLY_LOCK_MS = 5 * 60 * 1000;
+
+function validateInquiryReply(body) {
+  const subject = String((body && body.subject) || "").trim();
+  const text = String((body && body.text) || "").trim();
+  const clientRequestId = String((body && body.clientRequestId) || "").trim();
+  if (!subject) return { error: "件名を入力してください。" };
+  if (subject.length > 200 || /[\r\n]/.test(subject)) return { error: "件名は200文字以内・改行なしで入力してください。" };
+  if (!text) return { error: "本文を入力してください。" };
+  if (text.length > 10000) return { error: "本文は10000文字以内で入力してください。" };
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(clientRequestId)) return { error: "送信リクエストIDが不正です。画面を再読み込みしてください。" };
+  return { subject, text, clientRequestId };
+}
+
+function timestampMs(v) {
+  if (!v) return null;
+  if (typeof v.toDate === "function") return v.toDate().getTime();
+  if (v instanceof Date) return v.getTime();
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
+function isoOf(v) {
+  const ms = timestampMs(v);
+  return ms == null ? null : new Date(ms).toISOString();
+}
+
+// 一覧表示用の返信記録（本文は含めない。件名・日時・宛先だけ）
+function inquiryReplyView(x) {
+  const replies = Array.isArray(x.replies) ? x.replies : [];
+  return {
+    replyCount: typeof x.replyCount === "number" ? x.replyCount : replies.length,
+    lastReplyAt: isoOf(x.lastReplyAt) || (replies.length ? replies[replies.length - 1].sentAt || null : null),
+    lastReplySubject: x.lastReplySubject || (replies.length ? replies[replies.length - 1].subject || null : null),
+    replies: replies.map((r) => ({ to: r.to || null, subject: r.subject || null, sentAt: r.sentAt || null })),
+    replyError: x.replyError || null,
+    replyFailedAt: isoOf(x.replyFailedAt),
+  };
+}
+
 exports.operatorApi = onRequest(
   { region: "asia-northeast1", secrets: [OPERATOR_SETUP_TOKEN, INFOMAIL_USER, INFOMAIL_PASS] },
   async (req, res) => {
@@ -440,6 +483,7 @@ exports.operatorApi = onRequest(
           mailSent: x.mailSent === true,
           mailError: x.mailError || null,
           autoReplySent: x.autoReplySent === true,
+          ...inquiryReplyView(x),
           createdAt: x.createdAt ? x.createdAt.toDate().toISOString() : null,
         };
       };
@@ -457,6 +501,105 @@ exports.operatorApi = onRequest(
       return send(200, {
         inquiries,
         unnotifiedCount: siteUnnotified.data().count + helpUnnotified.data().count,
+      });
+    }
+
+    // POST /operator-api/v1/inquiries/:kind/:id/reply — 問い合わせ者へ返信メール
+    // 運営キー認証済みのみ。宛先は保存済み問い合わせの email 固定で、
+    // 差出人・Reply-To は lib/mail.js の固定（info@dx-taro.com）。
+    // 二重送信防止: clientRequestId を送信済みとして記録し、同じIDの再送は
+    // 送り直さず alreadySent を返す。送信中はロックし、同時送信は 409。
+    if (req.method === "POST" && r.length === 4 && r[0] === "inquiries" && r[3] === "reply") {
+      const collection = INQUIRY_COLLECTIONS[r[1]];
+      if (!collection || !/^[A-Za-z0-9_-]+$/.test(r[2])) return send(404, { error: "inquiry_not_found" });
+      const v = validateInquiryReply(body);
+      if (v.error) return send(422, { error: "validation", message: v.error });
+      const ref = db().doc(`${collection}/${r[2]}`);
+      const claim = await db().runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return { status: "not_found" };
+        const x = snap.data();
+        const email = String(x.email || "").trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: "no_email" };
+        const sentIds = Array.isArray(x.sentReplyRequestIds) ? x.sentReplyRequestIds : [];
+        if (sentIds.includes(v.clientRequestId)) return { status: "already_sent", email };
+        const lockMs = timestampMs(x.replySendingAt);
+        if (x.replySendingRequestId && lockMs && Date.now() - lockMs < REPLY_LOCK_MS) {
+          return { status: "sending", email };
+        }
+        tx.update(ref, {
+          replySendingRequestId: v.clientRequestId,
+          replySendingAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return { status: "claimed", email };
+      });
+      if (claim.status === "not_found") return send(404, { error: "inquiry_not_found", message: "問い合わせが見つかりません。" });
+      if (claim.status === "no_email") return send(409, { error: "no_email", message: "この問い合わせには返信先メールアドレスがありません。" });
+      if (claim.status === "already_sent") {
+        return send(200, { ok: true, sent: true, alreadySent: true, to: claim.email, subject: v.subject });
+      }
+      if (claim.status === "sending") {
+        return send(409, { error: "sending_in_progress", message: "この問い合わせへの返信を送信中です。少し待ってから画面を再読み込みしてください。" });
+      }
+      const result = await mail.sendMail({
+        to: claim.email,
+        subject: v.subject,
+        text: v.text,
+        replyTo: mail.MAIL_FROM_ADDRESS,
+      });
+      if (!result.sent) {
+        const reason = String(result.reason || "unknown").slice(0, 200);
+        await ref.update({
+          replySendingRequestId: null,
+          replySendingAt: null,
+          replyError: reason,
+          replyFailedAt: admin.firestore.FieldValue.serverTimestamp(),
+          lastReplyFailedSubject: v.subject,
+        }).catch((e) => console.error("[operator] reply failure record failed", e));
+        const code = result.reason === "not_configured" ? 503 : 502;
+        return send(code, {
+          ok: false,
+          error: "mail_send_failed",
+          message: "返信メールの送信に失敗しました。記録にも残しました。",
+          reason,
+          to: claim.email,
+        });
+      }
+      const sentAt = new Date().toISOString();
+      let recordWarning = null;
+      try {
+        await ref.update({
+          replies: admin.firestore.FieldValue.arrayUnion({
+            requestId: v.clientRequestId,
+            to: claim.email,
+            subject: v.subject,
+            text: v.text,
+            sentAt,
+            sentBy: auth.label || "",
+            ...(result.fallbackFrom ? { fallbackFrom: result.fallbackFrom } : {}),
+          }),
+          sentReplyRequestIds: admin.firestore.FieldValue.arrayUnion(v.clientRequestId),
+          replyCount: admin.firestore.FieldValue.increment(1),
+          lastReplyAt: admin.firestore.FieldValue.serverTimestamp(),
+          lastReplySubject: v.subject,
+          replySendingRequestId: null,
+          replySendingAt: null,
+          replyError: null,
+        });
+      } catch (e) {
+        // メール自体は送信済み。記録失敗を隠さず画面へ返す。
+        console.error("[operator] reply sent but record failed", e);
+        recordWarning = "メールは送信しましたが、送信記録の保存に失敗しました。";
+      }
+      console.log(`[operator] inquiry reply sent: ${r[1]}/${r[2]} to=${claim.email} subject=${v.subject} (by key: ${auth.label})`);
+      return send(200, {
+        ok: true,
+        sent: true,
+        to: claim.email,
+        subject: v.subject,
+        sentAt,
+        ...(result.fallbackFrom ? { fallbackFrom: result.fallbackFrom } : {}),
+        ...(recordWarning ? { recordWarning } : {}),
       });
     }
 
@@ -521,4 +664,4 @@ exports.operatorApi = onRequest(
 );
 
 // スタブテスト用（本番経路では使わない）
-exports._test = { isInternalUser, computeStats };
+exports._test = { isInternalUser, computeStats, validateInquiryReply, inquiryReplyView };

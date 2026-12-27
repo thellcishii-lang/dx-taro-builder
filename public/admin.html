@@ -24,6 +24,9 @@
   .auth{ max-width:480px; margin:6vh auto 0; }
   label{ display:block; font-size:13px; font-weight:700; margin:14px 0 6px; }
   input{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  textarea{ width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; min-height:160px; resize:vertical; }
+  .reply-box{ margin-top:12px; padding:14px; border:1px solid var(--line); border-radius:10px; background:#fbfcfe; }
+  .confirm-box{ margin-top:12px; padding:14px; border:1px solid #f3c48a; border-radius:10px; background:#fffaf2; white-space:pre-wrap; word-break:break-word; }
   /* パスワード欄の目のマーク（押すと見える／もう一度押すと隠れる） */
   .pw-wrap{ position:relative; }
   .pw-wrap input{ padding-right:46px; }
@@ -141,7 +144,7 @@
 
     <div class="card">
       <h2>問い合わせ <span class="muted" id="inqCount"></span></h2>
-      <p class="muted">自社サイト（dx-taro.com等）の問い合わせフォームと、コンソールのヘルプ入口からの問い合わせです。「通知メール未送信」は運営宛メールが届いていない分で、ここで拾えます。</p>
+      <p class="muted">自社サイト（dx-taro.com等）の問い合わせフォームと、コンソールのヘルプ入口からの問い合わせです。「通知メール未送信」は運営宛メールが届いていない分で、ここで拾えます。各問い合わせの「返信する」から、info@dx-taro.com を差出人にして問い合わせ者へ返信できます。</p>
       <div id="inquiryList"></div>
     </div>
 
@@ -321,9 +324,11 @@ async function loadErrors(){
 }
 
 var INQ_SOURCE_LABELS = { "dx-taro": "DX-taroトップ", builder: "じぶんでサイト作成", maruhachi: "まる八", curry: "カレー", gyoza: "餃子", kushiyaki: "串焼き" };
+var inquiriesCache = [];
 async function loadInquiries(){
   var r = await api("GET", "/inquiries");
   var list = r.inquiries || [];
+  inquiriesCache = list;
   var unnotified = r.unnotifiedCount || 0;
   $("inqCount").innerHTML = unnotified > 0
     ? '（<span class="conn-bad">通知メール未送信 ' + esc(unnotified) + " 件</span>）"
@@ -332,18 +337,114 @@ async function loadInquiries(){
     $("inquiryList").innerHTML = '<p class="muted">問い合わせはありません。</p>';
     return;
   }
-  $("inquiryList").innerHTML = list.map(function(x){
+  $("inquiryList").innerHTML = list.map(function(x, idx){
     var src = x.kind === "help" ? "ヘルプ" + (x.categoryLabel ? "（" + x.categoryLabel + "）" : "")
       : (INQ_SOURCE_LABELS[x.source] || x.source || "自社サイト");
-    return '<div class="item"><div class="grow">' +
+    var replied = (x.replyCount || 0) > 0;
+    var replyInfo = replied
+      ? '<div class="muted">返信済み ' + esc(x.replyCount) + " 件・最終 " + fmtDate(x.lastReplyAt) +
+        (x.lastReplySubject ? "・件名: " + esc(x.lastReplySubject) : "") + "</div>"
+      : '<div class="muted">まだ返信していません</div>';
+    var replyError = x.replyError
+      ? '<div class="err">前回の返信送信に失敗しました（' + fmtDate(x.replyFailedAt) + "）: " + esc(x.replyError) + "</div>"
+      : "";
+    return '<div class="item" data-inquiry-idx="' + idx + '"><div class="grow">' +
       '<span class="badge">' + esc(src) + "</span> " +
       '<span class="name">' + esc(x.name || "(名前なし)") + "</span> " +
       '<span class="muted">' + esc(x.email || "") + "</span>" +
       (x.subject ? '<div class="muted">件名: ' + esc(x.subject) + "</div>" : "") +
       '<div style="white-space:pre-wrap; margin-top:4px">' + esc(x.message) + "</div>" +
       '<div class="muted">' + fmtDate(x.createdAt) + (x.mailError ? " ・ 通知失敗: " + esc(x.mailError) : "") + "</div>" +
-      '</div><span class="badge ' + (x.mailSent ? "ok" : "bad") + '">' + (x.mailSent ? "通知済み" : "通知メール未送信") + "</span></div>";
+      replyInfo + replyError +
+      '<div class="reply-slot"></div>' +
+      '</div><div style="display:flex; flex-direction:column; gap:8px; align-items:flex-end">' +
+      '<span class="badge ' + (x.mailSent ? "ok" : "bad") + '">' + (x.mailSent ? "通知済み" : "通知メール未送信") + "</span>" +
+      '<span class="badge ' + (replied ? "ok" : "warn") + '">' + (replied ? "返信済み" : "未返信") + "</span>" +
+      (x.email ? '<button class="small orange" data-reply-open="' + idx + '">返信する</button>' : '<span class="muted">返信先なし</span>') +
+      "</div></div>";
   }).join("");
+  Array.prototype.forEach.call(document.querySelectorAll("[data-reply-open]"), function(btn){
+    btn.onclick = function(){ openReplyForm(Number(btn.getAttribute("data-reply-open"))); };
+  });
+}
+
+function newClientRequestId(){
+  if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "req-" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
+}
+
+function openReplyForm(idx){
+  var x = inquiriesCache[idx];
+  var item = document.querySelector('[data-inquiry-idx="' + idx + '"]');
+  if(!x || !item) return;
+  var slot = item.querySelector(".reply-slot");
+  if(slot.innerHTML){ slot.innerHTML = ""; return; }
+  var defaultSubject = x.subject ? "Re: " + x.subject : "お問い合わせありがとうございます";
+  var defaultText = (x.name ? x.name + " 様\n\n" : "") + "お問い合わせありがとうございます。\n\n";
+  slot.innerHTML =
+    '<div class="reply-box">' +
+    '<div class="muted">宛先: ' + esc(x.email) + "（保存済み問い合わせのアドレス）</div>" +
+    '<div class="muted">差出人・返信先: info@dx-taro.com</div>' +
+    '<label>件名</label><input type="text" class="reply-subject" maxlength="200">' +
+    '<label>本文</label><textarea class="reply-text"></textarea>' +
+    '<div class="row" style="margin-top:12px">' +
+    '<button class="orange" data-reply-confirm>内容を確認する</button>' +
+    '<button class="ghost" data-reply-cancel>閉じる</button></div>' +
+    '<div class="reply-confirm-slot"></div>' +
+    '<div class="reply-result"></div>' +
+    "</div>";
+  slot.querySelector(".reply-subject").value = defaultSubject;
+  slot.querySelector(".reply-text").value = defaultText;
+  // 同じフォームからの再送は同じIDにし、サーバー側で二重送信を防ぐ
+  var clientRequestId = newClientRequestId();
+  slot.querySelector("[data-reply-cancel]").onclick = function(){ slot.innerHTML = ""; };
+  slot.querySelector("[data-reply-confirm]").onclick = function(){
+    var subject = slot.querySelector(".reply-subject").value.trim();
+    var text = slot.querySelector(".reply-text").value.trim();
+    var result = slot.querySelector(".reply-result");
+    var confirmSlot = slot.querySelector(".reply-confirm-slot");
+    result.innerHTML = "";
+    if(!subject || !text){
+      result.innerHTML = '<div class="err">件名と本文を入力してください。</div>';
+      return;
+    }
+    confirmSlot.innerHTML =
+      '<div class="confirm-box"><strong>この内容で送信します</strong>\n' +
+      "宛先: " + esc(x.email) + "\n差出人・返信先: info@dx-taro.com\n件名: " + esc(subject) + "\n\n" + esc(text) + "</div>" +
+      '<div class="row" style="margin-top:12px">' +
+      '<button class="orange" data-reply-send>この内容で送信する</button>' +
+      '<button class="ghost" data-reply-back>編集に戻る</button></div>';
+    confirmSlot.querySelector("[data-reply-back]").onclick = function(){ confirmSlot.innerHTML = ""; };
+    confirmSlot.querySelector("[data-reply-send]").onclick = async function(){
+      var sendBtn = confirmSlot.querySelector("[data-reply-send]");
+      sendBtn.disabled = true;
+      result.innerHTML = '<div class="muted" style="margin-top:10px">送信中…</div>';
+      try{
+        var r = await api("POST", "/inquiries/" + encodeURIComponent(x.kind) + "/" + encodeURIComponent(x.id) + "/reply",
+          { subject: subject, text: text, clientRequestId: clientRequestId });
+        var warn = "";
+        if(r.fallbackFrom) warn += " ただし差出人 info@dx-taro.com が弾かれ、認証アドレスから再送されました。";
+        if(r.recordWarning) warn += " " + r.recordWarning;
+        result.innerHTML = '<div class="okmsg">' + (r.alreadySent ? "送信済みです（二重送信はしていません）。" : "返信を送信しました。") +
+          "宛先: " + esc(r.to || x.email) + "・件名: " + esc(r.subject || subject) + esc(warn) + "</div>";
+        confirmSlot.innerHTML = "";
+        var doneHtml = result.innerHTML;
+        await loadInquiries();
+        // 再読み込みで消えた送信完了メッセージを、同じ問い合わせの行に戻す
+        for(var i = 0; i < inquiriesCache.length; i++){
+          if(inquiriesCache[i].kind === x.kind && inquiriesCache[i].id === x.id){
+            var row = document.querySelector('[data-inquiry-idx="' + i + '"] .reply-slot');
+            if(row) row.innerHTML = doneHtml;
+            break;
+          }
+        }
+      }catch(e){
+        result.innerHTML = '<div class="err">送信に失敗しました: ' + esc(e.message) + "（記録にも残ります。内容を直して、もう一度送れます）</div>";
+        sendBtn.disabled = false;
+      }
+    };
+  };
+  slot.querySelector(".reply-text").focus();
 }
 
 async function loadApps(){
