@@ -91,7 +91,7 @@
     <p class="muted">運営キー（opk_…）を入力してください。キーはこのブラウザにのみ保存され、サーバーには送信されません（API認証にのみ使います）。</p>
     <label>運営キー</label>
     <div class="pw-wrap">
-      <input type="password" id="keyInput" autocomplete="off" placeholder="opk_...">
+      <input type="password" id="keyInput" autocomplete="new-password" spellcheck="false" placeholder="opk_...">
       <button type="button" class="pw-eye" data-pw-eye="keyInput" aria-label="パスワードを表示" aria-pressed="false"></button>
     </div>
     <div class="row" style="margin-top:18px">
@@ -103,7 +103,7 @@
     <p class="muted">セットアップトークン（OPERATOR_SETUP_TOKEN）で新しい運営キーを発行して、そのまま接続します。トークンは Codespaces で <span class="mono">firebase functions:secrets:access OPERATOR_SETUP_TOKEN</span> を実行すると表示されます。</p>
     <label>セットアップトークン</label>
     <div class="pw-wrap">
-      <input type="password" id="setupTokenInput" autocomplete="off" placeholder="セットアップトークン">
+      <input type="password" id="setupTokenInput" autocomplete="new-password" spellcheck="false" placeholder="セットアップトークン">
       <button type="button" class="pw-eye" data-pw-eye="setupTokenInput" aria-label="パスワードを表示" aria-pressed="false"></button>
     </div>
     <div class="row" style="margin-top:18px">
@@ -161,13 +161,15 @@
         <button id="issueKeyBtn">キーを発行</button>
       </div>
       <div id="newKeyBox" class="hidden" style="margin-top:12px">
-        <label>発行されたキー（この画面でしか表示されません。目のマークで表示して保管し、終わったら隠してください）</label>
+        <label>発行されたキー（この画面でしか表示されません。コピーして保管してください。60秒で自動的に消えます）</label>
         <div class="pw-wrap">
-          <input type="password" id="newKeyValue" readonly autocomplete="off">
+          <input type="password" id="newKeyValue" readonly autocomplete="new-password" spellcheck="false">
           <button type="button" class="pw-eye" data-pw-eye="newKeyValue" aria-label="パスワードを表示" aria-pressed="false"></button>
         </div>
         <div class="row" style="margin-top:10px">
+          <button type="button" class="orange small" id="copyNewKeyBtn">キーをコピー</button>
           <button type="button" class="ghost small" id="hideNewKeyBtn">キーを隠して消す</button>
+          <span class="muted" id="copyNewKeyMsg"></span>
         </div>
       </div>
       <p class="muted">キーの無効化は取り消せません。使用中のキーを無効化すると、この画面からも接続できなくなります。</p>
@@ -270,6 +272,11 @@ async function api(method, path, body){
 }
 
 function showKeyView(msg){
+  hideNewKey();
+  $("keyInput").value = "";
+  $("keyInput").type = "password";
+  $("setupTokenInput").value = "";
+  $("setupTokenInput").type = "password";
   $("dashView").classList.add("hidden");
   $("keyView").classList.remove("hidden");
   $("connState").textContent = "未接続";
@@ -277,6 +284,11 @@ function showKeyView(msg){
 }
 
 function showDash(){
+  // 接続画面の入力欄にキーやトークンを残さない
+  $("keyInput").value = "";
+  $("keyInput").type = "password";
+  $("setupTokenInput").value = "";
+  $("setupTokenInput").type = "password";
   $("keyView").classList.add("hidden");
   $("dashView").classList.remove("hidden");
   showAdminPage((location.hash || "").replace(/^#/, "") || "main", true);
@@ -285,6 +297,7 @@ function showDash(){
 var ADMIN_PAGES = ["main", "users", "apps", "domains", "sites", "inquiries", "errors"];
 function showAdminPage(name, keepHash){
   if(ADMIN_PAGES.indexOf(name) < 0) name = "main";
+  if(name !== "main") hideNewKey();
   Array.prototype.forEach.call(document.querySelectorAll("[data-admin-page]"), function(el){
     el.classList.toggle("hidden", el.getAttribute("data-admin-page") !== name);
   });
@@ -302,6 +315,7 @@ window.addEventListener("hashchange", function(){
 });
 
 async function connect(){
+  hideNewKey();
   $("keyErr").textContent = "";
   try{
     var r = await api("GET", "/ping");
@@ -698,38 +712,45 @@ async function loadSites(){
   }).join("");
 }
 
+var opKeysCache = [];
 async function loadKeys(){
   var r = await api("GET", "/keys");
   var list = r.keys || [];
+  opKeysCache = list;
   if(!list.length){
     $("opKeyList").innerHTML = '<p class="muted">キーはありません。</p>';
     return;
   }
-  $("opKeyList").innerHTML = list.map(function(k){
+  // キーのハッシュは画面にもDOM属性にも出さない。名前と日時だけ表示する
+  $("opKeyList").innerHTML = list.map(function(k, idx){
     return '<div class="item"><div class="grow">' +
       '<span class="name">' + esc(k.label || "運営キー") + "</span> " +
       (k.revoked ? '<span class="badge bad">無効化済み</span>' : '<span class="badge ok">有効</span>') +
-      '<div class="muted">発行 ' + fmtDate(k.createdAt) + " ・ 最終使用 " + fmtDate(k.lastUsedAt) + '</div>' +
-      '<div class="muted mono">' + esc(k.digest) + "</div></div>" +
-      (k.revoked ? "" : '<button class="small danger" data-revoke="' + esc(k.digest) + '">無効化</button>') +
+      '<div class="muted">発行 ' + fmtDate(k.createdAt) + " ・ 最終使用 " + fmtDate(k.lastUsedAt) + "</div></div>" +
+      (k.revoked ? "" : '<button class="small danger" data-revoke-idx="' + idx + '">無効化</button>') +
       "</div>";
   }).join("");
-  Array.prototype.forEach.call(document.querySelectorAll("[data-revoke]"), function(el){
+  Array.prototype.forEach.call(document.querySelectorAll("[data-revoke-idx]"), function(el){
     el.onclick = async function(){
-      if(!confirm("このキーを無効化しますか？（取り消せません）")) return;
+      var k = opKeysCache[Number(el.getAttribute("data-revoke-idx"))];
+      if(!k) return;
+      if(!confirm("「" + (k.label || "運営キー") + "」（発行 " + fmtDate(k.createdAt) + "）を無効化しますか？（取り消せません）")) return;
       try{
-        await api("POST", "/keys/" + encodeURIComponent(el.getAttribute("data-revoke")) + "/revoke");
+        await api("POST", "/keys/" + encodeURIComponent(k.digest) + "/revoke");
         await loadKeys();
       }catch(e){ alert("無効化できませんでした: " + e.message); }
     };
   });
 }
 
-// 発行されたキーは画面に出っ放しにしない。伏せ字で出し、隠す時は値も消す
+// 発行されたキーは画面に出っ放しにしない。伏せ字で出し、60秒で自動的に消す。
+// ページ移動・再読み込み・タブを離れた時も消す。隠す時は値も消す
+var newKeyTimer = null;
 function showNewKey(v){
   var input = $("newKeyValue");
   input.type = "password";
   input.value = v || "";
+  $("copyNewKeyMsg").textContent = "";
   var eye = document.querySelector('[data-pw-eye="newKeyValue"]');
   if(eye){
     eye.setAttribute("aria-pressed", "false");
@@ -737,14 +758,31 @@ function showNewKey(v){
     eye.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   }
   $("newKeyBox").classList.remove("hidden");
+  if(newKeyTimer) clearTimeout(newKeyTimer);
+  newKeyTimer = setTimeout(hideNewKey, 60000);
 }
 function hideNewKey(){
+  if(newKeyTimer){ clearTimeout(newKeyTimer); newKeyTimer = null; }
   var input = $("newKeyValue");
   input.value = "";
   input.type = "password";
+  $("copyNewKeyMsg").textContent = "";
   $("newKeyBox").classList.add("hidden");
 }
 $("hideNewKeyBtn").onclick = hideNewKey;
+$("copyNewKeyBtn").onclick = async function(){
+  var v = $("newKeyValue").value;
+  if(!v) return;
+  try{
+    await navigator.clipboard.writeText(v);
+    $("copyNewKeyMsg").textContent = "コピーしました";
+  }catch(e){
+    $("copyNewKeyMsg").textContent = "コピーできませんでした。目のマークで表示して手で保管してください";
+  }
+};
+document.addEventListener("visibilitychange", function(){
+  if(document.hidden) hideNewKey();
+});
 
 $("connectBtn").onclick = async function(){
   var v = $("keyInput").value.trim();
@@ -842,13 +880,30 @@ if(apiKey){ connect(); } else { showKeyView(""); }
     var input = document.getElementById(btn.getAttribute("data-pw-eye"));
     if(!input) return;
     btn.innerHTML = EYE;
+    var maskTimer = null;
+    function mask(){
+      input.type = "password";
+      btn.innerHTML = EYE;
+      btn.setAttribute("aria-label", "パスワードを表示");
+      btn.setAttribute("aria-pressed", "false");
+    }
     btn.addEventListener("click", function(){
       var show = input.type === "password";
-      input.type = show ? "text" : "password";
-      btn.innerHTML = show ? EYE_OFF : EYE;
-      btn.setAttribute("aria-label", show ? "パスワードを隠す" : "パスワードを表示");
-      btn.setAttribute("aria-pressed", show ? "true" : "false");
+      if(maskTimer){ clearTimeout(maskTimer); maskTimer = null; }
+      if(show){
+        input.type = "text";
+        btn.innerHTML = EYE_OFF;
+        btn.setAttribute("aria-label", "パスワードを隠す");
+        btn.setAttribute("aria-pressed", "true");
+        // 表示したまま出っ放しにしない。10秒で伏せ字に戻す
+        maskTimer = setTimeout(mask, 10000);
+      }else{
+        mask();
+      }
       input.focus();
+    });
+    document.addEventListener("visibilitychange", function(){
+      if(document.hidden) mask();
     });
   });
 })();

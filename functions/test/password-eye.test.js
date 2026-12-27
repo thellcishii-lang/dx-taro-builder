@@ -33,8 +33,15 @@ test("目のマーク: 押すと表示／もう一度押すと隠れる切り替
   for (const name of Object.keys(pages)) {
     const html = read(name);
     assert.ok(html.includes('document.querySelectorAll("[data-pw-eye]")'), name);
-    assert.ok(html.includes('input.type = show ? "text" : "password";'), `${name}: 表示と隠すの切り替え`);
-    assert.ok(html.includes('show ? "パスワードを隠す" : "パスワードを表示"'), `${name}: 読み上げ用の名前も切り替わる`);
+    if (name === "admin.html") {
+      // 運営画面は表示しても10秒で伏せ字に戻る形
+      assert.ok(html.includes('input.type = "text";'), `${name}: 表示への切り替え`);
+      assert.ok(html.includes('input.type = "password";'), `${name}: 隠す切り替え`);
+      assert.ok(html.includes("maskTimer = setTimeout(mask, 10000);"), `${name}: 10秒で伏せ字に戻る`);
+    } else {
+      assert.ok(html.includes('input.type = show ? "text" : "password";'), `${name}: 表示と隠すの切り替え`);
+      assert.ok(html.includes('show ? "パスワードを隠す" : "パスワードを表示"'), `${name}: 読み上げ用の名前も切り替わる`);
+    }
     assert.ok(html.includes("<svg viewBox=\"0 0 24 24\""), `${name}: 目のマークの絵`);
   }
 });
