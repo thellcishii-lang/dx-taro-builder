@@ -60,20 +60,31 @@ test("コンソール: 書庫に入れる名前が確認・一覧・取り出し
 
 test("コンソール: 新しい版が出たら知らせ、古い画面のまま書庫に入れない", () => {
   // デプロイ前に開いたタブは古い画面のまま動き、直したはずの確認画面が
-  // 変更前の名前で出る（2026-12-27報告）。index.htmlのETagを見張って知らせる。
+  // 変更前の名前で出る（2026-12-27・28報告）。画面自身の版刻印と
+  // サーバーの刻印を比べるので、キャッシュ・復元で古い画面が開いても分かる。
   assert.ok(index.includes('id="consoleUpdateBanner"'));
   assert.ok(index.includes("コンソールの新しい版が出ています。再読み込みしてください。"));
-  assert.ok(index.includes('fetch("/index.html", { method: "HEAD", cache: "no-store"'));
-  assert.ok(index.includes("window.__dxCheckConsoleUpdate = checkConsoleUpdate;"));
+  assert.ok(index.includes('<meta name="dx-console-build" content="__DX_CONSOLE_BUILD__">'));
+  assert.ok(index.includes('fetch("/index.html", { cache: "no-store"'));
+  assert.ok(index.includes("window.__dxEnsureFreshConsole = async function"));
+  assert.ok(index.includes("window.__dxConsoleEpoch = 2;"));
   // 書庫に入れる2つの流れとも、名前を聞く前に新しい版を確かめて止まる
   for (const [fn, next] of [["async function archivePage(pageId){", "async function restoreArchivedPage"],
                             ["async function archiveSite(siteId){", "async function restoreArchivedSite"]]) {
     const body = index.slice(index.indexOf(fn), index.indexOf(next));
-    const guardAt = body.indexOf("await window.__dxCheckConsoleUpdate()");
+    const guardAt = body.indexOf('__dxEnsureFreshConsole("書庫に入れて")');
     const promptAt = body.indexOf('prompt("書庫に入れる名前"');
     assert.ok(guardAt >= 0 && promptAt > guardAt, fn);
-    assert.ok(body.includes("再読み込みしてから、もう一度書庫に入れてください"), fn);
+    assert.ok(body.includes("consoleEpoch: window.__dxConsoleEpoch"), fn);
   }
+  // 公開・削除も古い画面では進めない
+  assert.ok(index.includes('__dxEnsureFreshConsole("公開")'));
+  assert.ok(index.includes('__dxEnsureFreshConsole("削除")'));
+  // 版刻印はデプロイ時に自動で付く（付け忘れが起きない）
+  const firebaseJson = fs.readFileSync(path.join(__dirname, "..", "..", "firebase.json"), "utf8");
+  assert.ok(firebaseJson.includes("node tools/stamp-console.js"));
+  // サーバー側: 世代番号の無い古い画面からの保管はルールで止まる
+  assert.equal((rules.match(/consoleEpoch >= 2/g) || []).length, 2);
 });
 
 test("API: archived-pages の GET/POST/GET:id/DELETE がある", () => {

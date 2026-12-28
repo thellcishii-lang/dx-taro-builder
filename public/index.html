@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="dx-console-build" content="__DX_CONSOLE_BUILD__">
 <title>DX-taro じぶんでサイト作成 — 管理画面</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1004,17 +1005,26 @@
   window.addEventListener("pageshow", function(e){ if (e.persisted) show(2000); });
 })();
 </script>
-<!-- コンソールの新しい版が出たら知らせる。デプロイ前に開いたタブは古い画面のまま
-     動き続けるので（直したはずの所が直っていないように見える）、index.htmlの
-     ETagを見張って、変わったら再読み込みを促す。勝手には再読み込みしない
-     （編集中の内容を消さないため）。 -->
+<!-- コンソールの新しい版が出たら知らせ、古い画面のまま操作を進めない。
+     デプロイ前に開いたタブは古い画面のまま動き続ける（直したはずの所が
+     直っていないように見える）。この画面自身の版刻印（デプロイ時に
+     tools/stamp-console.js が内容ハッシュを刻む）と、サーバーにある
+     index.html の刻印を比べる。開いた直後から比べるので、キャッシュや
+     復元で古い画面が開いた場合も分かる。勝手には再読み込みしない
+     （編集中の内容を消さないため）。ただし書庫・公開・削除などの操作は
+     __dxEnsureFreshConsole で止めて再読み込みを促す。 -->
 <div id="consoleUpdateBanner" role="alert" style="display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--header-h) + 10px);z-index:9999;background:#ff7a1a;color:#fff;font-weight:700;padding:12px 16px;border-radius:12px;box-shadow:0 12px 32px rgba(11,30,58,.35);align-items:center;gap:12px;max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center;text-align:center">
   <span>コンソールの新しい版が出ています。再読み込みしてください。</span>
   <button type="button" id="consoleUpdateReloadBtn" style="background:#fff;color:#b34a00;padding:7px 14px">再読み込み</button>
 </div>
 <script>
 (function(){
-  var knownTag = null, updateAvailable = false, checking = false;
+  // サーバー側（Firestoreルール）で古い画面からの書庫保管を止めるための世代番号。
+  // 古い画面を強制的に止めたい時に、ルール側と合わせて上げる。
+  window.__dxConsoleEpoch = 2;
+  var ownMeta = document.querySelector('meta[name="dx-console-build"]');
+  var ownBuild = ownMeta ? ownMeta.getAttribute("content") : null;
+  var updateAvailable = false, checking = false;
   function showBanner(){
     var b = document.getElementById("consoleUpdateBanner");
     if (b) b.style.display = "flex";
@@ -1022,13 +1032,15 @@
   async function checkConsoleUpdate(){
     if (updateAvailable) return true;
     if (checking) return false;
+    if (!ownBuild || ownBuild.indexOf("__DX_") === 0) return false; // ローカル確認時は刻印なし
     checking = true;
     try {
-      var res = await fetch("/index.html", { method: "HEAD", cache: "no-store", credentials: "same-origin" });
-      var tag = res.headers.get("etag") || res.headers.get("last-modified");
-      if (tag) {
-        if (knownTag === null) knownTag = tag;
-        else if (tag !== knownTag) { updateAvailable = true; showBanner(); }
+      var res = await fetch("/index.html", { cache: "no-store", credentials: "same-origin" });
+      var text = await res.text();
+      var m = text.match(/<meta name="dx-console-build" content="([^"]*)">/);
+      var serverBuild = m ? m[1] : null;
+      if (serverBuild && serverBuild.indexOf("__DX_") !== 0 && serverBuild !== ownBuild) {
+        updateAvailable = true; showBanner();
       }
     } catch (e) { /* オフライン等では何もしない */ }
     checking = false;
@@ -1036,12 +1048,20 @@
   }
   window.__dxCheckConsoleUpdate = checkConsoleUpdate;
   window.__dxConsoleUpdateAvailable = function(){ return updateAvailable; };
+  // 操作の直前に今の版を確かめ、古ければ止めて再読み込みを促す。
+  // 戻り値 true = そのまま進めてよい。false = 止めた。
+  window.__dxEnsureFreshConsole = async function(actionLabel){
+    if (!(await checkConsoleUpdate())) return true;
+    alert("コンソールの新しい版が出ています。再読み込みしてから、もう一度" + (actionLabel || "操作") + "してください。");
+    return false;
+  };
   var btn = document.getElementById("consoleUpdateReloadBtn");
   if (btn) btn.addEventListener("click", function(){ location.reload(); });
   checkConsoleUpdate();
-  setInterval(checkConsoleUpdate, 60000);
+  setInterval(checkConsoleUpdate, 30000);
   document.addEventListener("visibilitychange", function(){ if (!document.hidden) checkConsoleUpdate(); });
   window.addEventListener("focus", checkConsoleUpdate);
+  window.addEventListener("pageshow", function(e){ if (e.persisted) checkConsoleUpdate(); });
 })();
 </script>
 <header>
@@ -3525,10 +3545,7 @@ async function archiveSite(siteId){
   const site = sites.find(s => s.id === siteId);
   if(!site) return;
   // 新しい版が出ている古い画面では進めない（変更前の名前で確認が出る等の食い違いを防ぐ）
-  if(window.__dxCheckConsoleUpdate && await window.__dxCheckConsoleUpdate()){
-    alert("コンソールの新しい版が出ています。再読み込みしてから、もう一度書庫に入れてください。");
-    return;
-  }
+  if(window.__dxEnsureFreshConsole && !(await window.__dxEnsureFreshConsole("書庫に入れて"))) return;
   const enteredName = prompt("書庫に入れる名前", site.name || "無題のサイト");
   if(enteredName === null) return;
   const archiveName = enteredName.trim() || site.name || "無題のサイト";
@@ -3545,6 +3562,7 @@ async function archiveSite(siteId){
   let copied = false;
   try{
     archiveRef = await addDoc(collection(db, "archivedSites"), {
+      consoleEpoch: window.__dxConsoleEpoch || 0,
       ownerId: user.uid,
       name: archiveName,
       industry: migrateIndustryId(site.industry),
@@ -3570,6 +3588,11 @@ async function archiveSite(siteId){
   }catch(e){
     if(archiveRef && !copied){
       try{ await deleteSiteTree("archivedSites", archiveRef.id); }catch(_){ /* 元のエラーを優先して表示する */ }
+    }
+    if(!copied && e && e.code === "permission-denied"){
+      $("archiveErr").textContent = "コンソールの新しい版が出ています。再読み込みしてから、もう一度書庫に入れてください。";
+      try{ await loadSites(); }catch(_){}
+      return;
     }
     $("archiveErr").textContent = copied
       ? "書庫への保管はできましたが、元サイトの削除が途中で止まりました。サイト一覧とMY書庫を確認してください: " + e.message
@@ -3645,6 +3668,11 @@ async function restoreArchivedSite(archiveId){
     if(siteRef && !copied){
       try{ await deleteSiteTree("sites", siteRef.id); }catch(_){ /* 元のエラーを優先して表示する */ }
     }
+    if(!copied && e && e.code === "permission-denied"){
+      $("archiveErr").textContent = "コンソールの新しい版が出ています。再読み込みしてから、もう一度書庫に入れてください。";
+      try{ await loadSites(); }catch(_){}
+      return;
+    }
     $("archiveErr").textContent = copied
       ? "新規サイトは作れましたが、書庫側の削除が途中で止まりました。サイト一覧とMY書庫を確認してください: " + e.message
       : "書庫から取り出せませんでした: " + e.message;
@@ -3672,10 +3700,7 @@ async function archivePage(pageId){
   const page = currentPages.find(p => p.id === pageId);
   if(!page || !currentSite) return;
   // 新しい版が出ている古い画面では進めない（変更前の名前で確認が出る等の食い違いを防ぐ）
-  if(window.__dxCheckConsoleUpdate && await window.__dxCheckConsoleUpdate()){
-    alert("コンソールの新しい版が出ています。再読み込みしてから、もう一度書庫に入れてください。");
-    return;
-  }
+  if(window.__dxEnsureFreshConsole && !(await window.__dxEnsureFreshConsole("書庫に入れて"))) return;
   const name = prompt("書庫に入れる名前", page.title || page.path || "無題のページ");
   if(name === null) return;
   const archiveName = name.trim() || page.title || page.path || "無題のページ";
@@ -3689,6 +3714,7 @@ async function archivePage(pageId){
   if(!confirm(message)) return;
   try{
     await addDoc(collection(db, "archivedPages"), {
+      consoleEpoch: window.__dxConsoleEpoch || 0,
       ownerId: user.uid,
       name: archiveName,
       note: note.trim(),
@@ -3710,7 +3736,9 @@ async function archivePage(pageId){
     await loadSites();
     show("siteView");
   }catch(e){
-    alert("書庫に入れられませんでした: " + e.message);
+    alert(e && e.code === "permission-denied"
+      ? "コンソールの新しい版が出ています。再読み込みしてから、もう一度書庫に入れてください。"
+      : "書庫に入れられませんでした: " + e.message);
   }
 }
 
@@ -11521,7 +11549,9 @@ $("savePageBtn").onclick = async () => {
 };
 $("archivePageBtn").onclick = () => { if(editingPageId) archivePage(editingPageId); };
 $("deletePageBtn").onclick = async () => {
-  if(!editingPageId || !confirm("このページを削除しますか？")) return;
+  if(!editingPageId) return;
+  if(window.__dxEnsureFreshConsole && !(await window.__dxEnsureFreshConsole("削除"))) return;
+  if(!confirm("このページを削除しますか？")) return;
   await deleteDoc(doc(db, "sites", currentSite.id, "pages", editingPageId));
   $("editorCard").classList.add("hidden");
   await loadPages();
@@ -11529,6 +11559,7 @@ $("deletePageBtn").onclick = async () => {
 
 $("deleteSiteBtn").onclick = async () => {
   if(!currentSite) return;
+  if(window.__dxEnsureFreshConsole && !(await window.__dxEnsureFreshConsole("削除"))) return;
   if(!confirm(`サイト「${currentSite.name}」を削除しますか？\nページと公開履歴もすべて消えます。元に戻せません。`)) return;
   if(!confirm("本当に削除しますか？")) return;
   const deletedId = currentSite.id;
@@ -11553,6 +11584,7 @@ $("deleteSiteBtn").onclick = async () => {
 };
 
 $("publishBtn").onclick = async () => {
+  if(window.__dxEnsureFreshConsole && !(await window.__dxEnsureFreshConsole("公開"))) return;
   if(currentSite && siteKind(currentSite) === "trial"){ alert("試作サイトは公開できません。サイト一覧の「本番にする」で本番に昇格してから公開してください。"); return; }
   if(!currentPages.length){ alert("ページがありません。先にページを追加してください。"); return; }
   try{
@@ -12573,6 +12605,7 @@ function confirmWholeAdoption(){
 // 取り出すときは新規サイト（下書き）として作られる。
 async function archiveCurrentPagesBeforeAdoption(site, pageCount){
   const archiveRef = await addDoc(collection(db, "archivedSites"), {
+    consoleEpoch: window.__dxConsoleEpoch || 0,
     ownerId: user.uid,
     name: site ? (site.name || "") : "",
     note: `Base「${selectedBase.name}」採用前のページ`,

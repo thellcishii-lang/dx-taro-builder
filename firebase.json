@@ -114,6 +114,12 @@
         "source": "/admin/",
         "destination": "/admin.html"
       }
+    ],
+    "predeploy": [
+      "node tools/stamp-console.js"
+    ],
+    "postdeploy": [
+      "node tools/stamp-console.js --restore"
     ]
   },
   "firestore": {

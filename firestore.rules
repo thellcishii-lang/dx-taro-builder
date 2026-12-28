@@ -311,7 +311,10 @@ service cloud.firestore {
     // 上の sites ルールで課金ゲートが効く。
     match /archivedSites/{archiveId} {
       allow read, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      // consoleEpoch: デプロイ前に開いた古いコンソール画面（世代番号を付けない）
+      // からの保管をサーバー側で止める。画面側の版確認が無い古いタブにも効く。
+      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.consoleEpoch is int && request.resource.data.consoleEpoch >= 2;
       allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == request.auth.uid;
       match /{document=**} {
@@ -325,7 +328,9 @@ service cloud.firestore {
     // sites ルールで課金ゲートが効く。
     match /archivedPages/{archivePageId} {
       allow read, delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid;
+      // consoleEpoch: archivedSites と同じく古い画面からの保管を止める。
+      allow create: if request.auth != null && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.consoleEpoch is int && request.resource.data.consoleEpoch >= 2;
       allow update: if request.auth != null && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == request.auth.uid;
     }
