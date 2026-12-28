@@ -9628,7 +9628,7 @@ function previewHtml(html){
         window.parent.postMessage({ type: "dx-taro-preview-range-info",
           requestId: d.requestId || null, info: rangeInfo(d.range) }, "*");
       }
-      if(d.type === "dx-taro-preview-clear-selection"){ clearPicked(); sendPicked(!d.keepRange); }
+      if(d.type === "dx-taro-preview-clear-selection"){ stopDraggable(); clearPicked(); sendPicked(!d.keepRange); }
       if(d.type === "dx-taro-preview-restore-scroll"){
         window.scrollTo(Number(d.x) || 0, Number(d.y) || 0);
       }
@@ -10261,6 +10261,7 @@ async function writePreviewState(){
     messages: previewMessages,
     lastMessage: previewMessages.length ? previewMessages[previewMessages.length - 1] : null,
     dragResult,
+    dragTarget,
     imageEdit: imageEditSelectionShare,
     reference: libraryOpen && libraryDetail && reference ? {
       ...reference,
@@ -10909,9 +10910,7 @@ async function executePreviewCommand(d){
       }, largePreviewOpen ? 60 : 600);
       break;
     case "stop-draggable":
-      dragTarget = null;
-      $("largePreviewFrame").contentWindow?.postMessage(
-        { type: "dx-taro-preview-stop-draggable" }, "*");
+      stopDraggableTarget();
       break;
     case "focus-field": {
       const target = AI_FOCUS_FIELDS[d.field];
@@ -11034,6 +11033,14 @@ function updateSelectionChip(){
   $("selectionText").textContent = desc ? `指定した場所: ${desc}` : "";
 }
 
+// つまんで動かす指定も一緒に外す。外さないと破線と右下の丸が画面に残り、
+// 再読み込みのたびに付け直されてしまう（dragTarget を見て再適用するため）。
+function stopDraggableTarget(){
+  dragTarget = null;
+  $("largePreviewFrame").contentWindow?.postMessage(
+    { type: "dx-taro-preview-stop-draggable" }, "*");
+}
+
 function clearSelectionState(side){
   if(side !== "main"){
     refElements = [];
@@ -11045,6 +11052,7 @@ function clearSelectionState(side){
   if(side !== "library"){
     elementSelection = [];
     rangeSelection = null;
+    stopDraggableTarget();
     $("rangeRect").style.display = "none";
     $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
     updateSelectionChip();

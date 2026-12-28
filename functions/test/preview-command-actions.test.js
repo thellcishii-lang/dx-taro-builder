@@ -118,3 +118,17 @@ test("先回りチェック: readiness が不足を返し、説明書に作法�
   assert.match(manual, /これも作る必要ありますね/);
   assert.match(manual, /推測で法務ページの中身を埋めない/);
 });
+
+test("指定解除: つまんで動かす破線と丸も一緒に消える", () => {
+  // コンソール側: clearSelectionState（解除ボタン・clear-selection指示・ページ切替）が
+  // dragTarget を消してプレビューへ stop を送る。消さないと再読み込みで付け直される
+  assert.match(consoleHtml, /function stopDraggableTarget\(\)\{\s*dragTarget = null;/);
+  assert.match(consoleHtml, /dx-taro-preview-stop-draggable/);
+  const clearBody = consoleHtml.slice(consoleHtml.indexOf("function clearSelectionState"));
+  assert.match(clearBody.slice(0, 900), /stopDraggableTarget\(\)/);
+  // プレビュー側: clear-selection を受けたら破線（outline）と右下の丸を消す
+  assert.match(consoleHtml,
+    /dx-taro-preview-clear-selection"\)\{ stopDraggable\(\); clearPicked\(\);/);
+  // 指定が外れた事を preview-state で確かめられる
+  assert.match(consoleHtml, /dragResult,\s*dragTarget,/);
+});
