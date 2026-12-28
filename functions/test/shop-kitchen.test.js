@@ -176,11 +176,12 @@ test("バイブ: 配膳・キッチンディスプレイで新着と提供可を
   assert.ok(kitchenFn.includes("vibrator.buzz(VIBRATE_NEW_ORDER)"));
   assert.ok(kitchenFn.includes("vibrator.buzz(VIBRATE_READY)"));
   assert.ok(kitchenFn.includes("knownReadyKeys.add(b.dataset.id"));
-  // 説明書: バイブの作法とiPhoneの制約、プッシュ通知（準備中）との整理
+  // 説明書: バイブの作法とiPhoneの制約、プッシュ通知オプションとの整理（注文の知らせには使えない）
   assert.ok(manual.includes("バイブをONにする"));
   assert.ok(manual.includes("iPhoneのSafariはWebの振動（navigator.vibrate）に対応していない"));
   assert.ok(manual.includes("Androidの携帯なら効きます"));
-  assert.ok(manual.includes("プッシュ通知（現在準備中）が始まれば"));
+  assert.ok(manual.includes("プッシュ通知オプション（月額5,000円・税別）はお客さんへのお知らせ用で、注文が入った事を店員へ知らせる用途には使えません"));
+  assert.ok(!manual.includes("通知は準備中"));
 });
 
 test("画面を消さない: 配膳・キッチンディスプレイにWake Lockがあり、スリープと電池を正直に表示", () => {
