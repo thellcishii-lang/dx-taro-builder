@@ -66,15 +66,31 @@ function fakeDb() {
   });
   return {
     doc: docRef,
-    collection: (path_) => ({
-      doc: (id) => docRef(`${path_}/${id || `m${docs.size}`}`),
-      async get() {
-        const prefix = `${path_}/`;
-        const found = [...docs.entries()]
-          .filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"));
-        return { docs: found.map(([k, v]) => ({ id: k.slice(prefix.length), data: () => v })) };
-      },
-    }),
+    collection: (path_) => {
+      const query = (order, lim) => ({
+        orderBy: (f, dir) => query([f, dir], lim),
+        limit: (n) => query(order, n),
+        async get() {
+          const prefix = `${path_}/`;
+          let found = [...docs.entries()]
+            .filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))
+            .map(([k, v]) => ({ id: k.slice(prefix.length), data: () => v }));
+          if (order) {
+            const val = (d) => { const v = d.data()[order[0]]; return v && v.toDate ? v.toDate().getTime() : v; };
+            found = found.filter(d => d.data()[order[0]] !== undefined)
+              .sort((a, b) => (val(a) < val(b) ? -1 : 1) * (order[1] === "desc" ? -1 : 1));
+          }
+          if (lim != null) found = found.slice(0, lim);
+          return { docs: found };
+        },
+      });
+      return {
+        doc: (id) => docRef(`${path_}/${id || `m${docs.size}`}`),
+        orderBy: (f, dir) => query([f, dir], null),
+        limit: (n) => query(null, n),
+        get: () => query(null, null).get(),
+      };
+    },
   };
 }
 

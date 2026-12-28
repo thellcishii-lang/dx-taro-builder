@@ -230,20 +230,50 @@ function fakeDb() {
       const found = [...docs.keys()].filter(k => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"));
       return { docs: found.map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => docs.get(k) })), size: found.length, empty: !found.length };
     },
-    where: (field, op, value) => {
-      const query = (filters) => ({
-        limit: () => query(filters),
-        where: (f2, o2, v2) => query([...filters, [f2, o2, v2]]),
-        get: async () => {
-          const all = await collection(path).get();
-          const found = all.docs.filter(d => filters.every(([f, o, v]) =>
-            o === "<=" ? d.data()[f] <= v : d.data()[f] === v));
-          return { docs: found, size: found.length, empty: !found.length };
-        },
-      });
-      return query([[field, op, value]]);
-    },
+    where: (field, op, value) => queryOf(path, [[field, op, value]], null, null),
+    orderBy: (field, dir) => queryOf(path, [], [field, dir], null),
   });
+  // where / orderBy / limit / aggregate（sum）の最小再現。orderBy は
+  // その項目が無いドキュメントを除く（Firestoreと同じ）。
+  function queryOf(path, filters, order, lim) {
+    const val = (d, f) => {
+      const v = d.data()[f];
+      return v && v.toDate ? v.toDate().getTime() : v;
+    };
+    const run = async () => {
+      const all = await collection(path).get();
+      let found = all.docs.filter(d => filters.every(([f, o, v]) =>
+        o === "<=" ? val(d, f) <= v : o === ">" ? val(d, f) > v
+          : o === "in" ? v.includes(val(d, f)) : val(d, f) === v));
+      if (order) {
+        found = found.filter(d => d.data()[order[0]] !== undefined)
+          .sort((a, b) => (val(a, order[0]) < val(b, order[0]) ? -1 : 1) * (order[1] === "desc" ? -1 : 1));
+      }
+      if (lim != null) found = found.slice(0, lim);
+      return found;
+    };
+    return {
+      where: (f, o, v) => queryOf(path, [...filters, [f, o, v]], order, lim),
+      orderBy: (f, dir) => queryOf(path, filters, [f, dir], lim),
+      limit: (n) => queryOf(path, filters, order, n),
+      aggregate: (spec) => ({
+        get: async () => {
+          const found = await run();
+          const out = {};
+          for (const [k, agg] of Object.entries(spec)) {
+            // AggregateField.sum(field) は内部に field を持つ。無ければ unreadForShop とみなす
+            const f = agg && (agg.field || agg._field) || "unreadForShop";
+            out[k] = found.reduce((a, d) => a + (Number(d.data()[f]) || 0), 0);
+          }
+          return { data: () => out };
+        },
+      }),
+      get: async () => {
+        const found = await run();
+        return { docs: found, size: found.length, empty: !found.length };
+      },
+    };
+  }
   return {
     doc: docRef,
     collection,
@@ -1231,4 +1261,19 @@ test("クーポン予約配信: 予約→時刻で全員へ発行、取り消し
     { ...settings, couponKinds: { scheduled: false } }, { coupon: true },
     { text: "x", sendAt: soon });
   assert.equal(offCreate.status, 409);
+});
+
+test("チャット一覧: 表示分だけ読み、未読合計は表示外も含めて数える", async () => {
+  const db = fakeDb();
+  for (let i = 0; i < 150; i++) {
+    await db.doc(`sites/site1/chatThreads/c_${String(i).padStart(4, "0")}`).set({
+      customerId: `c_${i}`, lastMessageText: `m${i}`, lastMessageFrom: "customer",
+      unreadForShop: 2, unreadForCustomer: 0,
+      updatedAt: { toDate: () => new Date(Date.UTC(2026, 11, 28, 0, i)) },
+    });
+  }
+  const { threads, unreadCount } = await stampStore.listChatThreads(db, "site1");
+  assert.equal(threads.length, 100); // 上限まで
+  assert.equal(threads[0].lastMessageText, "m149"); // 新しい順
+  assert.equal(unreadCount, 300); // 表示外の50件分も含む
 });

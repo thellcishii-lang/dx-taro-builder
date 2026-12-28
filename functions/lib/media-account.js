@@ -92,4 +92,16 @@ async function checkCapacity(db, siteId, siteData, addBytes, exclude) {
   };
 }
 
-module.exports = { accountContext, accountMedia, accountUsage, checkCapacity };
+// 転送追加オプションの合計だけ（画像・動画一覧は読まない）。
+// 公開ページ表示ごとの停止判定で使う。全メディアを読むと表示回数×件数で
+// 読み取りが増えるため、設定ドキュメントだけ読む。
+async function accountExtraTransferBytes(db, ctx) {
+  const parts = await Promise.all(ctx.siteIds.map(async (sid) => {
+    const settingsSnap = await db.doc(`sites/${sid}/shopSettings/current`).get().catch(() => null);
+    return media.extraTransferBytesOf(
+      ctx.sites[sid], settingsSnap && settingsSnap.exists ? settingsSnap.data() : {});
+  }));
+  return parts.reduce((a, b) => a + b, 0);
+}
+
+module.exports = { accountContext, accountMedia, accountUsage, checkCapacity, accountExtraTransferBytes };

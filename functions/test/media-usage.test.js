@@ -115,3 +115,56 @@ test("画面・公開ページ・説明書・窓口に容量と転送量があ�
   const videoStore = fs.readFileSync(path.join(root, "functions", "lib", "video-store.js"), "utf8");
   assert.ok(videoStore.includes("mediaAccount.checkCapacity"));
 });
+
+test("転送計上: ページで使われている素材だけ読み、全一覧は読まない", async () => {
+  const store = require("../lib/media-usage-store");
+  const url = (n) => `https://firebasestorage.googleapis.com/v0/b/b/o/sites%2Fsite1%2Fimages%2F${n}.jpg?alt=media&token=t${n}`;
+  const docs = new Map();
+  for (let i = 0; i < 50; i++) {
+    docs.set(`sites/site1/images/img${i}`, {
+      url: url(i), deliveryUrl: url(i) + "&d=1", size: 1000, deliverySize: 100,
+    });
+  }
+  docs.set("sites/site1/videos/vid0", { url: url("v0"), size: 5000 });
+  const fullReads = [];
+  const db = {
+    doc: (path) => ({
+      get: async () => ({ exists: docs.has(path), data: () => docs.get(path) }),
+      set: async (data, opts) => {
+        const prev = docs.get(path) || {};
+        const bytes = data.bytes && data.bytes._increment != null
+          ? (prev.bytes || 0) + data.bytes._increment : data.bytes;
+        docs.set(path, opts && opts.merge ? { ...prev, ...data, bytes } : data);
+      },
+      create: async (data) => {
+        if (docs.has(path)) throw new Error("exists");
+        docs.set(path, data);
+      },
+    }),
+    collection: (path) => ({
+      get: async () => { fullReads.push(path); return { docs: [] }; },
+      where: (field, op, values) => ({
+        get: async () => {
+          const prefix = `${path}/`;
+          const found = [...docs.entries()]
+            .filter(([k, v]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/")
+              && op === "in" && values.includes(v[field]))
+            .map(([k, v]) => ({ id: k.slice(prefix.length), data: () => v }));
+          return { docs: found };
+        },
+      }),
+    }),
+  };
+  const admin = { firestore: { FieldValue: {
+    serverTimestamp: () => ({ _serverTimestamp: true }),
+    increment: (n) => ({ _increment: n }),
+  } } };
+  const html = `<img src="${url(3)}"><img src="${url(7)}">`;
+  const r = await store.recordPublicView(admin, db, "site1", {}, html, "/", "1.2.3.4",
+    new Date("2026-12-28T03:00:00Z"));
+  // 使われている2枚の配信版サイズだけ計上（全50枚ではない）
+  assert.equal(r.countedBytes, 200);
+  assert.equal(r.replacements[url(3)], url(3) + "&d=1");
+  assert.deepEqual(fullReads, []); // images/videos の全件読みなし
+  assert.equal(r.stopped, false);
+});

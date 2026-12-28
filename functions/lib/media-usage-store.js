@@ -30,15 +30,40 @@ async function getUsage(db, siteId, siteData, now = new Date()) {
   });
 }
 
+// ページHTMLに出てくるこのサイトの素材URLだけを拾う。全画像・全動画一覧を
+// 表示ごとに読むと、表示回数×素材件数で読み取りが増えるため、使われている
+// 素材だけをURLで引く（計上・配信版差し替えの対象は元々その分だけ）。
+function referencedMediaUrls(pageHtml, siteId) {
+  const text = typeof pageHtml === "string" ? pageHtml : "";
+  const marker = `sites%2F${siteId}%2F`;
+  const urls = new Set();
+  for (const m of text.matchAll(/https?:\/\/[^\s"'<>()\\]+/g)) {
+    const url = m[0].replace(/&amp;/g, "&").replace(/[,.]+$/, "");
+    if (url.includes(marker)) urls.add(url);
+  }
+  return [...urls];
+}
+async function referencedMedia(db, siteId, pageHtml) {
+  const urls = referencedMediaUrls(pageHtml, siteId);
+  if (!urls.length) return { images: [], videos: [] };
+  const chunks = [];
+  for (let i = 0; i < urls.length; i += 30) chunks.push(urls.slice(i, i + 30));
+  const byId = { images: new Map(), videos: new Map() };
+  await Promise.all(chunks.flatMap((chunk) => ["images", "videos"].flatMap((kind) =>
+    ["url", "deliveryUrl"].map(async (field) => {
+      const snap = await db.collection(`sites/${siteId}/${kind}`)
+        .where(field, "in", chunk).get().catch(() => null);
+      if (snap) for (const d of snap.docs) byId[kind].set(d.id, { id: d.id, ...d.data() });
+    }))));
+  return { images: [...byId.images.values()], videos: [...byId.videos.values()] };
+}
+
 // 公開ページ表示1回分の転送を近似計上する。同じ訪問者（IPハッシュ）・同じページは
 // 10分に1回まで（ブラウザキャッシュで再読み込みしても転送はほぼ無いため）。
 // 戻り値は計上後の使用量で、stopped なら view.html が画像・動画を外して出す。
 async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath, ip, now = new Date()) {
-  const [imgSnap, vidSnap] = await Promise.all([
-    db.collection(`sites/${siteId}/images`).get(),
-    db.collection(`sites/${siteId}/videos`).get(),
-  ]);
-  let siteImages = imgSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const referenced0 = await referencedMedia(db, siteId, pageHtml);
+  let siteImages = referenced0.images;
   // このページで使われている既存画像に配信版が無ければ後付け生成する
   // （1回の表示で最大10件。失敗しても通常表示する）。
   const referenced = siteImages.filter((i) => typeof i.deliverySize !== "number"
@@ -47,10 +72,7 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
     const updated = await imageStore.ensureDeliveryVariant(admin, db, siteId, img.id, img).catch(() => null);
     if (updated) siteImages = siteImages.map((i) => (i.id === img.id ? { ...i, ...updated } : i));
   }
-  const siteMedia = [
-    ...siteImages,
-    ...vidSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
-  ];
+  const siteMedia = [...siteImages, ...referenced0.videos];
   const bytes = media.referencedBytes(pageHtml, siteMedia);
   const month = media.monthKeyJst(now);
   const usageRef = db.doc(`sites/${siteId}/mediaUsage/${month}`);
@@ -73,8 +95,8 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
   }
   // 停止判定はアカウント全体の合算（枠は1サイト30GB/月×サイト数＋追加分）。
   const ctx = await mediaAccount.accountContext(db, siteId, siteData);
-  const [{ extraTransferBytes }, transfers] = await Promise.all([
-    mediaAccount.accountMedia(db, ctx),
+  const [extraTransferBytes, transfers] = await Promise.all([
+    mediaAccount.accountExtraTransferBytes(db, ctx),
     Promise.all(ctx.siteIds.map((sid) => transferBytesThisMonth(db, sid, now))),
   ]);
   const total = transfers.reduce((a, t) => a + t.bytes, 0);
@@ -89,4 +111,4 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
   };
 }
 
-module.exports = { transferBytesThisMonth, getUsage, recordPublicView };
+module.exports = { transferBytesThisMonth, getUsage, recordPublicView, referencedMediaUrls };

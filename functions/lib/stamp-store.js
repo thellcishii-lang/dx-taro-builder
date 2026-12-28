@@ -1099,10 +1099,11 @@ function chatMessageShape(id, d) {
   return { id, from: d.from, text: d.text, via: d.via || null, createdAt: iso(d.createdAt) };
 }
 async function listChatMessages(db, siteId, customerId, limit = 100) {
-  const snap = await db.collection(`sites/${siteId}/chatThreads/${customerId}/messages`).get();
-  return snap.docs.map(d => chatMessageShape(d.id, d.data()))
-    .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))
-    .slice(-limit);
+  // 全履歴を読まず、新しい順に必要な分だけ読んで古い順に戻す
+  // （レジ・コンソールの画面更新で毎回全件読むと件数分課金されるため）。
+  const snap = await db.collection(`sites/${siteId}/chatThreads/${customerId}/messages`)
+    .orderBy("createdAt", "desc").limit(limit).get();
+  return snap.docs.map(d => chatMessageShape(d.id, d.data())).reverse();
 }
 // from: "customer"（お客さん→店）/ "shop"（店→お客さん）。
 // 送った側の未読は0にし、受け取る側の未読を増やす。
@@ -1152,7 +1153,7 @@ async function clearChatDraft(db, siteId, customerId) {
   const ref = db.doc(`sites/${siteId}/chatThreads/${customerId}`);
   const snap = await ref.get();
   if (!snap.exists || !snap.data().aiDraft) return false;
-  await ref.set({ aiDraft: null, updatedAt: now() }, { merge: true });
+  await ref.set({ aiDraft: null }, { merge: true });
   return true;
 }
 async function getChatThread(db, siteId, customerId) {
@@ -1160,13 +1161,18 @@ async function getChatThread(db, siteId, customerId) {
   return snap.exists ? chatThreadShape(customerId, snap.data()) : null;
 }
 async function listChatThreads(db, siteId, limit = 100) {
-  const snap = await db.collection(`sites/${siteId}/chatThreads`).get();
-  const threads = snap.docs.map(d => chatThreadShape(d.id, d.data()))
-    .sort((a, b) => String(b.lastMessageAt || b.updatedAt || "")
-      .localeCompare(String(a.lastMessageAt || a.updatedAt || "")));
+  // 全スレッドを読まず、新しい順に表示分だけ読む。未読合計は集計クエリで
+  // 数える（レジ画面が10秒ごとに呼ぶため、スレッド数に比例させない）。
+  // 並びは updatedAt（送信・下書きで進む。既読・下書き破棄では進めない）。
+  const col = db.collection(`sites/${siteId}/chatThreads`);
+  const [snap, agg] = await Promise.all([
+    col.orderBy("updatedAt", "desc").limit(limit).get(),
+    col.where("unreadForShop", ">", 0)
+      .aggregate({ unread: admin.firestore.AggregateField.sum("unreadForShop") }).get(),
+  ]);
   return {
-    threads: threads.slice(0, limit),
-    unreadCount: threads.reduce((a, t) => a + t.unreadForShop, 0),
+    threads: snap.docs.map(d => chatThreadShape(d.id, d.data())),
+    unreadCount: agg.data().unread || 0,
   };
 }
 // 既読にする（reader: "shop" / "customer"）。スレッドが無ければ何もしない。
@@ -1175,7 +1181,7 @@ async function markChatRead(db, siteId, customerId, reader) {
   const snap = await ref.get();
   if (!snap.exists) return false;
   const field = reader === "shop" ? "unreadForShop" : "unreadForCustomer";
-  if (snap.data()[field]) await ref.set({ [field]: 0, updatedAt: now() }, { merge: true });
+  if (snap.data()[field]) await ref.set({ [field]: 0 }, { merge: true });
   return true;
 }
 // チャットの新着をプッシュで知らせる（通知オプション契約時のみ呼ぶ）。
