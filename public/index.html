@@ -640,6 +640,21 @@
   .terminal-status.online{ background:#dcfce7; color:#166534; }
   .terminal-status.offline{ background:#fee2e2; color:#991b1b; }
   @media (max-width:640px){ .terminal-grid{ grid-template-columns:1fr; } }
+  .poster-preview-wrap{ display:flex; justify-content:center; }
+  #posterPreview{ width:min(520px,100%); }
+  .poster-preview-wrap{ padding:16px; background:#eef2f8; border:1px solid var(--line); border-radius:12px; margin-top:12px; }
+  .poster-preview{ width:min(520px,100%); box-shadow:0 10px 34px rgba(11,30,58,.18); overflow:hidden; display:flex; flex-direction:column; }
+  .poster-preview img.poster-photo{ width:100%; height:28%; min-height:90px; object-fit:cover; display:block; }
+  .poster-preview .poster-inner{ flex:1; display:flex; flex-direction:column; align-items:center; text-align:center; gap:12px; padding:28px 24px; }
+  .poster-preview.layout-minimal .poster-inner{ align-items:flex-start; text-align:left; }
+  .poster-preview h2{ margin:0; font-size:clamp(26px,6vw,44px); line-height:1.25; }
+  .poster-preview.layout-bold h2{ font-size:clamp(34px,8vw,58px); }
+  .poster-preview .poster-sub{ font-size:17px; font-weight:700; line-height:1.6; }
+  .poster-preview .poster-message{ font-size:15px; line-height:1.8; }
+  .poster-preview ul{ margin:0; padding:0; list-style:none; display:grid; gap:7px; font-weight:800; }
+  .poster-preview .poster-qr{ margin-top:auto; background:#fff; padding:14px; border-radius:16px; }
+  .poster-preview .poster-qr img{ width:190px; height:190px; display:block; }
+  .poster-preview .poster-shop{ font-weight:900; font-size:20px; }
   /* Google連携（公開後の流れ）: 検索・流入レポート */
   .seo-box{ border-top:1px solid var(--line); margin-top:20px; padding-top:4px; }
   .seo-box select{ width:100%; }
@@ -1785,12 +1800,46 @@
       </div>
     </div>
     <div id="shopPaneOptions" class="hidden">
-      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャット・メニューページは、サイト毎の別料金オプションです。プッシュ通知（月額5,000円・税別）は申し込めます。他は準備中です。</p>
+      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャット・メニューページは、サイト毎の別料金オプションです。スタンプ（月額500円・税別）・プッシュ通知（月額5,000円・税別）・クーポン11（月額1,800円・税別）は申し込めます。チャットとフルセットは準備中です。</p>
       <div class="shop-section" id="shopStampSection">
         <h3>オプション（スタンプ・通知・クーポン11・チャット・メニューページ）</h3>
-        <p class="muted">サイト毎の別料金オプションです。<strong>プッシュ通知 月額5,000円（税別）は申し込めます。</strong>サイトと一体で、お客さんがホーム画面にしまう画面までお店の世界観（文言・色・写真）に編集できます。スタンプ 月額500円（税別・準備中）／クーポン11 月額1,800円（税別・準備中）／チャット 月額1,500円（税別・準備中）／メニューページ 価格未定（準備中・フルセットには含まれません）／転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中・フルセットには含まれません）／フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中・プッシュ通知は含まれません）。必要なものだけ単体でも契約できます。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）を組み合わせられます。AIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」）。スタンプが押されるきっかけは選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。AIに言葉で言うのが一番簡単です（例:「今日の国を頼んだらスタンプ押して」「全商品に国のスタンプを付けて、その日に制覇できるようにして」「3,000円以上で2個にして、1日3個まで」「予約が入ったら1個、QRは無しで」「こんなことも出来る？」と聞くと使い方を提案してくれます）。注文で押された分は仮押印で、お会計が済むと確定します（予約の分は来店で確定）。集めると特典、クーポン契約時は達成クーポンが発行されて店側で消し込めます。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。</p>
+        <p class="muted">サイト毎の別料金オプションです。<strong>スタンプ 月額500円（税別）</strong>／<strong>プッシュ通知 月額5,000円（税別）</strong>／<strong>クーポン11 月額1,800円（税別）</strong>は申し込めます。チャット 月額1,500円（税別・準備中）／メニューページ 価格未定（準備中・フルセットには含まれません）／転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中・フルセットには含まれません）／フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中・プッシュ通知は含まれません）。必要なものだけ単体でも契約できます。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）に、クーポン予約配信とランダム登場ガチャが付きます。種類ごとにオン／オフで使うか選べます。組み合わせはAIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」「明日の朝10時に全員へクーポン予約配信して」「ガチャは平均5日に1回登場、当選50%で」）。スタンプが押されるきっかけも選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。店舗に貼るQRポスターも下で作って印刷できます。</p>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="row" id="stampOptionBtns"></div>
+        <div id="posterBlock">
+          <h4 style="margin:20px 0 4px">店舗に貼る広告ポスター</h4>
+          <p class="muted">QRコードでサイト登録・クーポン・プッシュ通知へ案内するポスターです。文言・色・写真はAIに「ポスターをうちの店らしくして」と頼んでも変えられます。ここで確認・微調整して、A4などに印刷して貼ってください。特典は実際に使えるものだけ書いてください。</p>
+          <div class="terminal-grid">
+            <div><label for="posterTarget">QRの行き先</label><select id="posterTarget" data-poster-field style="width:100%">
+              <option value="customer">登録・クーポン・通知画面</option>
+              <option value="stamp">店頭QR（スタンプを押す）</option>
+              <option value="site">公開サイト</option></select></div>
+            <div><label for="posterSize">用紙</label><select id="posterSize" data-poster-field style="width:100%">
+              <option>A3</option><option>A4</option><option>A5</option><option>B4</option><option>B5</option></select></div>
+            <div><label for="posterOrientation">向き</label><select id="posterOrientation" data-poster-field style="width:100%">
+              <option value="portrait">縦</option><option value="landscape">横</option></select></div>
+            <div><label for="posterLayout">形</label><select id="posterLayout" data-poster-field style="width:100%">
+              <option value="classic">定番</option><option value="photo">写真大きめ</option>
+              <option value="bold">大きく目立つ</option><option value="minimal">すっきり</option></select></div>
+            <div><label for="posterHeadline">見出し</label><input id="posterHeadline" data-poster-field type="text" maxlength="60"></div>
+            <div><label for="posterSubheadline">小見出し</label><input id="posterSubheadline" data-poster-field type="text" maxlength="100"></div>
+            <div><label for="posterBg">背景色</label><input id="posterBg" data-poster-field type="color"></div>
+            <div><label for="posterTextColor">文字色</label><input id="posterTextColor" data-poster-field type="color"></div>
+            <div><label for="posterAccent">差し色</label><input id="posterAccent" data-poster-field type="color"></div>
+            <div><label for="posterImage">写真URL（任意）</label><input id="posterImage" data-poster-field type="text" placeholder="https://…（空で写真なし）"></div>
+            <div><label for="posterQrLabel">QRの案内</label><input id="posterQrLabel" data-poster-field type="text" maxlength="40"></div>
+            <div><label for="posterFooter">下部の文言（任意）</label><input id="posterFooter" data-poster-field type="text" maxlength="80"></div>
+          </div>
+          <div style="margin-top:8px"><label for="posterMessage">案内文</label><textarea id="posterMessage" data-poster-field rows="2" maxlength="240" style="width:100%"></textarea></div>
+          <div style="margin-top:8px"><label for="posterBenefits">特典（1行に1つ・最大5つ）</label><textarea id="posterBenefits" data-poster-field rows="3" style="width:100%" placeholder="例:&#10;初回特典クーポン&#10;毎日ログインで特典&#10;たまにガチャが登場"></textarea></div>
+          <div class="poster-preview-wrap"><div id="posterPreview"></div></div>
+          <p class="muted" id="posterNote"></p>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="orange" id="posterSaveBtn">ポスターを保存</button>
+            <button type="button" id="posterPrintBtn">ポスターを印刷</button>
+            <span class="muted" id="posterMsg"></span>
+          </div>
+        </div>
         <div id="stampBody" class="hidden">
           <div id="stampOnlyBlock">
           <div class="shop-fun-btns">
@@ -1900,9 +1949,15 @@
             <span class="muted" id="redeemMsg"></span>
           </div>
           <div id="stampCoupons" style="margin-top:10px"></div>
-          <h4 style="margin:20px 0 4px">クーポンのルール（11種類）</h4>
-          <p class="muted">ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日。組み合わせはAIに言葉で頼むのが一番簡単です。ここは確認用です。</p>
+          <h4 style="margin:20px 0 4px">クーポンの種類（オン／オフ）</h4>
+          <p class="muted">種類ごとに使うか使わないか選べます。オフの種類は発行されず、お客さん画面にも出ません。AIに「雨の日クーポンはオフにして」のように頼んでも変えられます。</p>
+          <div id="couponKindToggles" style="display:grid;gap:6px"></div>
+          <h4 style="margin:20px 0 4px">クーポンのルール（11種類＋ガチャ）</h4>
+          <p class="muted">ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日／ランダム登場ガチャ。組み合わせはAIに言葉で頼むのが一番簡単です。ここは確認用です。</p>
           <div id="couponRulesList"></div>
+          <h4 style="margin:20px 0 4px">クーポン予約配信</h4>
+          <p class="muted">日時を決めて全員へ配る分です。予約はAIに「明日の朝10時に全員へクーポン予約配信して」のように頼んでください。ここでは予約の確認と取り消しができます。</p>
+          <div id="couponSchedulesList"></div>
           <div class="row" style="margin-top:8px">
             <button type="button" id="couponIssueNormalBtn">通常クーポンを全員に発行</button>
             <button type="button" id="couponIssueDormantBtn">休眠復活クーポンを送る</button>
@@ -7755,7 +7810,7 @@ async function saveShopSettings(opts = {}){
   }catch(e){ $("shopErr").textContent = e.message; return false; }
 }
 
-// サイト毎オプション（プッシュ通知5,000円で開始。他は準備中。フルセット3,800円はスタンプ＋クーポン＋チャットでプッシュ含まず・税別）
+// サイト毎オプション（スタンプ500円・プッシュ通知5,000円・クーポン11 1,800円で開始。フルセット3,800円はスタンプ＋クーポン＋チャットでプッシュ含まず・税別）
 let stampData = null;
 function stampQrHtml(label, url, note){
   return `<div style="text-align:center">
@@ -7765,15 +7820,98 @@ function stampQrHtml(label, url, note){
     <div class="muted" style="word-break:break-all;max-width:220px;font-size:11px">${escapeHtml(url)}</div>
   </div>`;
 }
+const POSTER_MM = { A3:[297,420], A4:[210,297], A5:[148,210], B4:[257,364], B5:[182,257] };
+function posterDesignFromInputs(){
+  const base = (stampData && stampData.settings && stampData.settings.posterDesign) || {};
+  if(!$("posterHeadline")) return base;
+  return { ...base,
+    target: $("posterTarget").value, size: $("posterSize").value,
+    orientation: $("posterOrientation").value, layout: $("posterLayout").value,
+    headline: $("posterHeadline").value, subheadline: $("posterSubheadline").value,
+    message: $("posterMessage").value,
+    benefits: $("posterBenefits").value.split("\n").map(x => x.trim()).filter(Boolean).slice(0,5),
+    qrLabel: $("posterQrLabel").value, footer: $("posterFooter").value,
+    backgroundColor: $("posterBg").value, textColor: $("posterTextColor").value,
+    accentColor: $("posterAccent").value, imageUrl: $("posterImage").value.trim() };
+}
+function posterTargetState(design){
+  if(!stampData) return { url:"", ok:false, note:"" };
+  const urls = stampData.posterUrls || {};
+  const f = stampData.features || {};
+  if(design.target === "site") return { url: urls.site || "",
+    ok: stampData.siteStatus === "published",
+    note: stampData.siteStatus === "published" ? "公開サイトへ案内します。" : "サイトを公開してから印刷してください（未公開のQRは開けません）。" };
+  if(design.target === "stamp") return { url: urls.stamp || stampData.codes.printUrl,
+    ok: !!(f.stamp && stampData.settings.stampEnabled),
+    note: f.stamp ? (stampData.settings.stampEnabled ? "読み取るとスタンプが押されます。" : "スタンプ機能をオンにしてから印刷してください。")
+      : "スタンプ（月額500円・税別）を申し込むと使えます。" };
+  const any = f.stamp || f.push || f.coupon || f.chat;
+  return { url: urls.customer || "", ok: !!any,
+    note: any ? "登録・クーポン・通知の画面へ案内します。" : "スタンプ／プッシュ通知／クーポン11のどれかを申し込むと使えます。デザインだけ先に作れます。" };
+}
+function posterHtml(design, url, printMode){
+  const mm = POSTER_MM[design.size] || POSTER_MM.A4;
+  const w = design.orientation === "landscape" ? mm[1] : mm[0];
+  const h = design.orientation === "landscape" ? mm[0] : mm[1];
+  const shopName = (stampData && stampData.siteName) || currentSite?.name || "";
+  const benefits = (design.benefits || []).map(b =>
+    `<li><span style="color:${escapeHtml(design.accentColor)}">●</span> ${escapeHtml(b)}</li>`).join("");
+  const photo = design.imageUrl
+    ? `<img class="poster-photo" src="${escapeHtml(design.imageUrl)}" alt="">` : "";
+  const qr = url ? `<div class="poster-qr"><img src="${location.origin}/shop-api/qr?text=${encodeURIComponent(url)}" alt="QRコード">
+      <div style="font-weight:800;margin-top:8px">${escapeHtml(design.qrLabel || "")}</div></div>` : "";
+  const style = printMode
+    ? `width:${w}mm;height:${h}mm;background:${design.backgroundColor};color:${design.textColor}`
+    : `aspect-ratio:${w}/${h};background:${design.backgroundColor};color:${design.textColor}`;
+  return `<div class="poster-preview layout-${escapeHtml(design.layout || "classic")}" style="${style}">
+    ${design.layout === "photo" || design.imageUrl ? photo : ""}
+    <div class="poster-inner">
+      ${shopName ? `<div class="poster-shop" style="color:${escapeHtml(design.accentColor)}">${escapeHtml(shopName)}</div>` : ""}
+      <h2>${escapeHtml(design.headline || "")}</h2>
+      ${design.subheadline ? `<div class="poster-sub">${escapeHtml(design.subheadline)}</div>` : ""}
+      ${design.message ? `<div class="poster-message">${escapeHtml(design.message)}</div>` : ""}
+      ${benefits ? `<ul>${benefits}</ul>` : ""}
+      ${qr}
+      ${design.footer ? `<div>${escapeHtml(design.footer)}</div>` : ""}
+      ${url ? `<div style="font-size:11px;word-break:break-all;opacity:.75">${escapeHtml(url)}</div>` : ""}
+    </div></div>`;
+}
+function renderPosterPreview(){
+  if(!stampData || !$("posterPreview")) return;
+  const design = posterDesignFromInputs();
+  const state = posterTargetState(design);
+  $("posterPreview").innerHTML = posterHtml(design, state.url, false);
+  $("posterNote").textContent = `${design.size}${design.orientation === "landscape" ? "・横" : "・縦"}。${state.note}`;
+  $("posterPrintBtn").disabled = !state.ok;
+}
+function renderPosterDesign(){
+  if(!stampData || !$("posterHeadline")) return;
+  const d = stampData.settings.posterDesign || {};
+  $("posterTarget").value = d.target || "customer";
+  $("posterSize").value = d.size || "A4";
+  $("posterOrientation").value = d.orientation || "portrait";
+  $("posterLayout").value = d.layout || "classic";
+  $("posterHeadline").value = d.headline || "";
+  $("posterSubheadline").value = d.subheadline || "";
+  $("posterMessage").value = d.message || "";
+  $("posterBenefits").value = (d.benefits || []).join("\n");
+  $("posterQrLabel").value = d.qrLabel || "";
+  $("posterFooter").value = d.footer || "";
+  $("posterBg").value = d.backgroundColor || "#fffaf3";
+  $("posterTextColor").value = d.textColor || "#222222";
+  $("posterAccent").value = d.accentColor || "#c0392b";
+  $("posterImage").value = d.imageUrl || "";
+  renderPosterPreview();
+}
 function renderStampSection(){
   if(!stampData) return;
   const d = stampData, st = d.settings;
   const features = d.features || {};
   const activeOptions = (d.options || []).filter(o => o.active);
-  const priceNote = "サイト毎の契約です。プッシュ通知は単体だけです（フルセットには含まれません）。他オプションとフルセットは準備中です。";
+  const priceNote = "サイト毎の契約です。プッシュ通知は単体だけです（フルセットには含まれません）。チャットとフルセットは準備中です。";
   $("stampPlanState").innerHTML = activeOptions.length
     ? `契約中: <strong>${activeOptions.map(o => escapeHtml(o.name)).join("・")}</strong>。下で設定して使えます。${priceNote}`
-    : `別料金オプションです。<strong>プッシュ通知 月額5,000円（税別）</strong>は下のボタンから申し込めます。お客さんの画面までお店の世界観に編集できます。<strong>スタンプ 月額500円（税別・準備中）</strong>／<strong>クーポン11 月額1,800円（税別・準備中）</strong>／<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>メニューページ 価格未定（準備中）</strong>／<strong>転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</strong>／<strong>フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
+    : `別料金オプションです。<strong>スタンプ 月額500円（税別）</strong>／<strong>プッシュ通知 月額5,000円（税別）</strong>／<strong>クーポン11 月額1,800円（税別）</strong>は下のボタンから申し込めます。<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>メニューページ 価格未定（準備中）</strong>／<strong>転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</strong>／<strong>フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
   const fullActive = activeOptions.some(o => o.id === "full");
   $("stampOptionBtns").innerHTML = (d.options || []).map(o => {
     if(o.active) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（契約中）</button>`
@@ -7801,7 +7939,7 @@ function renderStampSection(){
   });
   const anyFeature = features.stamp || features.push || features.coupon || features.chat;
   $("stampBody").classList.toggle("hidden", !anyFeature);
-  if(!anyFeature) return;
+  renderPosterDesign();
   $("stampOnlyBlock").classList.toggle("hidden", !features.stamp);
   $("stampQrBlock").classList.toggle("hidden", !features.stamp);
   $("pushBlock").classList.toggle("hidden", !features.push);
@@ -7893,10 +8031,52 @@ function renderStampSection(){
     : "";
   const couponKindNames = { welcome: "ウェルカム", stepup: "ステップアップ", streak: "連続",
     achievement: "特別達成", normal: "通常", dormant: "休眠復活", dailyLogin: "毎日ログイン達成",
-    birthday: "誕生日", referral: "紹介", reservation: "予約", rainy: "雨の日" };
+    birthday: "誕生日", referral: "紹介", reservation: "予約", rainy: "雨の日",
+    scheduled: "予約配信", gacha: "ランダム登場ガチャ" };
+  const couponKindNotes = { welcome: "初回登録・初来店時", stepup: "スタンプが進むごとに段階的に",
+    streak: "連続来店で", achievement: "目標達成・制覇で", normal: "店が自由に発行・配布",
+    dormant: "しばらく来ていない人へ", dailyLogin: "連続日数／ログイン回数の達成で", birthday: "誕生月に年1回",
+    referral: "紹介した人・された人の両方へ", reservation: "予約・来店で", rainy: "雨の日に開いた人へ",
+    scheduled: "日時を決めて全員へ", gacha: "ログイン時に平均間隔でランダム登場・上限で必ず登場" };
+  const kindOn = st.couponKinds || {};
+  $("couponKindToggles").innerHTML = Object.keys(couponKindNames).map(kind => {
+    const on = kindOn[kind] !== false;
+    return `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
+      <span class="grow"><strong>${escapeHtml(couponKindNames[kind])}</strong>　<span class="muted">${escapeHtml(couponKindNotes[kind] || "")}</span></span>
+      <button type="button" class="shop-fun-btn${on ? " active" : ""}" data-coupon-kind="${kind}" aria-pressed="${on}" style="width:auto;padding:6px 14px">${on ? "オン" : "オフ"}</button></div>`;
+  }).join("");
+  document.querySelectorAll("[data-coupon-kind]").forEach(btn => btn.onclick = async () => {
+    const kind = btn.dataset.couponKind;
+    const next = !(((stampData.settings.couponKinds || {})[kind]) !== false);
+    btn.disabled = true;
+    try{
+      await shopApi("settings", { method: "PUT", body: { couponKinds: { [kind]: next } } });
+      await loadStampSection();
+    }catch(e){ $("couponIssueMsg").textContent = e.message; btn.disabled = false; }
+  });
+  const schedules = d.couponSchedules || [];
+  $("couponSchedulesList").innerHTML = schedules.length ? schedules.slice().reverse().map(sc => {
+    const when = sc.sendAt ? new Date(sc.sendAt).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+    const statusLabel = { pending: "予約中", sending: "配信中", sent: `配信済み（${sc.issuedCount}枚）`,
+      cancelled: "取り消し済み", skipped: "配信しませんでした（オフ・未契約）" }[sc.status] || sc.status;
+    return `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
+      <span class="grow"><strong>${escapeHtml(when)}</strong>　${escapeHtml(sc.text)}</span>
+      <span class="muted">${escapeHtml(statusLabel)}</span>
+      ${sc.status === "pending" ? `<button type="button" class="small ghost" data-coupon-schedule-cancel="${escapeHtml(sc.id)}">取り消す</button>` : ""}</div>`;
+  }).join("") : `<p class="muted">予約はまだありません。</p>`;
+  document.querySelectorAll("[data-coupon-schedule-cancel]").forEach(btn => btn.onclick = async () => {
+    if(!confirm("この予約配信を取り消しますか？")) return;
+    btn.disabled = true;
+    try{
+      await shopApi("stamp/coupon-schedule-cancel", { method: "POST", body: { id: btn.dataset.couponScheduleCancel } });
+      await loadStampSection();
+    }catch(e){ $("couponIssueMsg").textContent = e.message; btn.disabled = false; }
+  });
   const rules = st.couponRules || [];
   $("couponRulesList").innerHTML = rules.length ? rules.map(r => {
-    const params = [r.every ? `${r.every}個ごと` : "", r.days ? `${r.days}日` : "",
+    const params = [r.every ? `${r.every}個ごと` : "",
+      r.days ? (r.kind === "dailyLogin" ? (r.mode === "count" ? `${r.days}回ログインごと` : `${r.days}日連続ごと`) : `${r.days}日`) : "",
+      r.everyDays ? `平均${r.everyDays}日に1回登場・${r.maxGapDays}ログイン日で必ず登場・当選${r.winChance}%` : "",
       r.timing ? (r.timing === "arrived" ? "来店で発行" : "予約で仮発行→来店で確定") : "",
       r.validDays ? `有効${r.validDays}日` : ""].filter(Boolean).join("・");
     return `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
@@ -7995,6 +8175,48 @@ $("stampPrintBtn").onclick = () => {
     <p>スマホで読み取るとスタンプが押されます。<br>無くさないように、ホーム画面にしまってね。</p>
     <script>window.onload = () => window.print()<\/script></body></html>`);
   w.document.close();
+};
+document.querySelectorAll("[data-poster-field]").forEach(el =>
+  el.addEventListener("input", renderPosterPreview));
+$("posterSaveBtn").onclick = async () => {
+  if(!currentSite) return;
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT",
+      body: { posterDesign: posterDesignFromInputs() } });
+    shopLastSettings = settings;
+    await loadStampSection();
+    $("posterMsg").textContent = "保存しました。プレビューどおりに印刷できます。";
+  }catch(e){ $("posterMsg").textContent = e.message; }
+};
+$("posterPrintBtn").onclick = () => {
+  if(!stampData) return;
+  const design = posterDesignFromInputs();
+  const state = posterTargetState(design);
+  if(!state.ok){ $("posterMsg").textContent = state.note; return; }
+  const mm = POSTER_MM[design.size] || POSTER_MM.A4;
+  const w = design.orientation === "landscape" ? mm[1] : mm[0];
+  const h = design.orientation === "landscape" ? mm[0] : mm[1];
+  const win = window.open("", "_blank");
+  win.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>店舗ポスター</title>
+    <style>
+      @page{ size:${design.size} ${design.orientation}; margin:0; }
+      *{ box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+      body{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; }
+      .poster-preview{ width:${w}mm; height:${h}mm; overflow:hidden; display:flex; flex-direction:column; }
+      .poster-preview img.poster-photo{ width:100%; height:28%; object-fit:cover; display:block; }
+      .poster-inner{ flex:1; display:flex; flex-direction:column; align-items:center; text-align:center; gap:5mm; padding:12mm; }
+      .layout-minimal .poster-inner{ align-items:flex-start; text-align:left; }
+      h2{ margin:0; font-size:${design.orientation === "landscape" ? "34pt" : "38pt"}; line-height:1.25; }
+      .layout-bold h2{ font-size:52pt; }
+      .poster-sub{ font-size:16pt; font-weight:700; line-height:1.6; }
+      .poster-message{ font-size:13pt; line-height:1.8; }
+      ul{ margin:0; padding:0; list-style:none; display:grid; gap:2mm; font-size:15pt; font-weight:800; }
+      .poster-qr{ margin-top:auto; background:#fff; padding:5mm; border-radius:5mm; }
+      .poster-qr img{ width:58mm; height:58mm; display:block; }
+      .poster-shop{ font-weight:900; font-size:18pt; }
+    </style></head><body>${posterHtml(design, state.url, true)}
+    <script>window.onload = () => setTimeout(() => window.print(), 300)<\/script></body></html>`);
+  win.document.close();
 };
 $("pushDesignSaveBtn").onclick = async () => {
   if(!currentSite) return;

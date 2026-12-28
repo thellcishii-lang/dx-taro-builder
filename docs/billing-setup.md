@@ -48,17 +48,18 @@ STRIPE_PRICE_ID_EC=price_（会員予約付きプランの price ID。内部ID�
 
 ### サイト毎オプション（スタンプ・通知・クーポン・チャット）の料金
 
-プッシュ通知（月額5,000円・税別／税込5,500円）の料金は2026-12-28にStripe本番で作成済みで、
+スタンプ（月額500円・税別／税込550円）・プッシュ通知（月額5,000円・税別／税込5,500円）・
+クーポン11（月額1,800円・税別／税込1,980円）の料金は2026-12-28にStripe本番で作成済みで、
 price IDは `functions/lib/stamp.js` の defaultPriceId に書いてあります（env設定は不要。
-上書きしたい時だけ `STRIPE_PRICE_ID_PUSH` を書きます）。
+上書きしたい時だけ各 `STRIPE_PRICE_ID_*` を書きます）。
 他オプションは開始時に商品カタログで定期（月次）料金を作り、`functions/.env` に追記します。
 金額は税込で作ります（表示は税別）。未設定のオプションは管理画面で「準備中」になり申し込めません。
 フルセットはスタンプ＋クーポン＋チャットで、プッシュ通知は含まれません。
 
 ```
-STRIPE_PRICE_ID_STAMP=price_（スタンプ ¥500税別／税込¥550 の price ID）
+STRIPE_PRICE_ID_STAMP=price_（スタンプ ¥500税別／税込¥550。作成済み・通常は未設定でよい）
 STRIPE_PRICE_ID_PUSH=price_（プッシュ通知 ¥5,000税別／税込¥5,500。作成済み・通常は未設定でよい）
-STRIPE_PRICE_ID_COUPON=price_（クーポン11 ¥1,800税別／税込¥1,980 の price ID）
+STRIPE_PRICE_ID_COUPON=price_（クーポン11 ¥1,800税別／税込¥1,980。作成済み・通常は未設定でよい）
 STRIPE_PRICE_ID_CHAT=price_（チャット ¥1,500税別／税込¥1,650 の price ID）
 STRIPE_PRICE_ID_FULL=price_（フルセット ¥3,800税別／税込¥4,180 の price ID）
 ```

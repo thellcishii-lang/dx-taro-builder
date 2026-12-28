@@ -3,7 +3,7 @@
 // サイト一体型で客向け画面までお店の世界観に編集できる版。単体push-taro 3,800円より高い）、
 // クーポン11 1,800円、チャット1,500円、フルセット3,800円（スタンプ＋クーポン＋チャット。
 // プッシュ通知は割引セットに入れず単体だけ。フルセットは準備中）。
-// プッシュ通知以外は「準備中」（まだ売らない）。
+// スタンプ・プッシュ通知・クーポン11は販売中（2026-12-28開始）。チャット・フルセットは準備中。
 // 旧2段（スタンプ＋通知1,000円／フル3,800円、2026-12-15）は置き換え。
 // ライトプラン等への別料金オプション。今はpush-taroと離して売る。
 // 将来push-taroの上にくっつけられるよう、お客さん・購読・送信履歴・チャットの形は
@@ -26,16 +26,17 @@ const crypto = require("node:crypto");
 // 価格IDは秘密情報ではないので defaultPriceId にコード既定値を持てる。
 // 環境変数があれば上書きが勝つ。プッシュ通知の料金は2026-12-28にStripe本番で
 // 作成し defaultPriceId に書いた（.env 依存で静かに準備中に戻らないため）。
-// 他オプションは Stripe 未作成で defaultPriceId は null。
+// スタンプ・クーポン11も2026-12-28にStripe本番で価格を作り defaultPriceId に書いた。
 // 既定値も env も無いオプションは申し込めない（画面では「準備中」）。
-// 開始するものから comingSoon を外す（2026-12-28: プッシュ通知を開始）。
+// 開始するものから comingSoon を外す（2026-12-28: プッシュ通知・スタンプ・クーポン11を開始）。
 // 実装・ゲート・送信コードは残し、運営自社（課金対象外）のドッグフードは可。
 const OPTION_FEATURES = ["stamp", "push", "coupon", "chat"];
 const STAMP_OPTIONS = {
   stamp: {
-    id: "stamp", name: "スタンプ", features: ["stamp"], comingSoon: true,
+    id: "stamp", name: "スタンプ", features: ["stamp"], comingSoon: false,
     priceYenExTax: 500, priceYenInTax: 550,
-    priceLabel: "月額 500円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP", defaultPriceId: null,
+    priceLabel: "月額 500円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP",
+    defaultPriceId: "price_1UrSJIFyfbGzxpuy7gUIL7cJ",
   },
   push: {
     id: "push", name: "プッシュ通知", features: ["push"], comingSoon: false,
@@ -44,9 +45,10 @@ const STAMP_OPTIONS = {
     defaultPriceId: "price_1UrQmDFyfbGzxpuytSc8wFZc",
   },
   coupon: {
-    id: "coupon", name: "クーポン11", features: ["coupon"], comingSoon: true,
+    id: "coupon", name: "クーポン11", features: ["coupon"], comingSoon: false,
     priceYenExTax: 1800, priceYenInTax: 1980,
-    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_COUPON", defaultPriceId: null,
+    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_COUPON",
+    defaultPriceId: "price_1UrSJJFyfbGzxpuyQCTqXWlo",
   },
   chat: {
     id: "chat", name: "チャット", features: ["chat"], comingSoon: true,
@@ -183,7 +185,7 @@ const COUPON_KINDS = {
     defaultText: "特典クーポン" },
   dormant: { id: "dormant", name: "休眠復活クーポン", note: "しばらく来ていない人へ（days日以上空いた人。通知と合わせて）",
     defaultText: "お久しぶり特典クーポン" },
-  dailyLogin: { id: "dailyLogin", name: "毎日ログイン達成クーポン", note: "毎日スタンプ帳を開く達成で（days日連続ごと）",
+  dailyLogin: { id: "dailyLogin", name: "毎日ログイン達成クーポン", note: "毎日開く達成で（連続日数／ログイン回数）",
     defaultText: "毎日ログイン特典クーポン" },
   birthday: { id: "birthday", name: "誕生日クーポン", note: "誕生月（自己申告・月だけ）に年1回",
     defaultText: "誕生日特典クーポン" },
@@ -193,9 +195,43 @@ const COUPON_KINDS = {
     defaultText: "予約特典クーポン" },
   rainy: { id: "rainy", name: "雨の日クーポン", note: "店の所在地が雨の日に、スタンプ帳を開いた人へ（1日1回）",
     defaultText: "雨の日特典クーポン" },
+  // 予約配信とランダム登場ガチャはクーポン11に含まれる追加の仕組み。
+  // 種類ごとのオン/オフ（couponKinds）は11種類＋この2つ全部に効く。
+  scheduled: { id: "scheduled", name: "クーポン予約配信", note: "日時を決めて全員へ配る（予約した時刻に自動配信）",
+    defaultText: "特典クーポン" },
+  gacha: { id: "gacha", name: "ランダム登場ガチャ", note: "ログインの付録。平均何日に1回かでランダム登場し、長く出なければ上限で必ず登場",
+    defaultText: "ガチャ当たりクーポン" },
 };
+// 種類ごとのオン/オフ。未設定はオン（既存の店を止めない）。
+// オフの種類は発行されず、お客さん画面にも出ない（誕生日・紹介の入口、ガチャの登場）。
+function resolveCouponKinds(settings) {
+  const raw = settings && settings.couponKinds && typeof settings.couponKinds === "object"
+    && !Array.isArray(settings.couponKinds) ? settings.couponKinds : {};
+  const out = {};
+  for (const kind of Object.keys(COUPON_KINDS)) out[kind] = raw[kind] !== false;
+  return out;
+}
+function couponKindEnabled(settings, kind) {
+  return resolveCouponKinds(settings)[kind] !== false;
+}
+function validateCouponKinds(input, current) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["クーポンの種類ごとのオン/オフ（couponKinds）は { welcome: true, rainy: false, ... } の形で送ってください。"] };
+  }
+  const out = resolveCouponKinds({ couponKinds: current }); const errors = [];
+  for (const [kind, v] of Object.entries(input)) {
+    if (!COUPON_KINDS[kind]) {
+      errors.push(`クーポンの種類「${kind}」は使えません（${Object.keys(COUPON_KINDS).join(" / ")}）。`);
+    } else if (typeof v !== "boolean") {
+      errors.push(`couponKinds.${kind} は true（使う）/ false（使わない）で送ってください。`);
+    } else out[kind] = v;
+  }
+  return { ok: !errors.length, value: out, errors };
+}
 const COUPON_RULE_MAX = 30;
-// ルール1件: { id, kind, enabled, text, validDays, every?(stepup), days?(streak/dormant/dailyLogin) }
+// ルール1件: { id, kind, enabled, text, validDays, every?(stepup), days?(streak/dormant/dailyLogin),
+//   mode?(dailyLogin: streak=連続日数/count=ログイン回数),
+//   everyDays/maxGapDays/winChance?(gacha) }
 function validateCouponRules(input) {
   if (!Array.isArray(input) || input.length > COUPON_RULE_MAX) {
     return { ok: false, errors: [`クーポンのルール（couponRules）は0〜${COUPON_RULE_MAX}件の配列で送ってください。`] };
@@ -239,6 +275,38 @@ function validateCouponRules(input) {
       }
       rule.timing = timing;
     }
+    if (kind === "scheduled") {
+      errors.push("クーポン予約配信はルールではなく、POST /sites/{siteId}/shop/stamp/coupon-schedule に { text, sendAt } で予約してください。");
+      return;
+    }
+    if (kind === "gacha") {
+      // お店は「平均何日に1回くらい」と言うだけ。確率への変換は仕組み側。
+      // 旧 appearChance（%）も読める形にして、平均日数へ寄せる。
+      let everyDays = raw.everyDays;
+      if (everyDays === undefined && raw.appearChance !== undefined) {
+        if (!Number.isInteger(raw.appearChance) || raw.appearChance < 1 || raw.appearChance > 100) {
+          errors.push("ガチャの登場確率（appearChance）は1〜100の整数（%）で送ってください。"); return;
+        }
+        everyDays = Math.max(1, Math.round(100 / raw.appearChance));
+      }
+      if (everyDays === undefined) everyDays = 5;
+      if (!Number.isInteger(everyDays) || everyDays < 1 || everyDays > 90) {
+        errors.push("ガチャの平均登場間隔（everyDays）は1〜90の整数（平均何日に1回）で送ってください。"); return;
+      }
+      const maxGapDays = raw.maxGapDays === undefined
+        ? (everyDays === 1 ? 1 : everyDays * 3) : raw.maxGapDays;
+      if (!Number.isInteger(maxGapDays) || maxGapDays < 1 || maxGapDays > 365
+          || (everyDays > 1 && maxGapDays <= everyDays)) {
+        errors.push("ガチャの上限（maxGapDays）は、平均間隔（everyDays）より大きい整数で送ってください。長く出なかった時に、そのログイン日数で必ず登場します。"); return;
+      }
+      const winChance = raw.winChance === undefined ? 50 : raw.winChance;
+      if (!Number.isInteger(winChance) || winChance < 1 || winChance > 100) {
+        errors.push("ガチャの当選確率（winChance）は1〜100の整数（%）で送ってください。"); return;
+      }
+      rule.everyDays = everyDays;
+      rule.maxGapDays = maxGapDays;
+      rule.winChance = winChance;
+    }
     if (kind === "streak" || kind === "dormant" || kind === "dailyLogin") {
       const def = kind === "dormant" ? 30 : 3;
       const days = raw.days === undefined ? def : raw.days;
@@ -246,6 +314,13 @@ function validateCouponRules(input) {
         errors.push(`${COUPON_KINDS[kind].name}の日数（days）は1〜365の整数で送ってください。`); return;
       }
       rule.days = days;
+      if (kind === "dailyLogin") {
+        const mode = raw.mode === undefined ? "streak" : raw.mode;
+        if (!["streak", "count"].includes(mode)) {
+          errors.push("毎日ログイン達成の数え方（mode）は streak（何日か続ける）/ count（何回かログインする）で送ってください。"); return;
+        }
+        rule.mode = mode;
+      }
     }
     rules.push(rule);
   });
@@ -257,13 +332,35 @@ function resolveCouponRules(settings) {
   return v.ok ? v.value : [];
 }
 function couponRulesFor(settings, kind) {
+  if (!couponKindEnabled(settings, kind)) return [];
   return resolveCouponRules(settings).filter(r => r.kind === kind && r.enabled);
+}
+// ガチャ登場確率。平均 everyDays ログイン日に1回、上限 maxGapDays ログイン日で
+// 必ず登場する形でも平均がずれないよう、上限で打ち切られる分を確率に織り込む。
+// 登場までのログイン日数 X=min(幾何分布(p), maxGapDays) の期待値が everyDays。
+function gachaAppearProbability(rule) {
+  const everyDays = Number.isInteger(rule && rule.everyDays) ? rule.everyDays : 5;
+  const maxGapDays = Number.isInteger(rule && rule.maxGapDays)
+    ? rule.maxGapDays : (everyDays === 1 ? 1 : everyDays * 3);
+  if (everyDays <= 1 || maxGapDays <= 1) return 1;
+  const expected = (p) => {
+    let total = 0;
+    for (let day = 1; day < maxGapDays; day++) total += day * p * Math.pow(1 - p, day - 1);
+    return total + maxGapDays * Math.pow(1 - p, maxGapDays - 1);
+  };
+  let lo = 0.000001, hi = 0.999999;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (expected(mid) > everyDays) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 // 特別達成（既存の達成クーポン）の実効ルール。ルール未設定なら従来どおり有効で、
 // 内容は stampRewardText・有効日数は stampCouponValidDays。明示的に
 // { kind: "achievement", enabled: false } を置いた時だけ止まる。
 function achievementCouponRule(settings) {
   const s = resolveStampSettings(settings);
+  if (!couponKindEnabled(settings, "achievement")) return null;
   const rule = resolveCouponRules(settings).find(r => r.kind === "achievement");
   if (rule && !rule.enabled) return null;
   return {
@@ -335,6 +432,7 @@ const DEFAULT_STAMP_SETTINGS = {
   // auto=AIがそのまま送信（一次対応を任せる）。既定は安全側の下書きまで。
   chatAiMode: "draft",
   couponRules: [], // クーポン11種類のルール配列（空でも特別達成は従来どおり発行）
+  couponKinds: {}, // 種類ごとのオン/オフ { welcome: false, ... }（未設定はオン。予約配信・ガチャ含む）
   weatherLat: null, // 雨の日判定の所在地（緯度。AIに言葉で設定できる）
   weatherLng: null, // 雨の日判定の所在地（経度）
   weatherPlaceLabel: "", // 所在地の表示名（例: 飯能市）
@@ -370,6 +468,23 @@ const DEFAULT_STAMP_SETTINGS = {
     textColor: "#222222",
     accentColor: "#c0392b",
     imageUrl: "", // 画面上部の画像（任意。サイトの写真など）
+  },
+  // 店舗に貼る広告ポスター。文言・色・写真・用紙・QRの行き先をAI/コンソールで変える。
+  posterDesign: {
+    target: "customer", // customer=登録・クーポン・通知画面 / stamp=店頭QR（押印） / site=公開サイト
+    size: "A4", // A3 / A4 / A5 / B4 / B5
+    orientation: "portrait", // portrait / landscape
+    layout: "classic", // classic / photo / bold / minimal
+    headline: "QRコードから、お店とつながろう",
+    subheadline: "スマホで読み取るだけ。アプリのインストールは要りません。",
+    message: "お店からのお知らせや特典を、ホーム画面にしまって受け取れます。",
+    benefits: [], // 特典の箇条書き（最大5件。実際に使えるものだけ書く）
+    qrLabel: "スマホのカメラで読み取ってください",
+    footer: "",
+    backgroundColor: "#fffaf3",
+    textColor: "#222222",
+    accentColor: "#c0392b",
+    imageUrl: "",
   },
   options: {}, // 契約中オプション集合 { stamp|push|coupon|chat|full: {status, subscriptionId} }（サーバーだけが書く）
   stampPlan: null, // 旧形式の段（読み取り互換のみ。新規は options に書く）
@@ -489,6 +604,84 @@ function resolvePushDesign(design) {
     title: pick(d.title, 40, def.title),
     message: pick(d.message, 200, def.message),
     buttonLabel: pick(d.buttonLabel, 30, def.buttonLabel),
+    backgroundColor: color(d.backgroundColor, def.backgroundColor),
+    textColor: color(d.textColor, def.textColor),
+    accentColor: color(d.accentColor, def.accentColor),
+    imageUrl: isHttpUrlOrPath(d.imageUrl) ? d.imageUrl : "",
+  };
+}
+const POSTER_TARGETS = ["customer", "stamp", "site"];
+const POSTER_SIZES = ["A3", "A4", "A5", "B4", "B5"];
+const POSTER_LAYOUTS = ["classic", "photo", "bold", "minimal"];
+function validatePosterDesign(input, current) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["店舗ポスターのデザイン（posterDesign）は { target?, size?, orientation?, layout?, headline?, subheadline?, message?, benefits?, qrLabel?, footer?, backgroundColor?, textColor?, accentColor?, imageUrl? } の形で送ってください。"] };
+  }
+  const out = { ...resolvePosterDesign(current) }; const errors = [];
+  if (input.target !== undefined) {
+    if (!POSTER_TARGETS.includes(input.target)) errors.push("ポスターQRの行き先（posterDesign.target）は customer（登録・クーポン・通知画面）/ stamp（店頭QR・押印）/ site（公開サイト）で送ってください。");
+    else out.target = input.target;
+  }
+  if (input.size !== undefined) {
+    if (!POSTER_SIZES.includes(input.size)) errors.push(`ポスターの用紙（posterDesign.size）は ${POSTER_SIZES.join(" / ")} で送ってください。`);
+    else out.size = input.size;
+  }
+  if (input.orientation !== undefined) {
+    if (!["portrait", "landscape"].includes(input.orientation)) errors.push("ポスターの向き（posterDesign.orientation）は portrait（縦）/ landscape（横）で送ってください。");
+    else out.orientation = input.orientation;
+  }
+  if (input.layout !== undefined) {
+    if (!POSTER_LAYOUTS.includes(input.layout)) errors.push(`ポスターの形（posterDesign.layout）は ${POSTER_LAYOUTS.join(" / ")} で送ってください。`);
+    else out.layout = input.layout;
+  }
+  const text = (field, label, max, allowEmpty = false) => {
+    if (input[field] === undefined) return;
+    if (typeof input[field] !== "string" || (!allowEmpty && !input[field].trim())
+        || input[field].trim().length > max) {
+      errors.push(`ポスターの${label}（posterDesign.${field}）は${allowEmpty ? "0" : "1"}〜${max}字で送ってください。`);
+    } else out[field] = input[field].trim();
+  };
+  text("headline", "見出し", 60);
+  text("subheadline", "小見出し", 100, true);
+  text("message", "案内文", 240, true);
+  text("qrLabel", "QRの案内", 40);
+  text("footer", "下部の文言", 80, true);
+  if (input.benefits !== undefined) {
+    if (!Array.isArray(input.benefits) || input.benefits.length > 5
+        || input.benefits.some(v => typeof v !== "string" || !v.trim() || v.trim().length > 40)) {
+      errors.push("ポスターの特典（posterDesign.benefits）は1〜40字の文字列を最大5件の配列で送ってください（実際に使える特典だけ）。");
+    } else out.benefits = input.benefits.map(v => v.trim());
+  }
+  for (const [field, label] of [["backgroundColor", "背景色"], ["textColor", "文字色"], ["accentColor", "差し色"]]) {
+    if (input[field] === undefined) continue;
+    if (!COLOR_RE.test(input[field] || "")) errors.push(`ポスターの${label}（posterDesign.${field}）は #rrggbb 形式で送ってください。`);
+    else out[field] = input[field].toLowerCase();
+  }
+  if (input.imageUrl !== undefined) {
+    if (input.imageUrl === null || input.imageUrl === "") out.imageUrl = "";
+    else if (!isHttpUrlOrPath(input.imageUrl)) errors.push("ポスターの画像（posterDesign.imageUrl）は https:// か / で始まるURLで送ってください（空文字で画像なし）。");
+    else out.imageUrl = input.imageUrl;
+  }
+  return { ok: !errors.length, value: out, errors };
+}
+function resolvePosterDesign(design) {
+  const d = design && typeof design === "object" ? design : {};
+  const def = DEFAULT_STAMP_SETTINGS.posterDesign;
+  const pick = (v, max, fallback) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : fallback);
+  const pickEmpty = (v, max, fallback) => (typeof v === "string" ? v.trim().slice(0, max) : fallback);
+  const color = (v, fallback) => (COLOR_RE.test(v || "") ? v.toLowerCase() : fallback);
+  return {
+    target: POSTER_TARGETS.includes(d.target) ? d.target : def.target,
+    size: POSTER_SIZES.includes(d.size) ? d.size : def.size,
+    orientation: ["portrait", "landscape"].includes(d.orientation) ? d.orientation : def.orientation,
+    layout: POSTER_LAYOUTS.includes(d.layout) ? d.layout : def.layout,
+    headline: pick(d.headline, 60, def.headline),
+    subheadline: pickEmpty(d.subheadline, 100, def.subheadline),
+    message: pickEmpty(d.message, 240, def.message),
+    benefits: Array.isArray(d.benefits)
+      ? d.benefits.filter(v => typeof v === "string" && v.trim()).slice(0, 5).map(v => v.trim().slice(0, 40)) : [],
+    qrLabel: pick(d.qrLabel, 40, def.qrLabel),
+    footer: pickEmpty(d.footer, 80, def.footer),
     backgroundColor: color(d.backgroundColor, def.backgroundColor),
     textColor: color(d.textColor, def.textColor),
     accentColor: color(d.accentColor, def.accentColor),
@@ -656,6 +849,7 @@ function resolveStampSettings(settings) {
     stampCouponValidDays: Math.min(365, Math.max(1, validDays)),
     stampDesign: resolveStampDesign(s.stampDesign),
     pushDesign: resolvePushDesign(s.pushDesign),
+    posterDesign: resolvePosterDesign(s.posterDesign),
     stampDailyLimit: Number.isInteger(s.stampDailyLimit)
       ? Math.min(STAMP_DAILY_LIMIT_MAX, Math.max(1, s.stampDailyLimit)) : DEFAULT_STAMP_SETTINGS.stampDailyLimit,
     stampTriggers: resolveStampTriggers(s.stampTriggers),
@@ -665,6 +859,7 @@ function resolveStampSettings(settings) {
       ? s.chatWidgetLabel.trim().slice(0, 30) : DEFAULT_STAMP_SETTINGS.chatWidgetLabel,
     chatAiMode: CHAT_AI_MODES.includes(s.chatAiMode) ? s.chatAiMode : DEFAULT_STAMP_SETTINGS.chatAiMode,
     couponRules: resolveCouponRules(s),
+    couponKinds: resolveCouponKinds(s),
     weatherLat: typeof s.weatherLat === "number" && s.weatherLat >= -90 && s.weatherLat <= 90 ? s.weatherLat : null,
     weatherLng: typeof s.weatherLng === "number" && s.weatherLng >= -180 && s.weatherLng <= 180 ? s.weatherLng : null,
     weatherPlaceLabel: typeof s.weatherPlaceLabel === "string" ? s.weatherPlaceLabel.trim().slice(0, 50) : "",
@@ -722,6 +917,10 @@ function validateStampSettingsPatch(body, currentSettings) {
     const v = validatePushDesign(b.pushDesign, currentSettings && currentSettings.pushDesign);
     if (!v.ok) errors.push(...v.errors); else out.pushDesign = v.value;
   }
+  if (b.posterDesign !== undefined) {
+    const v = validatePosterDesign(b.posterDesign, currentSettings && currentSettings.posterDesign);
+    if (!v.ok) errors.push(...v.errors); else out.posterDesign = v.value;
+  }
   if (b.chatEnabled !== undefined) {
     if (typeof b.chatEnabled !== "boolean") errors.push("chatEnabled は true / false で送ってください。");
     else out.chatEnabled = b.chatEnabled;
@@ -743,6 +942,10 @@ function validateStampSettingsPatch(body, currentSettings) {
   if (b.couponRules !== undefined) {
     const v = validateCouponRules(b.couponRules);
     if (!v.ok) errors.push(...v.errors); else out.couponRules = v.value;
+  }
+  if (b.couponKinds !== undefined) {
+    const v = validateCouponKinds(b.couponKinds, currentSettings && currentSettings.couponKinds);
+    if (!v.ok) errors.push(...v.errors); else out.couponKinds = v.value;
   }
   for (const [field, min, max, label] of [["weatherLat", -90, 90, "緯度"], ["weatherLng", -180, 180, "経度"]]) {
     if (b[field] === undefined) continue;
@@ -808,6 +1011,38 @@ function tokenMatches(token, hash) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 function isCustomerId(v) { return typeof v === "string" && /^c_[A-Za-z0-9_-]{10,40}$/.test(v); }
+
+// ---- クーポン予約配信 ----
+// sendAt は日本時間の日時（"2026-12-31T10:00" または ISO文字列）。過去は受け付けない。
+function validateCouponSchedule(body, nowMs = Date.now()) {
+  const b = body || {}; const errors = [];
+  const text = typeof b.text === "string" ? b.text.trim() : "";
+  if (!text || text.length > 100) errors.push("予約配信クーポンの内容（text）は1〜100字で送ってください（例: 年末感謝クーポン ドリンク1杯無料）。");
+  let sendAtMs = null;
+  if (typeof b.sendAt === "string" && b.sendAt.trim()) {
+    const raw = b.sendAt.trim();
+    // タイムゾーン無しは日本時間として読む
+    const local = raw.replace(" ", "T");
+    const iso = /Z$|[+-]\d{2}:?\d{2}$/.test(local) ? local
+      : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) ? `${local}:00+09:00`
+      : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(local) ? `${local}+09:00` : local;
+    sendAtMs = Date.parse(iso);
+    if (!Number.isFinite(sendAtMs)) { errors.push("配信日時（sendAt）は日本時間で \"2026-12-31T10:00\" の形で送ってください。"); sendAtMs = null; }
+  } else {
+    errors.push("配信日時（sendAt）を日本時間で \"2026-12-31T10:00\" の形で送ってください。");
+  }
+  if (sendAtMs !== null && sendAtMs <= nowMs) errors.push("配信日時（sendAt）は未来の日時で送ってください。");
+  if (sendAtMs !== null && sendAtMs > nowMs + 366 * 86400000) errors.push("配信日時（sendAt）は1年以内で送ってください。");
+  let validDays = 60;
+  if (b.validDays !== undefined && b.validDays !== null) {
+    if (!Number.isInteger(b.validDays) || b.validDays < 1 || b.validDays > 365) {
+      errors.push("クーポンの有効日数（validDays）は1〜365の整数で送ってください。");
+    } else validDays = b.validDays;
+  }
+  return { ok: !errors.length, errors,
+    value: { text, sendAtMs, sendAt: sendAtMs ? new Date(sendAtMs).toISOString() : null,
+      validDays, notify: b.notify !== false } };
+}
 
 // ---- クーポン（達成分。商品に付く既存クーポンとは別物） ----
 const COUPON_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 紛らわしい文字を除く
@@ -917,6 +1152,7 @@ module.exports = {
   DEFAULT_STAMP_SETTINGS, STAMP_GOAL_MIN, STAMP_GOAL_MAX,
   validateStampKinds, validateStampDesign, resolveStampDesign,
   validatePushDesign, resolvePushDesign,
+  validatePosterDesign, resolvePosterDesign, POSTER_TARGETS, POSTER_SIZES, POSTER_LAYOUTS,
   resolveStampSettings, validateStampSettingsPatch, kindForDate,
   STAMP_TRIGGER_KEYS, STAMP_DAILY_LIMIT_MAX, resolveStampTriggers, validateStampTriggers,
   amountStampCount, kindForTrigger, stampTriggerGuide, kindProgress, STAMP_GOAL_MODES,
@@ -928,5 +1164,7 @@ module.exports = {
   maskPersonalText, maskChatMessagesForAi, maskChatThreadsForAi,
   COUPON_KINDS, COUPON_RULE_MAX, validateCouponRules, resolveCouponRules,
   couponRulesFor, achievementCouponRule, couponRuleTextValidDays,
+  resolveCouponKinds, couponKindEnabled, validateCouponKinds, validateCouponSchedule,
+  gachaAppearProbability,
   nextStreak, stepupMilestones, isDormant, isRainyWeatherCode, parseOpenMeteoRainy,
 };

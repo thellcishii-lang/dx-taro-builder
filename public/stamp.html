@@ -52,7 +52,15 @@
     <div id="coupons"></div>
   </div>
 
+  <div class="card hidden" id="gachaCard">
+    <p class="reward">🎰 ログインの付録で、ガチャが登場しました！</p>
+    <p class="muted" id="gachaText"></p>
+    <button id="gachaBtn">ガチャを回す</button>
+    <p class="muted" id="gachaMsg"></p>
+  </div>
+
   <div class="card hidden" id="couponCard">
+    <div id="birthdayBlock">
     <p class="reward">誕生日クーポン</p>
     <p class="muted">誕生月だけ教えてください（日や年は要りません）。誕生月になるとクーポンが届きます。</p>
     <div style="display:flex;gap:8px">
@@ -62,10 +70,13 @@
       <button id="birthMonthBtn" class="ghost" style="width:auto;padding:12px 18px">登録</button>
     </div>
     <p class="muted" id="birthMonthMsg"></p>
+    </div>
+    <div id="referralBlock">
     <p class="reward" style="margin-top:18px">友達に紹介</p>
     <p class="muted">紹介リンクから友達が初めて登録すると、あなたと友達の両方にクーポンが届きます。</p>
     <button id="referralBtn" class="ghost">紹介リンクをコピー</button>
     <p class="muted" id="referralMsg"></p>
+    </div>
   </div>
 
   <div class="card hidden" id="chatCard">
@@ -124,15 +135,24 @@ async function api(path, body) {
   return data;
 }
 
-function render(shopData, state) {
+let gachaOffers = [];
+function render(shopData, state, offers) {
+  if (offers) gachaOffers = offers;
   shop = shopData;
   const features = shop.features || {};
   // クーポンだけ契約中でも、発行済みクーポンは見せられるようにする
   $("stampCard").classList.toggle("hidden",
-    !features.stamp && !(state && state.coupons && state.coupons.length));
+    !features.stamp && !features.coupon);
   $("pushBtn").classList.toggle("hidden", !features.push);
   $("chatCard").classList.toggle("hidden", !shop.chatEnabled);
-  $("couponCard").classList.toggle("hidden", !features.coupon);
+  const kinds = shop.couponKinds || {};
+  $("birthdayBlock").classList.toggle("hidden", kinds.birthday === false);
+  $("referralBlock").classList.toggle("hidden", kinds.referral === false);
+  $("couponCard").classList.toggle("hidden",
+    !features.coupon || (kinds.birthday === false && kinds.referral === false));
+  const offer = kinds.gacha === false ? null : gachaOffers[0];
+  $("gachaCard").classList.toggle("hidden", !offer);
+  if (offer) $("gachaText").textContent = `当たると「${offer.text}」がもらえます。今日1回だけ回せます。`;
   if (shop.chatEnabled) loadChat();
   const pd = shop.pushDesign || {};
   const pushOnly = features.push && !features.stamp;
@@ -274,7 +294,7 @@ async function main() {
         cred = { customerId: data.customerId, token: data.token };
         localStorage.setItem(credKey, JSON.stringify(cred));
       }
-      render(data.shop, data.state);
+      render(data.shop, data.state, data.gachaOffers || []);
       $("msg").textContent = data.already
         ? "今日のQRスタンプは、もう押してあります（1日の上限に達している場合もあります）。"
         : data.conquered
@@ -285,11 +305,25 @@ async function main() {
       // コードをURLに残さない（共有・再読み込みでの使い回し防止）
       history.replaceState(null, "", `/stamp.html?site=${encodeURIComponent(siteId)}`);
     } else {
-      const data = await api("stamp/state", {
+      let data = await api("stamp/state", {
         customerId: cred && cred.customerId,
         token: cred && cred.token,
       });
-      render(data.shop, data.state);
+      // 控えが無くても、スタンプ／クーポンの店ではその場で登録して
+      // ウェルカムクーポンや毎日ログインが効く形にする
+      if (!data.state && data.shop.features
+          && (data.shop.features.stamp || data.shop.features.coupon)) {
+        await ensureCred().catch(() => null);
+        if (cred) {
+          data = await api("stamp/state", {
+            customerId: cred.customerId, token: cred.token,
+          });
+        }
+      }
+      render(data.shop, data.state, data.gachaOffers || []);
+      if (data.loginStreakDays > 1 || data.loginCount > 1) {
+        $("progress").textContent += `　毎日ログイン ${data.loginStreakDays}日連続中（通算${data.loginCount || data.loginStreakDays}回）`;
+      }
       if (data.birthMonth) $("birthMonth").value = String(data.birthMonth);
       $("msg").textContent = data.shop.enabled
         ? (data.state && data.state.stampedToday
@@ -382,6 +416,28 @@ async function ensureCred() {
   }
   return cred;
 }
+$("gachaBtn").onclick = async () => {
+  const offer = gachaOffers[0];
+  if (!offer || !cred) return;
+  const btn = $("gachaBtn"); btn.disabled = true;
+  $("gachaMsg").textContent = "回しています…";
+  try {
+    const data = await api("stamp/gacha", {
+      ruleId: offer.ruleId, customerId: cred.customerId, token: cred.token,
+    });
+    gachaOffers = gachaOffers.slice(1);
+    render(data.shop, data.state, gachaOffers);
+    $("gachaCard").classList.remove("hidden");
+    $("gachaText").textContent = data.won
+      ? `当たり！「${data.coupon ? data.coupon.text : ""}」クーポンが出ました。下のクーポンを見てください。`
+      : "はずれでした。また明日、登場したら回せます。";
+    $("gachaMsg").textContent = "";
+    btn.classList.add("hidden");
+  } catch (e) {
+    $("gachaMsg").textContent = e.message;
+    btn.disabled = false;
+  }
+};
 $("birthMonthBtn").onclick = async () => {
   const birthMonth = parseInt($("birthMonth").value, 10);
   if (!birthMonth) { $("birthMonthMsg").textContent = "誕生月を選んでください。"; return; }

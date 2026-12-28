@@ -2520,6 +2520,16 @@ exports.seoWeeklySync = onSchedule({
   }
 });
 
+// クーポン予約配信（15分おき）。時刻の来た予約を全員へ発行し、
+// 通知契約時はプッシュでも知らせる。1件の失敗で全体を止めない。
+exports.couponScheduledDelivery = onSchedule({
+  schedule: "every 15 minutes",
+  timeZone: "Asia/Tokyo",
+  region: "asia-northeast1",
+}, async () => {
+  await stampStore.runDueCouponSchedules(db);
+});
+
 // 申し込み・課金（/billing/**）と運営用窓口（/operator-api/**）とお店機能（/shop-api/**）
 exports.shop = require("./shop").shop;
 exports.billing = require("./billing").billing;

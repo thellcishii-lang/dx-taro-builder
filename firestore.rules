@@ -222,6 +222,15 @@ service cloud.firestore {
       match /stampCoupons/{docId} {
         allow read, write: if false;
       }
+      match /stampGacha/{docId} {
+        allow read, write: if false;
+      }
+      match /stampGachaState/{docId} {
+        allow read, write: if false;
+      }
+      match /couponSchedules/{docId} {
+        allow read, write: if false;
+      }
       match /pushSubscriptions/{docId} {
         allow read, write: if false;
       }

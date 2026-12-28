@@ -7,7 +7,7 @@ const industries = require("../lib/industries");
 const fs = require("node:fs");
 const path = require("node:path");
 
-test("オプション料金: プッシュ5,000円で開始／他は準備中／フル3,800円はプッシュ含まず（税別・サイト毎）", () => {
+test("オプション料金: スタンプ500円・プッシュ5,000円・クーポン11 1,800円で開始／フル3,800円はプッシュ含まず（税別・サイト毎）", () => {
   assert.equal(stamp.STAMP_OPTIONS.stamp.priceYenExTax, 500);
   assert.equal(stamp.STAMP_OPTIONS.push.priceYenExTax, 5000);
   assert.equal(stamp.STAMP_OPTIONS.coupon.priceYenExTax, 1800);
@@ -22,9 +22,11 @@ test("オプション料金: プッシュ5,000円で開始／他は準備中／�
   assert.equal(stamp.STAMP_OPTIONS.chat.priceYenInTax, 1650);
   assert.equal(stamp.STAMP_OPTIONS.full.priceYenInTax, 4180);
   assert.deepEqual(stamp.STAMP_OPTIONS.full.features, ["stamp", "coupon", "chat"]);
-  // プッシュだけ開始。他は準備中（申込不可。実装とゲートは残す）
-  assert.equal(stamp.STAMP_OPTIONS.push.comingSoon, false);
-  for (const id of stamp.OPTION_IDS.filter(x => x !== "push")) {
+  // スタンプ・プッシュ・クーポン11は開始。チャット・フルセット等は準備中
+  for (const id of ["stamp", "push", "coupon"]) {
+    assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, false, id);
+  }
+  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon"].includes(x))) {
     assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, true, id);
   }
   // price ID は env 参照（未設定なら申し込めない形＝画面では準備中）
@@ -32,12 +34,14 @@ test("オプション料金: プッシュ5,000円で開始／他は準備中／�
     "STRIPE_PRICE_ID_CHAT", "STRIPE_PRICE_ID_FULL", "STRIPE_PRICE_ID_STAMP_FULL"]) {
     delete process.env[env];
   }
-  for (const id of stamp.OPTION_IDS.filter(x => x !== "push")) {
+  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon"].includes(x))) {
     assert.equal(stamp.stampOptionPriceId(id), null, id);
   }
-  // プッシュはStripe本番価格を作成済みで既定値を持つ（env無しでも申し込める）
-  assert.match(stamp.stampOptionPriceId("push"), /^price_/);
-  assert.equal(stamp.stampTierForPrice(stamp.stampOptionPriceId("push")), "push");
+  // 開始した3つはStripe本番価格を作成済みで既定値を持つ（env無しでも申し込める）
+  for (const id of ["stamp", "push", "coupon"]) {
+    assert.match(stamp.stampOptionPriceId(id), /^price_/, id);
+    assert.equal(stamp.stampTierForPrice(stamp.stampOptionPriceId(id)), id);
+  }
   process.env.STRIPE_PRICE_ID_STAMP = "price_test_stamp";
   process.env.STRIPE_PRICE_ID_CHAT = "price_test_chat";
   assert.equal(stamp.stampOptionPriceId("stamp"), "price_test_stamp");
@@ -226,22 +230,42 @@ function fakeDb() {
       const found = [...docs.keys()].filter(k => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"));
       return { docs: found.map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => docs.get(k) })), size: found.length, empty: !found.length };
     },
-    where: (field, _op, value) => {
+    where: (field, op, value) => {
       const query = (filters) => ({
         limit: () => query(filters),
-        where: (f2, _o2, v2) => query([...filters, [f2, v2]]),
+        where: (f2, o2, v2) => query([...filters, [f2, o2, v2]]),
         get: async () => {
           const all = await collection(path).get();
-          const found = all.docs.filter(d => filters.every(([f, v]) => d.data()[f] === v));
+          const found = all.docs.filter(d => filters.every(([f, o, v]) =>
+            o === "<=" ? d.data()[f] <= v : d.data()[f] === v));
           return { docs: found, size: found.length, empty: !found.length };
         },
       });
-      return query([[field, value]]);
+      return query([[field, op, value]]);
     },
   });
   return {
     doc: docRef,
     collection,
+    collectionGroup: (name) => ({
+      where: (field, op, value) => {
+        const query = (filters) => ({
+          limit: () => query(filters),
+          where: (f2, o2, v2) => query([...filters, [f2, o2, v2]]),
+          get: async () => {
+            const found = [...docs.keys()]
+              .filter(k => k.split("/").slice(-2)[0] === name)
+              .map(k => ({ id: k.split("/").pop(),
+                ref: { ...docRef(k), parent: { parent: { id: k.split("/")[1] } } },
+                data: () => docs.get(k) }))
+              .filter(d => filters.every(([f, o, v]) =>
+                o === "<=" ? d.data()[f] <= v : d.data()[f] === v));
+            return { docs: found, size: found.length, empty: !found.length };
+          },
+        });
+        return query([[field, op, value]]);
+      },
+    }),
     runTransaction: async (fn) => fn({
       get: async (ref) => (ref.path ? snap(ref.path) : ref.get()),
       set: (ref, data, opts) => { void docRef(ref.path).set(data, opts); },
@@ -344,9 +368,9 @@ test("画面と説明書にスタンプ・通知・クーポン・チャット�
   const root = path.join(__dirname, "..", "..");
   const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
   assert.match(consoleHtml, /shopStampSection/);
-  assert.match(consoleHtml, /スタンプ 月額500円（税別・準備中）/);
-  assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）は申し込めます/);
-  assert.match(consoleHtml, /クーポン11 月額1,800円（税別・準備中）/);
+  assert.match(consoleHtml, /スタンプ 月額500円（税別）/);
+  assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）/);
+  assert.match(consoleHtml, /クーポン11 月額1,800円（税別）/);
   assert.match(consoleHtml, /チャット 月額1,500円（税別・準備中）/);
   assert.match(consoleHtml, /フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中・プッシュ通知は含まれません）/);
   assert.doesNotMatch(consoleHtml, /バラ合計5,300円/);
@@ -775,8 +799,8 @@ test("画面にチャットと単体契約の入口が入っている", () => {
   assert.match(rules, /chatThreads/);
 });
 
-test("クーポン11: ルール検証（11種類）と特別達成の既定・停止", () => {
-  assert.equal(Object.keys(stamp.COUPON_KINDS).length, 11);
+test("クーポン11: ルール検証（11種類＋予約配信＋ガチャ）と特別達成の既定・停止", () => {
+  assert.equal(Object.keys(stamp.COUPON_KINDS).length, 13);
   const v = stamp.validateCouponRules([
     { id: "w1", kind: "welcome", text: "初回ドリンク無料", validDays: 30 },
     { kind: "stepup", every: 5 },
@@ -946,14 +970,18 @@ test("クーポン11: 通常・休眠復活の発行（店側・AI共通の入�
     { kind: "welcome" }, "2026-12-15")).status, 422);
 });
 
-test("画面と説明書にクーポン11と準備中が入っている", () => {
+test("画面と説明書にクーポン11と予約配信・ガチャ・種類オン/オフが入っている", () => {
   const root = path.join(__dirname, "..", "..");
   const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
   assert.match(consoleHtml, /クーポン11は11種類/);
-  assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）は申し込めます/);
+  assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）/);
   assert.match(consoleHtml, /couponRulesList/);
   const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
-  assert.match(manual, /クーポン11（11種類のクーポン。月額1,800円・税別。現在は準備中/);
+  assert.match(manual, /クーポン11（11種類のクーポン＋クーポン予約配信＋ランダム登場ガチャ。月額1,800円・税別。申し込めます）/);
+  assert.match(manual, /couponKinds/);
+  assert.match(manual, /coupon-schedule/);
+  assert.match(consoleHtml, /couponKindToggles/);
+  assert.match(consoleHtml, /couponSchedulesList/);
   assert.match(manual, /プッシュ通知は割引セットに入れず単体だけ/);
   assert.match(manual, /couponRules/);
   assert.match(manual, /weatherLat/);
@@ -1009,4 +1037,197 @@ test("VAPID: envが無ければ生成して保管し、次回は同じ鍵を使�
     if (saved.pub) process.env.VAPID_PUBLIC_KEY = saved.pub; else delete process.env.VAPID_PUBLIC_KEY;
     if (saved.priv) process.env.VAPID_PRIVATE_KEY = saved.priv; else delete process.env.VAPID_PRIVATE_KEY;
   }
+});
+
+
+test("クーポンの種類ごとのオン/オフ: オフは発行されず、部分更新で他を残す", async () => {
+  const v = stamp.validateStampSettingsPatch({ couponKinds: { rainy: false } },
+    { couponKinds: { gacha: false } });
+  assert.equal(v.ok, true);
+  assert.equal(v.value.couponKinds.rainy, false);
+  assert.equal(v.value.couponKinds.gacha, false); // 前の設定が残る
+  assert.equal(v.value.couponKinds.welcome, true);
+  assert.equal(stamp.validateStampSettingsPatch({ couponKinds: { nope: true } }).ok, false);
+  assert.equal(shop.validateSettings({ couponKinds: { rainy: false } }).ok, true);
+  const settings = { ...SETTINGS,
+    couponRules: [{ id: "w1", kind: "welcome", text: "初回無料" }],
+    couponKinds: { welcome: false, achievement: false } };
+  assert.deepEqual(stamp.couponRulesFor(settings, "welcome"), []);
+  assert.equal(stamp.achievementCouponRule(settings), null);
+  const db = fakeDb();
+  const issued = await stampStore.issueWelcomeCoupons(db, "site1", settings,
+    { coupon: true }, "c_abcdefghij", "2026-12-15");
+  assert.equal(issued.length, 0);
+  // 通常クーポンもオフなら発行リクエストが止まる
+  const off = await stampStore.issueCouponsByRequest(db, "site1",
+    { ...SETTINGS, couponKinds: { normal: false } }, { coupon: true },
+    { kind: "normal" }, "2026-12-15");
+  assert.equal(off.status, 409);
+});
+
+test("ランダム登場ガチャ: 平均間隔で登場し、上限で必ず登場。回すと当選でクーポン、オフでは登場しない", async () => {
+  const settings = { ...SETTINGS, couponRules: [
+    { id: "gacha1", kind: "gacha", text: "ドリンク無料", validDays: 30,
+      everyDays: 5, maxGapDays: 3, winChance: 50 }] };
+  // 上限は平均より大きくないと受け付けない（決まった間隔にしないため）
+  assert.equal(stamp.validateCouponRules(settings.couponRules).ok, false);
+  settings.couponRules[0].maxGapDays = 15;
+  const v = stamp.validateCouponRules(settings.couponRules);
+  assert.equal(v.ok, true);
+  assert.equal(v.value[0].everyDays, 5);
+  assert.equal(v.value[0].maxGapDays, 15);
+  // 上限省略時は平均の3倍。確率変換は仕組み側（平均5日・上限15日で約19%）
+  assert.equal(stamp.validateCouponRules([{ kind: "gacha", everyDays: 5 }]).value[0].maxGapDays, 15);
+  const prob = stamp.gachaAppearProbability({ everyDays: 5, maxGapDays: 15 });
+  assert.ok(prob > 0.18 && prob < 0.20, String(prob));
+  assert.equal(stamp.validateCouponRules([{ kind: "gacha", everyDays: 0 }]).ok, false);
+  assert.equal(stamp.validateCouponRules([{ kind: "gacha", winChance: 101 }]).ok, false);
+
+  const db = fakeDb();
+  const { customer } = await stampStore.ensureCustomer(db, "site1");
+  // 登場する日（rand 0.1 < 約19%）
+  const offers = await stampStore.rollGachaAppearance(db, "site1", settings,
+    customer.id, "2026-12-15", () => 0.1);
+  assert.equal(offers.length, 1);
+  assert.equal(offers[0].text, "ドリンク無料");
+  // 再読み込みしても引き直さず、登場したまま
+  const again = await stampStore.rollGachaAppearance(db, "site1", settings,
+    customer.id, "2026-12-15", () => 0.99);
+  assert.equal(again.length, 1);
+  // 回して当選（rand 0.1 < 50%）
+  const played = await stampStore.playGacha(db, "site1", settings, { coupon: true },
+    customer.id, "gacha1", "2026-12-15", () => 0.1);
+  assert.equal(played.status, 200);
+  assert.equal(played.body.won, true);
+  assert.equal(played.body.coupon.kind, "gacha");
+  // 2回目は回せない。登場も消える
+  assert.equal((await stampStore.playGacha(db, "site1", settings, { coupon: true },
+    customer.id, "gacha1", "2026-12-15", () => 0.1)).status, 409);
+  assert.equal((await stampStore.rollGachaAppearance(db, "site1", settings,
+    customer.id, "2026-12-15", () => 0.1)).length, 0);
+  // 登場しない日が続いても、上限のログイン日で必ず登場する
+  const capSettings = { ...SETTINGS, couponRules: [
+    { id: "gacha1", kind: "gacha", text: "ドリンク無料", everyDays: 2, maxGapDays: 3, winChance: 50 }] };
+  const db2 = fakeDb();
+  const c2 = (await stampStore.ensureCustomer(db2, "site1")).customer;
+  assert.equal((await stampStore.rollGachaAppearance(db2, "site1", capSettings,
+    c2.id, "2026-12-15", () => 0.99)).length, 0);
+  assert.equal((await stampStore.rollGachaAppearance(db2, "site1", capSettings,
+    c2.id, "2026-12-16", () => 0.99)).length, 0);
+  const guaranteed = await stampStore.rollGachaAppearance(db2, "site1", capSettings,
+    c2.id, "2026-12-17", () => 0.99);
+  assert.equal(guaranteed.length, 1); // 3ログイン日目で必ず登場
+  // 種類オフでは登場しない
+  assert.equal((await stampStore.rollGachaAppearance(db2, "site1",
+    { ...capSettings, couponKinds: { gacha: false } },
+    c2.id, "2026-12-18", () => 0.01)).length, 0);
+});
+
+test("毎日ログイン達成: 何日か続ける形と、何回かログインする形", async () => {
+  const db = fakeDb();
+  const { customer } = await stampStore.ensureCustomer(db, "site1");
+  const settings = { ...SETTINGS, couponRules: [
+    { id: "dlStreak", kind: "dailyLogin", mode: "streak", days: 2, text: "2日連続の特典" },
+    { id: "dlCount", kind: "dailyLogin", mode: "count", days: 3, text: "通算3回ログインの特典" },
+  ] };
+  const noRain = async () => null;
+  const d1 = await stampStore.touchCustomerActivity(db, "site1", settings,
+    { coupon: true }, customer.id, "2026-12-15", noRain);
+  assert.equal(d1.loginCount, 1);
+  assert.equal(d1.issuedCoupons.length, 0);
+  // 同じ日に何回開いてもログイン回数は増えない
+  const d1again = await stampStore.touchCustomerActivity(db, "site1", settings,
+    { coupon: true }, customer.id, "2026-12-15", noRain);
+  assert.equal(d1again.loginCount, 1);
+  // 翌日で2日連続達成
+  const d2 = await stampStore.touchCustomerActivity(db, "site1", settings,
+    { coupon: true }, customer.id, "2026-12-16", noRain);
+  assert.deepEqual(d2.issuedCoupons.map(c => c.text), ["2日連続の特典"]);
+  // 間が空いても通算3回目で回数達成（連続は1日に戻る）
+  const d3 = await stampStore.touchCustomerActivity(db, "site1", settings,
+    { coupon: true }, customer.id, "2026-12-20", noRain);
+  assert.equal(d3.loginStreakDays, 1);
+  assert.equal(d3.loginCount, 3);
+  assert.deepEqual(d3.issuedCoupons.map(c => c.text), ["通算3回ログインの特典"]);
+  assert.equal(stamp.validateCouponRules(
+    [{ kind: "dailyLogin", mode: "sometimes", days: 3 }]).ok, false);
+});
+
+test("店舗ポスター: 文言・色・用紙・QR行き先をAI/コンソールで変えられる", () => {
+  const v = stamp.validateStampSettingsPatch({ posterDesign: {
+    target: "customer", size: "A4", orientation: "portrait", layout: "bold",
+    headline: "ガチャが登場するお店", subheadline: "QRで登録してね",
+    message: "毎日ログインで特典。たまにガチャも登場します。",
+    benefits: ["初回特典クーポン", "たまにガチャが登場"],
+    backgroundColor: "#FFF7E8", accentColor: "#E4572E",
+    imageUrl: "https://example.com/shop.jpg",
+  }});
+  assert.equal(v.ok, true);
+  assert.equal(v.value.posterDesign.backgroundColor, "#fff7e8");
+  assert.equal(v.value.posterDesign.benefits.length, 2);
+  const merged = stamp.validatePosterDesign({ headline: "新しい見出し" }, v.value.posterDesign);
+  assert.equal(merged.ok, true);
+  assert.equal(merged.value.size, "A4"); // 部分更新で他を残す
+  assert.equal(stamp.validatePosterDesign({ size: "A2" }).ok, false);
+  assert.equal(stamp.validatePosterDesign({ target: "nowhere" }).ok, false);
+  assert.equal(shop.validateSettings({ posterDesign: { headline: "ポスター" } }).ok, true);
+  const root = path.join(__dirname, "..", "..");
+  const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
+  assert.match(consoleHtml, /店舗に貼る広告ポスター/);
+  assert.match(consoleHtml, /posterPrintBtn/);
+  assert.match(consoleHtml, /posterPreview/);
+  const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
+  assert.match(manual, /posterDesign/);
+  assert.match(manual, /everyDays/);
+  assert.match(manual, /maxGapDays/);
+});
+
+test("クーポン予約配信: 予約→時刻で全員へ発行、取り消し、オフでは配信しない", async () => {
+  const db = fakeDb();
+  const settings = { ...SETTINGS, options: { coupon: { status: "active" } } };
+  await db.doc("sites/site1").set({ ownerId: "owner1" });
+  await db.doc("users/owner1").set({ billingStatus: "active" });
+  await db.doc("sites/site1/shopSettings/current").set(settings);
+  const a = await stampStore.ensureCustomer(db, "site1");
+  const b = await stampStore.ensureCustomer(db, "site1");
+  assert.ok(a.customer.id !== b.customer.id);
+  // 過去日時は受け付けない
+  assert.equal(stamp.validateCouponSchedule(
+    { text: "x", sendAt: "2020-01-01T10:00" }).ok, false);
+  const created = await stampStore.createCouponSchedule(db, "site1", settings,
+    { coupon: true }, { text: "年末感謝クーポン", sendAt: "2999-01-01T10:00" });
+  assert.equal(created.status, 422); // 1年より先は受け付けない
+  const soon = new Date(Date.now() + 3600000).toISOString();
+  const ok = await stampStore.createCouponSchedule(db, "site1", settings,
+    { coupon: true }, { text: "年末感謝クーポン", sendAt: soon, validDays: 30 });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.schedule.status, "pending");
+  // 時刻前は配信されない
+  assert.deepEqual(await stampStore.runDueCouponSchedules(db, Date.now(), "2026-12-15"),
+    { sent: 0, skipped: 0, failed: 0 });
+  // 時刻が来たら全員へ
+  const ran = await stampStore.runDueCouponSchedules(db, Date.now() + 7200000, "2026-12-15");
+  assert.deepEqual(ran, { sent: 1, skipped: 0, failed: 0 });
+  const state = await stampStore.customerState(db, "site1", settings, a.customer.id, "2026-12-15");
+  assert.equal(state.coupons.length, 1);
+  assert.equal(state.coupons[0].kind, "scheduled");
+  assert.equal(state.coupons[0].text, "年末感謝クーポン");
+  const list = await stampStore.listCouponSchedules(db, "site1");
+  assert.equal(list[0].status, "sent");
+  assert.equal(list[0].issuedCount, 2);
+  // 二重配信しない
+  assert.deepEqual(await stampStore.runDueCouponSchedules(db, Date.now() + 7200000, "2026-12-15"),
+    { sent: 0, skipped: 0, failed: 0 });
+  // 取り消し
+  const ok2 = await stampStore.createCouponSchedule(db, "site1", settings,
+    { coupon: true }, { text: "取り消す分", sendAt: soon });
+  const cancelled = await stampStore.cancelCouponSchedule(db, "site1", ok2.body.schedule.id);
+  assert.equal(cancelled.status, 200);
+  assert.deepEqual(await stampStore.runDueCouponSchedules(db, Date.now() + 7200000, "2026-12-15"),
+    { sent: 0, skipped: 0, failed: 0 });
+  // 種類オフでは予約できない
+  const offCreate = await stampStore.createCouponSchedule(db, "site1",
+    { ...settings, couponKinds: { scheduled: false } }, { coupon: true },
+    { text: "x", sendAt: soon });
+  assert.equal(offCreate.status, 409);
 });

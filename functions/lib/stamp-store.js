@@ -205,16 +205,21 @@ async function issueWelcomeCoupons(db, siteId, settings, features, customerId, t
   return issued;
 }
 // スタンプ帳を開いた記録（毎日ログイン達成＋休眠判定の最終接触日）。
-// ログイン連続日数がルールの倍数に届いた日にクーポンを出す。
+// 毎日ログイン達成は2形: streak=何日か続ける / count=何回かログインする。
+// その他に、ログインした時にたまにガチャが登場する（平均間隔＋上限）。
 async function touchCustomerActivity(db, siteId, settings, features, customerId,
   today = shop.todayJst(), fetchWeather = fetchRainyToday) {
   const ref = db.doc(`sites/${siteId}/stampCustomers/${customerId}`);
   const snap = await ref.get();
-  if (!snap.exists) return { issuedCoupons: [], loginStreakDays: 0 };
+  if (!snap.exists) return { issuedCoupons: [], loginStreakDays: 0, loginCount: 0, gachaOffers: [] };
   const cust = snap.data();
   const loginStreak = stamp.nextStreak(cust.loginStreak, today, shop.shiftDateStr(today, -1));
+  const prevLoginCount = Number.isInteger(cust.loginCount) ? cust.loginCount
+    : (cust.loginStreak && Number.isInteger(cust.loginStreak.days) ? cust.loginStreak.days : 0);
+  const loginCount = loginStreak.advanced ? prevLoginCount + 1 : Math.max(prevLoginCount, 1);
   await ref.set({
     loginStreak: { lastDate: loginStreak.lastDate, days: loginStreak.days },
+    loginCount,
     lastSeenDate: today, updatedAt: now(),
   }, { merge: true });
   const issued = [];
@@ -226,8 +231,10 @@ async function touchCustomerActivity(db, siteId, settings, features, customerId,
   }
   if (loginStreak.advanced && stamp.normalizeFeatures(features).coupon) {
     for (const rule of stamp.couponRulesFor(settings, "dailyLogin")) {
-      if (loginStreak.days % rule.days !== 0) continue;
-      const couponRef = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_${today}`);
+      const mode = rule.mode === "count" ? "count" : "streak";
+      const value = mode === "count" ? loginCount : loginStreak.days;
+      if (value % rule.days !== 0) continue;
+      const couponRef = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_${mode}_${value}`);
       const existing = await couponRef.get();
       if (existing.exists) continue;
       const coupon = couponDoc(customerId, rule, settings, today);
@@ -235,7 +242,185 @@ async function touchCustomerActivity(db, siteId, settings, features, customerId,
       issued.push(couponShape(couponRef.id, { ...coupon, createdAt: null }, today));
     }
   }
-  return { issuedCoupons: issued, loginStreakDays: loginStreak.days };
+  const gachaOffers = stamp.normalizeFeatures(features).coupon
+    ? await rollGachaAppearance(db, siteId, settings, customerId, today) : [];
+  return { issuedCoupons: issued, loginStreakDays: loginStreak.days, loginCount, gachaOffers };
+}
+
+// ランダム登場ガチャ（毎日ログインの付録）。ログインした日に1回だけ登場判定する
+// （再読み込みで引き直せない）。お店は「平均何日に1回」と決めるだけで、確率は
+// 仕組み側が変換する。長く出なかったら上限（maxGapDays ログイン日）で必ず登場。
+// 登場したら、その日中は回すまで出続ける。回すのは1日1回まで。
+// rand はテスト用に差し替え可能（0以上1未満）。
+async function rollGachaAppearance(db, siteId, settings, customerId, today = shop.todayJst(), rand = Math.random) {
+  const offers = [];
+  for (const rule of stamp.couponRulesFor(settings, "gacha")) {
+    const ref = db.doc(`sites/${siteId}/stampGacha/${customerId}_${rule.id}_${today}`);
+    let snap = await ref.get();
+    if (!snap.exists) {
+      const stateRef = db.doc(`sites/${siteId}/stampGachaState/${customerId}_${rule.id}`);
+      const stateSnap = await stateRef.get();
+      const misses = stateSnap.exists && Number.isInteger(stateSnap.data().misses)
+        ? stateSnap.data().misses : 0;
+      const attempt = misses + 1; // 前回登場から何回目のログインか
+      const maxGapDays = Number.isInteger(rule.maxGapDays) ? rule.maxGapDays : rule.everyDays * 3;
+      const guaranteed = attempt >= maxGapDays;
+      const appeared = guaranteed || rand() < stamp.gachaAppearProbability(rule);
+      await ref.set({ customerId, ruleId: rule.id, date: today, appeared,
+        attempt, guaranteed, played: false, won: null,
+        createdAt: now(), updatedAt: now() });
+      await stateRef.set({ customerId, ruleId: rule.id,
+        misses: appeared ? 0 : attempt,
+        lastAppearedDate: appeared ? today
+          : (stateSnap.exists ? stateSnap.data().lastAppearedDate || null : null),
+        updatedAt: now() }, { merge: true });
+      snap = await ref.get();
+    }
+    const v = snap.data();
+    if (v.appeared && !v.played) {
+      offers.push({ ruleId: rule.id,
+        text: (stamp.couponRuleTextValidDays(rule, settings)).text });
+    }
+  }
+  return offers;
+}
+// ガチャを回す。当選判定はサーバー側。当たればクーポンを発行する。
+async function playGacha(db, siteId, settings, features, customerId, ruleId,
+  today = shop.todayJst(), rand = Math.random) {
+  if (!stamp.normalizeFeatures(features).coupon) {
+    return { status: 403, body: { error: "coupon_option_required",
+      message: "ガチャはクーポン11（月額1,800円・税別）の機能です。" } };
+  }
+  const rule = stamp.couponRulesFor(settings, "gacha").find(r => r.id === ruleId);
+  if (!rule) {
+    return { status: 404, body: { error: "gacha_not_found",
+      message: "今はガチャが出ていません。" } };
+  }
+  const ref = db.doc(`sites/${siteId}/stampGacha/${customerId}_${rule.id}_${today}`);
+  const snap = await ref.get();
+  if (!snap.exists || !snap.data().appeared) {
+    return { status: 404, body: { error: "gacha_not_found",
+      message: "今はガチャが出ていません。" } };
+  }
+  if (snap.data().played) {
+    return { status: 409, body: { error: "gacha_played",
+      message: "今日のガチャはもう回してあります。また明日どうぞ。",
+      won: snap.data().won === true } };
+  }
+  const won = rand() * 100 < (rule.winChance || 50);
+  await ref.set({ played: true, won, updatedAt: now() }, { merge: true });
+  let coupon = null;
+  if (won) {
+    const couponRef = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_${today}_gacha`);
+    const existing = await couponRef.get();
+    if (!existing.exists) {
+      const doc = couponDoc(customerId, rule, settings, today);
+      await couponRef.set(doc);
+      coupon = couponShape(couponRef.id, { ...doc, createdAt: null }, today);
+    } else {
+      coupon = couponShape(couponRef.id, existing.data(), today);
+    }
+  }
+  return { status: 200, body: { ok: true, won, coupon } };
+}
+
+// ---- クーポン予約配信 ----
+// sites/{siteId}/couponSchedules/{id} に予約を持ち、定期実行（15分おき）が
+// 時刻の来た分を全員へ発行する。通知契約時はプッシュでも知らせる。
+function couponScheduleShape(id, d) {
+  return { id, text: d.text, sendAt: d.sendAt || null, validDays: d.validDays || 60,
+    notify: d.notify !== false, status: d.status || "pending",
+    issuedCount: d.issuedCount || 0, notifiedCount: d.notifiedCount || 0,
+    createdAt: iso(d.createdAt), sentAt: iso(d.sentAt) };
+}
+async function createCouponSchedule(db, siteId, settings, features, body) {
+  if (!stamp.normalizeFeatures(features).coupon) {
+    return { status: 403, body: { error: "coupon_option_required",
+      message: "クーポン予約配信はクーポン11（月額1,800円・税別）の機能です。" } };
+  }
+  if (!stamp.couponKindEnabled(settings, "scheduled")) {
+    return { status: 409, body: { error: "coupon_kind_off",
+      message: "クーポン予約配信はオフになっています。オンにしてから予約してください。" } };
+  }
+  const v = stamp.validateCouponSchedule(body);
+  if (!v.ok) return { status: 422, body: { error: "validation", messages: v.errors } };
+  const ref = db.collection(`sites/${siteId}/couponSchedules`).doc();
+  const doc = { ...v.value, status: "pending", issuedCount: 0, notifiedCount: 0,
+    createdAt: now(), updatedAt: now() };
+  await ref.set(doc);
+  return { status: 201, body: { ok: true,
+    schedule: couponScheduleShape(ref.id, { ...doc, createdAt: null }) } };
+}
+async function listCouponSchedules(db, siteId, limit = 50) {
+  const snap = await db.collection(`sites/${siteId}/couponSchedules`).get();
+  return snap.docs.map(d => couponScheduleShape(d.id, d.data()))
+    .sort((a, b) => String(a.sendAt || "").localeCompare(String(b.sendAt || "")))
+    .slice(-limit);
+}
+async function cancelCouponSchedule(db, siteId, scheduleId) {
+  if (typeof scheduleId !== "string" || !/^[A-Za-z0-9_-]{1,60}$/.test(scheduleId)) {
+    return { status: 422, body: { error: "validation", messages: ["予約のID（id）を送ってください。"] } };
+  }
+  const ref = db.doc(`sites/${siteId}/couponSchedules/${scheduleId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return { status: 404, body: { error: "schedule_not_found", message: "その予約は見つかりません。" } };
+  if (snap.data().status !== "pending") {
+    return { status: 409, body: { error: "schedule_not_pending",
+      message: "その予約は既に配信済みか、取り消し済みです。" } };
+  }
+  await ref.set({ status: "cancelled", updatedAt: now() }, { merge: true });
+  return { status: 200, body: { ok: true, id: scheduleId, status: "cancelled" } };
+}
+// 時刻の来た予約を配信する（定期実行から呼ぶ）。1件の失敗で全体を止めない。
+// 配信前に status を sending に変えて二重配信を防ぐ。オフ・未契約の店は
+// 配信せず skipped にする（後からオンにしても古い予約は送らない）。
+async function runDueCouponSchedules(db, nowMs = Date.now(), today = shop.todayJst()) {
+  const snap = await db.collectionGroup("couponSchedules")
+    .where("status", "==", "pending").where("sendAtMs", "<=", nowMs).limit(50).get();
+  let sent = 0; let skipped = 0; let failed = 0;
+  for (const doc of snap.docs) {
+    const siteId = doc.ref.parent.parent && doc.ref.parent.parent.id;
+    if (!siteId) continue;
+    const v = doc.data();
+    try {
+      let claimed = false;
+      await db.runTransaction(async (tx) => {
+        const cur = await tx.get(doc.ref);
+        if (!cur.exists || cur.data().status !== "pending") return;
+        tx.set(doc.ref, { status: "sending", updatedAt: now() }, { merge: true });
+        claimed = true;
+      });
+      if (!claimed) continue;
+      const settingsSnap = await db.doc(`sites/${siteId}/shopSettings/current`).get();
+      const settings = settingsSnap.exists ? settingsSnap.data() : {};
+      const features = await featuresFor(db, siteId, settings);
+      if (!features.coupon || !stamp.couponKindEnabled(settings, "scheduled")) {
+        await doc.ref.set({ status: "skipped", updatedAt: now() }, { merge: true });
+        skipped += 1;
+        continue;
+      }
+      const result = await issueNormalCoupons(db, siteId, settings, features, {
+        ruleId: `scheduled_${doc.id}`, kind: "scheduled",
+        text: v.text, validDays: v.validDays, today,
+      });
+      let notifiedCount = 0;
+      if (v.notify !== false && result.issuedCount && features.push
+          && stamp.vapidConfig().configured) {
+        const pushResult = await sendPushToAll(db, siteId,
+          { title: "クーポンが届いています", body: v.text, url: null },
+          "schedule").catch(() => null);
+        notifiedCount = pushResult ? pushResult.successCount : 0;
+      }
+      await doc.ref.set({ status: "sent", issuedCount: result.issuedCount,
+        notifiedCount, sentAt: now(), updatedAt: now() }, { merge: true });
+      sent += 1;
+    } catch (e) {
+      console.error(`coupon schedule delivery failed for a site: ${e && e.message}`);
+      await doc.ref.set({ status: "pending", updatedAt: now() }, { merge: true }).catch(() => {});
+      failed += 1;
+    }
+  }
+  return { sent, skipped, failed };
 }
 
 // 誕生日クーポン。誕生月だけ自己申告で持つ（生年月日フルは持たない）。
@@ -403,9 +588,10 @@ async function issueRainyCoupons(db, siteId, settings, features, customerId,
 
 // 通常クーポン（店が自由に発行・配布）。全員か、指定したお客さん1人へ。
 async function issueNormalCoupons(db, siteId, settings, features,
-  { ruleId = "normal", text, validDays, customerId = null, today = shop.todayJst() } = {}) {
+  { ruleId = "normal", kind = "normal", text, validDays, customerId = null, today = shop.todayJst() } = {}) {
   if (!stamp.normalizeFeatures(features).coupon) return { issuedCount: 0, coupons: [] };
-  const rule = { id: ruleId, kind: "normal", text, validDays };
+  if (!stamp.couponKindEnabled(settings, kind)) return { issuedCount: 0, coupons: [] };
+  const rule = { id: ruleId, kind, text, validDays };
   let targetIds;
   if (customerId) {
     const snap = await db.doc(`sites/${siteId}/stampCustomers/${customerId}`).get();
@@ -429,6 +615,7 @@ async function issueNormalCoupons(db, siteId, settings, features,
 async function issueDormantCoupons(db, siteId, settings, features,
   { ruleId = "dormant", days = 30, text, validDays, notify = false, sender, today = shop.todayJst() } = {}) {
   if (!stamp.normalizeFeatures(features).coupon) return { issuedCount: 0, targetCount: 0, notifiedCount: 0 };
+  if (!stamp.couponKindEnabled(settings, "dormant")) return { issuedCount: 0, targetCount: 0, notifiedCount: 0 };
   const rule = { id: ruleId, kind: "dormant", text, validDays };
   const snap = await db.collection(`sites/${siteId}/stampCustomers`).get();
   let targetCount = 0; let issuedCount = 0; let notifiedCount = 0;
@@ -848,6 +1035,10 @@ async function issueCouponsByRequest(db, siteId, settings, features, body, today
     return { status: 422, body: { error: "validation",
       messages: ["kind は normal（通常クーポンを発行・配布）/ dormant（休眠復活クーポン）で送ってください。他の種類はルール（couponRules）で自動発行されます。"] } };
   }
+  if (!stamp.couponKindEnabled(settings, b.kind)) {
+    return { status: 409, body: { error: "coupon_kind_off",
+      message: `${stamp.COUPON_KINDS[b.kind].name}はオフになっています。オンにしてから発行してください。` } };
+  }
   const rules = stamp.couponRulesFor(settings, b.kind);
   const rule = (b.ruleId && rules.find(r => r.id === b.ruleId)) || rules[0] || null;
   if (b.ruleId && !rule) {
@@ -1023,4 +1214,7 @@ module.exports = {
   issueBirthdayCoupons, setBirthMonth, issueReferralCoupons,
   issueReservationCoupons, confirmReservationCoupons, expireReservationCoupons,
   fetchRainyToday, issueRainyCoupons,
+  rollGachaAppearance, playGacha,
+  createCouponSchedule, listCouponSchedules, cancelCouponSchedule, runDueCouponSchedules,
+  couponScheduleShape,
 };
