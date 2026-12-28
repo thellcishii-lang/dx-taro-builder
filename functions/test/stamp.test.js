@@ -22,11 +22,11 @@ test("オプション料金: スタンプ500円・プッシュ5,000円・クー�
   assert.equal(stamp.STAMP_OPTIONS.chat.priceYenInTax, 1650);
   assert.equal(stamp.STAMP_OPTIONS.full.priceYenInTax, 4180);
   assert.deepEqual(stamp.STAMP_OPTIONS.full.features, ["stamp", "coupon", "chat"]);
-  // スタンプ・プッシュ・クーポン11は開始。チャット・フルセット等は準備中
-  for (const id of ["stamp", "push", "coupon"]) {
+  // スタンプ・プッシュ・クーポン11・チャット・フルセットは開始。メニュー・転送量追加は準備中
+  for (const id of ["stamp", "push", "coupon", "chat", "full"]) {
     assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, false, id);
   }
-  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon"].includes(x))) {
+  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon", "chat", "full"].includes(x))) {
     assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, true, id);
   }
   // price ID は env 参照（未設定なら申し込めない形＝画面では準備中）
@@ -34,11 +34,11 @@ test("オプション料金: スタンプ500円・プッシュ5,000円・クー�
     "STRIPE_PRICE_ID_CHAT", "STRIPE_PRICE_ID_FULL", "STRIPE_PRICE_ID_STAMP_FULL"]) {
     delete process.env[env];
   }
-  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon"].includes(x))) {
+  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon", "chat", "full"].includes(x))) {
     assert.equal(stamp.stampOptionPriceId(id), null, id);
   }
-  // 開始した3つはStripe本番価格を作成済みで既定値を持つ（env無しでも申し込める）
-  for (const id of ["stamp", "push", "coupon"]) {
+  // 開始した5つはStripe本番価格を作成済みで既定値を持つ（env無しでも申し込める）
+  for (const id of ["stamp", "push", "coupon", "chat", "full"]) {
     assert.match(stamp.stampOptionPriceId(id), /^price_/, id);
     assert.equal(stamp.stampTierForPrice(stamp.stampOptionPriceId(id)), id);
   }
@@ -371,8 +371,9 @@ test("画面と説明書にスタンプ・通知・クーポン・チャット�
   assert.match(consoleHtml, /スタンプ 月額500円（税別）/);
   assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）/);
   assert.match(consoleHtml, /クーポン11 月額1,800円（税別）/);
-  assert.match(consoleHtml, /チャット 月額1,500円（税別・準備中）/);
-  assert.match(consoleHtml, /フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中・プッシュ通知は含まれません）/);
+  assert.match(consoleHtml, /チャット 月額1,500円（税別）/);
+  assert.match(consoleHtml, /フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・プッシュ通知は含まれません）/);
+  assert.doesNotMatch(consoleHtml, /チャットとフルセットは準備中/);
   assert.doesNotMatch(consoleHtml, /バラ合計5,300円/);
   assert.match(consoleHtml, /pushDesignSaveBtn/);
   assert.match(consoleHtml, /data-stamp-option-cancel/);

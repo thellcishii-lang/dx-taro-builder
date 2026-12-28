@@ -1398,7 +1398,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         }
         if (rest.length === 2 && rest[1] === "option-checkout" && req.method === "POST") {
           const option = stampLib.stampOption(body.option || body.tier);
-          if (!option) return send(422, { error: "validation", messages: ["option は stamp（月額500円・税別）/ push（月額5,000円・税別）/ coupon（クーポン11・月額1,800円・税別）/ chat（月額1,500円・税別・準備中）/ menu（メニューページ・価格未定・準備中）/ transfer30（転送量追加30GB・月額1,800円・税別・準備中）/ transfer100（転送量追加100GB・月額4,500円・税別・準備中）/ full（スタンプ＋クーポン＋チャット・月額3,800円・税別・準備中。プッシュ通知は含まれません）で送ってください。"] });
+          if (!option) return send(422, { error: "validation", messages: ["option は stamp（月額500円・税別）/ push（月額5,000円・税別）/ coupon（クーポン11・月額1,800円・税別）/ chat（月額1,500円・税別）/ menu（メニューページ・価格未定・準備中）/ transfer30（転送量追加30GB・月額1,800円・税別・準備中）/ transfer100（転送量追加100GB・月額4,500円・税別・準備中）/ full（スタンプ＋クーポン＋チャット・月額3,800円・税別。プッシュ通知は含まれません）で送ってください。"] });
           if (option.comingSoon) {
             return send(409, { error: "option_coming_soon",
               message: `${option.name}は準備中です。開始後に申し込めるようになります。` });
@@ -1408,6 +1408,13 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           }
           if (option.id !== "full" && option.id !== "menu" && option.id !== "push" && !option.features.includes("transfer") && contracted.full && contracted.full.status === "active") {
             return send(409, { error: "option_already_active", message: "フルセット契約中なので、バラのオプションは不要です。" });
+          }
+          if (option.id === "full") {
+            const singles = ["stamp", "coupon", "chat"].filter(id => contracted[id] && contracted[id].status === "active");
+            if (singles.length) {
+              return send(409, { error: "option_already_active",
+                message: "スタンプ・クーポン・チャットのバラ契約があるため、フルセットを重ねると二重払いになります。先にバラ契約を解約してからフルセットをお申し込みください（フルセットはバラ合計と同じ月額3,800円・税別です）。" });
+            }
           }
           const stripe = stripeClient();
           const priceId = stampLib.stampOptionPriceId(option.id);

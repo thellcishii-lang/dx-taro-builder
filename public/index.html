@@ -1820,10 +1820,10 @@
       </div>
     </div>
     <div id="shopPaneOptions" class="hidden">
-      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャット・メニューページは、サイト毎の別料金オプションです。スタンプ（月額500円・税別）・プッシュ通知（月額5,000円・税別）・クーポン11（月額1,800円・税別）は申し込めます。チャットとフルセットは準備中です。</p>
+      <p class="muted">スタンプ・プッシュ通知・クーポン11・チャット・メニューページは、サイト毎の別料金オプションです。スタンプ（月額500円・税別）・プッシュ通知（月額5,000円・税別）・クーポン11（月額1,800円・税別）・チャット（月額1,500円・税別）・フルセット（スタンプ＋クーポン＋チャット、月額3,800円・税別）は申し込めます。</p>
       <div class="shop-section" id="shopStampSection">
         <h3>オプション（スタンプ・通知・クーポン11・チャット・メニューページ）</h3>
-        <p class="muted">サイト毎の別料金オプションです。<strong>スタンプ 月額500円（税別）</strong>／<strong>プッシュ通知 月額5,000円（税別）</strong>／<strong>クーポン11 月額1,800円（税別）</strong>は申し込めます。チャット 月額1,500円（税別・準備中）／メニューページ 価格未定（準備中・フルセットには含まれません）／転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中・フルセットには含まれません）／フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中・プッシュ通知は含まれません）。必要なものだけ単体でも契約できます。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）に、クーポン予約配信とランダム登場ガチャが付きます。種類ごとにオン／オフで使うか選べます。組み合わせはAIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」「明日の朝10時に全員へクーポン予約配信して」「ガチャは平均5日に1回登場、当選50%で」）。スタンプが押されるきっかけも選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。店舗に貼るQRポスターも下で作って印刷できます。</p>
+        <p class="muted">サイト毎の別料金オプションです。<strong>スタンプ 月額500円（税別）</strong>／<strong>プッシュ通知 月額5,000円（税別）</strong>／<strong>クーポン11 月額1,800円（税別）</strong>／<strong>チャット 月額1,500円（税別）</strong>／<strong>フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・プッシュ通知は含まれません）</strong>は申し込めます。メニューページ 価格未定（準備中・フルセットには含まれません）／転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中・フルセットには含まれません）。必要なものだけ単体でも契約できます。クーポン11は11種類（ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日）に、クーポン予約配信とランダム登場ガチャが付きます。種類ごとにオン／オフで使うか選べます。組み合わせはAIに言葉で言うと組んでくれます（例:「初回にウェルカムクーポン、5個ごとにステップアップ、雨の日もクーポン出して」「明日の朝10時に全員へクーポン予約配信して」「ガチャは平均5日に1回登場、当選50%で」）。スタンプが押されるきっかけも選んで組み合わせられます。店頭QR、モバイルオーダー、スタンプ対象の商品、予約・来店、会計、金額条件。お客さんはホーム画面にしまえて、お知らせ（プッシュ通知）やお店とのチャットも使えます。店舗に貼るQRポスターも下で作って印刷できます。</p>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="row" id="stampOptionBtns"></div>
         <div id="posterBlock">
@@ -7936,15 +7936,16 @@ function renderStampSection(){
   const d = stampData, st = d.settings;
   const features = d.features || {};
   const activeOptions = (d.options || []).filter(o => o.active);
-  const priceNote = "サイト毎の契約です。プッシュ通知は単体だけです（フルセットには含まれません）。チャットとフルセットは準備中です。";
+  const priceNote = "サイト毎の契約です。プッシュ通知は単体だけです（フルセットには含まれません）。";
   $("stampPlanState").innerHTML = activeOptions.length
     ? `契約中: <strong>${activeOptions.map(o => escapeHtml(o.name)).join("・")}</strong>。下で設定して使えます。${priceNote}`
-    : `別料金オプションです。<strong>スタンプ 月額500円（税別）</strong>／<strong>プッシュ通知 月額5,000円（税別）</strong>／<strong>クーポン11 月額1,800円（税別）</strong>は下のボタンから申し込めます。<strong>チャット 月額1,500円（税別・準備中）</strong>／<strong>メニューページ 価格未定（準備中）</strong>／<strong>転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</strong>／<strong>フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
+    : `別料金オプションです。<strong>スタンプ 月額500円（税別）</strong>／<strong>プッシュ通知 月額5,000円（税別）</strong>／<strong>クーポン11 月額1,800円（税別）</strong>／<strong>チャット 月額1,500円（税別）</strong>／<strong>フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別）</strong>は下のボタンから申し込めます。<strong>メニューページ 価格未定（準備中）</strong>／<strong>転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</strong>。${priceNote}ライトプラン等に足して使えます。`;
   const fullActive = activeOptions.some(o => o.id === "full");
   $("stampOptionBtns").innerHTML = (d.options || []).map(o => {
     if(o.active) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（契約中）</button>`
       + (o.canCancel ? `<button type="button" class="ghost" data-stamp-option-cancel="${o.id}">${escapeHtml(o.name)}を解約する</button>` : "");
     if(fullActive && o.id !== "menu" && o.id !== "push" && !(o.features || []).includes("transfer")) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（フルセットに含まれています）</button>`;
+    if(o.id === "full" && activeOptions.some(a => ["stamp","coupon","chat"].includes(a.id))) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（バラ契約中は二重払いになるため申し込めません）</button>`;
     if(o.comingSoon) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
     if(!o.checkoutConfigured) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
     return `<button type="button" class="orange" data-stamp-option="${o.id}">${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}で申し込む</button>`;

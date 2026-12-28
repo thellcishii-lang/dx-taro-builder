@@ -2,8 +2,9 @@
 // 料金（税別月額・サイト毎）: スタンプ500円、プッシュ通知5,000円（2026-12-26決定。
 // サイト一体型で客向け画面までお店の世界観に編集できる版。単体push-taro 3,800円より高い）、
 // クーポン11 1,800円、チャット1,500円、フルセット3,800円（スタンプ＋クーポン＋チャット。
-// プッシュ通知は割引セットに入れず単体だけ。フルセットは準備中）。
-// スタンプ・プッシュ通知・クーポン11は販売中（2026-12-28開始）。チャット・フルセットは準備中。
+// プッシュ通知は割引セットに入れず単体だけ）。
+// スタンプ・プッシュ通知・クーポン11・チャット・フルセットは販売中（2026-12-28開始）。
+// メニューページ・転送量追加は準備中。
 // 旧2段（スタンプ＋通知1,000円／フル3,800円、2026-12-15）は置き換え。
 // ライトプラン等への別料金オプション。今はpush-taroと離して売る。
 // 将来push-taroの上にくっつけられるよう、お客さん・購読・送信履歴・チャットの形は
@@ -26,9 +27,9 @@ const crypto = require("node:crypto");
 // 価格IDは秘密情報ではないので defaultPriceId にコード既定値を持てる。
 // 環境変数があれば上書きが勝つ。プッシュ通知の料金は2026-12-28にStripe本番で
 // 作成し defaultPriceId に書いた（.env 依存で静かに準備中に戻らないため）。
-// スタンプ・クーポン11も2026-12-28にStripe本番で価格を作り defaultPriceId に書いた。
+// スタンプ・クーポン11・チャット・フルセットも2026-12-28にStripe本番で価格を作り defaultPriceId に書いた。
 // 既定値も env も無いオプションは申し込めない（画面では「準備中」）。
-// 開始するものから comingSoon を外す（2026-12-28: プッシュ通知・スタンプ・クーポン11を開始）。
+// 開始するものから comingSoon を外す（2026-12-28: プッシュ通知・スタンプ・クーポン11・チャット・フルセットを開始）。
 // 実装・ゲート・送信コードは残し、運営自社（課金対象外）のドッグフードは可。
 const OPTION_FEATURES = ["stamp", "push", "coupon", "chat"];
 const STAMP_OPTIONS = {
@@ -51,9 +52,10 @@ const STAMP_OPTIONS = {
     defaultPriceId: "price_1UrSJJFyfbGzxpuyQCTqXWlo",
   },
   chat: {
-    id: "chat", name: "チャット", features: ["chat"], comingSoon: true,
+    id: "chat", name: "チャット", features: ["chat"], comingSoon: false,
     priceYenExTax: 1500, priceYenInTax: 1650,
-    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_CHAT", defaultPriceId: null,
+    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_CHAT",
+    defaultPriceId: "price_1UrTGJFyfbGzxpuypfqoB6JH",
   },
   // メニューページ: 価格未決定・準備中。フルセットには含めない（バラ合計にも入れない）。
   // 価格が決まったら priceYenExTax/InTax と priceLabel を入れて comingSoon を外す。
@@ -75,10 +77,11 @@ const STAMP_OPTIONS = {
     priceLabel: "月額 4,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER100", defaultPriceId: null,
   },
   full: {
-    id: "full", name: "フルセット（スタンプ＋クーポン＋チャット）", comingSoon: true,
+    id: "full", name: "フルセット（スタンプ＋クーポン＋チャット）", comingSoon: false,
     features: ["stamp", "coupon", "chat"],
     priceYenExTax: 3800, priceYenInTax: 4180,
-    priceLabel: "月額 3,800円（税別）", priceEnv: "STRIPE_PRICE_ID_FULL", defaultPriceId: null,
+    priceLabel: "月額 3,800円（税別）", priceEnv: "STRIPE_PRICE_ID_FULL",
+    defaultPriceId: "price_1UrTGPFyfbGzxpuyexpexkzm",
     // 旧env名（STRIPE_PRICE_ID_STAMP_FULL）は互換で読むだけ。表示・新規設定はFULLに統一。
     legacyPriceEnv: "STRIPE_PRICE_ID_STAMP_FULL",
   },
