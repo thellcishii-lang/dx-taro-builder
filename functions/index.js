@@ -2062,7 +2062,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, updatedAt: null });
+          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, confirmedSelection: null, updatedAt: null });
         }
         const d = snap.data();
         const updatedAtIso = d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null;
@@ -2101,8 +2101,10 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           // プレビュー下の書き込み欄から送られたもの（囲った場所 elements/range 付き）
           messages: Array.isArray(d.messages) ? d.messages : [],
           lastMessage: d.lastMessage ?? null,
-          // つまんで動かした結果（dx/dy/scale/transform。ページHTMLへ保存済み）
+          // 確定で伝わった移動結果（dx/dy/scale/transform・before/after。ページHTMLへ保存済み）
           dragResult: d.dragResult ?? null,
+          // 確定ボタンで伝えた場所（elements と、移動した場合は drag に大きさ・移動先）
+          confirmedSelection: d.confirmedSelection ?? null,
           updatedAt: updatedAtIso,
         });
       }

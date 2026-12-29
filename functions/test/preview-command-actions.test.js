@@ -126,9 +126,11 @@ test("指定解除: つまんで動かす破線と丸も一緒に消える", () 
   assert.match(consoleHtml, /dx-taro-preview-stop-draggable/);
   const clearBody = consoleHtml.slice(consoleHtml.indexOf("function clearSelectionState"));
   assert.match(clearBody.slice(0, 900), /stopDraggableTarget\(\)/);
-  // プレビュー側: clear-selection を受けたら破線（outline）と右下の丸を消す
+  // プレビュー側: clear-selection を受けたら枠・確定/移動ボタン・右下の丸を消す
+  // （clearPicked の中で stopDraggable と removeSelUi を行う）
   assert.match(consoleHtml,
-    /dx-taro-preview-clear-selection"\)\{ stopDraggable\(\); clearPicked\(\);/);
+    /dx-taro-preview-clear-selection"\)\{ clearPicked\(\);/);
+  assert.match(consoleHtml, /stopDraggable\(\); removeSelUi\(\);/);
   // 指定が外れた事を preview-state で確かめられる
-  assert.match(consoleHtml, /dragResult,\s*dragTarget,/);
+  assert.match(consoleHtml, /dragResult,\s*confirmedSelection,\s*dragTarget,/);
 });

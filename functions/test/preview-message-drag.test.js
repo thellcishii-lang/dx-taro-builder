@@ -37,24 +37,39 @@ test("make-draggable で要素をつまんで動かせ、大きさも変えら�
   assert.ok(index.includes('case "stop-draggable":'));
 });
 
-test("場所指定で選んだ所はそのまま自由に動かせる（AIへの依頼不要）", () => {
-  // 選択のたびに最後に選んだ要素へ移動を付け、選択が無くなったら外す
-  assert.ok(index.includes("function syncDragToPicked(){"));
-  assert.ok(index.includes("if(picked.length) makeDraggableEl(picked[picked.length - 1], false);"));
-  assert.ok(index.includes("else stopDraggable();"));
-  // 編集中プレビューだけ移動可。参照側は指すだけ
+test("場所指定で選ぶと枠と確定・移動ボタンが出る（移動はボタンから、確定でAIへ）", () => {
+  // 選択の枠は別レイヤーで描く（文字・SVG・インライン要素でも線で囲まれる）
+  assert.ok(index.includes('box.setAttribute("data-dx-sel-box", "1");'));
+  assert.ok(index.includes("function layoutSelUi(){"));
+  assert.ok(index.includes("function syncSelectionUi(){"));
+  // 確定・移動ボタン。移動は移動ボタンを押すまで始まらない
+  assert.ok(index.includes('confirmBtn.textContent = "確定";'));
+  assert.ok(index.includes('moveBtn.textContent = "移動";'));
+  assert.ok(index.includes("moveMode = !moveMode;"));
+  assert.ok(index.includes("if(moveMode && pickDrag) makeDraggableEl(picked[picked.length - 1], false);"));
+  // 参照側は指すだけなので移動ボタンは出さない（確定だけ）
+  assert.ok(index.includes('moveBtn.style.display = pickDrag ? "" : "none";'));
   assert.ok(index.includes('type: "dx-taro-preview-pick-mode", enabled: pickMode, draggable: true'));
   assert.ok(index.includes("enabled: pickMode && popup && !!libraryDetail, draggable: false"));
-  // 選んだ直後は画面を寄せない（AI指定の時だけ寄せる）
-  assert.ok(index.includes("if(scrollToEl) el.scrollIntoView"));
-  // 引っぱった後のクリックで選択が外れない。動かしていないクリックは通す
+  // 確定で選んだ所がAIへ伝わる。移動後は大きさ・移動先（before/after）も
+  assert.ok(index.includes('type: "dx-taro-preview-confirmed"'));
+  assert.ok(index.includes('if(e.data.type === "dx-taro-preview-confirmed" && (fromLarge || fromLibrary)){'));
+  assert.ok(index.includes("confirmedSelection = {"));
+  assert.ok(index.includes("confirmedSelection,"));
+  assert.ok(index.includes("info.before ="));
+  assert.ok(index.includes("info.after = info.rectPx;"));
+  // 移動だけではAIへ伝えない（確定待ち）。位置の保存はその場で行う
+  assert.ok(index.includes("pendingDragResult = { ...e.data.result"));
+  assert.ok(index.includes("移動しました。確定を押すとAIに伝わります"));
+  // 引っぱった後のクリックで選択が外れない。移動中の素クリックでも外れない
   assert.ok(index.includes("suppressClickUntil = Date.now() + 700;"));
-  assert.ok(index.includes("if(Date.now() < suppressClickUntil || (dragHandle && e.target === dragHandle))"));
-  // 読み込み直した後も選択中の所は動かせる形に戻る
+  assert.ok(index.includes("if(moveMode && dragEl && (e.target === dragEl || dragEl.contains(e.target)))"));
+  // 読み込み直した後も枠とボタンが付け直される
   assert.ok(index.includes('type: "dx-taro-preview-restore-selection", draggable: true'));
   // 案内文と ai-manual がその形を伝えている
-  assert.ok(index.includes("選んだ所は引っぱって動かせます"));
-  assert.ok(manual.includes("場所指定で選んだ要素は、そのままつまんで自由に動かせます"));
+  assert.ok(index.includes("選ぶと確定・移動ボタンが出ます"));
+  assert.ok(manual.includes("「確定」「移動」ボタンが出ます"));
+  assert.ok(manual.includes("confirmedSelection"));
 });
 
 test("動かした結果はページHTMLへ保存され、preview-state でも読める", () => {
@@ -68,6 +83,7 @@ test("functions は messages / lastMessage / dragResult を返し、make-draggab
   assert.ok(functionsIndex.includes("messages: Array.isArray(d.messages) ? d.messages : [],"));
   assert.ok(functionsIndex.includes("lastMessage: d.lastMessage ?? null,"));
   assert.ok(functionsIndex.includes("dragResult: d.dragResult ?? null,"));
+  assert.ok(functionsIndex.includes("confirmedSelection: d.confirmedSelection ?? null,"));
   assert.ok(functionsIndex.includes('"make-draggable": {},'));
   assert.ok(functionsIndex.includes('"stop-draggable": {},'));
   assert.ok(functionsIndex.includes("make-draggable には selector"));

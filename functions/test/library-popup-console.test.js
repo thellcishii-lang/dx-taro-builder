@@ -60,7 +60,7 @@ test("参照は開いている間だけpreview-stateのreferenceに入り、API�
   assert.ok(index.includes('source: "myarchive"'));
   assert.ok(index.includes("reference: libraryOpen && libraryDetail && reference ? {"));
   assert.ok(api.includes("reference: d.reference ?? null"));
-  assert.ok(api.includes("reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, updatedAt: null"));
+  assert.ok(api.includes("reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, confirmedSelection: null, updatedAt: null"));
   assert.ok(manual.includes("<code>reference</code>"));
   assert.ok(manual.includes("ここのこの感じ"));
 });
