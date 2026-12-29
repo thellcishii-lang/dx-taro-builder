@@ -37,7 +37,7 @@ test("ポップアップの中でBase・部品・MY書庫が開く", () => {
 
 test("道具は書庫窓が開いていても編集中と参照の両方で効き、指した側がカラー対象になる", () => {
   // 場所指定・自由範囲は両側で効く（部品カタログを開いたまま88 Nails等を指せる）
-  assert.ok(index.includes('enabled: pickMode }, "*")'));
+  assert.ok(index.includes('enabled: pickMode, draggable: true }, "*")'));
   assert.ok(index.includes("enabled: pickMode && popup && !!libraryDetail"));
   assert.ok(index.includes('classList.toggle("active", rangeMode)'));
   assert.ok(index.includes('classList.toggle("active", rangeMode && popup && !!libraryDetail)'));

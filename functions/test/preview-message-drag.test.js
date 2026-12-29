@@ -37,6 +37,26 @@ test("make-draggable で要素をつまんで動かせ、大きさも変えら�
   assert.ok(index.includes('case "stop-draggable":'));
 });
 
+test("場所指定で選んだ所はそのまま自由に動かせる（AIへの依頼不要）", () => {
+  // 選択のたびに最後に選んだ要素へ移動を付け、選択が無くなったら外す
+  assert.ok(index.includes("function syncDragToPicked(){"));
+  assert.ok(index.includes("if(picked.length) makeDraggableEl(picked[picked.length - 1], false);"));
+  assert.ok(index.includes("else stopDraggable();"));
+  // 編集中プレビューだけ移動可。参照側は指すだけ
+  assert.ok(index.includes('type: "dx-taro-preview-pick-mode", enabled: pickMode, draggable: true'));
+  assert.ok(index.includes("enabled: pickMode && popup && !!libraryDetail, draggable: false"));
+  // 選んだ直後は画面を寄せない（AI指定の時だけ寄せる）
+  assert.ok(index.includes("if(scrollToEl) el.scrollIntoView"));
+  // 引っぱった後のクリックで選択が外れない。動かしていないクリックは通す
+  assert.ok(index.includes("suppressClick = true;"));
+  assert.ok(index.includes("if(suppressClick || (dragHandle && e.target === dragHandle))"));
+  // 読み込み直した後も選択中の所は動かせる形に戻る
+  assert.ok(index.includes('type: "dx-taro-preview-restore-selection", draggable: true'));
+  // 案内文と ai-manual がその形を伝えている
+  assert.ok(index.includes("選んだ所は引っぱって動かせます"));
+  assert.ok(manual.includes("場所指定で選んだ要素は、そのままつまんで自由に動かせます"));
+});
+
 test("動かした結果はページHTMLへ保存され、preview-state でも読める", () => {
   assert.ok(index.includes("async function saveDragResultToPage(result){"));
   assert.ok(index.includes('style[data-dx-drag-style]'));

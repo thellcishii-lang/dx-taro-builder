@@ -9241,6 +9241,10 @@ function previewHtml(html){
   const guard = `<script>(function(){
     function send(href){ window.parent.postMessage({ type: "${PREVIEW_NAV_MESSAGE}", href: String(href || "") }, "*"); }
     var pickMode = false, picked = [], prevStyles = new WeakMap();
+    // 場所指定で選んだ所は、そのまま引っぱって自由に動かせる（編集中プレビューだけ。
+    // 参照側は指すだけなので pickDrag は false のまま送られる）。
+    // 以前はAIが make-draggable を呼ばないと動かせず、毎回伝える必要があった。
+    var pickDrag = false, suppressClick = false;
     function elPath(el){
       var parts = [];
       var node = el;
@@ -9559,7 +9563,7 @@ function previewHtml(html){
         }
       });
     }
-    // ---- つまんで動かす（AIが make-draggable で指定した要素だけ） ----
+    // ---- つまんで動かす（場所指定で選んだ要素／AIが make-draggable で指定した要素） ----
     var dragEl = null, dragHandle = null, dragState = null;
     function dragTransform(dx, dy, scale){
       return "translate(" + Math.round(dx) + "px," + Math.round(dy) + "px) scale(" + (Math.round(scale * 100) / 100) + ")";
@@ -9571,7 +9575,13 @@ function previewHtml(html){
       dragHandle.style.top = (r.bottom + window.scrollY - 14) + "px";
     }
     function stopDraggable(){
-      if(dragEl){ dragEl.style.outline = ""; dragEl.style.cursor = ""; dragEl.style.touchAction = ""; }
+      if(dragEl){
+        dragEl.style.cursor = ""; dragEl.style.touchAction = "";
+        // まだ選択中なら選択の枠（実線）に戻す。選択外なら元の見た目へ。
+        if(picked.indexOf(dragEl) >= 0) highlight(dragEl, true);
+        else if(prevStyles.has(dragEl)) highlight(dragEl, false);
+        else { dragEl.style.outline = ""; dragEl.style.outlineOffset = ""; }
+      }
       if(dragHandle){ dragHandle.remove(); dragHandle = null; }
       dragEl = null; dragState = null;
     }
@@ -9582,17 +9592,31 @@ function previewHtml(html){
       info.scale = Math.round(dragState.scale * 100) / 100;
       info.transform = dragTransform(dragState.dx, dragState.dy, dragState.scale);
       window.parent.postMessage({ type: "dx-taro-preview-dragged", result: info }, "*");
+      // 選択中の要素を動かしたら、選択の位置情報も新しい場所へ更新する
+      if(picked.length) sendPicked();
     }
     function makeDraggable(selector, path){
-      stopDraggable();
       var el = null;
       try{ el = document.querySelector(path || selector); }catch(_){}
       if(!el && selector){ try{ el = document.querySelector(selector); }catch(_){} }
       if(!el){
+        stopDraggable();
         window.parent.postMessage({ type: "dx-taro-preview-dragged", result: null,
           error: "not_found", selector: selector || "", path: path || "" }, "*");
         return;
       }
+      makeDraggableEl(el, true);
+    }
+    // 場所指定の選択に合わせて、最後に選んだ要素を動かせるようにする。
+    // 選択が無くなったら移動も外す。参照側（pickDrag=false）では何もしない。
+    function syncDragToPicked(){
+      if(!pickDrag) return;
+      if(picked.length) makeDraggableEl(picked[picked.length - 1], false);
+      else stopDraggable();
+    }
+    function makeDraggableEl(el, scrollToEl){
+      if(dragEl === el && dragHandle) return;
+      stopDraggable();
       dragEl = el;
       // 既に保存済みの移動（data-dx-drag="dx,dy,scale"）から続きを始める
       var saved = (el.getAttribute("data-dx-drag") || "").split(",").map(Number);
@@ -9600,7 +9624,9 @@ function previewHtml(html){
       el.style.outline = "3px dashed #ff7a1a"; el.style.outlineOffset = "2px";
       el.style.cursor = "move"; el.style.touchAction = "none";
       el.style.transformOrigin = "top left";
-      el.scrollIntoView({ block: "center" });
+      // 場所指定で選んだ直後は目の前にあるので寄せない（画面が跳ねる）。
+      // AI指定の時だけ、対象が見える所まで寄せる。
+      if(scrollToEl) el.scrollIntoView({ block: "center" });
       dragHandle = document.createElement("div");
       dragHandle.textContent = "↘";
       dragHandle.title = "引っぱると大きさが変わります";
@@ -9628,17 +9654,34 @@ function previewHtml(html){
         var up = function(){
           document.removeEventListener("pointermove", move, true);
           document.removeEventListener("pointerup", up, true);
-          if(start){ start = null; sendDragged(); }
+          if(!start) return;
+          var changed = dragState.dx !== start.dx || dragState.dy !== start.dy
+            || dragState.scale !== start.scale;
+          start = null;
+          if(changed){
+            // 引っぱった後のクリックで選択が外れたり別の所が選ばれたりしないようにする。
+            // 動かしていない素クリックは今まで通り（選択解除など）に通す。
+            suppressClick = true;
+            setTimeout(function(){ suppressClick = false; }, 0);
+            sendDragged();
+          }
         };
         document.addEventListener("pointermove", move, true);
         document.addEventListener("pointerup", up, true);
       }
-      el.addEventListener("pointerdown", function(e){ if(dragEl === el) down(e, "move"); }, true);
+      if(!el.__dxDragBound){
+        el.__dxDragBound = true;
+        el.addEventListener("pointerdown", function(e){ if(dragEl === el) down(e, "move"); }, true);
+      }
       dragHandle.addEventListener("pointerdown", function(e){ down(e, "resize"); }, true);
     }
     window.addEventListener("message", function(e){
       var d = e.data || {};
-      if(d.type === "dx-taro-preview-pick-mode") pickMode = !!d.enabled;
+      if(d.type === "dx-taro-preview-pick-mode"){
+        pickMode = !!d.enabled;
+        if(typeof d.draggable === "boolean") pickDrag = d.draggable;
+        if(pickMode) syncDragToPicked();
+      }
       if(d.type === "dx-taro-preview-make-draggable") makeDraggable(d.selector || "", d.path || "");
       if(d.type === "dx-taro-preview-stop-draggable") stopDraggable();
       if(d.type === "dx-taro-preview-range-query" && d.range){
@@ -9657,6 +9700,9 @@ function previewHtml(html){
           try{ el = document.querySelector(path); }catch(_){}
           if(el && picked.indexOf(el) < 0){ picked.push(el); highlight(el, true); }
         });
+        // 読み込み直した後も、選択中の所はそのまま動かせる形に戻す
+        if(typeof d.draggable === "boolean") pickDrag = d.draggable;
+        syncDragToPicked();
       }
       if(d.type === "dx-taro-preview-appearance"){
         applyTrials([]); // 試し色をいったん戻してからテーマを計算する
@@ -9664,9 +9710,17 @@ function previewHtml(html){
         applyTrials(d.trials || []);
         // 選択中の枠線は試し色の上でも見えるように付け直す
         picked.forEach(function(el){ highlight(el, true); });
+        if(dragEl && picked.indexOf(dragEl) >= 0){
+          dragEl.style.outline = "3px dashed #ff7a1a"; dragEl.style.outlineOffset = "2px";
+        }
       }
     });
     function onClick(e){
+      // 引っぱって動かした直後のクリック／大きさの丸のクリックは選択にしない
+      if(suppressClick || (dragHandle && e.target === dragHandle)){
+        e.preventDefault(); e.stopPropagation();
+        return;
+      }
       if(pickMode){
         e.preventDefault(); e.stopPropagation();
         var el = e.target;
@@ -9674,19 +9728,22 @@ function previewHtml(html){
         var multi = e.metaKey || e.shiftKey || e.ctrlKey;
         // 空クリック（背景そのもの）で選択を解除する
         if(!multi && (el === document.body || el === document.documentElement)){
-          clearPicked(); sendPicked(true);
+          clearPicked(); syncDragToPicked(); sendPicked(true);
           return;
         }
         var idx = picked.indexOf(el);
         if(multi){
           if(idx >= 0){ picked.splice(idx, 1); highlight(el, false); }
           else{ picked.push(el); highlight(el, true); }
+          syncDragToPicked();
           sendPicked(picked.length === 0);
         }else if(idx >= 0 && picked.length === 1){
           // 選択中の要素をもう一度素クリックしたら解除
-          clearPicked(); sendPicked(true);
+          clearPicked(); syncDragToPicked(); sendPicked(true);
         }else{
           clearPicked(); picked = [el]; highlight(el, true);
+          // 選んだ所はそのまま引っぱって自由に動かせる
+          syncDragToPicked();
           sendPicked();
         }
         return;
@@ -10073,7 +10130,7 @@ function loadFrame(frame, page, opts = {}){
         delete pendingFrameRestore[id];
         const win = $(id).contentWindow;
         if(restore.restoreSelection && elementSelection.length){
-          win?.postMessage({ type: "dx-taro-preview-restore-selection",
+          win?.postMessage({ type: "dx-taro-preview-restore-selection", draggable: true,
             paths: elementSelection.map(el => el.path).filter(Boolean) }, "*");
         }
         win?.postMessage({ type: "dx-taro-preview-restore-scroll", x: restore.x, y: restore.y }, "*");
@@ -10150,11 +10207,12 @@ function setPreview(pageId){
 }
 
 // ---- 大きいプレビューと道具（場所指定 / 自由範囲指定 / カラー） ----
-// 道具は「変える道具」ではなく、AIに「ここ」「この色」と伝えるためのもの。
+// 場所指定はAIに「ここ」と伝えるため。選んだ所はそのまま引っぱって自由に
+// 動かせる（大きさも右下の丸で）。AIに「動かせるようにして」と伝える必要はない。
 const isMac = /Mac|iPhone|iPad/.test(`${navigator.platform || ""} ${navigator.userAgent || ""}`);
 $("pickHint").textContent = isMac
-  ? "⌘+クリック（またはShift+クリック）で複数選択"
-  : "Ctrl+クリック（またはShift+クリック）で複数選択";
+  ? "選んだ所は引っぱって動かせます（⌘+クリックで複数選択）"
+  : "選んだ所は引っぱって動かせます（Ctrl+クリックで複数選択）";
 
 function libraryPopupOpen(){
   return !$("libraryPopup").classList.contains("hidden");
@@ -10162,8 +10220,9 @@ function libraryPopupOpen(){
 // 場所指定は編集中プレビューと参照側の両方で効く。指した側がカラーの対象になる。
 function sendPickMode(){
   const popup = libraryPopupOpen();
-  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode }, "*");
-  $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode && popup && !!libraryDetail }, "*");
+  // 編集中プレビューは選んだ所をそのまま動かせる。参照側は指すだけ（保存先が無い）。
+  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode, draggable: true }, "*");
+  $("libraryFrame").contentWindow?.postMessage({ type: "dx-taro-preview-pick-mode", enabled: pickMode && popup && !!libraryDetail, draggable: false }, "*");
 }
 function toolTargetIsLibrary(){
   return toolTarget === "library" && libraryPopupOpen() && !!libraryDetail;
