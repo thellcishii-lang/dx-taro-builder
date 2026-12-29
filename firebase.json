@@ -60,6 +60,13 @@
         }
       },
       {
+        "source": "/s/*/llms.txt",
+        "function": {
+          "functionId": "api",
+          "region": "asia-northeast1"
+        }
+      },
+      {
         "source": "/s/**",
         "destination": "/view.html"
       },

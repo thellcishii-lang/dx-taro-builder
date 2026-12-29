@@ -132,6 +132,22 @@ test("sitemap/robots生成: XMLエスケープ、noindex除外、重複除外", 
     "User-agent: *\nAllow: /\nSitemap: https://dx-taro.web.app/s/abc/sitemap.xml\n");
 });
 
+test("llms.txt生成: ページ毎のtitle/description、noindex除外、重複除外", () => {
+  const txt = seo.buildLlmsTxt("https://dx-taro.web.app/s/abc/", "まる八", [
+    { path: "/", html: "<title>まる八トップ</title><meta name=\"description\" content=\"今日の特売\">" },
+    { path: "/menu", html: "<title>メニュー</title><h1>お品書き</h1>" },
+    { path: "/menu", html: "<title>重複</title>" },
+    { path: "/secret", html: '<meta name="robots" content="noindex"><title>秘密</title>' },
+    { path: "access", html: "" },
+  ]);
+  assert.match(txt, /^# まる八\n/);
+  assert.match(txt, /- \[まる八トップ\]\(https:\/\/dx-taro\.web\.app\/s\/abc\/\)\: 今日の特売/);
+  assert.match(txt, /- \[メニュー\]\(https:\/\/dx-taro\.web\.app\/s\/abc\/menu\)\: お品書き/);
+  assert.ok(!txt.includes("重複"));
+  assert.ok(!txt.includes("秘密"));
+  assert.match(txt, /Sitemap: https:\/\/dx-taro\.web\.app\/s\/abc\/sitemap\.xml/);
+});
+
 test("自動選択: 公開URL一致のGSC、測定ID一致のGA", () => {
   assert.equal(seo.matchGscProperty([
     { siteUrl: "https://example.com/" },

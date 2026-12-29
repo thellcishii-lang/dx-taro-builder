@@ -561,6 +561,50 @@ function buildSitemapXml(publicUrl, pages) {
 function buildRobotsTxt(sitemapUrl) {
   return `User-agent: *\nAllow: /\nSitemap: ${sitemapUrl}\n`;
 }
+// llms.txt（AIO対策）: AI検索・AIアシスタントがサイトの構成を読み取るための
+// 一覧。公開ページごとに title・meta description・最初の見出しを拾う。
+// 推測で文は作らない（ページに書いてあるものだけ）。noindex は除く。
+function stripTags(s) {
+  return String(s || "")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"')
+    .replace(/&#0?39;|&apos;/gi, "'").replace(/&amp;/gi, "&")
+    .replace(/\s+/g, " ").trim();
+}
+function metaContent(html, name) {
+  const tags = String(html || "").match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    const n = (tag.match(/\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i) || []).slice(1).find(Boolean);
+    if (n && n.toLowerCase() === name) {
+      return stripTags((tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i) || []).slice(1).find(Boolean) || "");
+    }
+  }
+  return "";
+}
+function buildLlmsTxt(publicUrl, siteName, pages) {
+  const base = String(publicUrl || "").replace(/\/?$/, "/");
+  const seen = new Set();
+  const lines = [`# ${stripTags(siteName) || base}`, ""];
+  for (const page of pages || []) {
+    if (page.noindex || hasNoindex(page.html)) continue;
+    let p = typeof page.path === "string" && page.path ? page.path : "/";
+    if (!p.startsWith("/")) p = "/" + p;
+    if (p.length > 1 && p.endsWith("/")) p = p.slice(0, -1);
+    if (seen.has(p)) continue;
+    seen.add(p);
+    const url = p === "/" ? base : base.replace(/\/$/, "") + p;
+    const html = String(page.html || "");
+    const title = stripTags((html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [])[1])
+      || stripTags(page.title) || p;
+    const desc = metaContent(html, "description")
+      || stripTags((html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i) || [])[1]);
+    lines.push(desc ? `- [${title}](${url}): ${desc}` : `- [${title}](${url})`);
+  }
+  lines.push("", `Sitemap: ${base}sitemap.xml`, "");
+  return lines.join("\n");
+}
 
 module.exports = {
   SCOPES,
@@ -591,4 +635,5 @@ module.exports = {
   hasNoindex,
   buildSitemapXml,
   buildRobotsTxt,
+  buildLlmsTxt,
 };

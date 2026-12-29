@@ -110,14 +110,14 @@ function readinessCheck({ site = {}, pages = [], contact = null, shop = null } =
   if (!site.gaMeasurementId && !site.gscVerificationCode) {
     add("analytics", "ask", "アクセス解析・検索の設定が未設定です",
       "公開後に見られているか分かりません。急ぎではありません。",
-      "Google Analytics / Search Console を使うか聞いて、使うなら設定画面を出しましょう。");
+      "GSC・GA4は各自で連携させる形です。「連携しておくと、対策屋さんに頼まなくても常に監視して、状況把握から改善案まで出せますよ」と示唆し、つなぎ方（本人のGoogleアカウントでGA4作成→測定ID設定、Search Console登録→確認コード設定→所有権確認→サイトマップ登録）を案内して、設定画面を出しましょう。");
   }
-  // 公開後の監視（GSC/GA連携）。連携すると検索・アクセスの変化と
+  // 公開後の監視（GSC/GA4連携）。各自で連携すると検索・アクセスの変化と
   // 直した方がいい所が分かる。許可は本人がコンソールから行う。
   if (site.status === "published" && !site.googleConnected) {
-    add("seo-connection", "ask", "公開後の監視のためにGoogle連携（Search Console / Analytics）を提案しましょう",
-      "連携すると、検索での表示・クリックやアクセスの変化を監視でき、直した方がいい所が分かります。",
-      "コンソールのサイト設定「アクセス解析・検索の設定」から本人がGoogleで許可する形です。preview-command scroll-to analytics-settings でその画面へ案内できます。");
+    add("seo-connection", "ask", "公開後の監視のためにGSC・GA4連携を提案しましょう",
+      "各自で連携すると、検索での表示・クリックやアクセスの変化を常に監視でき、対策屋さんに頼まなくても状況把握から改善案まで出せます。",
+      "つなぎ方は、GA4作成→測定ID設定、Search Console登録→確認コード設定→所有権確認→サイトマップ登録→コンソールのGoogle連携ボタンで本人が読み取りを許可、の順です。preview-command scroll-to analytics-settings でその画面へ案内できます。");
   }
 
   // SEO土台チェック（ページ単位でなく集計して件数で指摘する）

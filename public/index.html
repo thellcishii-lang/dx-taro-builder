@@ -1454,7 +1454,7 @@
       </div>
       <div class="seo-box" id="seoGoogleBox">
         <h3 style="margin:20px 0 4px;font-size:15px">公開後の流れ：Google連携で検索・流入を見守る</h3>
-        <p class="muted">サイトは公開して終わりではありません。Googleと連携しておくと、検索でどう見られているか、どこから人が来ているかを毎週見て、ここは直した方がいいとAIが言えるようになります。連携は読み取りだけです。検索順位が上がることを約束するものではありません。</p>
+        <p class="muted">サイトは公開して終わりではありません。GSC・GA4は各自で連携させる形です。自分のGoogleアカウントでGA4とSearch Consoleを作り、上の測定IDと確認コードを入れてサイトマップを登録し、Google連携で読み取りを許可すると、検索でどう見られているか、どこから人が来ているかを毎週見て、対策屋さんに頼まなくても、つないだAIが状況把握から改善案まで出せるようになります。SEO・MEO・AIOの対策はページ毎にもできます。連携は読み取りだけです。検索順位が上がることを約束するものではありません。</p>
         <div id="seoGoogleNotice" role="status"></div>
         <div id="seoGoogleBody"></div>
       </div>
@@ -4307,7 +4307,7 @@ function renderSeo(){
   const d = st.data || {};
   let html = "";
   if(d.sitemapUrl || d.robotsUrl){
-    html += `<div class="seo-urls">${seoUrlRow("サイトマップ", d.sitemapUrl)}${seoUrlRow("robots.txt", d.robotsUrl)}</div>`;
+    html += `<div class="seo-urls">${seoUrlRow("サイトマップ", d.sitemapUrl)}${seoUrlRow("robots.txt", d.robotsUrl)}${d.llmsUrl ? seoUrlRow("llms.txt（AI向け一覧）", d.llmsUrl) : ""}</div>`;
     if(d.sitemapUrl) html += `<p class="muted" style="margin:6px 0 0">Search Consoleにサイトマップを登録するときは、このURLを使ってください。</p>`;
   }
   if(st.actionError) html += `<p class="err">${escapeHtml(st.actionError)}</p>`;
@@ -4340,10 +4340,10 @@ function renderSeo(){
       + `</div>`
       + seoReportHtml(d);
   }else if(d.configured === false){
-    html += `<p class="muted" style="margin-top:12px">Google連携は、運営側の設定が済むと使えるようになります。もう少しお待ちください。</p>`
-      + `<div class="row" style="margin-top:10px"><button type="button" class="orange" disabled>Googleと連携する</button></div>`;
+    html += `<p class="muted" style="margin-top:12px">数字の読み取り連携はまだ使えませんが、各自で進められる所は今すぐできます。自分のGoogleアカウントでGA4とSearch Consoleを作り、上の測定IDと確認コードを入れて、サイトマップを登録してください。計測はそこから始まります。GSC・GA4の画面やエクスポートをAIに見せれば、状況把握から改善案まで出せます。</p>`
+      + `<div class="row" style="margin-top:10px"><button type="button" class="orange" disabled>Googleと連携する（準備中）</button></div>`;
   }else{
-    html += `<p class="muted" style="margin-top:12px">まだ連携していません。連携すると、Search ConsoleとGoogleアナリティクスの数字を読み取って、毎週の流れを見守れるようになります。</p>`
+    html += `<p class="muted" style="margin-top:12px">まだ連携していません。自分のGoogleアカウントでGA4とSearch Consoleを作り、上の測定IDと確認コードを入れた上で連携すると、数字を読み取って毎週の流れを見守れるようになります。</p>`
       + `<div class="row" style="margin-top:10px"><button type="button" class="orange" data-seo-action="connect" ${st.busy ? "disabled" : ""}>${st.busy === "connect" ? "Googleへ移動しています…" : "Googleと連携する"}</button></div>`;
   }
   body.innerHTML = html;
