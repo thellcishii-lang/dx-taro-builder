@@ -48,8 +48,8 @@ test("場所指定で選んだ所はそのまま自由に動かせる（AIへの
   // 選んだ直後は画面を寄せない（AI指定の時だけ寄せる）
   assert.ok(index.includes("if(scrollToEl) el.scrollIntoView"));
   // 引っぱった後のクリックで選択が外れない。動かしていないクリックは通す
-  assert.ok(index.includes("suppressClick = true;"));
-  assert.ok(index.includes("if(suppressClick || (dragHandle && e.target === dragHandle))"));
+  assert.ok(index.includes("suppressClickUntil = Date.now() + 700;"));
+  assert.ok(index.includes("if(Date.now() < suppressClickUntil || (dragHandle && e.target === dragHandle))"));
   // 読み込み直した後も選択中の所は動かせる形に戻る
   assert.ok(index.includes('type: "dx-taro-preview-restore-selection", draggable: true'));
   // 案内文と ai-manual がその形を伝えている
@@ -79,4 +79,20 @@ test("ai-manual が書き込み欄とつまんで動かす手順を説明して�
   assert.ok(manual.includes('"action": "make-draggable"'));
   assert.ok(manual.includes('"action": "stop-draggable"'));
   assert.ok(manual.includes("チャット画面へ直接書き込まれるものではなく"));
+});
+
+test("スマホのタップでも場所指定できる（iPhoneでclickが飛ばない要素対策）", () => {
+  // タップ自体（pointerdown→ほぼ動かずpointerup）でも選べる
+  assert.ok(index.includes("function pickAt(el, multi){"));
+  assert.ok(index.includes('document.addEventListener("pointerdown", function(e){'));
+  assert.ok(index.includes('if(!pickMode || e.pointerType === "mouse") return;'));
+  assert.ok(index.includes('document.addEventListener("pointerup", function(e){'));
+  assert.ok(index.includes("pickAt(e.target, false);"));
+  // スクロールした指では選ばない（移動量とpointercancel）
+  assert.ok(index.includes("Math.abs(e.clientX - st.x) > 12"));
+  assert.ok(index.includes('document.addEventListener("pointercancel"'));
+  // 後から届くclickで二重に選んだり解除されたりしない
+  assert.ok(index.includes("suppressClickUntil = Date.now() + 700;"));
+  // iPhoneのclickが飛ばない要素対策に、場所指定中はcursor:pointerにする
+  assert.ok(index.includes('document.documentElement.style.cursor = pickMode ? "pointer" : "";'));
 });

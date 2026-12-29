@@ -9244,7 +9244,7 @@ function previewHtml(html){
     // 場所指定で選んだ所は、そのまま引っぱって自由に動かせる（編集中プレビューだけ。
     // 参照側は指すだけなので pickDrag は false のまま送られる）。
     // 以前はAIが make-draggable を呼ばないと動かせず、毎回伝える必要があった。
-    var pickDrag = false, suppressClick = false;
+    var pickDrag = false, suppressClickUntil = 0;
     function elPath(el){
       var parts = [];
       var node = el;
@@ -9655,14 +9655,14 @@ function previewHtml(html){
           document.removeEventListener("pointermove", move, true);
           document.removeEventListener("pointerup", up, true);
           if(!start) return;
-          var changed = dragState.dx !== start.dx || dragState.dy !== start.dy
-            || dragState.scale !== start.scale;
+          var changed = !!dragState && (dragState.dx !== start.dx || dragState.dy !== start.dy
+            || dragState.scale !== start.scale);
           start = null;
-          if(changed){
+          if(changed && dragState){
             // 引っぱった後のクリックで選択が外れたり別の所が選ばれたりしないようにする。
             // 動かしていない素クリックは今まで通り（選択解除など）に通す。
-            suppressClick = true;
-            setTimeout(function(){ suppressClick = false; }, 0);
+            // スマホではクリックが遅れて届く事があるので、時刻で抑える。
+            suppressClickUntil = Date.now() + 700;
             sendDragged();
           }
         };
@@ -9679,6 +9679,8 @@ function previewHtml(html){
       var d = e.data || {};
       if(d.type === "dx-taro-preview-pick-mode"){
         pickMode = !!d.enabled;
+        // iPhoneでは cursor:pointer でない要素へのタップで click が飛ばない事がある
+        if(document.documentElement) document.documentElement.style.cursor = pickMode ? "pointer" : "";
         if(typeof d.draggable === "boolean") pickDrag = d.draggable;
         if(pickMode) syncDragToPicked();
       }
@@ -9715,37 +9717,61 @@ function previewHtml(html){
         }
       }
     });
+    function pickAt(el, multi){
+      if(!el || el.nodeType !== 1) return;
+      // 空クリック（背景そのもの）で選択を解除する
+      if(!multi && (el === document.body || el === document.documentElement)){
+        clearPicked(); syncDragToPicked(); sendPicked(true);
+        return;
+      }
+      var idx = picked.indexOf(el);
+      if(multi){
+        if(idx >= 0){ picked.splice(idx, 1); highlight(el, false); }
+        else{ picked.push(el); highlight(el, true); }
+        syncDragToPicked();
+        sendPicked(picked.length === 0);
+      }else if(idx >= 0 && picked.length === 1){
+        // 選択中の要素をもう一度素クリックしたら解除
+        clearPicked(); syncDragToPicked(); sendPicked(true);
+      }else{
+        clearPicked(); picked = [el]; highlight(el, true);
+        // 選んだ所はそのまま引っぱって自由に動かせる
+        syncDragToPicked();
+        sendPicked();
+      }
+    }
+    // スマホ（iPhone）では、リンクやボタンでない要素へのタップで click が
+    // 飛ばない事があり、場所指定が全く効かなかった。タップ自体
+    // （pointerdown→ほぼ動かず pointerup）でも選べるようにする。
+    // スクロールした指は pointercancel／移動量で外れるので、スクロールは邪魔しない。
+    var tapStart = null;
+    document.addEventListener("pointerdown", function(e){
+      if(!pickMode || e.pointerType === "mouse") return;
+      if(dragHandle && e.target === dragHandle){ tapStart = null; return; }
+      tapStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() };
+    }, true);
+    document.addEventListener("pointercancel", function(){ tapStart = null; }, true);
+    document.addEventListener("pointerup", function(e){
+      if(!pickMode || !tapStart || e.pointerId !== tapStart.id) return;
+      var st = tapStart; tapStart = null;
+      // 引っぱって動かした直後（drag側が先に処理済み）は選ばない
+      if(Date.now() < suppressClickUntil) return;
+      if(Date.now() - st.t > 700) return;
+      if(Math.abs(e.clientX - st.x) > 12 || Math.abs(e.clientY - st.y) > 12) return;
+      e.preventDefault(); e.stopPropagation();
+      // 後から届く click で二重に選んだり解除されたりしないようにする
+      suppressClickUntil = Date.now() + 700;
+      pickAt(e.target, false);
+    }, false);
     function onClick(e){
       // 引っぱって動かした直後のクリック／大きさの丸のクリックは選択にしない
-      if(suppressClick || (dragHandle && e.target === dragHandle)){
+      if(Date.now() < suppressClickUntil || (dragHandle && e.target === dragHandle)){
         e.preventDefault(); e.stopPropagation();
         return;
       }
       if(pickMode){
         e.preventDefault(); e.stopPropagation();
-        var el = e.target;
-        if(!el || el.nodeType !== 1) return;
-        var multi = e.metaKey || e.shiftKey || e.ctrlKey;
-        // 空クリック（背景そのもの）で選択を解除する
-        if(!multi && (el === document.body || el === document.documentElement)){
-          clearPicked(); syncDragToPicked(); sendPicked(true);
-          return;
-        }
-        var idx = picked.indexOf(el);
-        if(multi){
-          if(idx >= 0){ picked.splice(idx, 1); highlight(el, false); }
-          else{ picked.push(el); highlight(el, true); }
-          syncDragToPicked();
-          sendPicked(picked.length === 0);
-        }else if(idx >= 0 && picked.length === 1){
-          // 選択中の要素をもう一度素クリックしたら解除
-          clearPicked(); syncDragToPicked(); sendPicked(true);
-        }else{
-          clearPicked(); picked = [el]; highlight(el, true);
-          // 選んだ所はそのまま引っぱって自由に動かせる
-          syncDragToPicked();
-          sendPicked();
-        }
+        pickAt(e.target, e.metaKey || e.shiftKey || e.ctrlKey);
         return;
       }
       var nodes = e.composedPath ? e.composedPath() : [e.target];
