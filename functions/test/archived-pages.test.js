@@ -85,6 +85,12 @@ test("コンソール: 新しい版が出たら知らせ、古い画面のまま
   assert.ok(firebaseJson.includes("node tools/stamp-console.js"));
   // サーバー側: 世代番号の無い古い画面からの保管はルールで止まる
   assert.equal((rules.match(/consoleEpoch >= 2/g) || []).length, 2);
+  // 再読み込みはキャッシュを避けて新しい版を確実に取る。普通の reload だと
+  // スマホで古い画面が復元され、書庫に入れない状態が続く（2026-12-29報告）。
+  assert.ok(index.includes("window.__dxReloadConsole = function(){"));
+  assert.ok(index.includes('"dxv=" + Date.now()'));
+  assert.ok(index.includes("今すぐ再読み込みしますか？"));
+  assert.ok(!index.includes('btn.addEventListener("click", function(){ location.reload(); })'));
 });
 
 test("API: archived-pages の GET/POST/GET:id/DELETE がある", () => {

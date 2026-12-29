@@ -1048,15 +1048,32 @@
   }
   window.__dxCheckConsoleUpdate = checkConsoleUpdate;
   window.__dxConsoleUpdateAvailable = function(){ return updateAvailable; };
+  // 再読み込みはキャッシュを避けて新しい版を確実に取る。普通の reload だと
+  // スマホのブラウザが古い画面を復元して、書庫に入れない状態が続くことがある
+  // （2026-12-29報告）。付けた目印（dxv）は開いた直後にURLから消す。
+  try {
+    var params = new URLSearchParams(location.search);
+    if (params.has("dxv")) {
+      params.delete("dxv");
+      var qs = params.toString();
+      history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    }
+  } catch (e) { /* URL操作ができない環境ではそのまま */ }
+  window.__dxReloadConsole = function(){
+    var sep = location.search ? "&" : "?";
+    location.replace(location.pathname + location.search + sep + "dxv=" + Date.now() + location.hash);
+  };
   // 操作の直前に今の版を確かめ、古ければ止めて再読み込みを促す。
   // 戻り値 true = そのまま進めてよい。false = 止めた。
   window.__dxEnsureFreshConsole = async function(actionLabel){
     if (!(await checkConsoleUpdate())) return true;
-    alert("コンソールの新しい版が出ています。再読み込みしてから、もう一度" + (actionLabel || "操作") + "してください。");
+    if (confirm("コンソールの新しい版が出ています。今すぐ再読み込みしますか？\n再読み込みしてから、もう一度" + (actionLabel || "操作") + "してください。")) {
+      window.__dxReloadConsole();
+    }
     return false;
   };
   var btn = document.getElementById("consoleUpdateReloadBtn");
-  if (btn) btn.addEventListener("click", function(){ location.reload(); });
+  if (btn) btn.addEventListener("click", function(){ window.__dxReloadConsole(); });
   checkConsoleUpdate();
   setInterval(checkConsoleUpdate, 30000);
   document.addEventListener("visibilitychange", function(){ if (!document.hidden) checkConsoleUpdate(); });
@@ -10630,7 +10647,7 @@ async function executePreviewCommand(d){
     return;
   }
   // サイトを開かなくてもできる表示操作（一覧側の画面・モーダル・再読み込み）
-  if(d.action === "reload-console"){ location.reload(); return; }
+  if(d.action === "reload-console"){ if(window.__dxReloadConsole) window.__dxReloadConsole(); else location.reload(); return; }
   if(d.action === "reload-preview"){ await reloadPreview(); return; }
   if(d.action === "close-all-overlays"){ aiCloseAllOverlays(); return; }
   if(d.action === "close-create-site"){ closeCreateSiteModal(); return; }
