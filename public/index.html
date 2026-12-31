@@ -4245,6 +4245,18 @@ function seoReportHtml(d){
         + queries.map(q => `<div class="seo-query-row"><span class="q">${escapeHtml(q.query || "")}</span>`
           + `<span class="muted"><span>クリック</span> ${seoNum(q.clicks)}・<span>表示回数</span> ${seoNum(q.impressions)}・<span>平均順位</span> ${seoPos(q.position)}</span></div>`).join("");
     }
+    const gscPages = Array.isArray(report.gsc.pages) ? report.gsc.pages.slice(0, 5) : [];
+    if(gscPages.length){
+      html += `<h4 style="margin:16px 0 4px;font-size:14px">検索で見られているページ</h4>`
+        + gscPages.map(q => `<div class="seo-query-row"><span class="q">${escapeHtml(q.page || "")}</span>`
+          + `<span class="muted"><span>クリック</span> ${seoNum(q.clicks)}・<span>表示回数</span> ${seoNum(q.impressions)}・<span>平均順位</span> ${seoPos(q.position)}</span></div>`).join("");
+    }
+    const queryPages = Array.isArray(report.gsc.queryPages) ? report.gsc.queryPages.slice(0, 5) : [];
+    if(queryPages.length){
+      html += `<h4 style="margin:16px 0 4px;font-size:14px">ページ毎の検索キーワード</h4>`
+        + queryPages.map(q => `<div class="seo-query-row"><span class="q">${escapeHtml(q.page || "")}</span>`
+          + `<span class="muted">「${escapeHtml(q.query || "")}」<span>クリック</span> ${seoNum(q.clicks)}・<span>表示回数</span> ${seoNum(q.impressions)}・<span>平均順位</span> ${seoPos(q.position)}</span></div>`).join("");
+    }
   }else{
     html += `<p class="muted">Search Consoleのデータはまだありません。連携先が選ばれているか確認してください。</p>`;
   }
@@ -4258,6 +4270,42 @@ function seoReportHtml(d){
       + seoKpi("ページビュー", seoNum(t.screenPageViews), seoDelta(t.screenPageViews, p.screenPageViews))
       + seoKpi("エンゲージドセッション", seoNum(t.engagedSessions), seoDelta(t.engagedSessions, p.engagedSessions))
       + `</div>`;
+    const goalEvents = Array.isArray(report.ga.goalEvents) ? report.ga.goalEvents : [];
+    const goalTotal = goalEvents.find(e => e.eventName === "dx_goal_page_view");
+    const goalPages = Array.isArray(report.ga.goalPages) ? report.ga.goalPages.slice(0, 5) : [];
+    html += `<h4 style="margin:16px 0 4px;font-size:14px">申し込み・問い合わせ等の到達</h4>`
+      + `<p class="muted" style="margin:4px 0"><span>到達ページ表示</span>: ${seoNum(goalTotal ? goalTotal.eventCount : 0)}<span>回</span></p>`
+      + goalPages.map(g => `<div class="seo-query-row"><span class="q">${escapeHtml(g.pagePath || "")}</span><span class="muted">${seoNum(g.eventCount)}<span>回</span></span></div>`).join("");
+    const scrollDepths = Array.isArray(report.ga.scrollDepths) ? report.ga.scrollDepths : [];
+    if(scrollDepths.length){
+      html += `<h4 style="margin:16px 0 4px;font-size:14px">どこまで見たか</h4>`
+        + scrollDepths.map(x => `<div class="seo-query-row"><span class="q">${escapeHtml(String(x.depth))}%</span><span class="muted">${seoNum(x.eventCount)}<span>回</span></span></div>`).join("");
+    }
+    const visitBuckets = Array.isArray(report.ga.visitBuckets) ? report.ga.visitBuckets : [];
+    const visitorTypes = Array.isArray(report.ga.visitorTypes) ? report.ga.visitorTypes : [];
+    if(visitBuckets.length || visitorTypes.length){
+      const bucketLabel = b => ({ "1":"1回目", "2":"2回目", "3":"3回目", "4_5":"4〜5回目", "6_10":"6〜10回目", "11_plus":"11回目以上" }[b] || b);
+      html += `<h4 style="margin:16px 0 4px;font-size:14px">何回目の訪問か</h4>`
+        + visitBuckets.map(x => `<div class="seo-query-row"><span class="q">${escapeHtml(bucketLabel(x.bucket))}</span><span class="muted">${seoNum(x.eventCount)}<span>回</span></span></div>`).join("")
+        + visitorTypes.map(x => `<div class="seo-query-row"><span class="q">${escapeHtml(x.type === "returning" ? "再訪" : x.type === "new" ? "新規" : x.type || "")}</span><span class="muted"><span>セッション</span> ${seoNum(x.sessions)}</span></div>`).join("");
+    }
+    const pageBreakdown = (Array.isArray(report.ga.pageBreakdown) && report.ga.pageBreakdown.length)
+      ? report.ga.pageBreakdown.slice(0, 10)
+      : (Array.isArray(report.ga.pages) ? report.ga.pages.slice(0, 5) : []);
+    if(pageBreakdown.length){
+      html += `<h4 style="margin:16px 0 4px;font-size:14px">ページ毎の様子</h4>`
+        + pageBreakdown.map(g => {
+          const at90 = ((g.scrollDepths || []).find(x => x.depth === 90) || {}).eventCount || 0;
+          const parts = [`<span>表示</span> ${seoNum(g.screenPageViews)}<span>回</span>`,
+            `<span>ユーザー</span> ${seoNum(g.totalUsers)}<span>人</span>`];
+          if(g.goalArrivals) parts.push(`<span>到達</span> ${seoNum(g.goalArrivals)}<span>回</span>`);
+          if(at90) parts.push(`90%<span>まで</span> ${seoNum(at90)}<span>回</span>`);
+          if(g.ctaClicks) parts.push(`<span>電話等のクリック</span> ${seoNum(g.ctaClicks)}<span>回</span>`);
+          if(g.formSubmits) parts.push(`<span>フォーム送信</span> ${seoNum(g.formSubmits)}<span>回</span>`);
+          if(g.returningVisits) parts.push(`<span>再訪の入口</span> ${seoNum(g.returningVisits)}<span>回</span>`);
+          return `<div class="seo-query-row"><span class="q">${escapeHtml(g.pagePath || "")}</span><span class="muted">${parts.join("・")}</span></div>`;
+        }).join("");
+    }
   }else{
     html += `<p class="muted">Googleアナリティクスのデータはまだありません。連携先が選ばれているか確認してください。</p>`;
   }
@@ -4309,6 +4357,24 @@ function renderSeo(){
   if(d.sitemapUrl || d.robotsUrl){
     html += `<div class="seo-urls">${seoUrlRow("サイトマップ", d.sitemapUrl)}${seoUrlRow("robots.txt", d.robotsUrl)}${d.llmsUrl ? seoUrlRow("llms.txt（AI向け一覧）", d.llmsUrl) : ""}</div>`;
     if(d.sitemapUrl) html += `<p class="muted" style="margin:6px 0 0">Search Consoleにサイトマップを登録するときは、このURLを使ってください。</p>`;
+  }
+  const onboarding = d.googleOnboarding || null;
+  if(onboarding){
+    html += `<div class="seo-onboarding" style="margin-top:14px">`
+      + `<h4 style="margin:0 0 6px;font-size:14px">GSC・GA4を一緒に登録する流れ</h4>`
+      + (onboarding.prompt ? `<p class="muted" style="margin:4px 0">${escapeHtml(onboarding.prompt)}</p>` : "")
+      + (Array.isArray(onboarding.steps) && onboarding.steps.length
+        ? `<ol style="margin:8px 0;padding-left:22px">${onboarding.steps.map(step => `<li style="margin:5px 0;line-height:1.65">${escapeHtml(step)}</li>`).join("")}</ol>`
+        : "")
+      + (onboarding.measurementSpec
+        ? `<h4 style="margin:14px 0 6px;font-size:14px">${escapeHtml(onboarding.measurementSpec.name || "おすすめ計測仕様")}</h4>`
+          + `<ul style="margin:6px 0;padding-left:20px">${(onboarding.measurementSpec.automatic || []).map(item => `<li style="margin:5px 0;line-height:1.65"><strong>${escapeHtml(item.label || "")}</strong>: ${escapeHtml(item.detail || "")}</li>`).join("")}</ul>`
+          + (onboarding.measurementSpec.perPage
+            ? `<p class="muted" style="margin:8px 0 4px"><strong>${escapeHtml(onboarding.measurementSpec.perPage.label || "")}</strong>: ${escapeHtml(onboarding.measurementSpec.perPage.detail || "")}</p>`
+            : "")
+          + `<ul style="margin:6px 0;padding-left:20px">${(onboarding.measurementSpec.ga4Side || []).map(item => `<li style="margin:5px 0;line-height:1.65">${escapeHtml(item)}</li>`).join("")}</ul>`
+        : "")
+      + `</div>`;
   }
   if(st.actionError) html += `<p class="err">${escapeHtml(st.actionError)}</p>`;
   if(d.connected){
@@ -11866,6 +11932,7 @@ $("deleteSiteBtn").onclick = async () => {
 };
 
 $("publishBtn").onclick = async () => {
+  const wasPublished = !!(currentSite && currentSite.status === "published");
   if(window.__dxEnsureFreshConsole && !(await window.__dxEnsureFreshConsole("公開"))) return;
   if(currentSite && siteKind(currentSite) === "trial"){ alert("試作サイトは公開できません。サイト一覧の「本番にする」で本番に昇格してから公開してください。"); return; }
   if(!currentPages.length){ alert("ページがありません。先にページを追加してください。"); return; }
@@ -11905,6 +11972,16 @@ $("publishBtn").onclick = async () => {
     updatePublicUrl();
     await loadVersions();
     alert("公開しました。この時点の内容をバージョン履歴に保存しました。");
+    if(!wasPublished && (!currentSite.gaMeasurementId || !currentSite.gscVerificationCode)){
+      const goSettings = confirm("サイト公開後は、まずGoogleに見つけてもらうためGSCの登録が必要です。あわせて、サイトの訪問者の動向を掴むためにGA4も一緒に登録する事をおススメします。登録後は、ページ毎に、申し込み・問い合わせページへの到達、どこまで見たか、何回目の訪問かなどが分かる計測の細かな設定も行えます。\n\nアクセス解析・検索の設定を開きますか？");
+      if(goSettings){
+        setSiteTab("settings");
+        requestAnimationFrame(() => {
+          const el = $("analyticsCard");
+          if(el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
+    }
   }catch(e){
     alert("公開できませんでした: " + e.message);
   }

@@ -125,11 +125,17 @@ else {
           // head に配信時だけタグを入れる（保存HTMLは変えないので、既存公開サイトも
           // 再公開なしで出る。プレビューには出ない）。ページ側に既に同じID・同じ
           // 確認コードのタグがある場合は二重に入れない。
-          const analyticsInject = (html, site) => {
+          const analyticsInject = (html, site, pagePath = "/") => {
             const gaId = typeof site.gaMeasurementId === "string" && /^G-[A-Z0-9]{4,20}$/.test(site.gaMeasurementId.trim().toUpperCase())
               ? site.gaMeasurementId.trim().toUpperCase() : null;
             const gscCode = typeof site.gscVerificationCode === "string" && /^[A-Za-z0-9_-]{10,128}$/.test(site.gscVerificationCode.trim())
               ? site.gscVerificationCode.trim() : null;
+            const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+            const pageTitle = titleMatch
+              ? titleMatch[1].replace(/<[^>]*>/g, "")
+                  .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"')
+                  .replace(/&#0?39;|&apos;/gi, "'").replace(/&amp;/gi, "&").trim().slice(0, 200)
+              : "";
             let head = "";
             if(gscCode){
               const metas = html.match(/<meta\b[^>]*>/gi) || [];
@@ -139,14 +145,139 @@ else {
             }
             if(gaId && !html.toUpperCase().includes(gaId)){
               head += `<script async src="https://www.googletagmanager.com/gtag/js?id=${gaId}"><\/script>`
-                + `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}');<\/script>`;
+                + `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}',{page_path:${JSON.stringify(String(pagePath || "/"))},page_title:${JSON.stringify(pageTitle)}});<\/script>`;
             }
-            if(!head) return html;
-            const headOpen = html.match(/<head\b[^>]*>/i);
-            if(headOpen) return html.slice(0, headOpen.index + headOpen[0].length) + head + html.slice(headOpen.index + headOpen[0].length);
-            const htmlOpen = html.match(/<html\b[^>]*>/i);
-            if(htmlOpen) return html.slice(0, htmlOpen.index + htmlOpen[0].length) + "<head>" + head + "</head>" + html.slice(htmlOpen.index + htmlOpen[0].length);
-            return head + html;
+            let out = html;
+            // おすすめ計測仕様（サイト側）: GA測定IDがあれば、申し込み・問い合わせ等の
+            // 到達、スクロール到達、訪問回数、電話等のCTA、フォーム送信操作を自動で送る。
+            // 氏名・メール・電話番号・入力内容は送らない。ページ側に既に同じGAタグが
+            // ある場合も、configは二重に入れず計測イベントだけ足す。
+            if(gaId && !html.includes("dx-taro-ga-measurement")){
+              const measurement = `<script data-dx-taro-ga-measurement="1">(function(){try{
+                if(window.__dxTaroGaMeasurement)return;window.__dxTaroGaMeasurement=true;
+                var gaId=${JSON.stringify(gaId)};
+                var pagePath=${JSON.stringify(String(pagePath || "/"))};
+                var pageTitle=${JSON.stringify(pageTitle)};
+                window.dataLayer=window.dataLayer||[];
+                if(typeof window.gtag!=="function"){window.gtag=function(){window.dataLayer.push(arguments);};}
+                var now=Date.now(),visitNumber=1,isNewSession=true;
+                try{
+                  var countKey="dxTaroVisitCount:"+gaId,lastKey="dxTaroLastVisitAt:"+gaId;
+                  var stored=parseInt(localStorage.getItem(countKey)||"0",10)||0;
+                  var last=parseInt(localStorage.getItem(lastKey)||"0",10)||0;
+                  if(!stored||!last||now-last>30*60*1000){
+                    visitNumber=stored+1;
+                    localStorage.setItem(countKey,String(visitNumber));
+                  }else{
+                    visitNumber=stored;isNewSession=false;
+                  }
+                  localStorage.setItem(lastKey,String(now));
+                }catch(e){}
+                var visitBucket=visitNumber<=3?String(visitNumber):(visitNumber<=5?"4_5":(visitNumber<=10?"6_10":"11_plus"));
+                function send(name,params){
+                  try{
+                    var p=params||{};
+                    p.page_path=pagePath;
+                    p.dx_page_path=pagePath;
+                    p.page_title=pageTitle||document.title||"";
+                    p.visit_number=visitNumber;
+                    p.visit_number_bucket=visitBucket;
+                    p.is_returning=visitNumber>1;
+                    window.gtag("event",name,p);
+                  }catch(e){}
+                }
+                if(isNewSession){
+                  try{window.gtag("set","user_properties",{dx_visit_number:visitNumber,dx_visit_number_bucket:visitBucket});}catch(e){}
+                  send("dx_visit",{});
+                  send("dx_visit_"+visitBucket,{});
+                }
+                function goalFromText(value){
+                  var v=String(value||"").toLowerCase();
+                  try{v=decodeURIComponent(v);}catch(e){}
+                  if(/(inquiry|inquiries|contact|toiawase|問い合わせ|お問い合わせ)/.test(v))return "inquiry";
+                  if(/(application|apply|signup|sign-up|entry|moushikomi|申し込み|申込み|申込)/.test(v))return "application";
+                  if(/(reservation|reserve|booking|yoyaku|予約)/.test(v))return "reservation";
+                  if(/(checkout|cart|order|注文|購入)/.test(v))return "order";
+                  return "";
+                }
+                function isComplete(value){
+                  var v=String(value||"").toLowerCase();
+                  try{v=decodeURIComponent(v);}catch(e){}
+                  return /(thanks|thank-you|complete|completed|success|done|完了|ありがとう)/.test(v);
+                }
+                var markedGoal=document.querySelector("[data-dx-goal]");
+                var marked=markedGoal?String(markedGoal.getAttribute("data-dx-goal")||"").toLowerCase():"";
+                var goalType=goalFromText(marked)||goalFromText(pagePath);
+                var complete=isComplete(marked)||isComplete(pagePath);
+                if(goalType||complete){
+                  send("dx_goal_page_view",{goal_type:goalType||"complete",is_complete:complete});
+                  if(goalType)send("dx_goal_"+goalType,{goal_type:goalType,is_complete:complete});
+                  if(complete)send("dx_goal_complete",{goal_type:goalType||"complete",is_complete:true});
+                }
+                var thresholds=[25,50,75,90],sentScroll={},scrollTicking=false;
+                function checkScroll(){
+                  scrollTicking=false;
+                  var doc=document.documentElement;
+                  var height=Math.max(doc?doc.scrollHeight:0,document.body?document.body.scrollHeight:0,1);
+                  var bottom=(window.scrollY||window.pageYOffset||0)+window.innerHeight;
+                  var percent=Math.min(100,Math.round(bottom/height*100));
+                  thresholds.forEach(function(t){
+                    if(percent>=t&&!sentScroll[t]){
+                      sentScroll[t]=true;
+                      send("dx_scroll_"+t,{scroll_depth:t});
+                    }
+                  });
+                }
+                function queueScroll(){
+                  if(scrollTicking)return;scrollTicking=true;
+                  if(window.requestAnimationFrame)window.requestAnimationFrame(checkScroll);
+                  else setTimeout(checkScroll,100);
+                }
+                window.addEventListener("scroll",queueScroll,{passive:true});
+                window.addEventListener("resize",queueScroll);
+                setTimeout(checkScroll,300);
+                document.addEventListener("click",function(ev){
+                  try{
+                    var el=ev.target&&ev.target.closest?ev.target.closest("a,button,[data-dx-cta]"):null;
+                    if(!el)return;
+                    var href=el.getAttribute?String(el.getAttribute("href")||""):"";
+                    var markedCta=el.getAttribute?String(el.getAttribute("data-dx-cta")||"").toLowerCase():"";
+                    var text=String(el.innerText||el.textContent||"").replace(/\s+/g," ").trim().slice(0,80);
+                    var ctaType="";
+                    if(markedCta)ctaType=markedCta.replace(/[^a-z0-9_-]/g,"").slice(0,40)||"marked";
+                    else if(/^tel:/i.test(href))ctaType="phone";
+                    else if(/^mailto:/i.test(href))ctaType="email";
+                    else if(/line\.me|lin\.ee/i.test(href))ctaType="line";
+                    else ctaType=goalFromText(href)||goalFromText(text);
+                    if(!ctaType)return;
+                    var linkPath="";
+                    if(href&&!/^(tel:|mailto:)/i.test(href)){
+                      try{linkPath=new URL(href,location.href).pathname;}catch(e){linkPath=href.split(/[?#]/)[0];}
+                    }
+                    send("dx_cta_click",{cta_type:ctaType,link_path:linkPath});
+                  }catch(e){}
+                },true);
+                document.addEventListener("submit",function(ev){
+                  try{
+                    var form=ev.target;
+                    if(!form||String(form.tagName||"").toLowerCase()!=="form")return;
+                    var markedForm=form.getAttribute?String(form.getAttribute("data-dx-goal-form")||"").toLowerCase():"";
+                    var hay=[markedForm,form.getAttribute&&form.getAttribute("action"),form.id,form.className,form.getAttribute&&form.getAttribute("name"),pagePath].join(" ");
+                    var formGoal=goalFromText(hay);
+                    if(!markedForm&&!formGoal)return;
+                    send("dx_form_submit",{goal_type:formGoal||markedForm||"form"});
+                  }catch(e){}
+                },true);
+              }catch(e){}})();<\/script>`;
+              const bodyEnd = out.toLowerCase().lastIndexOf("</body");
+              out = bodyEnd >= 0 ? out.slice(0, bodyEnd) + measurement + out.slice(bodyEnd) : out + measurement;
+            }
+            if(!head) return out;
+            const headOpen = out.match(/<head\b[^>]*>/i);
+            if(headOpen) return out.slice(0, headOpen.index + headOpen[0].length) + head + out.slice(headOpen.index + headOpen[0].length);
+            const htmlOpen = out.match(/<html\b[^>]*>/i);
+            if(htmlOpen) return out.slice(0, htmlOpen.index + htmlOpen[0].length) + "<head>" + head + "</head>" + out.slice(htmlOpen.index + htmlOpen[0].length);
+            return head + out;
           };
           // 検索・共有向けの補完（canonical／title／og:）。保存HTMLは変えず、
           // 公開配信時だけ head に入れる（プレビューには出ない）。ページ側に
@@ -183,7 +314,7 @@ else {
             if(htmlOpen) return html.slice(0, htmlOpen.index + htmlOpen[0].length) + "<head>" + head + "</head>" + html.slice(htmlOpen.index + htmlOpen[0].length);
             return head + html;
           };
-          const html = analyticsInject(pageHtml, siteSnap.data());
+          const html = analyticsInject(pageHtml, siteSnap.data(), pagePath);
           // 問い合わせチャット入口。出すかどうかは chat-widget.js がサーバーの
           // 公開設定で判定する（チャットオプション契約＋オン＋入口オンの時だけ出る）。
           const chatWidget = `<script src="/chat-widget.js" data-site-id="${siteId}" defer><\/script>`;

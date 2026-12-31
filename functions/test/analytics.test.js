@@ -96,12 +96,22 @@ function analyticsInject() {
 test("配信時注入: headにgtagと確認metaが入り、保存HTML自体は変えない作法", () => {
   const inject = analyticsInject();
   const page = "<!DOCTYPE html><html><head><title>t</title></head><body>本文</body></html>";
-  const out = inject(page, { gaMeasurementId: GA, gscVerificationCode: GSC });
+  const out = inject(page, { gaMeasurementId: GA, gscVerificationCode: GSC }, "/contact");
   const head = out.slice(out.indexOf("<head>"), out.indexOf("</head>"));
   assert.ok(head.includes(`<meta name="google-site-verification" content="${GSC}">`));
   assert.ok(head.includes(`<script async src="https://www.googletagmanager.com/gtag/js?id=${GA}"></script>`));
-  assert.ok(head.includes(`gtag('config','${GA}')`));
-  assert.ok(out.includes("<body>本文</body>"));
+  assert.ok(head.includes(`gtag('config','${GA}',{page_path:"/contact",page_title:"t"})`));
+  assert.ok(out.includes("本文"));
+  assert.ok(out.includes('data-dx-taro-ga-measurement="1"'));
+  assert.ok(out.includes("dx_goal_page_view"));
+  assert.ok(out.includes('"dx_goal_"+goalType'));
+  assert.ok(out.includes("dx_scroll_"));
+  assert.ok(out.includes("dx_visit_"));
+  assert.ok(out.includes("dx_cta_click"));
+  assert.ok(out.includes("dx_form_submit"));
+  assert.ok(out.includes('var pagePath="/contact"'));
+  assert.ok(out.includes("p.dx_page_path=pagePath"));
+  assert.ok(out.includes("p.page_title="));
   // 未設定・不正な保存値はそのまま（タグなし）
   assert.equal(inject(page, {}), page);
   assert.equal(inject(page, { gaMeasurementId: null, gscVerificationCode: null }), page);
@@ -110,13 +120,15 @@ test("配信時注入: headにgtagと確認metaが入り、保存HTML自体は�
   const noHead = inject("<html><body>x</body></html>", { gaMeasurementId: GA });
   assert.ok(noHead.includes("<head>") && noHead.includes(GA));
   // view.html は siteSnap から読む
-  assert.match(view, /analyticsInject\(pageHtml, siteSnap\.data\(\)\)/);
+  assert.match(view, /analyticsInject\(pageHtml, siteSnap\.data\(\), pagePath\)/);
 });
 
 test("配信時注入: ページ側に既に同じID・同じ確認コードがあれば二重に入れない", () => {
   const inject = analyticsInject();
   const withGa = `<html><head><script async src="https://www.googletagmanager.com/gtag/js?id=${GA}"></script></head><body>x</body></html>`;
-  assert.equal(inject(withGa, { gaMeasurementId: GA }), withGa);
+  const withGaOut = inject(withGa, { gaMeasurementId: GA }, "/");
+  assert.equal((withGaOut.match(/googletagmanager\.com\/gtag\/js/g) || []).length, 1);
+  assert.ok(withGaOut.includes('data-dx-taro-ga-measurement="1"'));
   const withGsc = `<html><head><meta name="google-site-verification" content="${GSC}"></head><body>x</body></html>`;
   assert.equal(inject(withGsc, { gscVerificationCode: GSC }), withGsc);
   // 別の確認コードが既にある場合は、設定したコードも入れる（所有権は複数持てる）

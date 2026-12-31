@@ -28,6 +28,7 @@ const analyticsLib = require("./lib/analytics");
 const contactStore = require("./lib/contact-store");
 const readinessLib = require("./lib/readiness");
 const seoLib = require("./lib/seo");
+const googleOnboardingLib = require("./lib/google-onboarding");
 const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
@@ -162,15 +163,37 @@ function sortPageDocs(docs) {
 // 開いた時点で現状が分かる形にする。
 async function buildSetupStatus(uid) {
   const sites = await db.collection("sites").where("ownerId", "==", uid).get();
-  const list = sites.docs.map(d => ({
-    siteId: d.id,
-    name: d.data().name || "",
-    kind: d.data().kind || "production",
-    published: d.data().status === "published",
+  const configured = seoLib.getConfig().configured;
+  const list = await Promise.all(sites.docs.map(async (d) => {
+    const data = d.data();
+    const published = data.status === "published";
+    const conn = published ? await getGoogleConnection(d.id).catch(() => null) : null;
+    const onboarding = googleOnboardingLib.googleOnboarding({
+      siteId: d.id,
+      publicUrl: seoPublicUrl(d.id),
+      status: data.status,
+      gaMeasurementId: data.gaMeasurementId || null,
+      gscVerificationCode: data.gscVerificationCode || null,
+      configured,
+      connected: !!(conn && conn.connected),
+      gscSiteUrl: conn && conn.connected ? conn.gscSiteUrl || null : null,
+      gaPropertyId: conn && conn.connected ? conn.gaPropertyId || null : null,
+    });
+    return {
+      siteId: d.id,
+      name: data.name || "",
+      kind: data.kind || "production",
+      published,
+      googleOnboarding: onboarding,
+    };
   }));
   const remaining = list.length === 0
     ? ["まだサイトがありません。業種と店名を聞いて、試作（POST /sites kind:\"trial\"）から作る提案をしてください"]
-    : list.filter(x => !x.published).map(x => `「${x.name}」は未公開です。GET /sites/${x.siteId}/readiness で公開前の不足を確認してください`);
+    : [
+      ...list.filter(x => !x.published).map(x => `「${x.name}」は未公開です。GET /sites/${x.siteId}/readiness で公開前の不足を確認してください`),
+      ...list.filter(x => x.published && x.googleOnboarding.missing.length)
+        .map(x => `「${x.name}」は公開済みです。次にGSC・GA4登録を一緒に進めてください（不足: ${x.googleOnboarding.missing.join("、")}）。本人へは次の形で促してください: ${x.googleOnboarding.prompt} 手順はGET /sites/${x.siteId}/seo-reportのgoogleOnboarding.stepsにあります。`),
+    ];
   return {
     ok: true,
     service: "DX-taro じぶんでサイト作成 AI窓口",
@@ -468,12 +491,25 @@ async function getLatestSeoReport(siteId) {
   const snap = await db.doc(`sites/${siteId}/seoReports/latest`).get();
   return snap.exists ? snap.data() : null;
 }
-async function seoStatus(siteId) {
+async function seoStatus(siteId, siteData = null) {
   const config = seoLib.getConfig();
-  const [conn, report] = await Promise.all([
+  const [conn, report, siteSnap] = await Promise.all([
     getGoogleConnection(siteId), getLatestSeoReport(siteId),
+    siteData ? Promise.resolve(null) : db.doc(`sites/${siteId}`).get(),
   ]);
+  const site = siteData || (siteSnap && siteSnap.exists ? siteSnap.data() : {});
   const connected = !!(conn && conn.connected);
+  const onboarding = googleOnboardingLib.googleOnboarding({
+    siteId,
+    publicUrl: seoPublicUrl(siteId),
+    status: site.status,
+    gaMeasurementId: site.gaMeasurementId || null,
+    gscVerificationCode: site.gscVerificationCode || null,
+    configured: config.configured,
+    connected,
+    gscSiteUrl: connected ? conn.gscSiteUrl || null : null,
+    gaPropertyId: connected ? conn.gaPropertyId || null : null,
+  });
   return {
     configured: config.configured,
     connected,
@@ -490,6 +526,7 @@ async function seoStatus(siteId) {
     robotsUrl: `${seoPublicUrl(siteId)}robots.txt`,
     llmsUrl: `${seoPublicUrl(siteId)}llms.txt`,
     publicUrl: seoPublicUrl(siteId),
+    googleOnboarding: onboarding,
   };
 }
 // 公開中の最新版の全ページ（旧形式 pages 配列・format2 両対応）。
@@ -1095,7 +1132,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           return send(502, { error: "google_sync_failed", message: `Googleのデータ取得に失敗しました。${e.message}` });
         }
       }
-      if (req.method === "GET") return send(200, await seoStatus(siteId));
+      if (req.method === "GET") return send(200, await seoStatus(siteId, siteSnap.data()));
       if (req.method === "PUT") {
         const conn = await getGoogleConnection(siteId);
         if (!conn || !conn.connected) {
@@ -1127,7 +1164,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           }
         }
         await db.doc(`sites/${siteId}/googleConnection/current`).update(patch);
-        return send(200, await seoStatus(siteId));
+        return send(200, await seoStatus(siteId, siteSnap.data()));
       }
       if (req.method === "DELETE") {
         const conn = await getGoogleConnection(siteId);
@@ -1652,6 +1689,21 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           result.industryFixed = true;
         } else {
           await siteRef.update(patch);
+        }
+        if ("gaMeasurementId" in body || "gscVerificationCode" in body) {
+          const conn = await getGoogleConnection(r[1]).catch(() => null);
+          result.googleOnboarding = googleOnboardingLib.googleOnboarding({
+            siteId: r[1],
+            publicUrl: seoPublicUrl(r[1]),
+            status: patch.status || siteSnap.data().status,
+            gaMeasurementId: "gaMeasurementId" in patch ? patch.gaMeasurementId : siteSnap.data().gaMeasurementId || null,
+            gscVerificationCode: "gscVerificationCode" in patch ? patch.gscVerificationCode : siteSnap.data().gscVerificationCode || null,
+            configured: seoLib.getConfig().configured,
+            connected: !!(conn && conn.connected),
+            gscSiteUrl: conn && conn.connected ? conn.gscSiteUrl || null : null,
+            gaPropertyId: conn && conn.connected ? conn.gaPropertyId || null : null,
+          });
+          result.nextSteps = [result.googleOnboarding.prompt, ...result.googleOnboarding.steps];
         }
         return send(200, result);
       }
@@ -2293,14 +2345,25 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       // 状態と最新レポート。未接続なら連携の案内、接続済みなら findings を返す。
       if (r[2] === "seo-report" && r.length === 3 && req.method === "GET") {
         const status = await seoStatus(r[1]);
-        const guidance = [];
-        const nextSteps = [];
+        const onboarding = googleOnboardingLib.googleOnboarding({
+          siteId: r[1],
+          publicUrl: status.publicUrl,
+          status: siteSnap.data().status,
+          gaMeasurementId: siteSnap.data().gaMeasurementId || null,
+          gscVerificationCode: siteSnap.data().gscVerificationCode || null,
+          configured: status.configured,
+          connected: status.connected,
+          gscSiteUrl: status.gscSiteUrl,
+          gaPropertyId: status.gaPropertyId,
+        });
+        const guidance = [onboarding.prompt];
+        const nextSteps = [...onboarding.steps];
         if (!status.configured) {
           // 読み取り連携（OAuth）はまだ使えない。各自で進められる
           // GA測定ID・確認コード設定とサイトマップ登録を案内する。
           guidance.push("GSC・GA4は各自で連携させる形です。本人のGoogleアカウントでGA4プロパティとSearch Consoleプロパティを作り、GA測定IDと所有権確認コードをサイト設定へ入れて、サイトマップを登録する所までは今すぐ進められます。");
           guidance.push("数字の読み取り連携はまだ使えないので、監視できるとは言わないでください。その間は、本人にGSC・GA4の画面やエクスポートを見せてもらえば、状況把握から改善案まで出せます。");
-          nextSteps.push("公開後の流れとして「連携しておくと、対策屋さんに頼まなくても常に監視して、状況把握から改善案まで出せますよ」と示唆し、つなぎ方（GA4作成→測定ID設定、Search Console登録→確認コード設定→所有権確認→サイトマップ登録）を順に案内してください。");
+          nextSteps.push("公開後の流れとして、つなぎ方（GA4作成→測定ID設定、Search Console登録→確認コード設定→所有権確認→サイトマップ登録）を順に案内し、計測を始めてもらってください。今は数字の読み取りが使えないので「常に監視できます」とは言わず、「GSC・GA4の画面やエクスポートを見せてもらえれば、状況把握から改善案まで出せます」と伝えてください。");
           nextSteps.push("あわせて、ページ毎のtitle・meta description・見出し・構造化データ等の土台（GET /sites/{siteId}/readiness のSEO項目）を整える提案をしてください。");
         } else if (!status.connected) {
           guidance.push("公開後の流れとしてGSC・GA4を各自で連携すると、検索での表示・クリックやアクセスの変化を常に監視でき、対策屋さんに頼まなくても状況把握から改善案まで出せるようになります。");
@@ -2312,7 +2375,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
             guidance.push("Google連携は済んでいますが、見るプロパティ（Search Console / Analytics）が選ばれていません。");
             nextSteps.push("コンソールのサイト設定「アクセス解析・検索の設定」でプロパティを選んでもらってください（preview-command scroll-to analytics-settings）。");
           } else if (findings.length) {
-            guidance.push(`直近のレポートに指摘が${findings.length}件あります（findings参照）。重要度の高いものから、根拠の数字と一緒に本人へ伝えてください。`);
+            guidance.push(`直近のレポートに指摘が${findings.length}件あります（findings参照）。重要度の高いものから、根拠の数字と一緒に本人へ伝えてください。数字は全体集計だけでなく、report.ga.pageBreakdown と report.gsc.queryPages でページ毎に示してください。`);
             nextSteps.push("本人の同意の上で、title・meta description・見出し・本文・内部リンクを直してください。順位やクリックが上がる保証はしないでください。");
             nextSteps.push("直したら公開し、次回レポート（週次自動取得、または POST /sites/{siteId}/seo-sync）で変化を確認してください。");
           } else {
@@ -2337,6 +2400,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           llmsUrl: status.llmsUrl,
           guidance,
           nextSteps,
+          googleOnboarding: onboarding,
         });
       }
 
@@ -2368,9 +2432,13 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           getGoogleConnection(r[1]),
         ]);
         const result = readinessLib.readinessCheck({
-          site: { name: site.name, status: site.status, kind: site.kind, industry: site.industry,
+          site: { siteId: r[1], name: site.name, status: site.status, kind: site.kind, industry: site.industry,
+            publicUrl: seoPublicUrl(r[1]),
             gaMeasurementId: site.gaMeasurementId || null, gscVerificationCode: site.gscVerificationCode || null,
-            googleConnected: !!(googleConn && googleConn.connected) },
+            googleConfigured: seoLib.getConfig().configured,
+            googleConnected: !!(googleConn && googleConn.connected),
+            gscSiteUrl: googleConn && googleConn.connected ? googleConn.gscSiteUrl || null : null,
+            gaPropertyId: googleConn && googleConn.connected ? googleConn.gaPropertyId || null : null },
           pages: pagesSnap.docs.map(d => ({ title: d.data().title, path: d.data().path, html: d.data().html })),
           contact: contactSnap.exists ? contactSnap.data() : null,
           shop: shopSnap.exists ? shopSnap.data() : null,
@@ -2474,7 +2542,24 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         const pages = sortPageDocs(snap.docs).map((d, i) => ({ id: d.id, title: d.data().title, path: d.data().path, html: d.data().html, sortOrder: typeof d.data().sortOrder === "number" ? d.data().sortOrder : i * 10 }));
         await publishStore.publishSite(db, r[1], pages, admin.firestore.FieldValue.serverTimestamp());
         await siteRef.update({ status: "published", updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-        return send(200, { ok: true, publicUrl: `https://dx-taro.web.app/s/${r[1]}/` });
+        const conn = await getGoogleConnection(r[1]).catch(() => null);
+        const onboarding = googleOnboardingLib.googleOnboarding({
+          siteId: r[1],
+          publicUrl: seoPublicUrl(r[1]),
+          status: "published",
+          gaMeasurementId: siteSnap.data().gaMeasurementId || null,
+          gscVerificationCode: siteSnap.data().gscVerificationCode || null,
+          configured: seoLib.getConfig().configured,
+          connected: !!(conn && conn.connected),
+          gscSiteUrl: conn && conn.connected ? conn.gscSiteUrl || null : null,
+          gaPropertyId: conn && conn.connected ? conn.gaPropertyId || null : null,
+        });
+        return send(200, {
+          ok: true,
+          publicUrl: seoPublicUrl(r[1]),
+          googleOnboarding: onboarding,
+          nextSteps: [onboarding.prompt, ...onboarding.steps],
+        });
       }
     }
 

@@ -4,6 +4,7 @@
 // 明示の指示で作る）。法務の要否は業種・販売形態で変わるため、断定せず
 // severity: "must"（公開前にほぼ必須）/ "should"（あった方がよい）/
 // "ask"（要否をユーザーに確認）で返す。
+const { googleOnboarding } = require("./google-onboarding");
 
 function textOf(page) {
   return `${page.title || ""} ${page.path || ""} ${String(page.html || "").replace(/<[^>]*>/g, " ")}`;
@@ -16,7 +17,8 @@ function anyText(pages, re) {
 }
 
 // site: { name, status, kind, industry, gaMeasurementId, gscVerificationCode,
-//         googleConnected }（googleConnected は GSC/GA 連携済みか）
+//         googleConnected, googleConfigured, gscSiteUrl, gaPropertyId, publicUrl }
+// （googleConnected は数字の読み取り連携済みか。登録・計測開始とは別）
 // pages: [{ title, path, html }]
 // contact: { enabled, notifyEmail } | null
 // shop: shopSettings | null（enabled, reservationWindows, seats, chatEnabled 等）
@@ -107,17 +109,39 @@ function readinessCheck({ site = {}, pages = [], contact = null, shop = null } =
       "気に入ったら本番に切り替える必要があります。",
       "公開する段階になったら、本番への切り替えを案内しましょう。");
   }
-  if (!site.gaMeasurementId && !site.gscVerificationCode) {
-    add("analytics", "ask", "アクセス解析・検索の設定が未設定です",
-      "公開後に見られているか分かりません。急ぎではありません。",
-      "GSC・GA4は各自で連携させる形です。「連携しておくと、対策屋さんに頼まなくても常に監視して、状況把握から改善案まで出せますよ」と示唆し、つなぎ方（本人のGoogleアカウントでGA4作成→測定ID設定、Search Console登録→確認コード設定→所有権確認→サイトマップ登録）を案内して、設定画面を出しましょう。");
-  }
-  // 公開後の監視（GSC/GA4連携）。各自で連携すると検索・アクセスの変化と
-  // 直した方がいい所が分かる。許可は本人がコンソールから行う。
-  if (site.status === "published" && !site.googleConnected) {
-    add("seo-connection", "ask", "公開後の監視のためにGSC・GA4連携を提案しましょう",
-      "各自で連携すると、検索での表示・クリックやアクセスの変化を常に監視でき、対策屋さんに頼まなくても状況把握から改善案まで出せます。",
-      "つなぎ方は、GA4作成→測定ID設定、Search Console登録→確認コード設定→所有権確認→サイトマップ登録→コンソールのGoogle連携ボタンで本人が読み取りを許可、の順です。preview-command scroll-to analytics-settings でその画面へ案内できます。");
+  const onboarding = googleOnboarding({
+    siteId: site.siteId || "{siteId}",
+    publicUrl: site.publicUrl || "",
+    status: site.status,
+    gaMeasurementId: site.gaMeasurementId || null,
+    gscVerificationCode: site.gscVerificationCode || null,
+    configured: !!site.googleConfigured,
+    connected: !!site.googleConnected,
+    gscSiteUrl: site.gscSiteUrl || null,
+    gaPropertyId: site.gaPropertyId || null,
+  });
+  if (!site.gaMeasurementId || !site.gscVerificationCode) {
+    const missingLabels = [
+      !site.gscVerificationCode ? "GSC" : null,
+      !site.gaMeasurementId ? "GA4" : null,
+    ].filter(Boolean).join("・");
+    add("analytics", "ask",
+      site.status === "published"
+        ? `公開済みですが${missingLabels}の登録がまだです`
+        : `公開後に${missingLabels}の登録が必要です`,
+      "GSCが無いとGoogleに見つけてもらうための登録・サイトマップ送信・検索状況の確認ができません。GA4が無いと訪問者の動向、申し込み・問い合わせページへの到達、どこまで見たか、再訪の様子が分かりません。",
+      `${onboarding.prompt} 手順: ${onboarding.steps.join(" ")} 設定画面はpreview-command scroll-to analytics-settingsで出せます。`);
+  } else if (site.status === "published" && !site.googleConnected) {
+    add("seo-connection", "ask", "GSC・GA4の登録後の読み取り連携を提案しましょう",
+      onboarding.readConnection.available
+        ? "本人が読み取りを許可すると、検索での表示・クリックや訪問者の動向、到達・スクロール・再訪の数字をAIが読んで改善案まで出せます。"
+        : "登録と計測は始まっています。数字の読み取り連携は現在使えないため、その間はGSC・GA4の画面やエクスポートを見せてもらえば改善案を出せます。",
+      `${onboarding.prompt} 手順: ${onboarding.steps.join(" ")} 設定画面はpreview-command scroll-to analytics-settingsで出せます。`);
+  } else if (site.status === "published" && site.googleConnected
+      && (!site.gscSiteUrl || !site.gaPropertyId)) {
+    add("seo-connection", "ask", "Google連携先プロパティの選択がまだです",
+      "対象のSearch ConsoleとGA4を選ばないと、検索と訪問者の数字を読めません。",
+      `${onboarding.prompt} 手順: ${onboarding.steps.join(" ")} 設定画面はpreview-command scroll-to analytics-settingsで出せます。`);
   }
 
   // SEO土台チェック（ページ単位でなく集計して件数で指摘する）
@@ -127,14 +151,58 @@ function readinessCheck({ site = {}, pages = [], contact = null, shop = null } =
   if (titleMissing) {
     add("seo-title", "should", `titleタグが無いページが${titleMissing}件あります（全${pages.length}ページ）`,
       "titleは検索結果に出る見出しです。無いと検索で何のページか伝わりません。",
-      "ページごとに内容が分かるtitleを付けましょう。店名だけの繰り返しではなく、そのページの言葉を入れます。");
+      "ページごとに、地域名・業態・そのページの言葉が分かるtitleを付けましょう。同名の地域と重なる場合は都道府県名も入れ、店名だけの繰り返しにしないでください。");
   }
   const descriptionMissing = count((p) =>
     !/<meta\b[^>]*\bname\s*=\s*(?:"description"|'description'|description\b)[^>]*>/i.test(htmlOf(p)));
   if (descriptionMissing) {
     add("seo-description", "should", `meta descriptionが無いページが${descriptionMissing}件あります（全${pages.length}ページ）`,
       "検索結果の説明文の材料になります。無いと本文の断片が勝手に使われます。",
-      "ページの内容を1〜2文で書いたmeta descriptionを付けましょう。");
+      "ページごとに、地域名・業態・探す人の言葉（同義語も自然に）を入れたmeta descriptionを110〜130文字目安で付けましょう。長く詰め込むのではなく、検索結果で読める文にします。");
+  }
+  // 中身の質: 長さ・重複・構造化データ（MEO/AIO）まで見る。有無だけでは
+  // 「対策済み」にならない（同義語・地域名の入れ方は ai-manual の節を参照）。
+  const attrOf = (tag, name) => {
+    const m = tag.match(new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+    return m ? String(m[1] ?? m[2] ?? m[3] ?? "").trim() : "";
+  };
+  const titleOf = (p) => String((htmlOf(p).match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "")
+    .replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const descriptionOf = (p) => {
+    for (const tag of htmlOf(p).match(/<meta\b[^>]*>/gi) || []) {
+      if (attrOf(tag, "name").toLowerCase() === "description") return attrOf(tag, "content");
+    }
+    return "";
+  };
+  const dupCount = (values) => {
+    const seen = new Map();
+    for (const v of values) if (v) seen.set(v, (seen.get(v) || 0) + 1);
+    return [...seen.values()].filter((n) => n > 1).reduce((a, n) => a + n, 0);
+  };
+  const titleDup = dupCount(pages.map(titleOf));
+  if (titleDup) {
+    add("seo-title-duplicate", "should", `同じtitleのページが${titleDup}件あります`,
+      "titleが重なると、検索エンジンにも読者にもページの違いが伝わりません。同名地域では都道府県名が無いと重なります。",
+      "ページごとに地域名（必要なら都道府県名）・業態・そのページの言葉でtitleを変えましょう。");
+  }
+  const descLengths = pages.map((p) => [...descriptionOf(p)].length).filter((n) => n > 0);
+  const descBadLength = descLengths.filter((n) => n < 40 || n > 160).length;
+  if (descBadLength) {
+    add("seo-description-length", "ask", `meta descriptionが短すぎる／長すぎるページが${descBadLength}件あります`,
+      "短いと材料不足、長すぎると検索結果で切れて読めません。詰め込みは対策になりません。",
+      "110〜130文字目安で、地域名・業態・探す人の言葉（同義語も自然に）を入れた読める文に直しましょう。");
+  }
+  const descDup = dupCount(pages.map(descriptionOf));
+  if (descDup) {
+    add("seo-description-duplicate", "should", `同じmeta descriptionのページが${descDup}件あります`,
+      "説明文が重なると、ページごとの対策になっていません。",
+      "ページごとに内容・地域・業態に合わせて書き分けましょう。");
+  }
+  const structuredMissing = count((p) => !/application\/ld\+json/i.test(htmlOf(p)));
+  if (pages.length && structuredMissing === pages.length) {
+    add("seo-structured-data", "ask", "構造化データ（JSON-LD）がどのページにもありません",
+      "MEO（店名・住所・電話・営業時間）とAIO（よくある質問・商品等）を検索・AI検索へ正確に伝える材料がありません。",
+      "実在する本当の情報だけで、店舗ページにLocalBusiness等、質問ページにFAQPage等のJSON-LDを入れましょう。住所・電話・営業時間は本文とGoogleビジネスプロフィールと食い違わせないでください。評価や口コミ数をでっち上げないでください。");
   }
   const ogMissing = count((p) => !/<meta\b[^>]*\bproperty\s*=\s*(?:"og:title"|'og:title'|og:title\b)/i.test(htmlOf(p)));
   if (ogMissing) {
@@ -146,7 +214,7 @@ function readinessCheck({ site = {}, pages = [], contact = null, shop = null } =
   if (h1Missing) {
     add("seo-h1", "should", `h1見出しが無いページが${h1Missing}件あります（全${pages.length}ページ）`,
       "h1はそのページの主題を検索エンジンと読者に伝える見出しです。",
-      "ページの主題をh1で1つ置きましょう。見た目の大きさはCSSで調整できます。");
+      "ページの主題をh1で1つ置きましょう。店舗ページなら地域名と業態が自然に入る形（例:「飯能で今朝仕入れた野菜が、今日いちばん安い」）が検索にも読者にも伝わります。見た目の大きさはCSSで調整できます。");
   }
   let imgTotal = 0;
   let imgAltMissing = 0;

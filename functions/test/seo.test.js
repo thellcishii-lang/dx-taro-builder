@@ -178,6 +178,9 @@ test("fetchモック: GSC/GA応答パースとレポート組み立て", async (
         const prev = body.startDate < "2026-11-01";
         return jsonResponse({ rows: [{ clicks: prev ? 100 : 40, impressions: 1000, ctr: 0.04, position: 8 }] });
       }
+      if (body.dimensions.length === 2) {
+        return jsonResponse({ rows: [{ keys: ["ラーメン", "https://dx-taro.web.app/s/abc/menu"], clicks: 1, impressions: 500, ctr: 0.002, position: 9 }] });
+      }
       if (body.dimensions[0] === "query") {
         return jsonResponse({ rows: [{ keys: ["ラーメン"], clicks: 1, impressions: 500, ctr: 0.002, position: 9 }] });
       }
@@ -219,6 +222,61 @@ test("fetchモック: GSC/GA応答パースとレポート組み立て", async (
             metricValues: [{ value: "80" }, { value: "70" }, { value: "200" }, { value: "50" }] },
         ] });
       }
+      if (dims.length === 1 && dims[0] === "pagePath") {
+        return jsonResponse({ rows: [
+          { dimensionValues: [{ value: "/contact" }],
+            metricValues: [{ value: "30" }, { value: "25" }, { value: "40" }, { value: "20" }] },
+          { dimensionValues: [{ value: "/menu" }],
+            metricValues: [{ value: "90" }, { value: "80" }, { value: "150" }, { value: "40" }] },
+          { dimensionValues: [{ value: "/" }],
+            metricValues: [{ value: "70" }, { value: "65" }, { value: "90" }, { value: "50" }] },
+        ] });
+      }
+      if (dims.length === 1 && dims[0] === "eventName") {
+        return jsonResponse({ rows: [
+          ["dx_goal_page_view", "12", "10"],
+          ["dx_goal_inquiry", "12", "10"],
+          ["dx_scroll_25", "100", "80"],
+          ["dx_scroll_90", "10", "9"],
+          ["dx_visit_1", "70", "70"],
+          ["dx_visit_4_5", "8", "8"],
+        ].map(([name, count, users]) => ({
+          dimensionValues: [{ value: name }],
+          metricValues: [{ value: count }, { value: users }],
+        })) });
+      }
+      if (dims.includes("eventName") && dims.includes("pagePath")) {
+        const matchType = body.dimensionFilter && body.dimensionFilter.filter
+          && body.dimensionFilter.filter.stringFilter
+          && body.dimensionFilter.filter.stringFilter.matchType;
+        if (matchType === "BEGINS_WITH") {
+          return jsonResponse({ rows: [
+            ["dx_goal_page_view", "/contact", "12", "10"],
+            ["dx_goal_inquiry", "/contact", "12", "10"],
+            ["dx_form_submit", "/contact", "3", "3"],
+            ["dx_scroll_25", "/menu", "100", "80"],
+            ["dx_scroll_90", "/menu", "10", "9"],
+            ["dx_cta_click", "/", "7", "7"],
+            ["dx_visit_1", "/", "70", "70"],
+            ["dx_visit_4_5", "/", "8", "8"],
+          ].map(([name, pagePath, count, users]) => ({
+            dimensionValues: [{ value: name }, { value: pagePath }],
+            metricValues: [{ value: count }, { value: users }],
+          })) });
+        }
+        return jsonResponse({ rows: [
+          { dimensionValues: [{ value: "dx_goal_page_view" }, { value: "/contact" }],
+            metricValues: [{ value: "12" }, { value: "10" }] },
+        ] });
+      }
+      if (dims.includes("newVsReturning")) {
+        return jsonResponse({ rows: [
+          { dimensionValues: [{ value: "new" }],
+            metricValues: [{ value: "80" }, { value: "75" }, { value: "180" }, { value: "50" }] },
+          { dimensionValues: [{ value: "returning" }],
+            metricValues: [{ value: "40" }, { value: "25" }, { value: "120" }, { value: "30" }] },
+        ] });
+      }
       return jsonResponse({ rows: [
         { dimensionValues: [{ value: "current" }],
           metricValues: [{ value: "120" }, { value: "100" }, { value: "300" }, { value: "80" }] },
@@ -255,6 +313,30 @@ test("fetchモック: GSC/GA応答パースとレポート組み立て", async (
   assert.equal(report.ga.previousTotals.sessions, 200);
   assert.equal(report.ga.channels[0].previousSessions, 100);
   assert.equal(report.ga.landingPages[0].landingPage, "/");
+  assert.equal(report.ga.pages[0].pagePath, "/contact");
+  assert.deepEqual(report.gsc.queryPages[0], {
+    query: "ラーメン", page: "https://dx-taro.web.app/s/abc/menu",
+    clicks: 1, impressions: 500, ctr: 0.002, position: 9,
+  });
+  const menu = report.ga.pageBreakdown.find((x) => x.pagePath === "/menu");
+  assert.equal(menu.screenPageViews, 150);
+  assert.equal(menu.scrollDepths.find((x) => x.depth === 25).eventCount, 100);
+  assert.equal(menu.scroll90Rate, 0.1);
+  const contact = report.ga.pageBreakdown.find((x) => x.pagePath === "/contact");
+  assert.equal(contact.goalArrivals, 12);
+  assert.equal(contact.goalByType.inquiry, 12);
+  assert.equal(contact.formSubmits, 3);
+  const home = report.ga.pageBreakdown.find((x) => x.pagePath === "/");
+  assert.equal(home.ctaClicks, 7);
+  assert.equal(home.firstVisits, 70);
+  assert.equal(home.returningVisits, 8);
+  assert.ok(report.findings.some((f) => f.id === "ga-scroll-drop:/menu"));
+  assert.ok(report.findings.some((f) => f.id === "ga-page-no-action:/menu"));
+  assert.equal(report.ga.goalPages[0].eventCount, 12);
+  assert.equal(report.ga.scrollDepths.find((x) => x.depth === 90).eventCount, 10);
+  assert.equal(report.ga.visitBuckets.find((x) => x.bucket === "4_5").eventCount, 8);
+  assert.equal(report.ga.visitorTypes.find((x) => x.type === "returning").sessions, 40);
+  assert.ok(!report.findings.some((f) => f.id === "ga-scroll-drop"));
   assert.deepEqual(report.errors, []);
   assert.ok(report.findings.some((f) => f.id === "gsc-click-drop"));
   assert.ok(report.findings.some((f) => f.id === "ga-organic-drop"));
@@ -279,12 +361,12 @@ test("fetchモック: 片方の取得失敗はerrorsに入り、もう片方は�
 
 test("readiness: 公開済みで未連携なら seo-connection（ask）、連携済みなら出ない", () => {
   const pages = [{ title: "トップ", path: "/", html: "<title>店</title><h1>店</h1>営業時間 住所 〒123-4567" }];
-  const base = { name: "店", kind: "production", industry: "restaurant", gaMeasurementId: "G-ABC123" };
+  const base = { name: "店", kind: "production", industry: "restaurant", gaMeasurementId: "G-ABC123", gscVerificationCode: "code", googleConfigured: true };
   const notConnected = readinessCheck({ site: { ...base, status: "published", googleConnected: false }, pages });
   const item = notConnected.missing.find((m) => m.id === "seo-connection");
   assert.ok(item);
   assert.equal(item.severity, "ask");
-  const connected = readinessCheck({ site: { ...base, status: "published", googleConnected: true }, pages });
+  const connected = readinessCheck({ site: { ...base, status: "published", googleConnected: true, gscSiteUrl: "https://example.com/", gaPropertyId: "222" }, pages });
   assert.ok(!connected.missing.some((m) => m.id === "seo-connection"));
   const draft = readinessCheck({ site: { ...base, status: "draft", googleConnected: false }, pages });
   assert.ok(!draft.missing.some((m) => m.id === "seo-connection"));
@@ -327,4 +409,36 @@ test("配線: ルート・スケジュール・rewrites・rulesが入ってい�
   assert.match(rules, /match \/googleConnection\/\{docId\} \{\s*allow read, write: if false;/);
   assert.match(rules, /match \/seoReports\/\{docId\} \{\s*allow read, write: if false;/);
   assert.match(rules, /match \/googleOAuthStates\/\{stateId\} \{\s*allow read, write: if false;/);
+});
+
+test("readiness: SEOの中身（重複・長さ・構造化データ）も指摘する", () => {
+  const longDesc = "あ".repeat(200);
+  const pages = [
+    { title: "飯能店", path: "/", html: `<title>飯能市の八百屋</title><meta name="description" content="${longDesc}"><h1>野菜は飯能で</h1>営業時間 住所` },
+    { title: "飯能店2", path: "/menu", html: `<title>飯能市の八百屋</title><meta name="description" content="${longDesc}"><h1>品ぞろえ</h1>` },
+  ];
+  const { missing } = readinessCheck({
+    site: { name: "店", status: "published", kind: "production", industry: "restaurant", googleConnected: true },
+    pages,
+  });
+  const byId = Object.fromEntries(missing.map((m) => [m.id, m]));
+  assert.match(byId["seo-title-duplicate"].title, /2件/);
+  assert.match(byId["seo-description-length"].title, /2件/);
+  assert.match(byId["seo-description-duplicate"].title, /2件/);
+  assert.ok(byId["seo-structured-data"]);
+  assert.match(byId["seo-structured-data"].suggestion, /でっち上げない/);
+});
+
+test("書いた事と実装: 未設定時に「常に監視できます」と言わせない／llms rewrite順", () => {
+  const api = read("functions/index.js");
+  const notConfigured = api.slice(api.indexOf("if (!status.configured)"), api.indexOf("} else if (!status.connected)"));
+  assert.match(notConfigured, /「常に監視できます」とは言わず/);
+  assert.doesNotMatch(notConfigured, /常に監視して、状況把握から改善案まで出せますよ」と示唆/);
+  const manual = read("public/ai-manual.html");
+  assert.match(manual, /青果店・果物屋・近くの八百屋/);
+  assert.match(manual, /110〜130文字目安/);
+  const firebaseJson = JSON.parse(read("firebase.json"));
+  const sources = firebaseJson.hosting.rewrites.map((r) => r.source);
+  assert.ok(sources.indexOf("/s/*/llms.txt") >= 0);
+  assert.ok(sources.indexOf("/s/*/llms.txt") < sources.indexOf("/s/**"));
 });

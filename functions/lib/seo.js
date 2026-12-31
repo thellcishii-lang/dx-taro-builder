@@ -236,11 +236,13 @@ async function inspectUrl(fetchFn, accessToken, siteUrl, inspectionUrl) {
 // GSCレポート。サイトマップ・URL検査の失敗は errors に入れて本体は返す。
 async function fetchGscReport(fetchFn, accessToken, siteUrl, periods, inspectionUrls = []) {
   const errors = [];
-  const [curRows, prevRows, queryRows, pageRows] = await Promise.all([
+  const [curRows, prevRows, queryRows, pageRows, queryPageRows] = await Promise.all([
     searchAnalytics(fetchFn, accessToken, siteUrl, periods.current, [], 1),
     searchAnalytics(fetchFn, accessToken, siteUrl, periods.previous, [], 1),
     searchAnalytics(fetchFn, accessToken, siteUrl, periods.current, ["query"], 50),
     searchAnalytics(fetchFn, accessToken, siteUrl, periods.current, ["page"], 50),
+    // ページ毎に、どの検索語で表示・クリックされているか（query × page）。
+    searchAnalytics(fetchFn, accessToken, siteUrl, periods.current, ["query", "page"], 50),
   ]);
   let sitemaps = [];
   try {
@@ -269,6 +271,14 @@ async function fetchGscReport(fetchFn, accessToken, siteUrl, periods, inspection
       previousTotals: gscTotals(prevRows[0]),
       queries: queryRows.map(mapRow("query")),
       pages: pageRows.map(mapRow("page")),
+      queryPages: queryPageRows.map((row) => ({
+        query: (row.keys && row.keys[0]) || "",
+        page: (row.keys && row.keys[1]) || "",
+        clicks: row.clicks || 0,
+        impressions: row.impressions || 0,
+        ctr: row.ctr || 0,
+        position: row.position || 0,
+      })),
       sitemaps,
       indexChecks,
     },
@@ -380,7 +390,198 @@ async function fetchGaReport(fetchFn, accessToken, propertyId, periods) {
     landingPage: dimOf(row, 0),
     ...gaMetricValues(row),
   }));
-  return { totals, previousTotals, channels, landingPages };
+
+  // おすすめ計測仕様の読み取り。追加レポートが失敗しても基本レポートは返す。
+  // カスタムディメンション登録が要る項目は使わず、イベント名で読める形にしている
+  // （dx_goal_inquiry / dx_scroll_75 / dx_visit_4_5 など）。
+  const optional = async (body) => {
+    try {
+      return await runGaReport(fetchFn, accessToken, propertyId, body);
+    } catch {
+      return { rows: [] };
+    }
+  };
+  const eventMetrics = [{ name: "eventCount" }, { name: "totalUsers" }];
+  const eventValue = (row, i) => Number((row.metricValues && row.metricValues[i] && row.metricValues[i].value) || 0);
+  const [pagesData, eventsData, goalPagesData, visitorData, pageEventsData] = await Promise.all([
+    optional({
+      dateRanges: [dateRanges[0]],
+      dimensions: [{ name: "pagePath" }],
+      metrics,
+      orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
+      limit: 50,
+    }),
+    optional({
+      dateRanges: [dateRanges[0]],
+      dimensions: [{ name: "eventName" }],
+      metrics: eventMetrics,
+      orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
+      limit: 100,
+    }),
+    optional({
+      dateRanges: [dateRanges[0]],
+      dimensions: [{ name: "eventName" }, { name: "pagePath" }],
+      metrics: eventMetrics,
+      dimensionFilter: {
+        filter: {
+          fieldName: "eventName",
+          stringFilter: { matchType: "EXACT", value: "dx_goal_page_view" },
+        },
+      },
+      orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
+      limit: 50,
+    }),
+    optional({
+      dateRanges: [dateRanges[0]],
+      dimensions: [{ name: "newVsReturning" }],
+      metrics,
+      limit: 10,
+    }),
+    // ページ毎の内訳: dx_* イベント（到達・スクロール・訪問回数・CTA・
+    // フォーム）を pagePath 別に取る。全体集計だけでは、どのページで
+    // 読まれていない／押されていないか分からないため。
+    optional({
+      dateRanges: [dateRanges[0]],
+      dimensions: [{ name: "eventName" }, { name: "pagePath" }],
+      metrics: eventMetrics,
+      dimensionFilter: {
+        filter: {
+          fieldName: "eventName",
+          stringFilter: { matchType: "BEGINS_WITH", value: "dx_" },
+        },
+      },
+      orderBys: [{ metric: { metricName: "eventCount" }, desc: true }],
+      limit: 500,
+    }),
+  ]);
+  const pages = (pagesData.rows || []).map((row) => ({
+    pagePath: dimOf(row, 0),
+    ...gaMetricValues(row),
+  }));
+  const events = (eventsData.rows || []).map((row) => ({
+    eventName: dimOf(row, 0),
+    eventCount: eventValue(row, 0),
+    totalUsers: eventValue(row, 1),
+  })).filter((e) => e.eventName);
+  const eventMap = new Map(events.map((e) => [e.eventName, e]));
+  const goalEvents = events.filter((e) => e.eventName.startsWith("dx_goal_"));
+  const goalPages = (goalPagesData.rows || []).map((row) => ({
+    eventName: dimOf(row, 0),
+    pagePath: dimOf(row, 1),
+    eventCount: eventValue(row, 0),
+    totalUsers: eventValue(row, 1),
+  }));
+  const scrollDepths = [25, 50, 75, 90].map((depth) => ({
+    depth,
+    eventCount: (eventMap.get(`dx_scroll_${depth}`) || {}).eventCount || 0,
+    totalUsers: (eventMap.get(`dx_scroll_${depth}`) || {}).totalUsers || 0,
+  }));
+  const visitBuckets = ["1", "2", "3", "4_5", "6_10", "11_plus"].map((bucket) => ({
+    bucket,
+    eventCount: (eventMap.get(`dx_visit_${bucket}`) || {}).eventCount || 0,
+    totalUsers: (eventMap.get(`dx_visit_${bucket}`) || {}).totalUsers || 0,
+  }));
+  const visitorTypes = (visitorData.rows || []).map((row) => ({
+    type: dimOf(row, 0),
+    ...gaMetricValues(row),
+  }));
+  const pageEvents = (pageEventsData.rows || []).map((row) => ({
+    eventName: dimOf(row, 0),
+    pagePath: dimOf(row, 1),
+    eventCount: eventValue(row, 0),
+    totalUsers: eventValue(row, 1),
+  })).filter((e) => e.eventName && e.pagePath);
+  // ページ毎に1行へ束ねる: 表示回数・ユーザーに、そのページでの到達・
+  // どこまで見たか・CTA・フォーム・何回目の訪問で来たかを付ける。
+  // dx_visit_* はセッション開始ページで1回だけ送られるので、訪問回数は
+  // 「そのページから始まった訪問」の内訳として読む。
+  const breakdownMap = new Map();
+  const breakdownOf = (pagePath) => {
+    if (!breakdownMap.has(pagePath)) {
+      breakdownMap.set(pagePath, {
+        pagePath,
+        sessions: 0,
+        totalUsers: 0,
+        screenPageViews: 0,
+        engagedSessions: 0,
+        goalArrivals: 0,
+        goalUsers: 0,
+        goalByType: {},
+        scrollDepths: [25, 50, 75, 90].map((depth) => ({ depth, eventCount: 0, totalUsers: 0 })),
+        scroll90Rate: null,
+        ctaClicks: 0,
+        formSubmits: 0,
+        visitBuckets: ["1", "2", "3", "4_5", "6_10", "11_plus"]
+          .map((bucket) => ({ bucket, eventCount: 0, totalUsers: 0 })),
+        firstVisits: 0,
+        returningVisits: 0,
+      });
+    }
+    return breakdownMap.get(pagePath);
+  };
+  for (const page of pages) {
+    if (!page.pagePath) continue;
+    Object.assign(breakdownOf(page.pagePath), {
+      sessions: page.sessions,
+      totalUsers: page.totalUsers,
+      screenPageViews: page.screenPageViews,
+      engagedSessions: page.engagedSessions,
+    });
+  }
+  for (const e of pageEvents) {
+    const row = breakdownOf(e.pagePath);
+    if (e.eventName === "dx_goal_page_view") {
+      row.goalArrivals += e.eventCount;
+      row.goalUsers += e.totalUsers;
+    } else if (e.eventName.startsWith("dx_goal_")) {
+      const type = e.eventName.slice("dx_goal_".length);
+      row.goalByType[type] = (row.goalByType[type] || 0) + e.eventCount;
+    } else if (e.eventName.startsWith("dx_scroll_")) {
+      const depth = Number(e.eventName.slice("dx_scroll_".length));
+      const slot = row.scrollDepths.find((x) => x.depth === depth);
+      if (slot) {
+        slot.eventCount += e.eventCount;
+        slot.totalUsers += e.totalUsers;
+      }
+    } else if (e.eventName === "dx_cta_click") {
+      row.ctaClicks += e.eventCount;
+    } else if (e.eventName === "dx_form_submit") {
+      row.formSubmits += e.eventCount;
+    } else if (e.eventName.startsWith("dx_visit_")) {
+      const bucket = e.eventName.slice("dx_visit_".length);
+      const slot = row.visitBuckets.find((x) => x.bucket === bucket);
+      if (slot) {
+        slot.eventCount += e.eventCount;
+        slot.totalUsers += e.totalUsers;
+        if (bucket === "1") row.firstVisits += e.eventCount;
+        else row.returningVisits += e.eventCount;
+      }
+    }
+  }
+  const pageBreakdown = [...breakdownMap.values()]
+    .map((row) => {
+      const at25 = (row.scrollDepths.find((x) => x.depth === 25) || {}).eventCount || 0;
+      const at90 = (row.scrollDepths.find((x) => x.depth === 90) || {}).eventCount || 0;
+      return { ...row, scroll90Rate: at25 ? at90 / at25 : null };
+    })
+    .sort((a, b) => (b.screenPageViews - a.screenPageViews)
+      || (b.goalArrivals - a.goalArrivals)
+      || (b.ctaClicks - a.ctaClicks));
+  return {
+    totals,
+    previousTotals,
+    channels,
+    landingPages,
+    pages,
+    pageBreakdown,
+    pageEvents,
+    events,
+    goalEvents,
+    goalPages,
+    scrollDepths,
+    visitBuckets,
+    visitorTypes,
+  };
 }
 
 // ---- 自動選択 ----
@@ -477,6 +678,56 @@ function buildFindings({ gsc = null, ga = null } = {}) {
           `直近28日の自然検索セッション ${organic.sessions}件（前28日 ${organic.previousSessions}件、${Math.round(drop * 100)}%）`,
           "Search Console側のクリック・順位と合わせて確認し、落ちたページの内容更新を検討しましょう。");
       }
+    }
+    const goalArrivals = (ga.goalEvents || [])
+      .filter((e) => e.eventName === "dx_goal_page_view")
+      .reduce((sum, e) => sum + (e.eventCount || 0), 0);
+    if ((ga.totals && ga.totals.sessions >= 50) && !goalArrivals) {
+      add("medium", "ga-no-goal-arrival",
+        "申し込み・問い合わせ等のページ到達が記録されていません",
+        `直近28日のセッション ${ga.totals.sessions}件、dx_goal_page_view 0件`,
+        "問い合わせ・申し込み・予約・注文ページのパスが計測対象になっているか、ページにdata-dx-goalを付ける必要があるか確認しましょう。GA4側でdx_goal_page_viewをキーイベントに印付ける案内も一緒に進めてください。到達が本当に無い可能性もあるので、断定はしません。");
+    }
+    // ページ毎のスクロール: どのページで読まれていないかを名指しする。
+    // ページ別で出せる時は全体集計の指摘と重ねない。
+    const scrollDropPages = (ga.pageBreakdown || [])
+      .map((p) => ({
+        page: p,
+        at25: ((p.scrollDepths || []).find((x) => x.depth === 25) || {}).eventCount || 0,
+        at90: ((p.scrollDepths || []).find((x) => x.depth === 90) || {}).eventCount || 0,
+      }))
+      .filter((x) => x.at25 >= 50 && x.at90 / x.at25 < 0.2)
+      .sort((a, b) => b.at25 - a.at25)
+      .slice(0, 3);
+    for (const { page, at25, at90 } of scrollDropPages) {
+      add("low", `ga-scroll-drop:${page.pagePath}`,
+        `${page.pagePath} は下まで読まれていない可能性があります`,
+        `${page.pagePath}：表示 ${page.screenPageViews || 0}回、25%到達 ${at25}回、90%到達 ${at90}回（${Math.round((at90 / at25) * 100)}%）`,
+        "大事な案内や問い合わせ・予約への導線を、このページの上の方にも置くか、見出しで読み進めやすくする余地があります。");
+    }
+    if (!scrollDropPages.length) {
+      const scroll25 = (ga.scrollDepths || []).find((x) => x.depth === 25);
+      const scroll90 = (ga.scrollDepths || []).find((x) => x.depth === 90);
+      if (scroll25 && scroll90 && scroll25.eventCount >= 50
+          && scroll90.eventCount / scroll25.eventCount < 0.2) {
+        add("low", "ga-scroll-drop",
+          "ページの下まで読まれていない可能性があります",
+          `25%到達 ${scroll25.eventCount}回、90%到達 ${scroll90.eventCount}回（${Math.round((scroll90.eventCount / scroll25.eventCount) * 100)}%）`,
+          "大事な案内や問い合わせ・予約への導線を、ページの上の方にも置くか、見出しで読み進めやすくする余地があります。");
+      }
+    }
+    // ページ毎の次の行動: よく見られているのに、そのページから問い合わせ・
+    // 予約等へのクリックもフォーム送信も到達も記録されていないページ。
+    const noActionPages = (ga.pageBreakdown || [])
+      .filter((p) => (p.screenPageViews || 0) >= 100
+        && !(p.ctaClicks || 0) && !(p.formSubmits || 0) && !(p.goalArrivals || 0))
+      .sort((a, b) => b.screenPageViews - a.screenPageViews)
+      .slice(0, 3);
+    for (const page of noActionPages) {
+      add("low", `ga-page-no-action:${page.pagePath}`,
+        `${page.pagePath} はよく見られているのに次の行動が記録されていません`,
+        `${page.pagePath}：表示 ${page.screenPageViews}回、ユーザー ${page.totalUsers || 0}人、CTAクリック 0回、フォーム送信 0回、到達 0回`,
+        "問い合わせ・予約・電話への導線がこのページで分かりやすいか、上の方にも置く余地があるか確認しましょう。読むだけのページなら問題とは限りません。");
     }
     const weakLanding = (ga.landingPages || [])
       .filter((p) => p.sessions >= 50 && p.engagedSessions / p.sessions < 0.3)

@@ -99,10 +99,13 @@ test("先回りチェック: readiness が不足を返し、説明書に作法�
   for (const id of ["industry", "tokushoho", "privacy", "terms", "cancel-policy", "hours", "address", "contact-notify", "seats"])
     assert.ok(ids.includes(id), id);
   assert.equal(shop.missing.find((m) => m.id === "tokushoho").severity, "must");
-  const seoHead = (t) => `<title>${t}</title><meta name="description" content="${t}の説明">`
-    + `<meta property="og:title" content="${t}"><h1>${t}</h1>`;
+  const seoHead = (t) => {
+    const desc = (`${t}について、地域のお客さまが知りたい内容を分かりやすくまとめています。` + "来店前に確認したい情報や利用方法、問い合わせ先まで案内します。").slice(0, 120);
+    return `<title>${t}</title><meta name="description" content="${desc}">`
+      + `<meta property="og:title" content="${t}"><script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"${t}"}</script><h1>${t}</h1>`;
+  };
   const done = readinessCheck({
-    site: { kind: "production", industry: "restaurant", gaMeasurementId: "G-X" },
+    site: { kind: "production", industry: "restaurant", gaMeasurementId: "G-X", gscVerificationCode: "code" },
     pages: [
       { title: "トップ", path: "/", html: seoHead("トップ") + "営業時間 9-18 定休日 月曜 住所 〒123-4567 問い合わせ キャンセル" },
       { title: "特定商取引法に基づく表記", path: "/tokushoho/", html: seoHead("特定商取引法に基づく表記") },
