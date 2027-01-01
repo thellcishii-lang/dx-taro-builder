@@ -677,6 +677,130 @@ async function api(path, { method = "GET", body, owner = false } = {}) {
 }
 const ownerApi = (rest, opts) => api(`/shop-api/sites/${siteId}/${rest}`, { ...opts, owner: true });
 const publicApi = (rest, opts) => api(`/shop-api/public/${siteId}/${rest}`, opts);
+
+// クーポン消し込み（店用タブレットのカメラでお客さん画面のクーポンQRを読む）。
+// POSレジと店員用オーダーの両方から同じ形で使う。読み取りは端末のカメラ＋
+// jsQR（同梱・必要な時だけ読み込む）で、消し込みは既存の stamp/redeem に繋ぐ。
+// カメラが使えない端末では、コード入力とQRリーダー（キーボード入力）でも消せる。
+function couponRedeemHtml(prefix) {
+  return `<p class="muted">お客さん画面のクーポンQRをカメラで読み込むと、その場で消し込めます。使用済み・期限切れはその場で分かります。</p>
+    <div class="row">
+      <button type="button" class="orange" id="${prefix}CameraBtn">カメラでクーポンを読み込む</button>
+      <button type="button" class="ghost hidden" id="${prefix}CameraStopBtn">カメラを止める</button>
+    </div>
+    <div id="${prefix}CameraWrap" class="hidden" style="margin-top:12px">
+      <video id="${prefix}CameraVideo" playsinline muted style="width:100%;max-width:520px;border-radius:14px;background:#000;display:block"></video>
+      <p class="muted">クーポンQRを枠の中に入れてください。画面が暗いと読み取りにくいので、お客さんに画面を明るくしてもらうと確実です。</p>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <input id="${prefix}RedeemCode" type="text" placeholder="例: ABCD-2345" style="width:200px;text-transform:uppercase" autocomplete="off">
+      <button type="button" id="${prefix}RedeemBtn">コードで消し込む</button>
+    </div>
+    <p class="muted" id="${prefix}RedeemMsg" role="status"></p>`;
+}
+let jsQrLoading = null;
+function loadJsQr() {
+  if (window.jsQR) return Promise.resolve(window.jsQR);
+  if (!jsQrLoading) {
+    jsQrLoading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/vendor/jsQR.js";
+      script.onload = () => resolve(window.jsQR);
+      script.onerror = () => reject(new Error("読み取り部品を読み込めませんでした。コード入力で消し込んでください。"));
+      document.head.appendChild(script);
+    });
+  }
+  return jsQrLoading;
+}
+function bindCouponRedeem(prefix) {
+  const msg = (text) => { const el = $(prefix + "RedeemMsg"); if (el) el.textContent = text; };
+  let stream = null, raf = 0, busy = false, lastCode = "", lastAt = 0;
+  const stopCamera = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    const wrap = $(prefix + "CameraWrap"), stopBtn = $(prefix + "CameraStopBtn"), btn = $(prefix + "CameraBtn");
+    if (wrap) wrap.classList.add("hidden");
+    if (stopBtn) stopBtn.classList.add("hidden");
+    if (btn) btn.disabled = false;
+  };
+  const redeem = async (rawCode) => {
+    const code = String(rawCode || "").trim();
+    if (!code || busy) return;
+    busy = true;
+    try {
+      const data = await ownerApi("stamp/redeem", { method: "POST", body: { code } });
+      msg(`消し込みました。「${data.coupon.text}」を出してください。`);
+      const input = $(prefix + "RedeemCode");
+      if (input) input.value = "";
+      stopCamera();
+    } catch (e) {
+      msg(e.message);
+    }
+    busy = false;
+  };
+  const startCamera = async () => {
+    const btn = $(prefix + "CameraBtn");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      msg("この端末・ブラウザではカメラが使えません。コード入力かQRリーダーで消し込んでください。");
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const jsQR = await loadJsQr();
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" }, audio: false,
+      });
+      const video = $(prefix + "CameraVideo");
+      video.srcObject = stream;
+      await video.play();
+      $(prefix + "CameraWrap").classList.remove("hidden");
+      $(prefix + "CameraStopBtn").classList.remove("hidden");
+      msg("カメラでクーポンQRを読み取っています…");
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const tick = () => {
+        if (!stream) return;
+        if (video.readyState >= 2 && video.videoWidth) {
+          const scale = Math.min(1, 720 / video.videoWidth);
+          canvas.width = Math.round(video.videoWidth * scale);
+          canvas.height = Math.round(video.videoHeight * scale);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const found = jsQR(image.data, image.width, image.height);
+          if (found && found.data) {
+            const code = found.data.trim().toUpperCase();
+            const now = Date.now();
+            // 同じQRを読み続けても連打にならないよう、同じコードは少し間を空ける
+            if (/^[A-Z0-9]{4}-?[A-Z0-9]{4}$/.test(code) && !(code === lastCode && now - lastAt < 4000)) {
+              lastCode = code; lastAt = now;
+              void redeem(code);
+            }
+          }
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch (e) {
+      stopCamera();
+      msg(e && e.name === "NotAllowedError"
+        ? "カメラの許可がありません。ブラウザの設定でカメラを許可するか、コード入力で消し込んでください。"
+        : (e.message || "カメラを開けませんでした。コード入力で消し込んでください。"));
+    }
+  };
+  const cameraBtn = $(prefix + "CameraBtn");
+  if (cameraBtn) cameraBtn.onclick = startCamera;
+  const stopBtn = $(prefix + "CameraStopBtn");
+  if (stopBtn) stopBtn.onclick = () => { stopCamera(); msg(""); };
+  const redeemBtn = $(prefix + "RedeemBtn");
+  if (redeemBtn) redeemBtn.onclick = () => redeem($(prefix + "RedeemCode").value);
+  const codeInput = $(prefix + "RedeemCode");
+  if (codeInput) codeInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") redeem(codeInput.value);
+  });
+  return { stopCamera };
+}
 function showErr(e) {
   const el = $("appErr");
   el.textContent = e.message || String(e);
@@ -1932,7 +2056,7 @@ async function renderReserve() {
 async function renderStaffOrder() {
   const serveOnly = mode === "serve"; // 配膳用QR: 提供可（配膳待ち）だけの画面
   try {
-    const { settings, siteName } = await ownerApi("settings");
+    const { settings, siteName, features } = await ownerApi("settings");
     applyScreenDesignTracked(settings);
     setFunFeatures(settings);
     $("headSub").textContent = siteName;
@@ -1959,6 +2083,7 @@ async function renderStaffOrder() {
           <p class="muted" style="margin:6px 0 0">提供可になると、バイブONの携帯が振動して知らせます。${VIBRATE_NOTE}</p>
           <div id="staffReadyList" style="margin-top:10px"><p class="muted">提供可の品はありません。</p></div>
         </div>
+        ${!serveOnly && features && features.coupon ? `<div class="card"><h2>クーポン消し込み</h2>${couponRedeemHtml("staff")}</div>` : ""}
         <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount" id="staffSeatTotalAmount">¥0</span>
           <span class="cart-note" id="staffCartNote"></span><span class="grow"></span>
@@ -1989,6 +2114,7 @@ async function renderStaffOrder() {
           <div id="staffSeatStatus" style="margin-top:10px"><p class="muted">席を選ぶと、その席の現在の金額と頼んだものが出ます。</p></div>
         </div>
       </div>`;
+    if (!serveOnly && features && features.coupon) bindCouponRedeem("staff");
     vibrator = makeVibrator("staffVibrateBtn");
     makeWakeLocker("staffWakeLockBtn");
     const staffSounder = makeSounder("staffSoundBtn");
@@ -2164,7 +2290,7 @@ async function renderStaffOrder() {
 /* ---------- お店: POSレジ ---------- */
 const ORDER_LABEL = { new: "注文入ったよ", preparing: "準備中", ready: "提供可", served: "提供済み", paid: "会計済み", cancelled: "取消" };
 async function renderPos() {
-  const { settings, siteName, industry, squareConfigured } = await ownerApi("settings");
+  const { settings, siteName, industry, squareConfigured, features } = await ownerApi("settings");
   // Stripe Checkout から戻ってきたら、session を確認して会計済みに反映する
   if (params.get("cardPaid") === "1" && params.get("session_id")) {
     try {
@@ -2196,6 +2322,7 @@ async function renderPos() {
       <button type="button" class="tile-btn" data-pos-tile="posRegisterCard" role="tab" aria-selected="false">レジ会計<small>商品を選んで会計</small></button>
       <button type="button" class="tile-btn" data-pos-tile="inquiryCard" role="tab" aria-selected="false">お問い合わせ<span class="tile-badge hidden" id="tileInquiryBadge"></span><small>フォームの受信一覧</small></button>
       <button type="button" class="tile-btn hidden" id="tileChatBtn" data-pos-tile="chatCard" role="tab" aria-selected="false">チャット<span class="tile-badge hidden" id="tileChatBadge"></span><small>お客さんと1対1</small></button>
+      <button type="button" class="tile-btn${features && features.coupon ? "" : " hidden"}" id="tileCouponBtn" data-pos-tile="couponRedeemCard" role="tab" aria-selected="false">クーポン消し込み<small>カメラでQRを読む</small></button>
     </div>
     ${staffCallCardHtml()}
     <div class="card tile-panel open" id="posOrdersCard"><div class="row"><h2 class="grow" style="margin:0">注文</h2>
@@ -2209,6 +2336,7 @@ async function renderPos() {
       <button class="small ghost" id="inquiryReloadBtn">更新</button></div>
       <p class="muted">サイトのお問い合わせフォームから届いた分です。押すと本文が開きます。返信はメールからどうぞ。</p>
       <div id="inquiryList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>
+    <div class="card tile-panel" id="couponRedeemCard"><h2>クーポン消し込み</h2>${couponRedeemHtml("pos")}</div>
     <div class="card tile-panel" id="chatCard"><div class="row"><h2 class="grow" style="margin:0">チャット <span class="badge hot hidden" id="chatUnreadBadge"></span></h2>
       <button class="small ghost" id="chatReloadBtn">更新</button></div>
       <p class="muted">お客さんと1対1のチャットです。押すと履歴が開いて、その場で返信できます。AI連携の下書きがある時は、確認してそのまま送れます。</p>
@@ -2275,13 +2403,14 @@ async function renderPos() {
       btn.classList.toggle("selected", on);
       btn.setAttribute("aria-selected", String(on));
     });
-    ["posOrdersCard", "posRegisterCard", "inquiryCard", "chatCard"].forEach(id => {
+    ["posOrdersCard", "posRegisterCard", "inquiryCard", "chatCard", "couponRedeemCard"].forEach(id => {
       const el = $(id);
       if(el) el.classList.toggle("open", id === panelId);
     });
   };
   document.querySelectorAll("[data-pos-tile]").forEach(btn =>
     btn.onclick = () => selectPosTile(btn.dataset.posTile));
+  bindCouponRedeem("pos");
   $("posReceipt").onchange = () => $("posReceiptFields").classList.toggle("show", $("posReceipt").checked);
   $("soundBtn").onclick = () => {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();

@@ -347,7 +347,8 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const base = plans.publicBaseUrl();
       const ownSiteUrl = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/s/[A-Za-z0-9_-]+/?$`).test(text);
       const memberCode = /^c_[A-Za-z0-9_-]{10,40}$/.test(text); // お客さん画面の会員コード（レジのQRリーダー用）
-      if (!(text.startsWith(`${base}/shop.html?site=`) || text.startsWith(`${base}/stamp.html?site=`) || ownSiteUrl || memberCode) || text.length > 300) {
+      const couponCode = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(text); // お客さん画面のクーポンコード（店用タブレットのカメラ消し込み用）
+      if (!(text.startsWith(`${base}/shop.html?site=`) || text.startsWith(`${base}/stamp.html?site=`) || ownSiteUrl || memberCode || couponCode) || text.length > 300) {
         return send(400, { error: "qr_text_invalid", message: "QRにできるのはお店機能と公開サイトのURLだけです。" });
       }
       const svg = await require("qrcode").toString(text, { type: "svg", margin: 1, width: 320 });
@@ -645,7 +646,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const rest = r.slice(2);
 
       if (rest[0] === "settings" && rest.length === 1) {
-        if (req.method === "GET") return send(200, { siteName: site.name || "", siteStatus: site.status, industry: industries.migrateIndustryId(site.industry), settings, squareConfigured: square.squareConfigured() });
+        if (req.method === "GET") return send(200, { siteName: site.name || "", siteStatus: site.status, industry: industries.migrateIndustryId(site.industry), settings, features: await featuresFor(site, settings), squareConfigured: square.squareConfigured() });
         if (req.method === "PUT") {
           const v = shop.validateSettings(body, settings);
           if (!v.ok) return send(422, { error: "validation", messages: v.errors });

@@ -149,12 +149,12 @@ function render(shopData, state, offers) {
     !features.stamp && !features.coupon);
   $("pushBtn").classList.toggle("hidden", !features.push);
   $("chatCard").classList.toggle("hidden", !shop.chatEnabled);
-  const kinds = shop.couponKinds || {};
-  $("birthdayBlock").classList.toggle("hidden", kinds.birthday === false);
-  $("referralBlock").classList.toggle("hidden", kinds.referral === false);
+  const couponKindsOn = shop.couponKinds || {};
+  $("birthdayBlock").classList.toggle("hidden", couponKindsOn.birthday === false);
+  $("referralBlock").classList.toggle("hidden", couponKindsOn.referral === false);
   $("couponCard").classList.toggle("hidden",
-    !features.coupon || (kinds.birthday === false && kinds.referral === false));
-  const offer = kinds.gacha === false ? null : gachaOffers[0];
+    !features.coupon || (couponKindsOn.birthday === false && couponKindsOn.referral === false));
+  const offer = couponKindsOn.gacha === false ? null : gachaOffers[0];
   $("gachaCard").classList.toggle("hidden", !offer);
   if (offer) $("gachaText").textContent = `当たると「${offer.text}」がもらえます。今日1回だけ回せます。`;
   if (shop.chatEnabled) loadChat();
@@ -277,10 +277,11 @@ function render(shopData, state, offers) {
     <div class="coupon ${esc(c.status)}">
       <div class="muted">${esc(c.kindLabel || "")}</div>
       <div>${esc(c.text)}</div>
+      ${c.status === "issued" ? `<img src="/shop-api/qr?text=${encodeURIComponent(c.code)}" alt="クーポンQRコード" width="160" height="160" style="display:block;margin:8px auto;background:#fff">` : ""}
       <div class="code">${esc(c.code)}</div>
       <div class="muted">${c.status === "used" ? "使用済み" : c.status === "expired" ? "期限切れ"
         : c.status === "provisional" ? "仮発行です。ご来店で確定します"
-        : `お店でこの画面かコードを見せてください（${esc(c.validUntil || "")}まで）`}</div>
+        : `お店でこのQRコードを見せてください（${esc(c.validUntil || "")}まで）`}</div>
     </div>`).join("");
   if (stamps.length) {
     $("historyCard").classList.remove("hidden");

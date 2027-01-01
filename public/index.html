@@ -692,6 +692,25 @@
   .credit-bar{ height:14px; border-radius:999px; background:#eef2f8; overflow:hidden; margin:10px 0 6px; }
   .credit-bar i{ display:block; height:100%; border-radius:999px; }
   .credit-box .row{ margin-top:10px; }
+  .option-help-btns{ display:flex; gap:10px; flex-wrap:wrap; margin:4px 0 16px; }
+  .option-help-btns a{ flex:1 1 220px; text-align:center; padding:14px 10px; border-radius:12px;
+    border:2px solid var(--orange); color:var(--navy); background:#fff; font-size:16px; font-weight:800; text-decoration:none; }
+  .option-help-btns a:hover{ background:#fff7ed; }
+  /* クーポン13種の小タイル: 選んだ種類の設定だけが下に出る */
+  .coupon-tile-nav{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin:4px 0 16px; }
+  .coupon-tile-btn{ min-height:64px; padding:12px 10px; border-radius:12px; border:2px solid var(--line);
+    background:#fff; color:var(--navy); font-size:15px; font-weight:800; line-height:1.45; text-align:center; cursor:pointer; }
+  .coupon-tile-btn:hover{ border-color:var(--orange); }
+  .coupon-tile-btn.selected{ background:var(--orange); border-color:var(--orange); color:#fff;
+    box-shadow:0 4px 14px rgba(255,122,26,.35); }
+  .coupon-tile-btn small{ display:block; font-size:11.5px; font-weight:700; opacity:.75; margin-top:2px; }
+  .coupon-kind-panel{ display:none; border:1px solid var(--line); border-radius:12px; padding:16px; background:#fff; }
+  .coupon-kind-panel.open{ display:block; }
+  .coupon-kind-panel h4{ margin:0 0 6px; font-size:17px; }
+  @media (max-width:640px){
+    .coupon-tile-nav{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .coupon-tile-btn{ min-height:56px; font-size:14px; padding:10px 6px; }
+  }
   .shop-intro-details{ margin:0 0 12px; }
   .shop-intro-details summary{ font-size:13px; font-weight:700; color:var(--navy); cursor:pointer; }
   .shop-intro-details p{ margin:8px 0 0; }
@@ -1693,10 +1712,7 @@
       <button type="button" data-shop-pane="pos" class="selected" aria-selected="true">POS・モバイルオーダー</button>
       <button type="button" data-shop-pane="options" aria-selected="false">オプション</button>
     </div>
-    <p class="muted" id="shopIntro">ここは設定とQRの発行だけです。日々の運用はPOSレジ・店員用オーダーを別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。</p>
-    <details class="shop-intro-details"><summary>使い方の詳しい説明</summary><p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー（予約管理はサイト設定の予約欄から）をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POS」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p></details>
     <div id="shopPanePos" class="hidden">
-      <p class="muted">操作を選ぶと、下にその画面が出ます。</p>
       <div class="shop-section" id="shopScreenEditSection">
         <h3>画面編集</h3>
         <p class="muted">お客さんや店員が使う画面の見た目を、実際の画面を見ながら変えられます。店舗画面はサイトのページとは別にここで持ちます（試作一覧には混ざりません）。色と配置はその場で見比べられて、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます（注文・予約・会計は確定しません）。モバイルオーダーはスマホ用とタブレット用の2画面を持ち、画面編集の中で切り替えて別々に変えられます。もっと変えたい時は、画面を見ながらAIに「ここを変えたい」と話しかけてください。</p>
@@ -1888,15 +1904,18 @@
       </div>
     </div>
     <div id="shopPaneOptions" class="hidden">
-      <p class="muted">操作を選ぶと、下にその画面が出ます。内容・価格・転送クレジットの目安は<a href="/options.html" target="_blank" rel="noopener">オプション紹介ページ</a>へ（サイト毎の契約、価格は税別）。</p>
+      <div class="option-help-btns">
+        <a href="/options-help.html" target="_blank" rel="noopener">使い方と詳しい説明を見る</a>
+        <a href="/options.html" target="_blank" rel="noopener">オプション紹介ページ</a>
+      </div>
       <div class="shop-section" id="shopStampSection">
-        <h3>オプション申し込み・契約</h3>
+        <h3>オプション申し込み</h3>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
         <div class="option-cards" id="stampOptionBtns"></div>
         <div id="stampTransferCredit"></div>
       </div>
       <div class="shop-section" id="shopPosterSection">
-        <h3>店舗に貼る広告ポスター</h3>
+        <h3>ポスターデザイン</h3>
         <div id="posterBlock">
           <p class="muted">QRコードで登録・クーポン・プッシュ通知へ案内するポスターです。文言・色・写真はAIに「ポスターをうちの店らしくして」と頼んでも変えられます。特典は実際に使えるものだけ書いてください。</p>
           <div class="terminal-grid">
@@ -1933,7 +1952,7 @@
       </div>
       <div id="stampBody" class="hidden">
       <div class="shop-section" id="shopStampSettingsSection">
-        <h3>スタンプ設定・店頭QR</h3>
+        <h3>スタンプカード</h3>
           <div id="stampOnlyBlock">
           <div class="shop-fun-btns">
             <button type="button" class="shop-fun-btn" id="stampToggle" aria-pressed="false">🥟 スタンプ機能をつける<span class="state">オフ</span></button>
@@ -1995,8 +2014,11 @@
             <span class="muted" id="stampMsg"></span>
           </div>
           </div>
+          </div>
+      </div>
+      <div class="shop-section" id="shopQrCodeSection">
+        <h3>QRコード</h3>
           <div id="stampQrBlock">
-          <h4 style="margin:20px 0 4px">店頭QRコード</h4>
           <p class="muted">印刷して店頭・レジ横に貼ってください。お客さんが読み取るとスタンプが押されます。写真で使い回されても1日1個までしか押せません。心配な時はコードを作り直してください（古い印刷QRは使えなくなります）。その場用QRは今日だけ有効で、画面に表示して読み取らせる用です。</p>
           <div class="row" id="stampQrRow" style="align-items:flex-start;gap:24px"></div>
           <div class="row" style="margin-top:8px">
@@ -2041,27 +2063,16 @@
         <h3>クーポン</h3>
           <div id="couponBlock">
           <h4 style="margin:4px 0">クーポンの消し込み</h4>
-          <p class="muted">お客さん画面のクーポンコードを入れて消し込んでください。使用済み・期限切れはその場で分かります。</p>
+          <p class="muted">店用のモバイルオーダー・POSレジのタブレットで、お客さん画面のクーポンQRをカメラで読み込むと消し込めます。ここではコードを入れて消し込めます。使用済み・期限切れはその場で分かります。</p>
           <div class="row">
             <input id="redeemCode" type="text" placeholder="例: ABCD-2345" style="width:200px;text-transform:uppercase">
             <button type="button" id="redeemBtn">消し込む</button>
             <span class="muted" id="redeemMsg"></span>
           </div>
           <div id="stampCoupons" style="margin-top:10px"></div>
-          <h4 style="margin:20px 0 4px">クーポンの種類（オン／オフ）</h4>
-          <p class="muted">種類ごとに使うか使わないか選べます。オフの種類は発行されず、お客さん画面にも出ません。AIに「雨の日クーポンはオフにして」のように頼んでも変えられます。</p>
-          <div id="couponKindToggles" style="display:grid;gap:6px"></div>
-          <h4 style="margin:20px 0 4px">クーポンのルール（11種類＋ガチャ）</h4>
-          <p class="muted">ウェルカム／ステップアップ／連続／特別達成／通常／休眠復活／毎日ログイン達成／誕生日／紹介／予約／雨の日／ランダム登場ガチャ。組み合わせはAIに言葉で頼むのが一番簡単です。ここは確認用です。</p>
-          <div id="couponRulesList"></div>
-          <h4 style="margin:20px 0 4px">クーポン予約配信</h4>
-          <p class="muted">日時を決めて全員へ配る分です。予約はAIに「明日の朝10時に全員へクーポン予約配信して」のように頼んでください。ここでは予約の確認と取り消しができます。</p>
-          <div id="couponSchedulesList"></div>
-          <div class="row" style="margin-top:8px">
-            <button type="button" id="couponIssueNormalBtn">通常クーポンを全員に発行</button>
-            <button type="button" id="couponIssueDormantBtn">休眠復活クーポンを送る</button>
-            <span class="muted" id="couponIssueMsg"></span>
-          </div>
+          <div class="coupon-tile-nav" id="couponTileNav" role="tablist" aria-label="クーポンの種類"></div>
+          <div id="couponKindPanels"></div>
+          <p class="muted" id="couponIssueMsg" role="status"></p>
           </div>
           <div id="stampSummary" style="margin-top:14px"></div>
       </div>
@@ -4510,14 +4521,6 @@ function applyShopTypeVisibility(){
   updateShopDetailVisibility();
   const title = $("shopItemsTitle");
   if(title) title.textContent = (id === "reservePay" || id === "reservePayNomination") ? "メニュー一覧（施術・サービス）" : "商品一覧";
-  const intro = $("shopIntro");
-  if(intro){
-    intro.textContent = id === "reservation"
-      ? "予約の設定とQRは「サイト設定」の予約欄にあります。日々の運用は予約管理画面をスマホ・タブレットのホーム画面に貼って使います。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。"
-      : (id === "reservePay" || id === "reservePayNomination")
-        ? "ここは設定とQRの発行だけ。日々の運用は、POSレジ（予約管理はサイト設定の予約欄から）をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「カット5,000円で登録して」）。お客さん向けの予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。"
-        : "ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー（予約管理はサイト設定の予約欄から）をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POS」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。";
-  }
 }
 function renderShopPreset(){
   const ind = getIndustry(currentIndustryId());
@@ -7892,8 +7895,8 @@ function renderStampSection(){
   const anyFeature = features.stamp || features.push || features.coupon || features.chat;
   $("stampBody").classList.toggle("hidden", !anyFeature);
   // 未契約の操作タイルは出さない。選んでいたタイルが消えたら申し込みに戻す
-  const tileFeature = { shopStampSettingsSection: features.stamp, shopPushSection: features.push,
-    shopCouponSection: features.coupon, shopChatSection: features.chat };
+  const tileFeature = { shopQrCodeSection: features.stamp, shopStampSettingsSection: features.stamp,
+    shopPushSection: features.push, shopCouponSection: features.coupon, shopChatSection: features.chat };
   document.querySelectorAll("#shopPaneOptions .tile-btn").forEach(btn => {
     const f = tileFeature[btn.dataset.tileTarget];
     btn.classList.toggle("hidden", btn.dataset.tileTarget in tileFeature && !f);
@@ -7993,6 +7996,8 @@ function renderStampSection(){
         <span class="grow"><strong>${escapeHtml(m.title)}</strong> ${escapeHtml(m.body)}</span>
         <span class="muted">${m.successCount}/${m.targetCount}件・${escapeHtml(String(m.createdAt || "").slice(0, 16).replace("T", " "))}</span></div>`).join("")
     : "";
+  // クーポン13種（11種＋予約配信＋ランダム登場ガチャ）はオン／オフでは済まない。
+  // 種類ごとにタイルを出し、選んだ種類の設定画面だけが下に出る形にする。
   const couponKindNames = { welcome: "ウェルカム", stepup: "ステップアップ", streak: "連続",
     achievement: "特別達成", normal: "通常", dormant: "休眠復活", dailyLogin: "毎日ログイン達成",
     birthday: "誕生日", referral: "紹介", reservation: "予約", rainy: "雨の日",
@@ -8001,53 +8006,226 @@ function renderStampSection(){
     streak: "連続来店で", achievement: "目標達成・制覇で", normal: "店が自由に発行・配布",
     dormant: "しばらく来ていない人へ", dailyLogin: "連続日数／ログイン回数の達成で", birthday: "誕生月に年1回",
     referral: "紹介した人・された人の両方へ", reservation: "予約・来店で", rainy: "雨の日に開いた人へ",
-    scheduled: "日時を決めて全員へ", gacha: "ログイン時に平均間隔でランダム登場・上限で必ず登場" };
+    scheduled: "日時を決めて全員へ", gacha: "平均間隔でランダム登場・上限で必ず登場" };
+  const couponKindHow = {
+    welcome: "初めて登録したお客さんに、その場で1枚発行されます。",
+    stepup: "スタンプが設定した個数進むごとに発行されます（例: 5個ごとなら5個・10個・15個…）。",
+    streak: "設定した日数、連続で来店（スタンプ確定）するごとに発行されます。",
+    achievement: "スタンプの目標達成・全種類制覇で発行されます。内容を空にするとスタンプカードの特典文言が使われます。",
+    normal: "店の好きな時に、登録済みのお客さん全員へ発行できます。設定を保存しただけでは発行されません。",
+    dormant: "設定した日数以上来ていないお客さんへ、まとめて発行できます。同じ休眠期間に二重発行はしません。",
+    dailyLogin: "お客さんがスタンプ帳を開く達成で発行されます。連続日数か、通算ログイン回数かを選べます。",
+    birthday: "お客さんが自己申告した誕生月に開くと、年1回発行されます（生年月日は持ちません）。",
+    referral: "紹介リンクから友達が初めて登録すると、紹介した人・された人の両方に発行されます。",
+    reservation: "予約・来店に合わせて発行されます。予約完了で仮発行して来店で確定するか、来店で発行するかを選べます。",
+    rainy: "店の所在地が雨の日にスタンプ帳を開いたお客さんへ、1日1回発行されます。所在地の緯度・経度が必要です（AIに市区町村名を言えば入れてもらえます）。",
+    scheduled: "日時を決めて、登録済みのお客さん全員へ自動で配ります。予約時刻から最大15分ほど遅れることがあります。",
+    gacha: "お客さんがスタンプ帳を開いた時に、平均間隔でランダムにガチャが登場します。長く出なければ上限の日数で必ず登場し、回すと当選確率でクーポンが出ます。",
+  };
+  const couponKindDefaultText = { welcome: "初回特典クーポン", stepup: "ステップアップ特典クーポン",
+    streak: "連続来店特典クーポン", achievement: "", normal: "特典クーポン",
+    dormant: "お久しぶり特典クーポン", dailyLogin: "毎日ログイン特典クーポン",
+    birthday: "誕生日特典クーポン", referral: "紹介特典クーポン", reservation: "予約特典クーポン",
+    rainy: "雨の日特典クーポン", scheduled: "特典クーポン", gacha: "ガチャ当たりクーポン" };
   const kindOn = st.couponKinds || {};
-  $("couponKindToggles").innerHTML = Object.keys(couponKindNames).map(kind => {
+  const allRules = st.couponRules || [];
+  const schedules = d.couponSchedules || [];
+  const numField = (kind, name, label, value, min, max) =>
+    `<div><label>${label}</label><input type="number" min="${min}" max="${max}" step="1" value="${value}" data-coupon-field="${kind}:${name}" style="width:100%"></div>`;
+  const couponPanelHtml = (kind) => {
     const on = kindOn[kind] !== false;
-    return `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
-      <span class="grow"><strong>${escapeHtml(couponKindNames[kind])}</strong>　<span class="muted">${escapeHtml(couponKindNotes[kind] || "")}</span></span>
-      <button type="button" class="shop-fun-btn${on ? " active" : ""}" data-coupon-kind="${kind}" aria-pressed="${on}" style="width:auto;padding:6px 14px">${on ? "オン" : "オフ"}</button></div>`;
+    const rulesOfKind = allRules.filter(r => r.kind === kind);
+    const rule = rulesOfKind[0] || {};
+    const text = rule.text || couponKindDefaultText[kind] || "";
+    const validDays = rule.validDays || st.stampCouponValidDays || 60;
+    let extra = "";
+    if(kind === "stepup") extra = numField(kind, "every", "スタンプ何個ごとに発行するか", rule.every || 5, 1, 999);
+    if(kind === "streak") extra = numField(kind, "days", "何日連続来店で発行するか", rule.days || 3, 1, 365);
+    if(kind === "dormant") extra = numField(kind, "days", "何日以上来ていない人に送るか", rule.days || 30, 1, 365);
+    if(kind === "dailyLogin") extra =
+      `<div><label>数え方</label><select data-coupon-field="${kind}:mode" style="width:100%">
+        <option value="streak"${rule.mode !== "count" ? " selected" : ""}>連続日数（何日か続ける）</option>
+        <option value="count"${rule.mode === "count" ? " selected" : ""}>ログイン回数（通算で何回か開く）</option></select></div>`
+      + numField(kind, "days", "何日（何回）ごとに発行するか", rule.days || 3, 1, 365);
+    if(kind === "reservation") extra =
+      `<div><label>発行のタイミング</label><select data-coupon-field="${kind}:timing" style="width:100%">
+        <option value="booked"${rule.timing !== "arrived" ? " selected" : ""}>予約完了で仮発行→来店で確定</option>
+        <option value="arrived"${rule.timing === "arrived" ? " selected" : ""}>来店で発行</option></select></div>`;
+    if(kind === "gacha") extra =
+      numField(kind, "everyDays", "平均何日に1回登場するか", rule.everyDays || 5, 1, 90)
+      + numField(kind, "maxGapDays", "長く出ない時、何ログイン日目に必ず登場するか", rule.maxGapDays || 15, 1, 365)
+      + numField(kind, "winChance", "当選確率（%）", rule.winChance || 50, 1, 100);
+    if(kind === "rainy") extra =
+      `<div><label>店の所在地（市区町村名）</label><input type="text" value="${escapeHtml(st.weatherPlaceLabel || "")}" data-coupon-field="${kind}:weatherPlaceLabel" style="width:100%" placeholder="例: 飯能市"></div>`
+      + `<div><label>緯度</label><input type="number" step="0.0001" value="${st.weatherLat ?? ""}" data-coupon-field="${kind}:weatherLat" style="width:100%" placeholder="例: 35.85"></div>`
+      + `<div><label>経度</label><input type="number" step="0.0001" value="${st.weatherLng ?? ""}" data-coupon-field="${kind}:weatherLng" style="width:100%" placeholder="例: 139.32"></div>`;
+    let action = "";
+    if(kind === "normal") action = `<button type="button" id="couponIssueNormalBtn">通常クーポンを全員に発行</button>`;
+    if(kind === "dormant") action = `<button type="button" id="couponIssueDormantBtn">休眠復活クーポンを送る</button>`;
+    if(kind === "scheduled"){
+      const list = schedules.length ? schedules.slice().reverse().map(sc => {
+        const when = sc.sendAt ? new Date(sc.sendAt).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+        const statusLabel = { pending: "予約中", sending: "配信中", sent: `配信済み（${sc.issuedCount}枚）`,
+          cancelled: "取り消し済み", skipped: "配信しませんでした（オフ・未契約）" }[sc.status] || sc.status;
+        return `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
+          <span class="grow"><strong>${escapeHtml(when)}</strong>　${escapeHtml(sc.text)}</span>
+          <span class="muted">${escapeHtml(statusLabel)}</span>
+          ${sc.status === "pending" ? `<button type="button" class="small ghost" data-coupon-schedule-cancel="${escapeHtml(sc.id)}">取り消す</button>` : ""}</div>`;
+      }).join("") : `<p class="muted">予約はまだありません。</p>`;
+      action = `<div class="terminal-grid" style="margin-top:12px">
+          <div><label>配信する日時</label><input type="datetime-local" id="couponScheduleAt" style="width:100%"></div>
+          <div><label>プッシュ通知でも知らせる</label><select id="couponScheduleNotify" style="width:100%">
+            <option value="1">知らせる（通知契約時）</option><option value="0">知らせない</option></select></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button type="button" class="orange" id="couponScheduleBtn">この内容で予約配信する</button></div>
+        <h4 style="margin:18px 0 4px">予約の一覧</h4>${list}`;
+    }
+    return `<div class="coupon-kind-panel" id="couponPanel-${kind}" data-coupon-panel="${kind}">
+      <h4>${escapeHtml(couponKindNames[kind])}クーポン</h4>
+      <p class="muted" style="margin-top:0">${escapeHtml(couponKindHow[kind] || "")}</p>
+      <div class="shop-fun-btns">
+        <button type="button" class="shop-fun-btn${on ? " active" : ""}" data-coupon-onoff="${kind}" aria-pressed="${on}">${escapeHtml(couponKindNames[kind])}クーポンを使う<span class="state">${on ? "オン" : "オフ"}</span></button>
+      </div>
+      <div class="terminal-grid" style="margin-top:12px">
+        <div><label>クーポンの内容</label><input type="text" maxlength="100" value="${escapeHtml(text)}" data-coupon-field="${kind}:text" style="width:100%" placeholder="例: ドリンク1杯無料"></div>
+        ${numField(kind, "validDays", "有効日数", validDays, 1, 365)}
+        ${extra}
+      </div>
+      ${rulesOfKind.length > 1 ? `<p class="muted">この種類はAIで${rulesOfKind.length}件の組み合わせが入っています。ここで変えられるのは1件目で、残りはそのまま残ります。</p>` : ""}
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="orange" data-coupon-save="${kind}">この設定を保存</button>
+        ${action}
+        <span class="muted" data-coupon-msg="${kind}" role="status"></span>
+      </div>
+    </div>`;
+  };
+  const couponKinds13 = Object.keys(couponKindNames);
+  $("couponTileNav").innerHTML = couponKinds13.map(kind => {
+    const on = kindOn[kind] !== false;
+    return `<button type="button" class="coupon-tile-btn" data-coupon-tile="${kind}" role="tab" aria-selected="false">${escapeHtml(couponKindNames[kind])}<small>${escapeHtml(couponKindNotes[kind] || "")}・${on ? "オン" : "オフ"}</small></button>`;
   }).join("");
-  document.querySelectorAll("[data-coupon-kind]").forEach(btn => btn.onclick = async () => {
-    const kind = btn.dataset.couponKind;
+  $("couponKindPanels").innerHTML = couponKinds13.map(couponPanelHtml).join("");
+  const selectCouponKind = (kind) => {
+    document.querySelectorAll("[data-coupon-tile]").forEach(btn => {
+      const on = btn.dataset.couponTile === kind;
+      btn.classList.toggle("selected", on);
+      btn.setAttribute("aria-selected", String(on));
+    });
+    document.querySelectorAll("[data-coupon-panel]").forEach(panel =>
+      panel.classList.toggle("open", panel.dataset.couponPanel === kind));
+    try{ localStorage.setItem("dx-coupon-kind", kind); }catch(_){}
+  };
+  document.querySelectorAll("[data-coupon-tile]").forEach(btn =>
+    btn.onclick = () => selectCouponKind(btn.dataset.couponTile));
+  let initialCouponKind = "welcome";
+  try{
+    const saved = localStorage.getItem("dx-coupon-kind");
+    if(couponKinds13.includes(saved)) initialCouponKind = saved;
+  }catch(_){}
+  selectCouponKind(initialCouponKind);
+  const couponField = (kind, name) =>
+    document.querySelector(`[data-coupon-field="${kind}:${name}"]`);
+  const couponMsg = (kind, text) => {
+    const el = document.querySelector(`[data-coupon-msg="${kind}"]`);
+    if(el) el.textContent = text;
+  };
+  document.querySelectorAll("[data-coupon-onoff]").forEach(btn => btn.onclick = async () => {
+    const kind = btn.dataset.couponOnoff;
     const next = !(((stampData.settings.couponKinds || {})[kind]) !== false);
     btn.disabled = true;
     try{
       await shopApi("settings", { method: "PUT", body: { couponKinds: { [kind]: next } } });
       await loadStampSection();
-    }catch(e){ $("couponIssueMsg").textContent = e.message; btn.disabled = false; }
+    }catch(e){ couponMsg(kind, e.message); btn.disabled = false; }
   });
-  const schedules = d.couponSchedules || [];
-  $("couponSchedulesList").innerHTML = schedules.length ? schedules.slice().reverse().map(sc => {
-    const when = sc.sendAt ? new Date(sc.sendAt).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-    const statusLabel = { pending: "予約中", sending: "配信中", sent: `配信済み（${sc.issuedCount}枚）`,
-      cancelled: "取り消し済み", skipped: "配信しませんでした（オフ・未契約）" }[sc.status] || sc.status;
-    return `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
-      <span class="grow"><strong>${escapeHtml(when)}</strong>　${escapeHtml(sc.text)}</span>
-      <span class="muted">${escapeHtml(statusLabel)}</span>
-      ${sc.status === "pending" ? `<button type="button" class="small ghost" data-coupon-schedule-cancel="${escapeHtml(sc.id)}">取り消す</button>` : ""}</div>`;
-  }).join("") : `<p class="muted">予約はまだありません。</p>`;
+  document.querySelectorAll("[data-coupon-save]").forEach(btn => btn.onclick = async () => {
+    const kind = btn.dataset.couponSave;
+    btn.disabled = true;
+    try{
+      const body = {};
+      if(kind === "scheduled"){
+        // 予約配信はルールではなく予約そのもので持つ。ここではオン／オフだけ保存する
+        body.couponKinds = { scheduled: ((stampData.settings.couponKinds || {}).scheduled) !== false };
+      }else{
+        const prev = (stampData.settings.couponRules || []).filter(r => r.kind === kind)[0] || {};
+        const rule = { id: prev.id || `${kind}1`, kind, enabled: true,
+          text: couponField(kind, "text").value.trim(),
+          validDays: parseInt(couponField(kind, "validDays").value, 10) };
+        for(const name of ["every", "days", "everyDays", "maxGapDays", "winChance"]){
+          const el = couponField(kind, name);
+          if(el) rule[name] = parseInt(el.value, 10);
+        }
+        for(const name of ["mode", "timing"]){
+          const el = couponField(kind, name);
+          if(el) rule[name] = el.value;
+        }
+        const others = (stampData.settings.couponRules || [])
+          .filter(r => !(r.kind === kind && r.id === rule.id));
+        body.couponRules = [...others, rule];
+      }
+      if(kind === "rainy"){
+        const lat = parseFloat(couponField(kind, "weatherLat").value);
+        const lng = parseFloat(couponField(kind, "weatherLng").value);
+        if(Number.isFinite(lat)) body.weatherLat = lat;
+        if(Number.isFinite(lng)) body.weatherLng = lng;
+        body.weatherPlaceLabel = couponField(kind, "weatherPlaceLabel").value.trim();
+      }
+      await shopApi("settings", { method: "PUT", body });
+      await loadStampSection();
+      couponMsg(kind, "保存しました。");
+    }catch(e){ couponMsg(kind, e.message); }
+    btn.disabled = false;
+  });
+  const scheduleBtn = $("couponScheduleBtn");
+  if(scheduleBtn) scheduleBtn.onclick = async () => {
+    const at = $("couponScheduleAt").value;
+    if(!at){ couponMsg("scheduled", "配信する日時を入れてください。"); return; }
+    scheduleBtn.disabled = true;
+    try{
+      await shopApi("stamp/coupon-schedule", { method: "POST", body: {
+        text: couponField("scheduled", "text").value.trim(),
+        sendAt: at,
+        validDays: parseInt(couponField("scheduled", "validDays").value, 10),
+        notify: $("couponScheduleNotify").value === "1",
+      }});
+      await loadStampSection();
+      couponMsg("scheduled", "予約しました。");
+    }catch(e){ couponMsg("scheduled", e.message); }
+    scheduleBtn.disabled = false;
+  };
   document.querySelectorAll("[data-coupon-schedule-cancel]").forEach(btn => btn.onclick = async () => {
     if(!confirm("この予約配信を取り消しますか？")) return;
     btn.disabled = true;
     try{
       await shopApi("stamp/coupon-schedule-cancel", { method: "POST", body: { id: btn.dataset.couponScheduleCancel } });
       await loadStampSection();
-    }catch(e){ $("couponIssueMsg").textContent = e.message; btn.disabled = false; }
+    }catch(e){ couponMsg("scheduled", e.message); btn.disabled = false; }
   });
-  const rules = st.couponRules || [];
-  $("couponRulesList").innerHTML = rules.length ? rules.map(r => {
-    const params = [r.every ? `${r.every}個ごと` : "",
-      r.days ? (r.kind === "dailyLogin" ? (r.mode === "count" ? `${r.days}回ログインごと` : `${r.days}日連続ごと`) : `${r.days}日`) : "",
-      r.everyDays ? `平均${r.everyDays}日に1回登場・${r.maxGapDays}ログイン日で必ず登場・当選${r.winChance}%` : "",
-      r.timing ? (r.timing === "arrived" ? "来店で発行" : "予約で仮発行→来店で確定") : "",
-      r.validDays ? `有効${r.validDays}日` : ""].filter(Boolean).join("・");
-    return `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
-      <span class="grow"><strong>${escapeHtml(couponKindNames[r.kind] || r.kind)}クーポン</strong>${r.enabled === false ? "（オフ）" : ""}　${escapeHtml(r.text || "")}</span>
-      <span class="muted">${escapeHtml(params)}</span></div>`;
-  }).join("")
-    : `<p class="muted">ルールはまだありません。特別達成クーポン（目標達成・制覇）だけ従来どおり発行されます。AIに「ウェルカムクーポン付けて」「雨の日クーポン出して」のように頼むと組めます。</p>`;
+  const issueNormalBtn = $("couponIssueNormalBtn");
+  if(issueNormalBtn) issueNormalBtn.onclick = async () => {
+    const text = couponField("normal", "text").value.trim();
+    if(!text){ couponMsg("normal", "クーポンの内容を入れてください。"); return; }
+    if(!confirm(`通常クーポン「${text}」を登録済みのお客さん全員に発行しますか？`)) return;
+    issueNormalBtn.disabled = true;
+    try{
+      const data = await shopApi("stamp/coupon-issue", { method: "POST", body: { kind: "normal", text } });
+      await loadStampSection();
+      couponMsg("normal", `${data.issuedCount}人に発行しました。`);
+    }catch(e){ couponMsg("normal", e.message); }
+    issueNormalBtn.disabled = false;
+  };
+  const issueDormantBtn = $("couponIssueDormantBtn");
+  if(issueDormantBtn) issueDormantBtn.onclick = async () => {
+    const days = parseInt(couponField("dormant", "days").value, 10) || 30;
+    if(!confirm(`${days}日以上来ていないお客さんに休眠復活クーポンを送りますか？`)) return;
+    issueDormantBtn.disabled = true;
+    try{
+      const data = await shopApi("stamp/coupon-issue", { method: "POST", body: { kind: "dormant", days } });
+      await loadStampSection();
+      couponMsg("dormant", `対象${data.targetCount}人中${data.issuedCount}人に発行しました${data.notifiedCount ? `（通知${data.notifiedCount}件）` : ""}。`);
+    }catch(e){ couponMsg("dormant", e.message); }
+    issueDormantBtn.disabled = false;
+  };
   $("stampCoupons").innerHTML = (d.coupons || []).length
     ? `<p class="muted" style="margin:4px 0">最近のクーポン</p>` + d.coupons.slice(0, 10).map(c =>
       `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line);font-size:13px">
@@ -8343,30 +8521,6 @@ $("chatDraftDiscardBtn").onclick = async () => {
   }catch(e){ $("chatMsg").textContent = e.message; }
 };
 
-$("couponIssueNormalBtn").onclick = async () => {
-  if(!currentSite) return;
-  const rule = ((stampData && stampData.settings.couponRules) || []).find(r => r.kind === "normal" && r.enabled !== false);
-  const text = rule && rule.text ? rule.text : prompt("通常クーポンの内容を入れてください（例: ドリンク1杯無料）");
-  if(!text) return;
-  if(!confirm(`通常クーポン「${text}」を登録済みのお客さん全員に発行しますか？`)) return;
-  try{
-    const data = await shopApi("stamp/coupon-issue", { method: "POST", body: { kind: "normal", text } });
-    $("couponIssueMsg").textContent = `${data.issuedCount}人に発行しました。`;
-    await loadStampSection();
-  }catch(e){ $("couponIssueMsg").textContent = e.message; }
-};
-$("couponIssueDormantBtn").onclick = async () => {
-  if(!currentSite) return;
-  const rule = ((stampData && stampData.settings.couponRules) || []).find(r => r.kind === "dormant" && r.enabled !== false);
-  const days = rule && rule.days ? rule.days : parseInt(prompt("何日以上来ていない人に送りますか？", "30"), 10);
-  if(!days) return;
-  if(!confirm(`${days}日以上来ていないお客さんに休眠復活クーポンを送りますか？`)) return;
-  try{
-    const data = await shopApi("stamp/coupon-issue", { method: "POST", body: { kind: "dormant", days } });
-    $("couponIssueMsg").textContent = `対象${data.targetCount}人中${data.issuedCount}人に発行しました${data.notifiedCount ? `（通知${data.notifiedCount}件）` : ""}。`;
-    await loadStampSection();
-  }catch(e){ $("couponIssueMsg").textContent = e.message; }
-};
 
 document.querySelectorAll(".shop-save-btn").forEach(b => b.onclick = () => saveShopSettings({ fromSeat: b.id === "shopSeatSaveBtn" }));
 $("connectStartBtn").onclick = async () => {
@@ -8623,7 +8777,6 @@ function updateShopDetailVisibility(){
   show("shopCard", enabled);
   if(!shopPaneAvailable(currentShopPane)) currentShopPane = "pos";
   show("shopPaneTabs", enabled);
-  show("shopIntro", enabled);
   for(const name of ["pos", "options"]){
     show("shopPane" + name[0].toUpperCase() + name.slice(1), enabled && name === currentShopPane);
   }
@@ -8705,9 +8858,10 @@ const TILE_SUBS = {
   shopScreenEditSection: "注文・レジの見た目", shopQrSection: "レジ・キッチン等",
   shopSeatSection: "席QR・呼び出し", shopItemsSection: "登録・当たり・ガチャ",
   shopConnectSection: "Stripe・Square・端末",
-  shopStampSection: "価格・契約・転送クレジット", shopPosterSection: "印刷して貼る",
-  shopStampSettingsSection: "集める数・特典・QR", shopPushSection: "画面・送信",
-  shopCouponSection: "消し込み・ルール", shopChatSection: "お客さんと1対1",
+  shopStampSection: "価格・契約・転送クレジット", shopQrCodeSection: "店頭QR・その場用QR",
+  shopStampSettingsSection: "集める数・特典・きっかけ", shopPushSection: "画面・送信",
+  shopCouponSection: "13種類の設定・消し込み", shopChatSection: "お客さんと1対1",
+  shopPosterSection: "印刷して貼る",
 };
 // サイト設定タイルの並び: お問い合わせメール→予約（担当スタッフはこの中）→分析→
 // アクセス解析→業種選択＋お店の機能（1タイル）→独自ドメイン→容量・転送量→本番・試作→削除
@@ -8723,7 +8877,17 @@ const TILE_GROUPS = {
     { id: "siteKindCard" },
     { id: "deleteSiteCard" },
   ],
-  shopPanePos: null, shopPaneOptions: null,
+  shopPanePos: null,
+  // オプションのボタン並び: 申し込み→QRコード→スタンプカード→プッシュ通知→クーポン→チャット→ポスターデザイン
+  shopPaneOptions: [
+    { id: "shopStampSection", label: "オプション申し込み" },
+    { id: "shopQrCodeSection", label: "QRコード" },
+    { id: "shopStampSettingsSection", label: "スタンプカード" },
+    { id: "shopPushSection", label: "プッシュ通知" },
+    { id: "shopCouponSection", label: "クーポン" },
+    { id: "shopChatSection", label: "チャット" },
+    { id: "shopPosterSection", label: "ポスターデザイン" },
+  ],
 };
 for(const paneId of ["siteSettingsView", "shopPanePos", "shopPaneOptions"]){
   const pane = $(paneId);
@@ -8760,7 +8924,8 @@ for(const paneId of ["siteSettingsView", "shopPanePos", "shopPaneOptions"]){
     const saved = localStorage.getItem("dx-tile-" + paneId);
     // 旧タイルID（業種選択・お店の機能・担当スタッフ単独）で覚えていた分も読み替える
     const found = groups.find(g => g.id === saved || g.panels.some(sec => sec.id === saved))
-      || (saved === "shopStaffSection" ? groups.find(g => g.id === "shopReserveSection") : null);
+      || (saved === "shopStaffSection" ? groups.find(g => g.id === "shopReserveSection") : null)
+      || (saved === "shopPosterSection" && paneId === "shopPaneOptions" ? groups.find(g => g.id === "shopPosterSection") : null);
     if(found) initial = found;
   }catch(_){}
   selectTilePanel(initial.panels[0]);
