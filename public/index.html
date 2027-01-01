@@ -2852,6 +2852,7 @@ let sketchMode = false, sketchOwnStrokes = [], sketchRemoteStrokes = [], sketchC
 let sketchDrawing = null, sketchWriteTimer = 0, sketchUnsub = null, sketchSiteId = null;
 let shapeMode = false, shapeTarget = null, shapeEdit = null, shapeRemote = null;
 let sketchShape = null, sketchShapeDrag = null; // スケッチ線の図形変形 {id, basePoints, centerPage, ...}
+let shapeElementDrag = false; // 要素の中を掴んで移動中（座標をプレビューへ転送する）
 let shapeWriteTimer = 0, shapeUnsub = null, shapeSiteId = null, shapeRemoteKey = "", shapeRemoteTimer = 0;
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
@@ -9964,23 +9965,96 @@ function previewHtml(html){
       dragHandle.addEventListener("pointerdown", function(e){ down(e, "resize"); }, true);
     }
     // ---- 図形変形（円・楕円・四角の周りに視点の印を出して引っぱる） ----
-    // 角の印=大きさ（幅と高さ）、辺の印=幅だけ／高さだけ（楕円のつぶれ方）、
-    // 上の丸い印=回転、左上の小さい印=丸み（border-radius）。
+    // 角の印=大きさ（幅と高さ）、辺の印=垂直に引っぱると幅だけ／高さだけ
+    // （楕円のつぶれ方）、辺に沿って横にずらすとその面の接点が中心からずれる。
+    // 接点のずれは border-radius の角ごとの楕円形指定（横半径／縦半径）になり、
+    // ずらした辺の両側の角の丸みが変わる。上の丸い印=回転、左上の小さい印=
+    // 均等な丸み（border-radius）。均等な丸みを変えても接点のずれは残る（共存）。
+    // 要素の中を掴んで引っぱると要素そのものが移動する。
     // 引っぱると要素そのものの形がその場で変わって見える（試し表示。
     // ページHTMLへは保存せず、最終形を親へ送ってAIが実際の形に反映する）。
     // 座標はページ全体に対する％でも送るので、スクロールしても図形に付き、
     // 画面の大きさが違っても同じ場所に出る。
     var shapeMode = false, shapeEl = null, shapeHandles = [], shapeBox = null;
     var shapeState = null, shapeBefore = null, shapeBaseTransform = "";
+    var shapeMoveDrag = null, shapeHandleDrag = null;
     var shapeRemote = false, shapeSendTimer = 0, shapeLoopRunning = false;
     function shapeRound1(v){ return Math.round(v * 10) / 10; }
-    function shapeParseRadius(el, w, h){
+    function shapeClamp(v, a, b){ return Math.min(b, Math.max(a, v)); }
+    function shapeOffsets(state){
+      var o = (state && state.tangentOffsets) || {};
+      return {
+        top: shapeClamp(Number(o.top) || 0, -50, 50),
+        right: shapeClamp(Number(o.right) || 0, -50, 50),
+        bottom: shapeClamp(Number(o.bottom) || 0, -50, 50),
+        left: shapeClamp(Number(o.left) || 0, -50, 50)
+      };
+    }
+    // 接点のずれ（辺の中心からの％ポイント）から角ごとの丸みを作る。
+    // 上辺を右へずらすと左上の横半径が増え、右上の横半径が減る（接点が右へ動く）。
+    function shapeCornerRadii(state){
+      var r = Number(state.radiusPercent) || 0;
+      var o = shapeOffsets(state);
+      function c(v){ return shapeRound1(shapeClamp(v, 0, 100)); }
+      return {
+        topLeft: { horizontalPercent: c(r + o.top), verticalPercent: c(r + o.left) },
+        topRight: { horizontalPercent: c(r - o.top), verticalPercent: c(r + o.right) },
+        bottomRight: { horizontalPercent: c(r - o.bottom), verticalPercent: c(r - o.right) },
+        bottomLeft: { horizontalPercent: c(r + o.bottom), verticalPercent: c(r - o.left) }
+      };
+    }
+    function shapeBorderRadiusCss(state){
+      var k = shapeCornerRadii(state);
+      return k.topLeft.horizontalPercent + "% " + k.topRight.horizontalPercent + "% "
+        + k.bottomRight.horizontalPercent + "% " + k.bottomLeft.horizontalPercent + "% / "
+        + k.topLeft.verticalPercent + "% " + k.topRight.verticalPercent + "% "
+        + k.bottomRight.verticalPercent + "% " + k.bottomLeft.verticalPercent + "%";
+    }
+    function shapeParseCorners(el, w, h){
       var cs = getComputedStyle(el);
-      var first = String(cs.borderTopLeftRadius || "0").split(" ")[0];
-      var n = parseFloat(first) || 0;
-      if(first.indexOf("%") >= 0) return Math.min(50, Math.max(0, n));
-      var base = Math.max(1, Math.min(w, h) / 2);
-      return Math.min(50, Math.max(0, n / base * 50));
+      function corner(value){
+        var parts = String(value || "0").split(" ");
+        function pct(part, total){
+          var n = parseFloat(part) || 0;
+          if(String(part).indexOf("%") >= 0) return shapeClamp(n, 0, 100);
+          return total > 0 ? shapeClamp(n / total * 100, 0, 100) : 0;
+        }
+        return {
+          horizontalPercent: pct(parts[0], w),
+          verticalPercent: pct(parts.length > 1 ? parts[1] : parts[0], h)
+        };
+      }
+      return {
+        topLeft: corner(cs.borderTopLeftRadius),
+        topRight: corner(cs.borderTopRightRadius),
+        bottomRight: corner(cs.borderBottomRightRadius),
+        bottomLeft: corner(cs.borderBottomLeftRadius)
+      };
+    }
+    // 角ごとの丸みから、均等な丸み（基準）と接点のずれへ戻す。
+    function shapeRadiusFromCorners(k){
+      var base = ((k.topLeft.horizontalPercent + k.topRight.horizontalPercent) / 2
+        + (k.bottomLeft.horizontalPercent + k.bottomRight.horizontalPercent) / 2
+        + (k.topLeft.verticalPercent + k.bottomLeft.verticalPercent) / 2
+        + (k.topRight.verticalPercent + k.bottomRight.verticalPercent) / 2) / 4;
+      return {
+        radiusPercent: shapeClamp(base, 0, 50),
+        tangentOffsets: {
+          top: shapeClamp((k.topLeft.horizontalPercent - k.topRight.horizontalPercent) / 2, -50, 50),
+          right: shapeClamp((k.topRight.verticalPercent - k.bottomRight.verticalPercent) / 2, -50, 50),
+          bottom: shapeClamp((k.bottomLeft.horizontalPercent - k.bottomRight.horizontalPercent) / 2, -50, 50),
+          left: shapeClamp((k.topLeft.verticalPercent - k.bottomLeft.verticalPercent) / 2, -50, 50)
+        }
+      };
+    }
+    function shapeParseRadius(el, w, h){
+      return shapeRadiusFromCorners(shapeParseCorners(el, w, h)).radiusPercent;
+    }
+    function shapeParseMove(el){
+      var t = el.style.transform || "";
+      var m = t.match(/translate(?:3d)?\\(\\s*(-?[\\d.]+)px\\s*,\\s*(-?[\\d.]+)px/);
+      if(!m) return { x: 0, y: 0 };
+      return { x: parseFloat(m[1]) || 0, y: parseFloat(m[2]) || 0 };
     }
     function shapeParseRotation(el){
       var t = getComputedStyle(el).transform;
@@ -10001,35 +10075,70 @@ function previewHtml(html){
       if(getComputedStyle(shapeEl).display === "inline") shapeEl.style.display = "inline-block";
       shapeEl.style.width = Math.round(shapeState.widthPx) + "px";
       shapeEl.style.height = Math.round(shapeState.heightPx) + "px";
-      shapeEl.style.borderRadius = shapeRound1(shapeState.radiusPercent) + "%";
+      shapeEl.style.borderRadius = shapeBorderRadiusCss(shapeState);
       shapeEl.style.transformOrigin = "center";
-      var rot = "rotate(" + shapeRound1(shapeState.rotationDeg) + "deg)";
-      shapeEl.style.transform = shapeBaseTransform ? shapeBaseTransform + " " + rot : rot;
+      var moved = "translate(" + Math.round(shapeState.moveX || 0) + "px, "
+        + Math.round(shapeState.moveY || 0) + "px) rotate("
+        + shapeRound1(shapeState.rotationDeg) + "deg)";
+      shapeEl.style.transform = shapeBaseTransform ? shapeBaseTransform + " " + moved : moved;
       layoutShapeHandles();
+    }
+    function shapePosition(){
+      var doc = docSize();
+      var c = shapeCenter();
+      var left = c.x - shapeState.widthPx / 2, top = c.y - shapeState.heightPx / 2;
+      return {
+        centerXPx: Math.round(c.x), centerYPx: Math.round(c.y),
+        leftPx: Math.round(left), topPx: Math.round(top),
+        centerXPagePercent: pagePct(c.x, doc.w), centerYPagePercent: pagePct(c.y, doc.h),
+        leftPagePercent: pagePct(left, doc.w), topPagePercent: pagePct(top, doc.h)
+      };
     }
     function shapeInfo(phase){
       var doc = docSize();
       var info = describe(shapeEl, 60);
       info.phase = phase;
+      var offsets = shapeOffsets(shapeState);
+      var beforeOffsets = shapeBefore ? shapeOffsets(shapeBefore) : null;
       info.shape = {
         widthPx: Math.round(shapeState.widthPx),
         heightPx: Math.round(shapeState.heightPx),
         widthPagePercent: pagePct(shapeState.widthPx, doc.w),
         heightPagePercent: pagePct(shapeState.heightPx, doc.h),
         radiusPercent: shapeRound1(shapeState.radiusPercent),
+        tangentOffsets: {
+          top: shapeRound1(offsets.top), right: shapeRound1(offsets.right),
+          bottom: shapeRound1(offsets.bottom), left: shapeRound1(offsets.left)
+        },
+        cornerRadii: shapeCornerRadii(shapeState),
         rotationDeg: shapeRound1(shapeState.rotationDeg),
+        move: {
+          xPx: Math.round(shapeState.moveX || 0),
+          yPx: Math.round(shapeState.moveY || 0)
+        },
+        position: shapePosition(),
         before: shapeBefore,
         delta: shapeBefore ? {
           widthPx: Math.round(shapeState.widthPx - shapeBefore.widthPx),
           heightPx: Math.round(shapeState.heightPx - shapeBefore.heightPx),
           radiusPercent: shapeRound1(shapeState.radiusPercent - shapeBefore.radiusPercent),
-          rotationDeg: shapeRound1(shapeState.rotationDeg - shapeBefore.rotationDeg)
+          tangentOffsets: {
+            top: shapeRound1(offsets.top - beforeOffsets.top),
+            right: shapeRound1(offsets.right - beforeOffsets.right),
+            bottom: shapeRound1(offsets.bottom - beforeOffsets.bottom),
+            left: shapeRound1(offsets.left - beforeOffsets.left)
+          },
+          rotationDeg: shapeRound1(shapeState.rotationDeg - shapeBefore.rotationDeg),
+          moveXPx: Math.round((shapeState.moveX || 0) - (shapeBefore.moveXPx || 0)),
+          moveYPx: Math.round((shapeState.moveY || 0) - (shapeBefore.moveYPx || 0))
         } : null,
         css: {
           width: Math.round(shapeState.widthPx) + "px",
           height: Math.round(shapeState.heightPx) + "px",
-          borderRadius: shapeRound1(shapeState.radiusPercent) + "%",
-          transform: "rotate(" + shapeRound1(shapeState.rotationDeg) + "deg)"
+          borderRadius: shapeBorderRadiusCss(shapeState),
+          transform: "translate(" + Math.round(shapeState.moveX || 0) + "px, "
+            + Math.round(shapeState.moveY || 0) + "px) rotate("
+            + shapeRound1(shapeState.rotationDeg) + "deg)"
         }
       };
       return info;
@@ -10045,17 +10154,18 @@ function previewHtml(html){
     function shapeHandleDefs(){
       // name, ローカル座標（中心から、回転前）, カーソル, 説明
       var w = shapeState.widthPx, h = shapeState.heightPx;
-      var rx = shapeState.radiusPercent / 100 * w;
+      var o = shapeOffsets(shapeState);
+      var rx = shapeCornerRadii(shapeState).topLeft.horizontalPercent / 100 * w;
       return [
         ["nw", -w / 2, -h / 2, "nwse-resize", "角: 大きさ"],
         ["ne", w / 2, -h / 2, "nesw-resize", "角: 大きさ"],
         ["sw", -w / 2, h / 2, "nesw-resize", "角: 大きさ"],
         ["se", w / 2, h / 2, "nwse-resize", "角: 大きさ"],
-        ["n", 0, -h / 2, "ns-resize", "辺: 高さ"],
-        ["s", 0, h / 2, "ns-resize", "辺: 高さ"],
-        ["w", -w / 2, 0, "ew-resize", "辺: 幅"],
-        ["e", w / 2, 0, "ew-resize", "辺: 幅"],
-        ["radius", -w / 2 + rx, -h / 2, "ew-resize", "丸み"],
+        ["n", o.top / 100 * w, -h / 2, "move", "辺: 高さ／横にずらすと接点"],
+        ["s", o.bottom / 100 * w, h / 2, "move", "辺: 高さ／横にずらすと接点"],
+        ["w", -w / 2, o.left / 100 * h, "move", "辺: 幅／縦にずらすと接点"],
+        ["e", w / 2, o.right / 100 * h, "move", "辺: 幅／縦にずらすと接点"],
+        ["radius", -w / 2 + rx, -h / 2 + Math.min(18, h / 3), "ew-resize", "均等な丸み"],
         ["rotate", 0, -h / 2 - 36, "grab", "回転"]
       ];
     }
@@ -10123,6 +10233,7 @@ function previewHtml(html){
     function stopShape(){
       removeShapeHandles();
       shapeEl = null; shapeState = null; shapeBefore = null; shapeRemote = false;
+      shapeMoveDrag = null; shapeHandleDrag = null;
     }
     function setShapeTarget(el, remote, given){
       if(!el) return false;
@@ -10134,82 +10245,196 @@ function previewHtml(html){
           widthPx: Math.max(12, Number(given.widthPx) || 12),
           heightPx: Math.max(12, Number(given.heightPx) || 12),
           radiusPercent: Math.min(50, Math.max(0, Number(given.radiusPercent) || 0)),
-          rotationDeg: Number(given.rotationDeg) || 0
+          tangentOffsets: shapeOffsets(given),
+          rotationDeg: Number(given.rotationDeg) || 0,
+          moveX: Number(given.move && given.move.xPx) || 0,
+          moveY: Number(given.move && given.move.yPx) || 0
         };
         if(!same) shapeBefore = given.before || null;
+        var givenT = el.style.transform || "";
+        shapeBaseTransform = givenT.replace(/rotate\\([^)]*\\)/g, "")
+          .replace(/translate(?:3d)?\\([^)]*\\)/g, "").trim();
       }else if(!same){
         var r = el.getBoundingClientRect();
+        // 回転している要素は外接矩形が大きくなるので、素の幅・高さを使う
+        var baseW = el.offsetWidth || r.width, baseH = el.offsetHeight || r.height;
+        var parsedRadius = shapeRadiusFromCorners(shapeParseCorners(el, baseW, baseH));
+        var parsedMove = shapeParseMove(el);
         shapeState = {
-          widthPx: Math.max(12, r.width),
-          heightPx: Math.max(12, r.height),
-          radiusPercent: shapeParseRadius(el, r.width, r.height),
-          rotationDeg: shapeParseRotation(el)
+          widthPx: Math.max(12, baseW),
+          heightPx: Math.max(12, baseH),
+          radiusPercent: parsedRadius.radiusPercent,
+          tangentOffsets: parsedRadius.tangentOffsets,
+          rotationDeg: shapeParseRotation(el),
+          moveX: parsedMove.x,
+          moveY: parsedMove.y
         };
+        var inlineT = el.style.transform || "";
+        shapeBaseTransform = inlineT.replace(/rotate\\([^)]*\\)/g, "")
+          .replace(/translate(?:3d)?\\([^)]*\\)/g, "").trim();
         shapeBefore = {
           widthPx: Math.round(shapeState.widthPx),
           heightPx: Math.round(shapeState.heightPx),
           radiusPercent: shapeRound1(shapeState.radiusPercent),
-          rotationDeg: shapeRound1(shapeState.rotationDeg)
+          tangentOffsets: shapeOffsets(shapeState),
+          rotationDeg: shapeRound1(shapeState.rotationDeg),
+          moveXPx: Math.round(shapeState.moveX),
+          moveYPx: Math.round(shapeState.moveY),
+          position: shapePosition()
         };
-        var inlineT = el.style.transform || "";
-        shapeBaseTransform = inlineT.replace(/rotate\\([^)]*\\)/g, "").trim();
       }
       if(given && given.widthPx) shapeApply(); else layoutShapeHandles();
       startShapeLoop();
       return true;
     }
+    function shapeHandleStart(name){
+      if(!shapeMode || shapeRemote || !shapeEl || !shapeState) return false;
+      shapeHandleDrag = {
+        name: name,
+        startState: {
+          widthPx: shapeState.widthPx, heightPx: shapeState.heightPx,
+          radiusPercent: shapeState.radiusPercent, rotationDeg: shapeState.rotationDeg,
+          tangentOffsets: shapeOffsets(shapeState),
+          moveX: shapeState.moveX || 0, moveY: shapeState.moveY || 0
+        }
+      };
+      sendShape("start");
+      return true;
+    }
+    function shapeHandleMoveTo(clientX, clientY){
+      if(!shapeHandleDrag || !shapeEl || !shapeState) return;
+      var name = shapeHandleDrag.name;
+      var c = shapeCenter();
+      var dx = clientX + window.scrollX - c.x;
+      var dy = clientY + window.scrollY - c.y;
+      if(name === "rotate"){
+        var deg = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+        while(deg > 180) deg -= 360;
+        while(deg < -180) deg += 360;
+        // 0・45・90度などの近くでは吸い付く
+        var snapped = Math.round(deg / 45) * 45;
+        if(Math.abs(deg - snapped) < 3) deg = snapped;
+        shapeState.rotationDeg = deg;
+      }else{
+        var rad = -shapeState.rotationDeg * Math.PI / 180;
+        var lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+        var ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+        if(name === "radius"){
+          // 均等な丸み（基準）だけを変える。接点のずれは残る（共存）。
+          // 印の位置は左上の横半径（基準＋上辺のずれ）なので、その分を引く。
+          shapeState.radiusPercent = Math.min(50, Math.max(0,
+            (lx + shapeState.widthPx / 2) / shapeState.widthPx * 100
+            - shapeOffsets(shapeState).top));
+        }else if(name.length === 1){
+          // 辺の印: 垂直方向は幅／高さ、辺に沿う方向は接点のずれ。
+          // 中心近くでは接点が中心へ吸い付く（均等な形に戻しやすい）。
+          function snapOffset(v){
+            v = shapeClamp(v, -50, 50);
+            return Math.abs(v) < 2 ? 0 : v;
+          }
+          if(!shapeState.tangentOffsets) shapeState.tangentOffsets = shapeOffsets(shapeState);
+          if(name === "n" || name === "s"){
+            shapeState.heightPx = Math.min(4000, Math.max(12, Math.abs(ly) * 2));
+            shapeState.tangentOffsets[name === "n" ? "top" : "bottom"] =
+              snapOffset(lx / shapeState.widthPx * 100);
+          }else{
+            shapeState.widthPx = Math.min(4000, Math.max(12, Math.abs(lx) * 2));
+            shapeState.tangentOffsets[name === "w" ? "left" : "right"] =
+              snapOffset(ly / shapeState.heightPx * 100);
+          }
+        }else{
+          if(name.indexOf("e") >= 0 || name.indexOf("w") >= 0)
+            shapeState.widthPx = Math.min(4000, Math.max(12, Math.abs(lx) * 2));
+          if(name.indexOf("n") >= 0 || name.indexOf("s") >= 0)
+            shapeState.heightPx = Math.min(4000, Math.max(12, Math.abs(ly) * 2));
+        }
+      }
+      shapeApply();
+      sendShape("move");
+    }
+    function shapeHandleEnd(){
+      if(!shapeHandleDrag || !shapeState) return;
+      var startState = shapeHandleDrag.startState;
+      shapeHandleDrag = null;
+      suppressClickUntil = Date.now() + 700;
+      var endOffsets = shapeOffsets(shapeState);
+      var changed = shapeState.widthPx !== startState.widthPx
+        || shapeState.heightPx !== startState.heightPx
+        || shapeState.radiusPercent !== startState.radiusPercent
+        || shapeState.rotationDeg !== startState.rotationDeg
+        || endOffsets.top !== startState.tangentOffsets.top
+        || endOffsets.right !== startState.tangentOffsets.right
+        || endOffsets.bottom !== startState.tangentOffsets.bottom
+        || endOffsets.left !== startState.tangentOffsets.left
+        || (shapeState.moveX || 0) !== startState.moveX
+        || (shapeState.moveY || 0) !== startState.moveY;
+      if(changed) sendShape("end");
+    }
     function shapeHandleDown(e, name){
       if(!shapeMode || shapeRemote || !shapeEl || !shapeState) return;
       e.preventDefault(); e.stopPropagation();
-      var startState = {
-        widthPx: shapeState.widthPx, heightPx: shapeState.heightPx,
-        radiusPercent: shapeState.radiusPercent, rotationDeg: shapeState.rotationDeg
-      };
-      sendShape("start");
-      var move = function(ev){
-        var c = shapeCenter();
-        var dx = ev.clientX + window.scrollX - c.x;
-        var dy = ev.clientY + window.scrollY - c.y;
-        if(name === "rotate"){
-          var deg = Math.atan2(dy, dx) * 180 / Math.PI + 90;
-          while(deg > 180) deg -= 360;
-          while(deg < -180) deg += 360;
-          // 0・45・90度などの近くでは吸い付く
-          var snapped = Math.round(deg / 45) * 45;
-          if(Math.abs(deg - snapped) < 3) deg = snapped;
-          shapeState.rotationDeg = deg;
-        }else{
-          var rad = -shapeState.rotationDeg * Math.PI / 180;
-          var lx = dx * Math.cos(rad) - dy * Math.sin(rad);
-          var ly = dx * Math.sin(rad) + dy * Math.cos(rad);
-          if(name === "radius"){
-            shapeState.radiusPercent = Math.min(50, Math.max(0,
-              (lx + shapeState.widthPx / 2) / shapeState.widthPx * 100));
-          }else{
-            if(name.indexOf("e") >= 0 || name.indexOf("w") >= 0)
-              shapeState.widthPx = Math.min(4000, Math.max(12, Math.abs(lx) * 2));
-            if(name.indexOf("n") >= 0 || name.indexOf("s") >= 0)
-              shapeState.heightPx = Math.min(4000, Math.max(12, Math.abs(ly) * 2));
-          }
-        }
-        shapeApply();
-        sendShape("move");
-      };
+      if(!shapeHandleStart(name)) return;
+      var move = function(ev){ shapeHandleMoveTo(ev.clientX, ev.clientY); };
       var up = function(){
         document.removeEventListener("pointermove", move, true);
         document.removeEventListener("pointerup", up, true);
         document.removeEventListener("pointercancel", up, true);
-        suppressClickUntil = Date.now() + 700;
-        var changed = shapeState.widthPx !== startState.widthPx
-          || shapeState.heightPx !== startState.heightPx
-          || shapeState.radiusPercent !== startState.radiusPercent
-          || shapeState.rotationDeg !== startState.rotationDeg;
-        if(changed) sendShape("end");
+        shapeHandleEnd();
       };
       document.addEventListener("pointermove", move, true);
       document.addEventListener("pointerup", up, true);
       document.addEventListener("pointercancel", up, true);
     }
+    // 要素の中を掴んで引っぱると要素そのものが移動する。
+    // 親のスケッチ層が押しを受け止める画面では、親が座標を転送してくる
+    // （dx-taro-preview-shape-drag-*）。直接押せる画面では下の pointerdown で受ける。
+    function shapeMoveStart(clientX, clientY){
+      if(!shapeMode || shapeRemote || !shapeEl || !shapeState) return false;
+      shapeMoveDrag = {
+        startX: clientX + window.scrollX, startY: clientY + window.scrollY,
+        startMoveX: shapeState.moveX || 0, startMoveY: shapeState.moveY || 0,
+        changed: false
+      };
+      sendShape("start");
+      return true;
+    }
+    function shapeMoveTo(clientX, clientY){
+      if(!shapeMoveDrag || !shapeEl || !shapeState) return;
+      var dx = clientX + window.scrollX - shapeMoveDrag.startX;
+      var dy = clientY + window.scrollY - shapeMoveDrag.startY;
+      if(Math.hypot(dx, dy) > 2) shapeMoveDrag.changed = true;
+      if(!shapeMoveDrag.changed) return;
+      shapeState.moveX = shapeMoveDrag.startMoveX + dx;
+      shapeState.moveY = shapeMoveDrag.startMoveY + dy;
+      shapeApply();
+      sendShape("move");
+    }
+    function shapeMoveEnd(){
+      if(!shapeMoveDrag) return;
+      var changed = shapeMoveDrag.changed;
+      shapeMoveDrag = null;
+      if(changed){
+        suppressClickUntil = Date.now() + 700;
+        sendShape("end");
+      }
+    }
+    document.addEventListener("pointerdown", function(e){
+      if(!shapeMode || shapeRemote || !shapeEl || !shapeState) return;
+      if(e.target && e.target.dataset && e.target.dataset.shapeHandle) return;
+      if(e.target !== shapeEl && !shapeEl.contains(e.target)) return;
+      e.preventDefault(); e.stopPropagation();
+      if(!shapeMoveStart(e.clientX, e.clientY)) return;
+      var move = function(ev){ shapeMoveTo(ev.clientX, ev.clientY); };
+      var up = function(){
+        document.removeEventListener("pointermove", move, true);
+        document.removeEventListener("pointerup", up, true);
+        document.removeEventListener("pointercancel", up, true);
+        shapeMoveEnd();
+      };
+      document.addEventListener("pointermove", move, true);
+      document.addEventListener("pointerup", up, true);
+      document.addEventListener("pointercancel", up, true);
+    }, true);
     function makeShapeEditable(selector, path, scrollToEl){
       var el = null;
       try{ el = document.querySelector(path || selector); }catch(_){}
@@ -10258,6 +10483,33 @@ function previewHtml(html){
           setShapeTarget(pel, false, null);
           sendShape("start");
         }
+      }
+      if(d.type === "dx-taro-preview-shape-drag-start"){
+        // 親のスケッチ層で線に当たらなかった押し。そのまま掴んで移動できる形。
+        // まだ対象でない要素は、掴んだ時点で対象にしてから移動する。
+        shapeMode = true;
+        var dxPx = Number(d.xPercent || 0) / 100 * window.innerWidth;
+        var dyPx = Number(d.yPercent || 0) / 100 * window.innerHeight;
+        var del = document.elementFromPoint(dxPx, dyPx);
+        if(del && del.dataset && del.dataset.shapeHandle){
+          // スケッチ層越しの印の引っぱり（辺の接点ずらし・角・丸み・回転）
+          shapeHandleStart(del.dataset.shapeHandle);
+        }else if(del && del.nodeType === 1 && del !== document.body
+          && del !== document.documentElement){
+          // 対象の中の子要素を掴んでも対象は変えず、そのまま移動する
+          if(del !== shapeEl && !(shapeEl && shapeEl.contains(del)))
+            setShapeTarget(del, false, null);
+          shapeMoveStart(dxPx, dyPx);
+        }
+      }
+      if(d.type === "dx-taro-preview-shape-drag-move"){
+        var mxPx = Number(d.xPercent || 0) / 100 * window.innerWidth;
+        var myPx = Number(d.yPercent || 0) / 100 * window.innerHeight;
+        if(shapeHandleDrag) shapeHandleMoveTo(mxPx, myPx);
+        else shapeMoveTo(mxPx, myPx);
+      }
+      if(d.type === "dx-taro-preview-shape-drag-end"){
+        if(shapeHandleDrag) shapeHandleEnd(); else shapeMoveEnd();
       }
       if(d.type === "dx-taro-preview-shape-apply"){
         // 相手画面の印と変形をそのまま見せる（自分の操作ではないので送り返さない）
@@ -10751,7 +11003,8 @@ window.addEventListener("message", e => {
           path: shapeEdit.path || null, shape: shapeEdit.shape || null,
         });
         const sh = shapeEdit.shape || {};
-        setPreviewMsgNote(`図形を変形しました（幅${sh.widthPx}px・高さ${sh.heightPx}px・丸み${sh.radiusPercent}%・回転${sh.rotationDeg}度）。チャットでAIに伝えてください`);
+        const mv = sh.move || {};
+        setPreviewMsgNote(`図形を変形しました（幅${sh.widthPx}px・高さ${sh.heightPx}px・丸み${sh.radiusPercent}%・回転${sh.rotationDeg}度・移動 横${mv.xPx || 0}px 縦${mv.yPx || 0}px）。チャットでAIに伝えてください`);
         schedulePreviewStateWrite();
       }else writeShapeThrottled();
     }else if(e.data.error === "not_found"){
@@ -11445,6 +11698,10 @@ function updateSketchShapeEdit(phase){
         widthPagePercent: round1(widthPagePercent - sketchShape.before.widthPagePercent),
         heightPagePercent: round1(heightPagePercent - sketchShape.before.heightPagePercent),
         rotationDeg: round1((sketchShape.totalRotationDeg || 0) + sketchShape.rotationDeg),
+        moveXPagePercent: round1(bounds.boundsPagePercent.minX
+          - sketchShape.before.boundsPagePercent.minX),
+        moveYPagePercent: round1(bounds.boundsPagePercent.minY
+          - sketchShape.before.boundsPagePercent.minY),
       },
       points: st.points.map(pt => ({ x: pt[0], y: pt[1], pageX: pt[2], pageY: pt[3] })),
     },
@@ -11483,7 +11740,7 @@ function selectSketchShape(st){
   $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-stop-shape" }, "*");
   updateSketchShapeEdit("start");
   writeShapeNow();
-  setPreviewMsgNote("スケッチの線を選んでいます。角・辺の印で幅・高さ、上の丸い印で向きを変えられます");
+  setPreviewMsgNote("スケッチの線を選んでいます。角・辺の印で幅・高さ、上の丸い印で向き、中を掴むと移動できます");
   renderSketch();
   schedulePreviewStateWrite();
 }
@@ -11510,7 +11767,7 @@ function applySketchShapeTransform(canvas){
   });
   st.updatedAt = Date.now();
 }
-function sketchHitTest(canvas, px, py){
+function sketchHitTest(canvas, px, py, interiorAllowed = true){
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const ownIds = new Set(sketchOwnStrokes.map(st => st.id).filter(Boolean));
   const strokes = [
@@ -11534,7 +11791,7 @@ function sketchHitTest(canvas, px, py){
     for(let j = 1; j < pts.length && !near; j++){
       if(segDist(px, py, pts[j - 1], pts[j]) <= 24) near = true;
     }
-    if(!near && pts.length > 2){
+    if(!near && interiorAllowed && pts.length > 2){
       // 閉じたまるの中を押しても選べる
       const closed = Math.hypot(pts[0][0] - pts[pts.length - 1][0],
         pts[0][1] - pts[pts.length - 1][1]) <= 40;
@@ -11575,19 +11832,55 @@ function sketchHitTest(canvas, px, py){
         return;
       }
     }
-    const st = sketchHitTest(canvas, px, py);
+    // 選んでいるスケッチ線の中を掴んだら、そのまま移動する
+    if(sketchShape){
+      const st0 = sketchShapeStroke();
+      if(st0){
+        const b = sketchBoundsOf(st0.points).boundsViewPercent;
+        const vx = px / canvas.clientWidth * 100, vy = py / canvas.clientHeight * 100;
+        if(vx >= b.minX && vx <= b.maxX && vy >= b.minY && vy <= b.maxY){
+          sketchShapeDrag = {
+            name: "move",
+            startPx: px, startPy: py,
+            startCenterPage: [...sketchShape.centerPage],
+            startScaleX: sketchShape.scaleX, startScaleY: sketchShape.scaleY,
+            startRotation: sketchShape.rotationDeg, changed: false,
+          };
+          try{ canvas.setPointerCapture(e.pointerId); }catch(_){}
+          return;
+        }
+      }
+    }
+    // ページ要素が対象の時は、閉じたまるの中の押しは要素の移動に使う
+    // （線そのものを押した時だけスケッチ線の選択になる）
+    const elementSelected = !!(shapeEdit && shapeEdit.targetType !== "sketch" && shapeEdit.path);
+    const st = sketchHitTest(canvas, px, py, !elementSelected);
     if(st){ selectSketchShape(st); return; }
-    // 線に当たらなければページの要素の図形変形へ渡す
+    // 線に当たらなければページの要素へ渡す。掴んだまま引っぱると要素が移動する。
     sketchShape = null;
     renderSketch();
+    shapeElementDrag = true;
+    try{ canvas.setPointerCapture(e.pointerId); }catch(_){}
     $("largePreviewFrame").contentWindow?.postMessage({
-      type: "dx-taro-preview-shape-pick-at",
+      type: "dx-taro-preview-shape-drag-start",
       xPercent: px / canvas.clientWidth * 100,
       yPercent: py / canvas.clientHeight * 100,
     }, "*");
   });
   canvas.addEventListener("pointermove", e => {
-    if(!shapeMode || !sketchShapeDrag || !sketchShape) return;
+    if(!shapeMode) return;
+    if(shapeElementDrag){
+      const r0 = canvas.getBoundingClientRect();
+      if(!r0.width || !r0.height) return;
+      e.preventDefault();
+      $("largePreviewFrame").contentWindow?.postMessage({
+        type: "dx-taro-preview-shape-drag-move",
+        xPercent: (e.clientX - r0.left) / r0.width * 100,
+        yPercent: (e.clientY - r0.top) / r0.height * 100,
+      }, "*");
+      return;
+    }
+    if(!sketchShapeDrag || !sketchShape) return;
     const r = canvas.getBoundingClientRect();
     if(!r.width || !r.height) return;
     const px = (e.clientX - r.left) / r.width * canvas.clientWidth;
@@ -11596,7 +11889,21 @@ function sketchHitTest(canvas, px, py){
     if(!g) return;
     e.preventDefault();
     const name = sketchShapeDrag.name;
-    if(name === "rotate"){
+    if(name === "move"){
+      const v = previewView || {};
+      const dxPage = v.pageWidth && v.viewportWidth
+        ? (px - sketchShapeDrag.startPx) / canvas.clientWidth * v.viewportWidth / v.pageWidth * 100
+        : (px - sketchShapeDrag.startPx) / canvas.clientWidth * 100;
+      const dyPage = v.pageHeight && v.viewportHeight
+        ? (py - sketchShapeDrag.startPy) / canvas.clientHeight * v.viewportHeight / v.pageHeight * 100
+        : (py - sketchShapeDrag.startPy) / canvas.clientHeight * 100;
+      sketchShape.centerPage = [
+        sketchShapeDrag.startCenterPage[0] + dxPage,
+        sketchShapeDrag.startCenterPage[1] + dyPage,
+      ];
+      sketchShapeDrag.changed = Math.hypot(px - sketchShapeDrag.startPx,
+        py - sketchShapeDrag.startPy) > 2;
+    }else if(name === "rotate"){
       const angle = Math.atan2(py - g.center[1], px - g.center[0]) * 180 / Math.PI;
       let deg = sketchShapeDrag.startRotation + (angle - sketchShapeDrag.startAngle);
       while(deg > 180) deg -= 360;
@@ -11614,9 +11921,11 @@ function sketchHitTest(canvas, px, py){
       if(name.includes("n") || name.includes("s"))
         sketchShape.scaleY = Math.min(5, Math.max(0.1, Math.abs(ly) * 2 / g.heightPx));
     }
-    sketchShapeDrag.changed = sketchShape.scaleX !== sketchShapeDrag.startScaleX
-      || sketchShape.scaleY !== sketchShapeDrag.startScaleY
-      || sketchShape.rotationDeg !== sketchShapeDrag.startRotation;
+    if(name !== "move"){
+      sketchShapeDrag.changed = sketchShape.scaleX !== sketchShapeDrag.startScaleX
+        || sketchShape.scaleY !== sketchShapeDrag.startScaleY
+        || sketchShape.rotationDeg !== sketchShapeDrag.startRotation;
+    }
     applySketchShapeTransform(canvas);
     updateSketchShapeEdit("move");
     renderSketch();
@@ -11624,6 +11933,12 @@ function sketchHitTest(canvas, px, py){
     writeShapeThrottled();
   });
   const finish = () => {
+    if(shapeElementDrag){
+      shapeElementDrag = false;
+      $("largePreviewFrame").contentWindow?.postMessage(
+        { type: "dx-taro-preview-shape-drag-end" }, "*");
+      return;
+    }
     if(!sketchShapeDrag) return;
     const changed = sketchShapeDrag.changed;
     sketchShapeDrag = null;
@@ -11666,8 +11981,10 @@ function sketchHitTest(canvas, px, py){
 })();
 
 // ---- 図形変形（印を引っぱって円・楕円・四角の形を変える） ----
-// 印はプレビュー内の要素の周りに出る。引っぱった量と最終形（幅・高さ・
-// ページ全体に対する％・丸み％・回転角）は preview-state の shapeEdit に入り、
+// 印はプレビュー内の要素の周りに出る。辺の印を辺に沿って横にずらすと接点が
+// 中心からずれ、角ごとの丸みになる。要素の中を掴むと移動する。
+// 引っぱった量と最終形（幅・高さ・ページ全体に対する％・丸み％・接点のずれ・
+// 角ごとの丸み・回転角・移動量と新しい位置）は preview-state の shapeEdit に入り、
 // AIが読んで実際のページの形に反映する。相手画面へはセッションごとの
 // previewState/shape-<sessionId> で送り、印と変形がリアルタイムで見える。
 // 書いている間は150ミリ秒に1回だけ送る（コストを抑える）。
@@ -11748,7 +12065,7 @@ function setShapeMode(on){
     ensureSketchSubscription();
     if(!largePreviewOpen) openLargePreview();
   }else{
-    sketchShape = null; sketchShapeDrag = null;
+    sketchShape = null; sketchShapeDrag = null; shapeElementDrag = false;
   }
   $("sketchLayerLarge").classList.toggle("shape-pick", on);
   $("shapeModeBtn").className = (on ? "orange" : "ghost") + " small";
@@ -11756,8 +12073,8 @@ function setShapeMode(on){
   sendShapeMode();
   renderSketch();
   if(on) setPreviewMsgNote(shapeTarget || elementSelection.length
-    ? "図形変形中です。角・辺・丸み・回転の印を引っぱって形を変えられます。終わったら図形変形を押して戻ります"
-    : "図形変形中です。変えたい図形かスケッチの線を押すと周りに印が出ます。角・辺・回転の印を引っぱってください");
+    ? "図形変形中です。角・辺・丸み・回転の印を引っぱって形を変えられます。辺の印を横にずらすと接点が動き、中を掴むと移動します。終わったら図形変形を押して戻ります"
+    : "図形変形中です。変えたい図形かスケッチの線を押すと周りに印が出ます。辺の印を横にずらすと接点が動き、中を掴むと移動します");
   schedulePreviewStateWrite();
 }
 function stopShapeTarget(){

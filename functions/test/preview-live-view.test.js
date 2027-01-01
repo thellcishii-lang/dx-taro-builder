@@ -269,7 +269,7 @@ test("スケッチの線そのものを図形変形で変形できる", () => {
   // 図形変形モードではスケッチ層が押しを受け止め、線に当たれば印が出る
   assert.ok(index.includes(".sketch-layer.shape-pick{ pointer-events:auto;"));
   assert.ok(index.includes('classList.toggle("shape-pick", on)'));
-  assert.ok(index.includes("function sketchHitTest(canvas, px, py){"));
+  assert.ok(index.includes("function sketchHitTest(canvas, px, py, interiorAllowed = true){"));
   assert.ok(index.includes("function selectSketchShape(st){"));
   assert.ok(index.includes("function drawSketchShapeHandles(ctx, w, h){"));
   assert.ok(index.includes("function applySketchShapeTransform(canvas){"));
@@ -295,4 +295,56 @@ test("スケッチの線そのものを図形変形で変形できる", () => {
   // 消す操作と10分で消える形はそのまま
   assert.ok(index.includes("sketchShape = null; sketchShapeDrag = null;\n  sketchOwnStrokes = [];"));
   assert.ok(manual.includes('targetType:"sketch"'));
+});
+
+test("辺の印を横にずらすと接点がずれ、要素の中を掴むと移動する", () => {
+  // 接点のずれから角ごとの丸みを作る計算を実際に動かす
+  const start = index.indexOf("    function shapeRound1(v){");
+  const end = index.indexOf("    function shapeParseCorners(el, w, h){");
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(
+    index.slice(start, end) + "\nthis.css = shapeBorderRadiusCss; this.corners = shapeCornerRadii;",
+    ctx,
+  );
+  // 均等な楕円（丸み50、ずれなし）
+  assert.equal(ctx.css({ radiusPercent: 50, tangentOffsets: {} }),
+    "50% 50% 50% 50% / 50% 50% 50% 50%");
+  // 上辺の接点を右へ20ずらすと、左上の横半径70・右上30になる
+  const shifted = ctx.corners({ radiusPercent: 50, tangentOffsets: { top: 20 } });
+  assert.equal(shifted.topLeft.horizontalPercent, 70);
+  assert.equal(shifted.topRight.horizontalPercent, 30);
+  assert.equal(shifted.bottomLeft.horizontalPercent, 50);
+  // 左辺の接点を下へ10ずらすと、左上の縦半径60・左下40になる
+  const leftShifted = ctx.corners({ radiusPercent: 50, tangentOffsets: { left: 10 } });
+  assert.equal(leftShifted.topLeft.verticalPercent, 60);
+  assert.equal(leftShifted.bottomLeft.verticalPercent, 40);
+  // 均等な丸みを下げても接点のずれは残る（共存）
+  const coex = ctx.corners({ radiusPercent: 20, tangentOffsets: { top: 10 } });
+  assert.equal(coex.topLeft.horizontalPercent, 30);
+  assert.equal(coex.topRight.horizontalPercent, 10);
+  // 辺の印は接点のずれの分だけ辺に沿って動く。中心近くでは吸い付く
+  assert.ok(index.includes('["n", o.top / 100 * w, -h / 2, "move"'));
+  assert.ok(index.includes("snapOffset(lx / shapeState.widthPx * 100)"));
+  assert.ok(index.includes("snapOffset(ly / shapeState.heightPx * 100)"));
+  // AI側: shapeEdit に接点のずれ・角ごとの丸み・移動量・新しい位置が入る
+  for (const key of ["tangentOffsets:", "cornerRadii:", "move: {", "position: shapePosition()",
+    "moveXPx:", "centerXPagePercent"]) {
+    assert.ok(index.includes(key), key);
+  }
+  assert.ok(manual.includes("tangentOffsets"));
+  assert.ok(manual.includes("cornerRadii"));
+  // 要素の中を掴んで移動する。スケッチ層越しの座標転送と、直接の押しの両方
+  assert.ok(index.includes("function shapeMoveStart(clientX, clientY){"));
+  assert.ok(index.includes("dx-taro-preview-shape-drag-start"));
+  assert.ok(index.includes("dx-taro-preview-shape-drag-move"));
+  assert.ok(index.includes("dx-taro-preview-shape-drag-end"));
+  // スケッチ層越しでも印（辺の接点ずらし含む）を引っぱれる
+  assert.ok(index.includes("shapeHandleStart(del.dataset.shapeHandle)"));
+  assert.ok(index.includes("if(shapeHandleDrag) shapeHandleMoveTo(mxPx, myPx);"));
+  // 相手画面へは shapeEdit 全体（接点のずれ・移動付き）が送られる
+  assert.ok(index.includes('shape: shapeEdit,'));
+  // スケッチ線も中を掴んで移動でき、移動量が delta に入る
+  assert.ok(index.includes('name: "move",\n            startPx: px, startPy: py,'));
+  assert.ok(index.includes("moveXPagePercent:"));
 });
