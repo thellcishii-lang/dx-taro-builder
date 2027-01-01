@@ -160,6 +160,9 @@ test("スケッチ（まる・線）を書いて共有し、AIも範囲を読め
   assert.ok(index.includes("function clearSketch(){"));
   // スケッチ中は通常操作とぶつからない（レイヤーが受け止め、場所指定・範囲指定とは排他）
   assert.ok(index.includes(".sketch-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }"));
+  // canvasは置換要素で inset:0 だけでは広がらない（300x150のまま左上しか書けず、
+  // 描き直しのたびに属性サイズで膨らんで真っ白な面になる）。幅・高さの明示が必須
+  assert.ok(index.includes(".sketch-layer{ position:absolute; inset:0; width:100%; height:100%; z-index:7; pointer-events:none; }"));
   assert.ok(index.includes("if(on && sketchMode) setSketchMode(false);"));
   // 座標は表示範囲％とページ全体％の両方、送る回数と点は絞る
   assert.ok(index.includes("pageXPercent") || index.includes("sketchPointFromEvent"));

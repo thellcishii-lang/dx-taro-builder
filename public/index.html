@@ -168,7 +168,9 @@
 .shared-cursor .tag{margin-left:14px;background:#2563eb;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
 .large-stage{ position:relative; flex:1; min-height:0; container-type:size; }
   iframe.large-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
-  .sketch-layer{ position:absolute; inset:0; z-index:7; pointer-events:none; }
+  /* canvasは置換要素なので inset:0 だけでは広がらず既定の300x150のまま残る
+     （左上しか書けず、描き直しのたびに属性サイズで膨らむ）。幅・高さを明示する */
+  .sketch-layer{ position:absolute; inset:0; width:100%; height:100%; z-index:7; pointer-events:none; }
   .sketch-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }
   .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; background:transparent; display:none; }
   .range-layer.active{ display:block; pointer-events:auto; cursor:crosshair; touch-action:none; }
