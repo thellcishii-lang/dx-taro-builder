@@ -10731,6 +10731,10 @@ window.addEventListener("message", e => {
         sentAt: new Date().toISOString() };
       if(e.data.phase === "end"){
         writeShapeNow();
+        recordPreviewEvent("shape-finished", "shape", {
+          label: shapeEdit.label || null, text: shapeEdit.text || null,
+          path: shapeEdit.path || null, shape: shapeEdit.shape || null,
+        });
         const sh = shapeEdit.shape || {};
         setPreviewMsgNote(`図形を変形しました（幅${sh.widthPx}px・高さ${sh.heightPx}px・丸み${sh.radiusPercent}%・回転${sh.rotationDeg}度）。チャットでAIに伝えてください`);
         schedulePreviewStateWrite();
@@ -10775,7 +10779,12 @@ window.addEventListener("message", e => {
       orientation: currentPreviewOrientation(),
       sentAt: confirmedSelection.confirmedAt,
     }].slice(-20);
-    setPreviewMsgNote("確定しました。チャットで「確定した」と声をかけてください");
+    setPreviewMsgNote("確定しました。AIに知らせました");
+    recordPreviewEvent("selection-confirmed", "pick", {
+      source: confirmedSelection.source,
+      elements: elements.map(el => ({ label: el.label || null, text: el.text || null, path: el.path || null })),
+      drag: drag || null,
+    });
     void writePreviewState();
     return;
   }
@@ -10991,6 +11000,24 @@ function stripUndefined(v){
   }
   return v;
 }
+// プレビュー操作イベントをAIへ知らせる。道具を選んだ時点と、操作の
+// 終わり（スケッチ書き終わり・場所指定確定・自由範囲・図形変形終わり）
+// だけを記録する。点列など重い中身は入れず、AIは preview-state を読む。
+function recordPreviewEvent(type, tool, detail){
+  if(!user || !currentSite) return;
+  const page = currentPages.find(pg => pg.id === currentPreviewPageId);
+  addDoc(collection(db, "sites", currentSite.id, "previewEvents"), stripUndefined({
+    type, tool: tool || null,
+    siteId: currentSite.id,
+    pageId: currentPreviewPageId || null,
+    pageTitle: page ? (page.title || "") : null,
+    pagePath: page ? (page.path || "/") : null,
+    sessionId: previewSessionId,
+    detail: detail || null,
+    createdAtMs: Date.now(),
+    createdAt: serverTimestamp(),
+  })).catch(() => {});
+}
 function ensureCursorSubscription(){
   if(!user || !currentSite) return;
   if(cursorSiteId === currentSite.id && cursorUnsub) return;
@@ -11129,7 +11156,9 @@ function ensureSketchSubscription(){
   }, () => {});
 }
 function setSketchMode(on){
+  const wasSketchMode = sketchMode;
   sketchMode = on;
+  if(on && !wasSketchMode) recordPreviewEvent("tool-selected", "sketch", null);
   if(on){
     if(pickMode) setPickMode(false);
     if(rangeMode) setRangeMode(false);
@@ -11182,7 +11211,20 @@ function clearSketch(){
   });
   const finish = () => {
     if(!sketchDrawing) return;
+    const doneStroke = sketchDrawing;
     sketchDrawing = null;
+    const pts = doneStroke.points;
+    recordPreviewEvent("sketch-finished", "sketch", {
+      pointCount: pts.length,
+      boundsPagePercent: {
+        minX: Math.min(...pts.map(pt => pt[2])), maxX: Math.max(...pts.map(pt => pt[2])),
+        minY: Math.min(...pts.map(pt => pt[3])), maxY: Math.max(...pts.map(pt => pt[3])),
+      },
+      boundsViewPercent: {
+        minX: Math.min(...pts.map(pt => pt[0])), maxX: Math.max(...pts.map(pt => pt[0])),
+        minY: Math.min(...pts.map(pt => pt[1])), maxY: Math.max(...pts.map(pt => pt[1])),
+      },
+    });
     renderSketch(); writeSketchNow();
     schedulePreviewStateWrite();
   };
@@ -11264,7 +11306,9 @@ function ensureShapeSubscription(){
   }, () => {});
 }
 function setShapeMode(on){
+  const wasShapeMode = shapeMode;
   shapeMode = on;
+  if(on && !wasShapeMode) recordPreviewEvent("tool-selected", "shape", null);
   if(on){
     if(pickMode) setPickMode(false);
     if(rangeMode) setRangeMode(false);
@@ -11493,7 +11537,9 @@ async function saveDragResultToPage(result){
 }
 
 function setPickMode(on){
+  const wasPickMode = pickMode;
   pickMode = on;
+  if(on && !wasPickMode) recordPreviewEvent("tool-selected", "pick", null);
   if(on && sketchMode) setSketchMode(false);
   if(on && shapeMode) setShapeMode(false);
   if(on && rangeMode){
@@ -11509,7 +11555,9 @@ function setPickMode(on){
 }
 
 function setRangeMode(on){
+  const wasRangeMode = rangeMode;
   rangeMode = on;
+  if(on && !wasRangeMode) recordPreviewEvent("tool-selected", "range", null);
   if(on && sketchMode) setSketchMode(false);
   if(on && shapeMode) setShapeMode(false);
   if(on && pickMode){
@@ -12265,6 +12313,9 @@ function attachRangeDrag(layerId, rectId, isPopup){
       sendAppearance();
     }
     updateColorUI();
+    recordPreviewEvent("range-selected", "range", {
+      source: isPopup ? "library" : "main", range: sel,
+    });
     schedulePreviewStateWrite();
     // iframeの中身（スクロール位置・ページ全体の％・範囲内の見出しや本文）を聞く。
     // 返事が来たら range に合流して共有し直す（dx-taro-preview-range-info）。

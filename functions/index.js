@@ -29,6 +29,7 @@ const contactStore = require("./lib/contact-store");
 const readinessLib = require("./lib/readiness");
 const seoLib = require("./lib/seo");
 const googleOnboardingLib = require("./lib/google-onboarding");
+const previewEventsLib = require("./lib/preview-events");
 const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
@@ -2241,6 +2242,33 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           confirmedSelection: d.confirmedSelection ?? null,
           updatedAt: updatedAtIso,
         });
+      }
+
+      // GET /api/v1/sites/:id/preview-events?since=<ms>&wait=<sec>&limit=<n>
+      // プレビュー操作イベント（道具を選んだ・スケッチ書き終わり・場所指定確定・
+      // 自由範囲・図形変形終わり）をAIへ知らせる。wait を付けると新しい
+      // イベントが来るまで最大25秒待つ（ロングポーリング）。中身は
+      // preview-state を読む。次回は nextSince を since に渡す。
+      if (r[2] === "preview-events" && r.length === 3 && req.method === "GET") {
+        const { since, waitSec, limit } = previewEventsLib.parsePreviewEventsQuery(req.query);
+        const deadline = Date.now() + waitSec * 1000;
+        for (;;) {
+          const snap = await db.collection(`sites/${r[1]}/previewEvents`)
+            .where("createdAtMs", ">", since)
+            .orderBy("createdAtMs", "asc")
+            .limit(limit)
+            .get();
+          const rows = [];
+          snap.forEach((docSnap) => rows.push({ id: docSnap.id, ...docSnap.data() }));
+          const shaped = previewEventsLib.shapePreviewEvents(rows, since, limit);
+          if (shaped.events.length || Date.now() >= deadline) {
+            return send(200, { siteId: r[1], events: shaped.events, nextSince: shaped.nextSince,
+              hint: shaped.events.length
+                ? "イベントが届きました。GET /sites/{siteId}/preview-state を読んで、囲んだ場所・対象を確認して読み上げてください。次は nextSince を since に渡して待ってください。"
+                : "新しいイベントはありません。nextSince を since に渡して、wait=25 で待てます。" });
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
       }
 
       // POST /api/v1/sites/:id/preview-command

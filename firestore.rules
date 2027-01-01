@@ -178,6 +178,10 @@ service cloud.firestore {
       match /previewState/{docId} {
         allow read, write: if isOwner(siteId);
       }
+      // プレビュー操作イベント（AIへ知らせる用。サイトの内容ではない）
+      match /previewEvents/{eventId} {
+        allow read, write: if isOwner(siteId);
+      }
       // 裏側の進捗メモ（進捗・次にやること・決めたこと・決めてないこと）。
       // AIが作業終了時に書き、再接続時に読み直す引き継ぎ用。コンソールには表示しない。
       // サイトの内容ではないので課金ゲート対象外。公開サイト側からは読めない（所有者のみ）。
