@@ -2123,6 +2123,15 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         if (!snap.exists) {
           return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, confirmedSelection: null, updatedAt: null });
         }
+        const cursorSnap = await db.doc(`sites/${r[1]}/previewState/cursor`).get();
+        const cursorRaw = cursorSnap.exists ? cursorSnap.data() : null;
+        const cursor = cursorRaw && Date.now() - (cursorRaw.sentAt || 0) < 10000 ? {
+          pageId: cursorRaw.pageId ?? null, device: cursorRaw.device ?? null,
+          xPercent: cursorRaw.xPercent ?? null, yPercent: cursorRaw.yPercent ?? null,
+          pageXPercent: cursorRaw.pageXPercent ?? null, pageYPercent: cursorRaw.pageYPercent ?? null,
+          pointerType: cursorRaw.pointerType ?? null,
+          ageSec: Math.max(0, Math.round((Date.now() - cursorRaw.sentAt) / 1000)),
+        } : null;
         const d = snap.data();
         const updatedAtIso = d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null;
         return send(200, {
@@ -2135,6 +2144,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           // 窓の開閉: windows.library.open/kind/showing/detail（棚 shelf・項目・参照側の見えている範囲 view）、
           // windows.color.open、windows.largePreview.open、windows.tools
           windows: d.windows ?? null,
+          cursor,
           capturedAt: d.capturedAt ?? null,
           ageSec: updatedAtIso ? Math.max(0, Math.round((Date.now() - Date.parse(updatedAtIso)) / 1000)) : null,
           pageId: d.pageId ?? null,

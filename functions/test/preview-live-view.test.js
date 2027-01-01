@@ -138,3 +138,16 @@ test("viewInfo は中盤のスクロール％と今見えている見出しを�
   assert.ok(view.visibleTexts.some((e) => e.text.includes("今日の入荷")));
   assert.ok(!view.visibleTexts.some((e) => e.text.includes("一日は")));
 });
+
+test("保存前に undefined を null に寄せる（Firestoreが書き込み全体を弾かない）", () => {
+  assert.ok(index.includes("function stripUndefined(v){"));
+  assert.ok(index.includes("stripUndefined(state)"));
+});
+
+test("マウス・タッチ位置をリアルタイム共有する", () => {
+  assert.ok(index.includes('type: "dx-taro-preview-pointer"'));
+  assert.ok(index.includes('"previewState", "cursor"'));
+  assert.ok(index.includes("sharedCursorLarge"));
+  assert.ok(index.includes("touchmove"));
+  assert.ok(functionsIndex.includes("cursor,"));
+});

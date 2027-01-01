@@ -159,7 +159,10 @@
   .preview-updated.show{ display:inline-block; opacity:1; }
   .preview-tabs-row{ display:flex; align-items:center; gap:10px; margin:10px 0; min-width:0; }
   .preview-tabs-row > .muted{ flex:none; white-space:nowrap; }
-  .large-stage{ position:relative; flex:1; min-height:0; container-type:size; }
+  .shared-cursor{position:absolute;z-index:60;pointer-events:none;display:none;transform:translate(-2px,-2px);transition:left .12s linear,top .12s linear}
+.shared-cursor .dot{width:14px;height:14px;border-radius:50% 50% 50% 0;background:#2563eb;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);transform:rotate(-45deg)}
+.shared-cursor .tag{margin-left:14px;background:#2563eb;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.large-stage{ position:relative; flex:1; min-height:0; container-type:size; }
   iframe.large-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
   .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; background:transparent; display:none; }
   .range-layer.active{ display:block; pointer-events:auto; cursor:crosshair; touch-action:none; }
@@ -1328,6 +1331,7 @@
       </div>
       <div class="preview-wrap" id="previewWrap">
         <iframe class="preview" id="previewFrame" title="プレビュー" sandbox="allow-scripts allow-modals"></iframe>
+        <div class="shared-cursor" id="sharedCursorSmall"><div class="dot"></div><span class="tag">共有中</span></div>
         <div class="library-bar" aria-label="書庫を開く">
           <button type="button" data-open-library="base" title="ダブルクリックで元の場所・大きさに戻ります">Base書庫</button>
           <button type="button" data-open-library="parts" title="ダブルクリックで元の場所・大きさに戻ります">部品カタログ</button>
@@ -2640,6 +2644,7 @@
   </div>
   <div class="large-stage" id="largeStage">
     <iframe class="large-frame" id="largePreviewFrame" title="大きいプレビュー" sandbox="allow-scripts allow-modals"></iframe>
+    <div class="shared-cursor" id="sharedCursorLarge"><div class="dot"></div><span class="tag">共有中</span></div>
     <div class="range-layer" id="rangeLayer">
       <div class="range-rect" id="rangeRect"></div>
     </div>
@@ -2827,6 +2832,8 @@ let refElements = [], refRange = null;
 let toolTarget = "main"; // "main"（編集中）| "library"（参照）。最後に指した側
 let refTrialColors = {}, refRangeTrialColor = null, refThemeColor = null;
 let previewStateTimer = null;
+const previewSessionId = Math.random().toString(36).slice(2, 10);
+let cursorWriteTimer = 0, cursorUnsub = null, cursorSiteId = null;
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
 let previewCommandUnsub = null, lastPreviewCommandNonce = null;
@@ -9497,6 +9504,26 @@ function previewHtml(html){
         visibleTexts: info.elements
       };
     }
+    var pointerTimer = 0;
+    function sendPointer(e){
+      var now = Date.now();
+      if(now - pointerTimer < 80) return;
+      pointerTimer = now;
+      var doc = docSize();
+      try{
+        window.parent.postMessage({ type: "dx-taro-preview-pointer",
+          xPercent: Math.round(e.clientX / innerWidth * 1000) / 10,
+          yPercent: Math.round(e.clientY / innerHeight * 1000) / 10,
+          pageXPercent: pagePct(e.clientX + window.scrollX, doc.w),
+          pageYPercent: pagePct(e.clientY + window.scrollY, doc.h),
+          pointerType: e.pointerType || "mouse" }, "*");
+      }catch(_){}
+    }
+    if(window.addEventListener) window.addEventListener("pointermove", sendPointer, { passive: true });
+    if(window.addEventListener) window.addEventListener("pointerdown", sendPointer, { passive: true });
+    if(window.addEventListener) window.addEventListener("touchmove", function(e){
+      if(e.touches && e.touches[0]) sendPointer({ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY, pointerType: "touch" });
+    }, { passive: true });
     var viewTimer = null;
     function sendView(){
       if(viewTimer) return;
@@ -10235,6 +10262,27 @@ window.addEventListener("message", e => {
     schedulePreviewStateWrite();
     return;
   }
+  if(e.data.type === "dx-taro-preview-pointer"){
+    if((fromLarge || fromSmall) && user && currentSite){
+      const now = Date.now();
+      if(now - cursorWriteTimer >= 120){
+        cursorWriteTimer = now;
+        setDoc(doc(db, "sites", currentSite.id, "previewState", "cursor"), {
+          sessionId: previewSessionId,
+          pageId: currentPreviewPageId || null,
+          device: previewDevice,
+          xPercent: Number(e.data.xPercent) || 0,
+          yPercent: Number(e.data.yPercent) || 0,
+          pageXPercent: Number(e.data.pageXPercent) || 0,
+          pageYPercent: Number(e.data.pageYPercent) || 0,
+          pointerType: e.data.pointerType || "mouse",
+          sentAt: now,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    }
+    return;
+  }
   if(e.data.type === "dx-taro-preview-scroll"){
     const id = fromLarge ? "largePreviewFrame" : fromSmall ? "previewFrame" : null;
     if(id) frameScroll[id] = { x: Number(e.data.x) || 0, y: Number(e.data.y) || 0 };
@@ -10590,6 +10638,39 @@ function schedulePreviewStateWrite(){
   clearTimeout(previewStateTimer);
   previewStateTimer = setTimeout(writePreviewState, 300);
 }
+// Firestoreは undefined が1つでも混ざると書き込み全体を弾く。弾かれると
+// 古い状態が残り、view/windows が空に見える。保存前に全部 null に寄せる。
+function stripUndefined(v){
+  if(v === undefined) return null;
+  if(Array.isArray(v)) return v.map(stripUndefined);
+  if(v && typeof v === "object"){
+    if(v instanceof Date) return v;
+    const out = {};
+    for(const [k, val] of Object.entries(v)) out[k] = stripUndefined(val);
+    return out;
+  }
+  return v;
+}
+function ensureCursorSubscription(){
+  if(!user || !currentSite) return;
+  if(cursorSiteId === currentSite.id && cursorUnsub) return;
+  if(cursorUnsub) cursorUnsub();
+  cursorSiteId = currentSite.id;
+  cursorUnsub = onSnapshot(doc(db, "sites", currentSite.id, "previewState", "cursor"), snap => {
+    const d = snap.exists() ? snap.data() : null;
+    const fresh = d && d.sessionId !== previewSessionId && Date.now() - (d.sentAt || 0) < 5000
+      && (!d.pageId || d.pageId === currentPreviewPageId);
+    for(const id of ["sharedCursorSmall", "sharedCursorLarge"]){
+      const el = $(id);
+      if(!el) continue;
+      if(fresh){
+        el.style.display = "block";
+        el.style.left = (Number(d.xPercent) || 0) + "%";
+        el.style.top = (Number(d.yPercent) || 0) + "%";
+      }else el.style.display = "none";
+    }
+  }, () => {});
+}
 async function writePreviewState(){
   if(!user || !currentSite) return;
   const page = currentPages.find(p => p.id === currentPreviewPageId);
@@ -10670,7 +10751,8 @@ async function writePreviewState(){
     updatedAt: serverTimestamp(),
   };
   try{
-    await setDoc(doc(db, "sites", currentSite.id, "previewState", "current"), state);
+    ensureCursorSubscription();
+    await setDoc(doc(db, "sites", currentSite.id, "previewState", "current"), stripUndefined(state));
   }catch(e){ console.error("preview state write failed", e); }
 }
 
