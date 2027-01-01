@@ -42,7 +42,7 @@ test("サイト編集ビューはページ・プレビュー・公開まわり�
   assert.doesNotMatch(edit, /id="siteIndustry"/);
 });
 
-test("サイト設定ビュー: タイル並びはお問い合わせメール→予約→分析→アクセス解析→業種選択＋お店の機能→独自ドメイン→容量・転送量→本番・試作→削除", () => {
+test("サイト設定ビュー: タイル並びはお問い合わせメール→予約→分析→アクセス解析→業種選択＋お店の機能→容量・転送量→独自ドメイン→本番・試作→削除", () => {
   const settings = between('id="siteSettingsView"', 'id="sitePosView"');
   for (const id of ["domainCard", "contactCard", "analyticsCard", "shopToggleCard", "shopEnabledBtn", "industryCard", "siteIndustry",
       "shopReserveSection", "shopStaffSection", "shopAnalyticsSection", "mediaTransferCard", "siteKindCard", "deleteSiteCard", "deleteSiteBtn"]) {
@@ -51,7 +51,7 @@ test("サイト設定ビュー: タイル並びはお問い合わせメール→
   // タイルの並び（TILE_GROUPSの定義順）
   const groups = html.slice(html.indexOf("const TILE_GROUPS"), html.indexOf("shopPanePos: null"));
   const order = ["contactCard", "shopReserveSection", "shopAnalyticsSection", "analyticsCard",
-    "industryShopCard", "domainCard", "mediaTransferCard", "siteKindCard", "deleteSiteCard"];
+    "industryShopCard", "mediaTransferCard", "domainCard", "siteKindCard", "deleteSiteCard"];
   for (let i = 1; i < order.length; i++) {
     assert.ok(groups.indexOf(`"${order[i]}"`) > groups.indexOf(`"${order[i - 1]}"`), order[i]);
   }

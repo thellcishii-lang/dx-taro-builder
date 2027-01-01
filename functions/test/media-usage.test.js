@@ -110,7 +110,8 @@ test("こっちの配信URLの判定と抽出（他社サーバーは数えな�
 test("画面・公開ページ・説明書・窓口に容量と転送量がある", () => {
   const root = path.join(__dirname, "..", "..");
   const index = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
-  assert.ok(index.includes('id="mediaUsageCard"'));
+  assert.ok(!index.includes('id="mediaUsageCard"')); // 容量表示はサイト設定に一本化（編集側カードは無い）
+  assert.ok(index.includes('id="mediaUsageLinkBtn"')); // 編集画面からは小さな導線だけ
   assert.ok(index.includes("画像・動画の容量と転送量"));
   assert.ok(index.includes("media-usage"));
   assert.ok(index.includes("転送量追加30GB 月額1,800円（税別）で申し込む"));

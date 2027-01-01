@@ -251,13 +251,13 @@ test("自動返信: 設定の検証と、送信者へ返す文面（置き換え
   }
 });
 
-test("3タブの構成: サイト設定タイルはお問い合わせメール→予約→分析→アクセス解析→業種選択＋お店の機能→独自ドメイン→容量・転送量→本番・試作→削除、POSは2分類", () => {
+test("3タブの構成: サイト設定タイルはお問い合わせメール→予約→分析→アクセス解析→業種選択＋お店の機能→容量・転送量→独自ドメイン→本番・試作→削除、POSは2分類", () => {
   const consoleHtml = read("public/index.html");
   const at = id => consoleHtml.indexOf(`id="${id}"`);
   // タイルの並び（TILE_GROUPSの定義順）
   const groups = consoleHtml.slice(consoleHtml.indexOf("const TILE_GROUPS"), consoleHtml.indexOf("shopPanePos: null"));
   const order = ["contactCard", "shopReserveSection", "shopAnalyticsSection", "analyticsCard",
-    "industryShopCard", "domainCard", "mediaTransferCard", "siteKindCard", "deleteSiteCard"];
+    "industryShopCard", "mediaTransferCard", "domainCard", "siteKindCard", "deleteSiteCard"];
   for (let i = 1; i < order.length; i++) {
     assert.ok(groups.indexOf(`"${order[i]}"`) > groups.indexOf(`"${order[i - 1]}"`), order[i]);
   }

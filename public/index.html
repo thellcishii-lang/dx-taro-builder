@@ -1432,16 +1432,7 @@
       <div id="siteVideosList"><p class="muted">動画を読み込んでいます…</p></div></div>
     </div>
 
-    <div class="card" id="mediaUsageCard">
-      <h2>画像・動画の容量と転送量</h2>
-      <p class="muted">画像・動画は合計300MBまでです（1サイト分。サイト用＋店舗用/POS＋動画の合計で、上位プランはサイト数分をアカウント全体で合算します）。各画像カードの「✏️ 画像を編集」から、切り抜き・回転・明るさなどを編集できます。画像は自動でフォルダに入り、カードに「使われている場所」が出ます。画像は保存は元のまま、公開ページやモバイルオーダーで出す時に長辺1600px・目安200〜300KBに縮めた版が使われ、最初に見える1枚以外は遅延読み込みで、下まで見ない人の分は転送されません。転送量は1サイト30GB/月まで（サイト数分を合算）で、こっちから届けた分を全部数えます（このサイトの画像・動画、ページ自体、パーツ・Baseの画像など。外部サーバーの画像は数えません）。ゲージは50%を超えると黄色、75%を超えると赤くなり、超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。足りなければ転送量追加30GB（月額1,800円・税別）／100GB（月額4,500円・税別）を買うと枠が合算されます。</p>
-      <div id="mediaUsageBody"><p class="muted">使用量を読み込んでいます…</p></div>
-      <div class="row" style="margin-top:12px">
-        <button type="button" class="orange" data-transfer-pack="transfer30">転送量追加30GB 月額1,800円（税別）で申し込む</button>
-        <button type="button" class="orange" data-transfer-pack="transfer100">転送量追加100GB 月額4,500円（税別）で申し込む</button>
-        <span class="muted" id="mediaUsageMsg"></span>
-      </div>
-    </div>
+    <p class="muted" style="margin:4px 2px 14px"><button type="button" class="small ghost" id="mediaUsageLinkBtn">画像・動画の容量と転送量はサイト設定で確認できます →</button></p>
 
     <div class="card">
       <div class="media-list-head"><h2>バージョン履歴</h2><span class="media-count" id="versionsCount"></span><button type="button" class="small ghost media-list-toggle" data-media-toggle="versionsBody" aria-expanded="false" aria-controls="versionsBody">一覧を開く ▾</button></div>
@@ -1682,6 +1673,7 @@
       <div class="card" id="mediaTransferCard">
       <h2>画像・動画の容量と転送量</h2>
       <p class="muted">保存容量は1サイト300MB（サイト数分をアカウント全体で合算、原本だけ数えます）。転送量は1サイト30GB/月（サイト数分を合算）で、こっちから届けた分を全部数えます（このサイトの画像・動画、ページ自体、パーツ・Baseの画像など。外部サーバーの画像は数えません）。ゲージは50%を超えると黄色、75%を超えると赤くなり、枠を超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。</p>
+      <p class="muted">画像は保存は元のまま、公開ページやモバイルオーダーで出す時に長辺1600px・目安200〜300KBに縮めた版が使われ、最初に見える1枚以外は遅延読み込みで、下まで見ない人の分は転送されません。足りなければ転送量追加30GB（月額1,800円・税別）／100GB（月額4,500円・税別）を買うと枠が合算されます。</p>
       <div id="mediaTransferBody"><p class="muted">使用量を読み込んでいます…</p></div>
       <div class="row" style="margin-top:12px">
         <button type="button" class="orange" data-transfer-pack="transfer30">転送量追加30GB 月額1,800円（税別）で申し込む</button>
@@ -5921,7 +5913,7 @@ function mediaUsageRow(label, part, note){
   </div>`;
 }
 function renderMediaUsage(){
-  const host = $("mediaUsageBody");
+  const host = $("mediaTransferBody");
   if(!host || !mediaUsageData) return;
   const d = mediaUsageData, t = d.transfer;
   const allowance = d.siteAllowance || 1;
@@ -5937,8 +5929,6 @@ function renderMediaUsage(){
       d.media.full ? "画像・動画フォルダがいっぱいです。不要な画像・動画を削除してください。" : `1サイト300MB×${allowance}サイト分を合算しています（サイト用＋店舗用/POS＋動画、原本だけ数えます）。`)
     + mediaUsageRow("転送量（今月）", t, transferNote);
   host.innerHTML = rows;
-  const settingsHost = $("mediaTransferBody");
-  if(settingsHost) settingsHost.innerHTML = rows;
   document.querySelectorAll("[data-transfer-pack]").forEach(btn => {
     btn.onclick = async () => {
       btn.disabled = true;
@@ -5946,7 +5936,7 @@ function renderMediaUsage(){
         const data = await shopApi("stamp/option-checkout", { method: "POST", body: { option: btn.dataset.transferPack } });
         if(data.url) location.href = data.url;
       }catch(e){
-        const msg = $("mediaTransferMsg") || $("mediaUsageMsg");
+        const msg = $("mediaTransferMsg");
         if(msg) msg.textContent = e.message;
         btn.disabled = false;
       }
@@ -5959,7 +5949,7 @@ async function loadMediaUsageCard(){
     mediaUsageData = await imageApi("media-usage");
     renderMediaUsage();
   }catch(e){
-    const host = $("mediaUsageBody");
+    const host = $("mediaTransferBody");
     if(host) host.innerHTML = `<p class="err">${escapeHtml(e.message)}</p>`;
   }
 }
@@ -8737,7 +8727,7 @@ function renderSiteIndustry(){
 }
 
 // サイト詳細の切替: サイト編集／サイト設定／POSの3つに分ける。
-// サイト編集=ページ・プレビュー・公開。サイト設定=お問い合わせメール・予約（担当スタッフ含む）・分析・アクセス解析・業種選択＋お店機能・ドメイン・容量/転送量・本番/試作・削除。
+// サイト編集=ページ・プレビュー・公開。サイト設定=お問い合わせメール・予約（担当スタッフ含む）・分析・アクセス解析・業種選択＋お店機能・容量/転送量・ドメイン・本番/試作・削除。
 // POS=商品・席・QR・画面編集・カード決済・オプション。お店機能と業種は、予約の出し分けも決めるのでサイト設定に置く。
 function setSiteTab(tab){
   for(const [name, viewId, btnId] of [["edit", "siteEditView", "siteEditTabBtn"],
@@ -8751,9 +8741,16 @@ function setSiteTab(tab){
 $("siteEditTabBtn").onclick = () => setSiteTab("edit");
 $("siteSettingsTabBtn").onclick = () => setSiteTab("settings");
 $("sitePosTabBtn").onclick = () => setSiteTab("pos");
+// 編集画面の小さな導線: 容量・転送量はサイト設定のタイルに一本化
+$("mediaUsageLinkBtn").onclick = () => {
+  setSiteTab("settings");
+  const card = $("mediaTransferCard");
+  if(card && typeof selectTilePanel === "function") selectTilePanel(card);
+  if(card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+};
 
 // サイト設定の構成: タイルの並びで、お問い合わせメール→予約（担当スタッフはこの中）→分析→
-// アクセス解析→業種選択＋お店の機能（1タイル）→独自ドメイン→容量・転送量→本番/試作→削除。
+// アクセス解析→業種選択＋お店の機能（1タイル）→容量・転送量→独自ドメイン→本番/試作→削除。
 // POSタブはPOS・モバイルオーダー／オプションの2分類。
 // 他業種も同じ骨格で、要らないものは出さない（サイトだけ型はPOSタブ自体を出さない）。
 let currentShopPane = "pos";
@@ -8864,7 +8861,7 @@ const TILE_SUBS = {
   shopPosterSection: "印刷して貼る",
 };
 // サイト設定タイルの並び: お問い合わせメール→予約（担当スタッフはこの中）→分析→
-// アクセス解析→業種選択＋お店の機能（1タイル）→独自ドメイン→容量・転送量→本番・試作→削除
+// アクセス解析→業種選択＋お店の機能（1タイル）→容量・転送量→独自ドメイン→本番・試作→削除
 const TILE_GROUPS = {
   siteSettingsView: [
     { id: "contactCard" },
@@ -8872,8 +8869,8 @@ const TILE_GROUPS = {
     { id: "shopAnalyticsSection" },
     { id: "analyticsCard" },
     { id: "industryShopCard", label: "業種選択・お店の機能", panels: ["industryCard", "shopToggleCard"] },
-    { id: "domainCard" },
     { id: "mediaTransferCard" },
+    { id: "domainCard" },
     { id: "siteKindCard" },
     { id: "deleteSiteCard" },
   ],
@@ -13513,7 +13510,7 @@ const AI_COMMAND_SECTIONS = {
   "images": ["edit", null, "siteImagesCard"],
   "pdfs": ["edit", null, "sitePdfsCard"],
   "videos": ["edit", null, "siteVideosCard"],
-  "media-usage": ["edit", null, "mediaUsageCard"],
+  "media-usage": ["settings", null, "mediaTransferCard"], // 旧名。容量表示はサイト設定に一本化
   "versions": ["edit", null, "versionsBody"],
   "domain": ["settings", null, "domainCard"],
   "contact": ["settings", null, "contactCard"],
