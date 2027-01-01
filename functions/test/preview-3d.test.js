@@ -35,6 +35,25 @@ test("印の引っぱり: 横=rotateY、縦=rotateX、斜めは両方、45度付
   assert.ok(index.includes("function shapeStripTransform(t){"));
 });
 
+test("対象を押すと橙の枠と印が出る（回転角度の読み取りが壊れていない）", () => {
+  // 橋渡しスクリプトはテンプレート文字列へ埋め込まれるため、文字列から
+  // 正規表現を作るとバックスラッシュが1段消えて壊れた式になり、
+  // 対象を押した所で止まって枠も印も出なかった。正規表現リテラルで書く。
+  assert.ok(!index.includes('new RegExp("rotate"'));
+  assert.ok(index.includes("/rotateX\\\\(\\\\s*(-?[\\\\d.]+)deg/"));
+  assert.ok(index.includes("/rotateY\\\\(\\\\s*(-?[\\\\d.]+)deg/"));
+  // 埋め込み後の形でも式として成立し、角度が読める
+  const parse = (t, axis) => {
+    const m = t.match(axis === "X"
+      ? /rotateX\(\s*(-?[\d.]+)deg/
+      : /rotateY\(\s*(-?[\d.]+)deg/);
+    return m ? (parseFloat(m[1]) || 0) : 0;
+  };
+  assert.equal(parse("rotateX(-18deg) rotateY(-32deg)", "X"), -18);
+  assert.equal(parse("rotateX(-18deg) rotateY(-32deg)", "Y"), -32);
+  assert.equal(parse("", "X"), 0);
+});
+
 test("AIが読む threeDEdit と 3d-finished イベント", () => {
   assert.ok(index.includes('e.data.type === "dx-taro-preview-3d"'));
   assert.ok(index.includes('recordPreviewEvent("3d-finished", "3d"'));

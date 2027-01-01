@@ -10197,7 +10197,12 @@ function previewHtml(html){
     }
     function shapeParseRotateAxis(el, axis){
       var t = el.style.transform || "";
-      var m = t.match(new RegExp("rotate" + axis + "\\(\\s*(-?[\\d.]+)deg"));
+      // 文字列から正規表現を作ると、この橋渡しスクリプトを埋め込む段階で
+      // バックスラッシュが1段消えて壊れた式になる（対象を押しても枠が出なかった）。
+      // 他の読み取りと同じく、正規表現リテラルで書く。
+      var m = t.match(axis === "X"
+        ? /rotateX\\(\\s*(-?[\\d.]+)deg/
+        : /rotateY\\(\\s*(-?[\\d.]+)deg/);
       return m ? (parseFloat(m[1]) || 0) : 0;
     }
     // 元の transform のうち、こちらで付け直す分（移動・回転・遠近）だけ外し、
