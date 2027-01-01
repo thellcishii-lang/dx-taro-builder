@@ -187,6 +187,53 @@ test("スケッチ（まる・線）を書いて共有し、AIも範囲を読め
   assert.ok(manual.includes("<code>sketch</code>"));
 });
 
+test("スケッチの線は手の震えを吸収して滑らかに描く（形は置き換えない）", () => {
+  assert.ok(index.includes("function sketchSmoothPoints(pts, eps){"));
+  assert.ok(index.includes("sketchSmoothPoints(rawPx"));
+  // 関数を取り出して実際に動かす
+  const src = index.slice(index.indexOf("function sketchSmoothPoints"),
+    index.indexOf("function renderSketch(){"));
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(src + "\nthis.smooth = sketchSmoothPoints;", ctx);
+  // 震えながら描いたまる（半径100、震え±3px）
+  const raw = [];
+  for (let i = 0; i <= 120; i++) {
+    const a = i / 120 * Math.PI * 2;
+    const r = 100 + Math.sin(i * 7.3) * 3;
+    raw.push([200 + Math.cos(a) * r, 200 + Math.sin(a) * r]);
+  }
+  const sm = ctx.smooth(raw, 1.92);
+  assert.ok(sm.length > 20);
+  // 滑らかさ: 隣り合う線分の向きの変化が小さい（ギザギザが消えている）
+  const maxTurn = pts => {
+    let m = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a1 = Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]);
+      const a2 = Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0]);
+      let d = Math.abs(a2 - a1); if (d > Math.PI) d = Math.PI * 2 - d;
+      m = Math.max(m, d);
+    }
+    return m;
+  };
+  assert.ok(maxTurn(sm) < maxTurn(raw) / 2, "震えの折れが半分以下になる");
+  // 範囲は描いたまるのまま（楕円に置き換えたり縮めたりしない）
+  const xs = sm.map(p => p[0]), ys = sm.map(p => p[1]);
+  assert.ok(Math.abs(Math.min(...xs) - 100) < 6 && Math.abs(Math.max(...xs) - 300) < 6);
+  assert.ok(Math.abs(Math.min(...ys) - 100) < 6 && Math.abs(Math.max(...ys) - 300) < 6);
+  // いびつな形は いびつなまま（勝手に整形しない）: 右だけ膨らんだ形
+  const odd = [];
+  for (let i = 0; i <= 120; i++) {
+    const a = i / 120 * Math.PI * 2;
+    const r = 80 + (Math.cos(a) > 0 ? 50 * Math.cos(a) : 0);
+    odd.push([200 + Math.cos(a) * r, 200 + Math.sin(a) * 80]);
+  }
+  const smOdd = ctx.smooth(odd, 1.92);
+  const ox = smOdd.map(p => p[0]);
+  assert.ok(Math.max(...ox) - 200 > 110, "右の膨らみが残る");
+  assert.ok(200 - Math.min(...ox) < 90, "左は膨らまない");
+});
+
 test("図形変形の印を引っぱって形を変え、AIも最終形を読める", () => {
   assert.ok(index.includes('id="shapeModeBtn"'));
   assert.ok(index.includes("function setShapeMode(on){"));
