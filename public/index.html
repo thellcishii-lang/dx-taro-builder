@@ -656,6 +656,45 @@
   .terminal-status.online{ background:#dcfce7; color:#166534; }
   .terminal-status.offline{ background:#fee2e2; color:#991b1b; }
   @media (max-width:640px){ .terminal-grid{ grid-template-columns:1fr; } }
+  /* タイル選択→下に詳細: POS欄・オプション欄は操作の種類が多いので、
+     タイルを並べて選び、選んだ操作だけが下に出る形で統一する */
+  .tile-nav{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin:4px 0 16px; }
+  .tile-btn{ min-height:64px; padding:12px 10px; border-radius:12px; border:2px solid var(--line);
+    background:#fff; color:var(--navy); font-size:15px; font-weight:800; line-height:1.45; text-align:center; }
+  .tile-btn:hover{ border-color:var(--orange); }
+  .tile-btn.selected{ background:var(--orange); border-color:var(--orange); color:#fff;
+    box-shadow:0 4px 14px rgba(255,122,26,.35); }
+  .tile-btn small{ display:block; font-size:11.5px; font-weight:700; opacity:.75; margin-top:2px; }
+  .tile-panel{ display:none; }
+  .tile-panel.open{ display:block; }
+  .shop-section.tile-panel{ padding:16px; margin-top:0; }
+  .shop-section.tile-panel > h3{ font-size:17px; margin:0 0 10px; }
+  .card.tile-panel{ margin-bottom:0; }
+  @media (max-width:640px){
+    .tile-nav{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .tile-btn{ min-height:56px; font-size:14px; padding:10px 6px; }
+    .shop-section.tile-panel{ padding:14px; }
+  }
+  /* オプション申し込み: 価格カードを並べ、価格と申し込みボタンを一目で分かる形にする。
+     内容説明は紹介ページ（/options.html）側に寄せ、ここは申し込み・契約・設定だけ */
+  .option-cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; margin:12px 0 4px; }
+  .option-card{ border:1.5px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:6px; background:#fff; }
+  .option-card.set{ border-color:var(--orange); background:#fffaf4; }
+  .option-card .opt-name{ font-weight:800; font-size:15px; line-height:1.5; }
+  .option-card .opt-price{ font-size:22px; font-weight:900; color:var(--navy); }
+  .option-card .opt-price small{ font-size:12px; font-weight:700; color:var(--muted); }
+  .option-card .opt-state{ font-size:12.5px; color:var(--muted); line-height:1.6; flex:1; }
+  .option-card button{ width:100%; padding:11px 10px; }
+  .credit-box{ border:1px solid var(--line); border-radius:12px; padding:14px; margin-top:14px; background:#fbfdff; }
+  .credit-box .credit-head{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .credit-box .credit-head strong{ font-size:15px; }
+  .credit-box .credit-num{ font-weight:800; }
+  .credit-bar{ height:14px; border-radius:999px; background:#eef2f8; overflow:hidden; margin:10px 0 6px; }
+  .credit-bar i{ display:block; height:100%; border-radius:999px; }
+  .credit-box .row{ margin-top:10px; }
+  .shop-intro-details{ margin:0 0 12px; }
+  .shop-intro-details summary{ font-size:13px; font-weight:700; color:var(--navy); cursor:pointer; }
+  .shop-intro-details p{ margin:8px 0 0; }
   .poster-preview-wrap{ display:flex; justify-content:center; }
   #posterPreview{ width:min(520px,100%); }
   .poster-preview-wrap{ padding:16px; background:#eef2f8; border:1px solid var(--line); border-radius:12px; margin-top:12px; }
@@ -1390,6 +1429,7 @@
     </div>
 
     <div id="siteSettingsView" class="hidden">
+    <p class="muted">設定を選ぶと、下にその画面が出ます。</p>
     <div class="card" id="domainCard">
       <h2>独自ドメイン申し込み <span class="badge pub">今なら1つついてくる！</span></h2>
       <p class="muted">このサイトに、独自ドメインが1つ無料でつきます。取りたいドメイン名を書いて、あなたのAIに「空いてるドメインを探して」と頼んでください。AIが候補（.com などつき）を出したら、下の欄に入れて「申し込み」を押してください。</p>
@@ -1638,13 +1678,10 @@
       <button type="button" data-shop-pane="pos" class="selected" aria-selected="true">POS・モバイルオーダー</button>
       <button type="button" data-shop-pane="options" aria-selected="false">オプション</button>
     </div>
-    <p class="muted" id="shopIntro">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー（予約管理はサイト設定の予約欄から）をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POS」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p>
+    <p class="muted" id="shopIntro">ここは設定とQRの発行だけです。日々の運用はPOSレジ・店員用オーダーを別の画面としてスマホ・タブレットのホーム画面に貼って使います。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。</p>
+    <details class="shop-intro-details"><summary>使い方の詳しい説明</summary><p class="muted">ここは設定とQRの発行だけ。日々の運用は、POSレジ・店員用オーダー（予約管理はサイト設定の予約欄から）をそれぞれ別の画面としてスマホ・タブレットのホーム画面に貼って使います。店員用オーダーは、お客さん用モバイルオーダーそのままの形で、左上の席番号ボタンから席一覧（下で入れた席数・ボックス等がそのまま出ます）を開いて席を切り替え、電話・口頭の注文を代わりに入れる画面です。現在の合計と頼んだものも出て、入れた注文はPOSレジに出ます（入口はPOSレジ画面と「POS」の「QRコード（まとめて）」欄）。メニューの登録はAIに話しかけてください（「ラーメン800円で登録して」）。お客さん向けの注文・予約は、サイトを公開してお店機能をONにすると受け付けます。支払いは会計時です。</p></details>
     <div id="shopPanePos" class="hidden">
-      <p class="muted">下の欄は見出しを押すと開きます。必要な所だけ開いてください。</p>
-      <div class="row">
-        <button type="button" class="small ghost" id="shopSectionsOpenAllBtn">すべて開く</button>
-        <button type="button" class="small ghost" id="shopSectionsCloseAllBtn">すべて閉じる</button>
-      </div>
+      <p class="muted">操作を選ぶと、下にその画面が出ます。</p>
       <div class="shop-section" id="shopScreenEditSection">
         <h3>画面編集</h3>
         <p class="muted">お客さんや店員が使う画面の見た目を、実際の画面を見ながら変えられます。店舗画面はサイトのページとは別にここで持ちます（試作一覧には混ざりません）。色と配置はその場で見比べられて、保存は画面編集内のボタンで。下書きやお店機能OFFでも見られます（注文・予約・会計は確定しません）。モバイルオーダーはスマホ用とタブレット用の2画面を持ち、画面編集の中で切り替えて別々に変えられます。もっと変えたい時は、画面を見ながらAIに「ここを変えたい」と話しかけてください。</p>
@@ -1836,16 +1873,17 @@
       </div>
     </div>
     <div id="shopPaneOptions" class="hidden">
-      <p class="muted">オプションの内容・価格・転送クレジットの仕組みと目安は<a href="/options.html" target="_blank" rel="noopener">オプション紹介ページ</a>で確認できます。申し込み・解約・設定はこの画面から行えます。</p>
+      <p class="muted">操作を選ぶと、下にその画面が出ます。内容・価格・転送クレジットの目安は<a href="/options.html" target="_blank" rel="noopener">オプション紹介ページ</a>へ（サイト毎の契約、価格は税別）。</p>
       <div class="shop-section" id="shopStampSection">
-        <h3>オプション（スタンプ・通知・クーポン11・チャット・メニューページ）</h3>
-        <p class="muted">サイト毎の別料金オプションです。セット（スタンプ＋クーポン＋プッシュ通知＋チャット）月額5,000円（税別）／スタンプ700円／クーポン11 3,000円／プッシュ通知1,800円／チャット1,500円（料金は見直し中）。詳しくは<a href="/options.html" target="_blank" rel="noopener">オプション紹介ページ</a>へ。登録者・配信は無制限で、利用量は転送クレジットで測ります。メニューページ 価格未定（準備中）。</p>
+        <h3>オプション申し込み・契約</h3>
         <p class="muted" id="stampPlanState">読み込んでいます…</p>
+        <div class="option-cards" id="stampOptionBtns"></div>
         <div id="stampTransferCredit"></div>
-        <div class="row" id="stampOptionBtns"></div>
+      </div>
+      <div class="shop-section" id="shopPosterSection">
+        <h3>店舗に貼る広告ポスター</h3>
         <div id="posterBlock">
-          <h4 style="margin:20px 0 4px">店舗に貼る広告ポスター</h4>
-          <p class="muted">QRコードでサイト登録・クーポン・プッシュ通知へ案内するポスターです。文言・色・写真はAIに「ポスターをうちの店らしくして」と頼んでも変えられます。ここで確認・微調整して、A4などに印刷して貼ってください。特典は実際に使えるものだけ書いてください。</p>
+          <p class="muted">QRコードで登録・クーポン・プッシュ通知へ案内するポスターです。文言・色・写真はAIに「ポスターをうちの店らしくして」と頼んでも変えられます。特典は実際に使えるものだけ書いてください。</p>
           <div class="terminal-grid">
             <div><label for="posterTarget">QRの行き先</label><select id="posterTarget" data-poster-field style="width:100%">
               <option value="customer">登録・クーポン・通知画面</option>
@@ -1877,7 +1915,10 @@
             <span class="muted" id="posterMsg"></span>
           </div>
         </div>
-        <div id="stampBody" class="hidden">
+      </div>
+      <div id="stampBody" class="hidden">
+      <div class="shop-section" id="shopStampSettingsSection">
+        <h3>スタンプ設定・店頭QR</h3>
           <div id="stampOnlyBlock">
           <div class="shop-fun-btns">
             <button type="button" class="shop-fun-btn" id="stampToggle" aria-pressed="false">🥟 スタンプ機能をつける<span class="state">オフ</span></button>
@@ -1948,8 +1989,11 @@
             <button type="button" class="small ghost" id="stampRotateBtn">コードを作り直す</button>
           </div>
           </div>
+      </div>
+      <div class="shop-section" id="shopPushSection">
+        <h3>プッシュ通知</h3>
           <div id="pushBlock">
-          <h4 style="margin:20px 0 4px">お客さん画面を、お店の世界観にする</h4>
+          <h4 style="margin:4px 0">お客さん画面を、お店の世界観にする</h4>
           <p class="muted">お客さんがホーム画面にしまう画面の文言・色・写真を変えられます。AIに「通知の画面をうちの店らしくして」と頼んでも変えられます。ここは確認・微調整用です。</p>
           <div class="terminal-grid">
             <div><label for="pushDesignTitle">画面の見出し</label><input id="pushDesignTitle" type="text" maxlength="40" placeholder="例: お知らせ"></div>
@@ -1977,8 +2021,11 @@
           </div>
           <div id="stampMessages"></div>
           </div>
+      </div>
+      <div class="shop-section" id="shopCouponSection">
+        <h3>クーポン</h3>
           <div id="couponBlock">
-          <h4 style="margin:20px 0 4px">クーポンの消し込み</h4>
+          <h4 style="margin:4px 0">クーポンの消し込み</h4>
           <p class="muted">お客さん画面のクーポンコードを入れて消し込んでください。使用済み・期限切れはその場で分かります。</p>
           <div class="row">
             <input id="redeemCode" type="text" placeholder="例: ABCD-2345" style="width:200px;text-transform:uppercase">
@@ -2002,9 +2049,11 @@
           </div>
           </div>
           <div id="stampSummary" style="margin-top:14px"></div>
+      </div>
+      <div class="shop-section" id="shopChatSection">
+        <h3>チャット <span class="muted" id="chatUnreadBadge"></span></h3>
           <div id="chatBlock">
-          <h4 style="margin:20px 0 4px">チャット <span class="muted" id="chatUnreadBadge"></span></h4>
-          <p class="muted">お客さんと1対1でやり取りできます。お客さんはホーム画面の画面から送ります（名前などの個人情報は持っていません）。POSレジ画面でも同じ一覧が見られます。問い合わせチャット（公開サイトの入口）とAI連携のチャット対応も、このチャットオプション（月額1,500円・税別）を付けたら使えます。未契約では付けられません。</p>
+          <p class="muted">お客さんと1対1でやり取りできます（店とお客さんだけの形）。POSレジ画面でも同じ一覧が見られます。</p>
           <div class="shop-fun-btns">
             <button type="button" class="shop-fun-btn" id="chatToggle" aria-pressed="false">💬 チャット機能をつける<span class="state">オフ</span></button>
             <button type="button" class="shop-fun-btn" id="chatWidgetToggle" aria-pressed="false">🌐 サイトに問い合わせチャットを付ける<span class="state">オフ</span></button>
@@ -2034,7 +2083,7 @@
             <span class="muted" id="chatMsg"></span>
           </div>
           </div>
-        </div>
+      </div>
       </div>
     </div>
     </div>
@@ -7651,7 +7700,7 @@ async function saveShopSettings(opts = {}){
   }catch(e){ $("shopErr").textContent = e.message; return false; }
 }
 
-// サイト毎オプション（スタンプ500円・プッシュ通知5,000円・クーポン11 1,800円で開始。セット3,800円はスタンプ＋クーポン＋チャットでプッシュ含まず・税別）
+// サイト毎オプション（スタンプ700円・プッシュ通知1,800円・クーポン11 3,000円・セット5,000円はスタンプ＋クーポン＋プッシュ＋チャット・税別）
 let stampData = null;
 function stampQrHtml(label, url, note){
   return `<div style="text-align:center">
@@ -7749,29 +7798,45 @@ function renderStampSection(){
   const d = stampData, st = d.settings;
   const features = d.features || {};
   const activeOptions = (d.options || []).filter(o => o.active);
-  const priceNote = "サイト毎の契約です。セットはスタンプ＋クーポン＋プッシュ通知＋チャット。";
   $("stampPlanState").innerHTML = activeOptions.length
-    ? `契約中: <strong>${activeOptions.map(o => escapeHtml(o.name)).join("・")}</strong>。下で設定して使えます。${priceNote}`
-    : `別料金オプションです。内容・価格・転送クレジットの目安は<a href="/options.html" target="_blank" rel="noopener">オプション紹介ページ</a>で確認できます。下のボタンから申し込めます。${priceNote}`;
+    ? `契約中: <strong>${activeOptions.map(o => escapeHtml(o.name)).join("・")}</strong>。設定は下の各欄から行えます。`
+    : `まだ契約していません。カードのボタンから申し込めます。`;
   const fullActive = activeOptions.some(o => o.id === "full");
-  $("stampOptionBtns").innerHTML = (d.options || []).map(o => {
-    if(o.active) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（契約中）</button>`
-      + (o.canCancel ? `<button type="button" class="ghost" data-stamp-option-cancel="${o.id}">${escapeHtml(o.name)}を解約する</button>` : "");
-    if(fullActive && o.id !== "menu" && !(o.features || []).includes("transfer")) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)}（セットに含まれています）</button>`;
-    if(o.id === "full" && activeOptions.some(a => ["stamp","coupon","push","chat"].includes(a.id))) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（バラ契約中は二重払いになるため申し込めません）</button>`;
-    if(o.comingSoon) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
-    if(!o.checkoutConfigured) return `<button type="button" class="ghost" disabled>${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}（準備中）</button>`;
-    return `<button type="button" class="orange" data-stamp-option="${o.id}">${escapeHtml(o.name)} ${escapeHtml(o.priceLabel)}で申し込む</button>`;
+  const optionOrder = { full: 0, stamp: 1, coupon: 2, push: 3, chat: 4 };
+  $("stampOptionBtns").innerHTML = [...(d.options || [])]
+    .sort((a, b) => (optionOrder[a.id] ?? 9) - (optionOrder[b.id] ?? 9)).map(o => {
+    const yenMatch = String(o.priceLabel || "").match(/([0-9,]+円)/);
+    const price = yenMatch ? `<div class="opt-price">${yenMatch[1]}<small>／月・税別${o.priceUndecided ? "・料金は見直し中" : ""}</small></div>`
+      : o.priceLabel ? `<div class="opt-price" style="font-size:16px">${escapeHtml(o.priceLabel)}</div>` : "";
+    let state = "", btn = "";
+    if(o.active){
+      state = "契約中です。";
+      btn = o.canCancel ? `<button type="button" class="ghost" data-stamp-option-cancel="${o.id}">解約する</button>` : "";
+    }else if(fullActive && o.id !== "menu" && !(o.features || []).includes("transfer")){
+      state = "セットに含まれています。";
+    }else if(o.id === "full" && activeOptions.some(a => ["stamp","coupon","push","chat"].includes(a.id))){
+      state = "バラ契約中は二重払いになるため申し込めません。";
+    }else if(o.comingSoon || !o.checkoutConfigured){
+      state = "準備中です。";
+    }else{
+      btn = `<button type="button" class="orange" data-stamp-option="${o.id}">申し込む</button>`;
+    }
+    return `<div class="option-card${o.id === "full" ? " set" : ""}"><div class="opt-name">${escapeHtml(o.name)}</div>${price}<div class="opt-state">${state}</div>${btn}</div>`;
   }).join("");
   const tc = d.transferCredit;
   if(tc && $("stampTransferCredit")){
     const pct = Math.min(100, tc.percent || 0);
     const color = (tc.level === "red" || tc.level === "full") ? "#ef4444" : tc.level === "yellow" ? "#eab308" : "#22c55e";
     $("stampTransferCredit").innerHTML =
-      `<p class="muted"><strong>転送クレジット</strong>（${escapeHtml(tc.month)}） 使用 ${Number(tc.used).toLocaleString()} / 枠 ${Number(tc.allowance).toLocaleString()} クレジット（${tc.percent}%） <a href="/options.html" target="_blank" rel="noopener">仕組みと目安</a></p>`
-      + `<div style="height:14px;border-radius:999px;background:#f5f5f4;overflow:hidden;margin:6px 0"><i style="display:block;height:100%;width:${pct}%;background:${color}"></i></div>`
-      + (tc.stopped ? `<p style="color:#dc2626">枠がいっぱいのため、お客さん画面は「ただいま混み合ってます」と表示されています。</p>` : "")
-      + `<p class="muted">追加購入: 100万クレジット＝2,500円（税別） <button type="button" class="ghost" id="creditOnceBtn">単発で追加</button> <button type="button" class="ghost" id="creditMonthlyBtn">毎月追加（加入月は日割り・満額）</button></p>`;
+      `<div class="credit-box"><div class="credit-head"><strong>転送クレジット</strong><span class="muted">${escapeHtml(tc.month)}</span>`
+      + `<span class="credit-num">${Number(tc.used).toLocaleString()} / ${Number(tc.allowance).toLocaleString()} クレジット（${tc.percent}%）</span>`
+      + `<a href="/options.html" target="_blank" rel="noopener">仕組みと目安</a></div>`
+      + `<div class="credit-bar"><i style="width:${pct}%;background:${color}"></i></div>`
+      + `<div class="muted">50%を超えると黄色、75%を超えると赤になります。いっぱいになるとお客さん画面が止まります。</div>`
+      + (tc.stopped ? `<p style="color:#dc2626;margin:8px 0 0">枠がいっぱいのため、お客さん画面は「ただいま混み合ってます」と表示されています。</p>` : "")
+      + `<div class="row"><span class="muted">追加購入: 100万クレジット＝2,500円（税別）</span>`
+      + `<button type="button" class="small ghost" id="creditOnceBtn">単発で追加</button>`
+      + `<button type="button" class="small ghost" id="creditMonthlyBtn">毎月追加（加入月は日割り・満額）</button></div></div>`;
     const buyCredit = async (mode) => {
       try{ const data = await shopApi("stamp/credit-checkout", { method: "POST", body: { mode } }); if(data.url) location.href = data.url; }
       catch(e){ $("stampPlanState").textContent = e.message; }
@@ -7797,6 +7862,18 @@ function renderStampSection(){
   });
   const anyFeature = features.stamp || features.push || features.coupon || features.chat;
   $("stampBody").classList.toggle("hidden", !anyFeature);
+  // 未契約の操作タイルは出さない。選んでいたタイルが消えたら申し込みに戻す
+  const tileFeature = { shopStampSettingsSection: features.stamp, shopPushSection: features.push,
+    shopCouponSection: features.coupon, shopChatSection: features.chat };
+  document.querySelectorAll("#shopPaneOptions .tile-btn").forEach(btn => {
+    const f = tileFeature[btn.dataset.tileTarget];
+    btn.classList.toggle("hidden", btn.dataset.tileTarget in tileFeature && !f);
+  });
+  const openPanel = document.querySelector("#shopPaneOptions .shop-section.tile-panel.open");
+  if(openPanel && tileFeature[openPanel.id] !== undefined && !tileFeature[openPanel.id]){
+    const first = $("shopStampSection");
+    if(first) selectTilePanel(first);
+  }
   renderPosterDesign();
   $("stampOnlyBlock").classList.toggle("hidden", !features.stamp);
   $("stampQrBlock").classList.toggle("hidden", !features.stamp);
@@ -8527,6 +8604,7 @@ function updateShopDetailVisibility(){
     b.classList.toggle("selected", selected);
     b.setAttribute("aria-selected", String(selected));
   });
+  if(typeof syncTileVisibility === "function") syncTileVisibility();
 }
 function setShopPane(pane){
   currentShopPane = pane;
@@ -8561,15 +8639,97 @@ $("shopEnabledBtn").onclick = async () => {
   renderShopToggle();
 };
 
-// サイト設定・POSの各欄は開閉式。見出しだけ並べて見通しよくし、
-// 必要な所だけ開く。開閉は端末に覚える（オプション・決済は最初から開く）。
+// サイト設定の各欄は開閉式。POS欄・オプション欄は操作の種類が多いので、
+// タイルを並べて選び、選んだ操作だけが下に出る形で統一する。
+function selectTilePanel(section){
+  const pane = section.closest("#siteSettingsView, #shopPanePos, #shopPaneOptions");
+  if(!pane) return;
+  pane.querySelectorAll(".tile-panel").forEach(sec =>
+    sec.classList.toggle("open", sec === section));
+  pane.querySelectorAll(".tile-btn").forEach(btn => {
+    const on = btn.dataset.tileTarget === section.id;
+    btn.classList.toggle("selected", on);
+    btn.setAttribute("aria-selected", String(on));
+  });
+  try{ localStorage.setItem("dx-tile-" + pane.id, section.id); }catch(_){}
+}
 function setShopSectionOpen(section, open){
+  if(section.classList.contains("tile-panel")){
+    if(open) selectTilePanel(section);
+    return;
+  }
   section.classList.toggle("open", open);
   const head = section.querySelector(":scope > .shop-section-head");
   if(head) head.setAttribute("aria-expanded", String(open));
   try{ localStorage.setItem("dx-settings-open-" + section.id, open ? "1" : "0"); }catch(_){}
 }
-document.querySelectorAll(".shop-section").forEach(section => {
+const TILE_SUBS = {
+  domainCard: "1つ無料でついてくる", contactCard: "受信先・IMAP・自動返信",
+  analyticsCard: "GA4・Search Console", shopToggleCard: "予約・POSのON/OFF",
+  industryCard: "必要な機能だけ出す", shopReserveSection: "枠・営業日・コース",
+  shopStaffSection: "指名の担当", shopAnalyticsSection: "売上・注文・予約",
+  siteKindCard: "公開できるかどうか", deleteSiteCard: "元に戻せません",
+  shopScreenEditSection: "注文・レジの見た目", shopQrSection: "レジ・キッチン等",
+  shopSeatSection: "席QR・呼び出し", shopItemsSection: "登録・当たり・ガチャ",
+  shopConnectSection: "Stripe・Square・端末",
+  shopStampSection: "価格・契約・転送クレジット", shopPosterSection: "印刷して貼る",
+  shopStampSettingsSection: "集める数・特典・QR", shopPushSection: "画面・送信",
+  shopCouponSection: "消し込み・ルール", shopChatSection: "お客さんと1対1",
+};
+const TILE_PANELS = {
+  siteSettingsView: ["domainCard", "contactCard", "analyticsCard", "shopToggleCard", "industryCard",
+    "shopReserveSection", "shopStaffSection", "shopAnalyticsSection", "siteKindCard", "deleteSiteCard"],
+  shopPanePos: null, shopPaneOptions: null,
+};
+for(const paneId of ["siteSettingsView", "shopPanePos", "shopPaneOptions"]){
+  const pane = $(paneId);
+  if(!pane) continue;
+  const sections = TILE_PANELS[paneId]
+    ? TILE_PANELS[paneId].map(id => $(id)).filter(Boolean)
+    : [...pane.querySelectorAll(":scope .shop-section")];
+  if(!sections.length) continue;
+  const nav = document.createElement("div");
+  nav.className = "tile-nav";
+  nav.setAttribute("role", "tablist");
+  sections.forEach(section => {
+    section.classList.add("tile-panel");
+    const head = section.querySelector(":scope > h3, :scope > h2");
+    const label = head ? head.childNodes[0].textContent.trim() : section.id;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tile-btn";
+    btn.dataset.tileTarget = section.id;
+    btn.setAttribute("role", "tab");
+    btn.innerHTML = `${escapeHtml(label)}${TILE_SUBS[section.id] ? `<small>${escapeHtml(TILE_SUBS[section.id])}</small>` : ""}`;
+    btn.onclick = () => selectTilePanel(section);
+    nav.appendChild(btn);
+  });
+  sections[0].before(nav);
+  let initial = sections[0];
+  try{
+    const saved = localStorage.getItem("dx-tile-" + paneId);
+    const found = sections.find(sec => sec.id === saved);
+    if(found) initial = found;
+  }catch(_){}
+  selectTilePanel(initial);
+}
+// 業種・お店機能ON/OFFで出ない設定は、タイルも出さない。選んでいたものが消えたら先頭へ
+function syncTileVisibility(){
+  for(const paneId of ["siteSettingsView", "shopPanePos", "shopPaneOptions"]){
+    const pane = $(paneId);
+    if(!pane) continue;
+    let openVisible = false, firstVisible = null;
+    pane.querySelectorAll(".tile-btn").forEach(btn => {
+      const panel = $(btn.dataset.tileTarget);
+      const available = panel && !panel.classList.contains("hidden");
+      btn.classList.toggle("hidden", !available);
+      if(available && !firstVisible) firstVisible = panel;
+      if(available && panel.classList.contains("open")) openVisible = true;
+    });
+    if(!openVisible && firstVisible) selectTilePanel(firstVisible);
+  }
+}
+document.querySelectorAll(".shop-section:not(.tile-panel)").forEach(section => {
   const h3 = section.querySelector(":scope > h3");
   if(!h3) return;
   const head = document.createElement("button");
@@ -8581,7 +8741,7 @@ document.querySelectorAll(".shop-section").forEach(section => {
   [...section.childNodes].forEach(node => { if(node !== h3) body.appendChild(node); });
   h3.remove();
   section.append(head, body);
-  let open = section.id === "shopStampSection" || section.id === "shopConnectSection";
+  let open = false;
   try{
     const saved = localStorage.getItem("dx-settings-open-" + section.id);
     if(saved !== null) open = saved === "1";
@@ -8589,10 +8749,6 @@ document.querySelectorAll(".shop-section").forEach(section => {
   setShopSectionOpen(section, open);
   head.onclick = () => setShopSectionOpen(section, !section.classList.contains("open"));
 });
-$("shopSectionsOpenAllBtn").onclick = () =>
-  document.querySelectorAll("#shopPanePos .shop-section").forEach(sec => setShopSectionOpen(sec, true));
-$("shopSectionsCloseAllBtn").onclick = () =>
-  document.querySelectorAll("#shopPanePos .shop-section").forEach(sec => setShopSectionOpen(sec, false));
 
 function renderSiteKind(){
   if(!currentSite) return;
@@ -13196,7 +13352,7 @@ function aiScrollToEl(tab, pane, elId){
   requestAnimationFrame(() => {
     const el = $(elId);
     if(!el) return;
-    const section = el.closest(".shop-section");
+    const section = el.closest(".tile-panel") || el.closest(".shop-section");
     if(section) setShopSectionOpen(section, true);
     el.querySelectorAll(".media-list-body").forEach(b => openMediaList(b.id));
     if(el.classList.contains("media-list-body")) openMediaList(el.id);

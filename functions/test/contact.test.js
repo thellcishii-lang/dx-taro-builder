@@ -284,7 +284,8 @@ test("3タブの構成: サイト設定はドメイン→お問い合わせ→�
   assert.match(consoleHtml, /shop-section-head/);
   assert.match(consoleHtml, /setShopPane/);
   assert.match(consoleHtml, /renderShopToggle/);
-  assert.match(consoleHtml, /shopSectionsOpenAllBtn/);
+  assert.match(consoleHtml, /tile-nav/);
+  assert.match(consoleHtml, /selectTilePanel/);
   const manual = read("public/ai-manual.html");
   assert.match(manual, /サイト編集／サイト設定／POS/);
   assert.match(manual, /IMAPパスワードは管理画面からだけ/);

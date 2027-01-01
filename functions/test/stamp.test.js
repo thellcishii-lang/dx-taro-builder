@@ -400,11 +400,16 @@ test("画面と説明書にスタンプ・通知・クーポン・チャット�
   const root = path.join(__dirname, "..", "..");
   const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
   assert.match(consoleHtml, /shopStampSection/);
-  assert.match(consoleHtml, /スタンプ700円/);
-  assert.match(consoleHtml, /プッシュ通知1,800円/);
-  assert.match(consoleHtml, /クーポン11 3,000円/);
-  assert.match(consoleHtml, /チャット1,500円（料金は見直し中）/);
-  assert.match(consoleHtml, /セット（スタンプ＋クーポン＋プッシュ通知＋チャット）月額5,000円（税別）/);
+  // 価格はサーバーの priceLabel から価格カードに出る形。静的文言の重複は置かない
+  assert.match(consoleHtml, /option-cards/);
+  assert.match(consoleHtml, /tile-nav/);
+  const stampJs = fs.readFileSync(path.join(root, "functions/lib/stamp.js"), "utf8");
+  assert.match(stampJs, /月額 700円（税別）/);
+  assert.match(stampJs, /月額 1,800円（税別）/);
+  assert.match(stampJs, /月額 3,000円（税別）/);
+  assert.match(stampJs, /月額 1,500円（税別・料金は見直し中）/);
+  assert.match(stampJs, /セット（スタンプ＋クーポン＋プッシュ通知＋チャット）/);
+  assert.match(stampJs, /月額 5,000円（税別）/);
   assert.doesNotMatch(consoleHtml, /チャットとセットは準備中/);
   assert.doesNotMatch(consoleHtml, /バラ合計5,300円/);
   assert.match(consoleHtml, /pushDesignSaveBtn/);

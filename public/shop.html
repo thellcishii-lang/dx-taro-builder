@@ -92,6 +92,31 @@
   .pw-eye svg{ width:20px; height:20px; display:block; }
   body[data-layout="big"] .pw-eye{ padding:0; }
   .hidden{ display:none !important; }
+  /* レジ会計: 支払いボタンは同じ大きさで並べ、迷わない形にする。色・配置テーマはそのまま */
+  .pay-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:12px; }
+  .pay-grid button{ min-height:52px; font-size:16px; }
+  .pay-sub{ margin-top:10px; }
+  .receipt-fields{ display:none; gap:10px; flex-wrap:wrap; }
+  .receipt-fields.show{ display:inline-flex; }
+  .order-pay{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; padding-top:10px; border-top:1px dashed var(--line); }
+  .order-pay button{ min-height:40px; }
+  /* タイル選択→下に詳細: コンソールのPOS・オプション・サイト設定と同じ形 */
+  .tile-nav{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
+  .tile-btn{ min-height:64px; padding:12px 10px; border-radius:var(--radius); border:2px solid var(--line);
+    background:var(--card); color:var(--text); font-size:16px; font-weight:800; line-height:1.45; text-align:center; }
+  .tile-btn:hover{ border-color:var(--orange); }
+  .tile-btn.selected{ background:var(--orange); border-color:var(--orange); color:#fff;
+    box-shadow:0 4px 14px rgba(255,90,0,.35); }
+  .tile-btn small{ display:block; font-size:11.5px; font-weight:700; opacity:.8; margin-top:2px; }
+  .tile-btn .tile-badge{ display:inline-block; min-width:22px; padding:1px 7px; border-radius:99px;
+    background:var(--orange); color:#fff; font-size:12px; font-weight:900; margin-left:6px; vertical-align:2px; }
+  .tile-btn.selected .tile-badge{ background:#fff; color:var(--orange); }
+  .tile-panel{ display:none; }
+  .tile-panel.open{ display:block; }
+  @media (max-width:640px){
+    .tile-nav{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .tile-btn{ min-height:56px; font-size:15px; padding:10px 6px; }
+  }
 
   /* メニューページ（オプション）: 表紙→タップでめくる。右上にメニューページ／注文ページ切替 */
   .menu-book-switch{ display:flex; gap:8px; justify-content:flex-end; margin-bottom:12px; }
@@ -1375,7 +1400,7 @@ async function renderPreview() {
           <span class="subj grow">予約の相談（サンプル）</span><span class="muted">▼</span>
         </button>
       </div></div></div>
-    <div class="card"><h2>レジ会計</h2>${previewMenuGrid(items, "pvp")}
+    <div class="card tile-panel" id="posRegisterCard"><h2>レジ会計</h2>${previewMenuGrid(items, "pvp")}
       <div class="row" style="margin-top:14px"><span class="grow"></span><span class="total" id="pvPosTotal">¥0</span></div>
       <div class="row" style="margin-top:12px">
         <button class="orange" data-pv-act>現金で会計</button><button data-pv-act>カードで会計</button>
@@ -2166,19 +2191,25 @@ async function renderPos() {
   const cart = new Map();
   let knownOrderIds = null, soundOn = false, audioCtx = null;
   $("app").innerHTML = `
-    <div class="card"><div class="row"><h2 class="grow" style="margin:0">注文</h2>
+    <div class="tile-nav" role="tablist" aria-label="POSレジの操作">
+      <button type="button" class="tile-btn selected" data-pos-tile="posOrdersCard" role="tab" aria-selected="true">注文<span class="tile-badge hidden" id="tileOrdersBadge"></span><small>席ごとの注文・会計</small></button>
+      <button type="button" class="tile-btn" data-pos-tile="posRegisterCard" role="tab" aria-selected="false">レジ会計<small>商品を選んで会計</small></button>
+      <button type="button" class="tile-btn" data-pos-tile="inquiryCard" role="tab" aria-selected="false">お問い合わせ<span class="tile-badge hidden" id="tileInquiryBadge"></span><small>フォームの受信一覧</small></button>
+      <button type="button" class="tile-btn hidden" id="tileChatBtn" data-pos-tile="chatCard" role="tab" aria-selected="false">チャット<span class="tile-badge hidden" id="tileChatBadge"></span><small>お客さんと1対1</small></button>
+    </div>
+    ${staffCallCardHtml()}
+    <div class="card tile-panel open" id="posOrdersCard"><div class="row"><h2 class="grow" style="margin:0">注文</h2>
       <a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=staff" target="_blank" rel="noopener"><button class="small" type="button" id="staffOrderBtn">店員用オーダーを開く</button></a>
       ${!industry || industry === "restaurant" ? `<a href="${location.pathname}?site=${encodeURIComponent(siteId)}&mode=kitchen" target="_blank" rel="noopener"><button class="small orange" type="button" id="kitchenBtn">キッチンディスプレイを開く <span class="badge hidden" id="kitchenNewBadge" style="background:#fff;color:var(--orange)"></span></button></a>` : ""}
       <button class="small ghost" id="soundBtn">注文の音をONにする</button>
       ${vibrateButtonHtml("posVibrateBtn")}
       <span class="muted" id="summaryLine"></span></div>
       <div id="orderList" style="margin-top:12px"></div></div>
-    ${staffCallCardHtml()}
-    <div class="card" id="inquiryCard"><div class="row"><h2 class="grow" style="margin:0">お問い合わせ受信一覧 <span class="badge hot hidden" id="inquiryUnreadBadge"></span></h2>
+    <div class="card tile-panel" id="inquiryCard"><div class="row"><h2 class="grow" style="margin:0">お問い合わせ受信一覧 <span class="badge hot hidden" id="inquiryUnreadBadge"></span></h2>
       <button class="small ghost" id="inquiryReloadBtn">更新</button></div>
       <p class="muted">サイトのお問い合わせフォームから届いた分です。押すと本文が開きます。返信はメールからどうぞ。</p>
       <div id="inquiryList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>
-    <div class="card hidden" id="chatCard"><div class="row"><h2 class="grow" style="margin:0">チャット <span class="badge hot hidden" id="chatUnreadBadge"></span></h2>
+    <div class="card tile-panel" id="chatCard"><div class="row"><h2 class="grow" style="margin:0">チャット <span class="badge hot hidden" id="chatUnreadBadge"></span></h2>
       <button class="small ghost" id="chatReloadBtn">更新</button></div>
       <p class="muted">お客さんと1対1のチャットです。押すと履歴が開いて、その場で返信できます。AI連携の下書きがある時は、確認してそのまま送れます。</p>
       <div id="chatThreadList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div>
@@ -2211,30 +2242,47 @@ async function renderPos() {
       </div>
       <div class="row" style="margin-top:10px">
         <label style="margin:0"><input type="checkbox" id="posReceipt" style="width:auto"> 領収書も出す</label>
-        <input id="posReceiptName" maxlength="50" placeholder="宛名（空欄なら上様）" style="width:200px">
-        <input id="posReceiptNote" maxlength="50" value="飲食代として" style="width:160px">
+        <span class="receipt-fields" id="posReceiptFields">
+          <input id="posReceiptName" maxlength="50" placeholder="宛名（空欄なら上様）" style="width:200px">
+          <input id="posReceiptNote" maxlength="50" value="飲食代として" style="width:160px">
+        </span>
       </div>
-      <p class="muted">スマホを持っていないお客さんは、席を選んで「注文として入れる」でレジ注文にできます。会計後はこの画面でレシート・領収書を印刷して渡せます（現金でも同じです）。</p>
-      <div class="row" style="margin-top:12px">
+      <div class="pay-grid">
         <button class="orange" data-pay="cash">現金で会計</button>
         <button data-pay="card">カードで会計</button>
         <button data-pay="qr">QR決済で会計</button>
-        <button class="ghost" id="posOrderBtn">注文として入れる（会計は後）</button>
         ${settings.tapToPayEnabled && settings.terminalReaderId
-          ? `<button class="orange" id="posTouchBtn">タッチ決済で会計</button>
-             <span class="muted">カード決済（決済画面）は、上の注文一覧で席ごとに「カード決済（Stripe）」からできます。</span>`
+          ? `<button class="orange" id="posTouchBtn">タッチ決済で会計</button>`
           : settings.tapToPayEnabled
-          ? `<button disabled title="管理画面「POS」タブでタッチ決済端末を登録して、使う端末を選んでください">タッチ決済（端末未登録）</button>
-             <span class="muted">カード決済（決済画面）は、上の注文一覧で席ごとに「カード決済（Stripe）」からできます。</span>`
-          : `<button disabled title="Stripe連携が有効になると使えます">カード決済（Stripe連携後に有効化）</button>`}
+          ? `<button disabled title="管理画面「POS」タブでタッチ決済端末を登録して、使う端末を選んでください">タッチ決済（端末未登録）</button>`
+          : ""}
         ${settings.squareEnabled
           ? (squareConfigured
             ? `<button class="orange" id="posSquareBtn">Squareで会計</button>`
             : `<button disabled title="Square決済は準備中です">Squareで会計（準備中）</button>`)
           : ""}
       </div>
+      <div class="row pay-sub">
+        <button class="ghost" id="posOrderBtn">注文として入れる（会計は後）</button>
+        <span class="muted">スマホを持っていないお客さんは、席を選んで注文として入れられます。${settings.tapToPayEnabled ? "カード決済（決済画面）は、上の注文一覧で席ごとに「カード決済（Stripe）」からできます。" : ""}</span>
+      </div>
       <p class="muted">商品の登録・値段の変更は、あなたのAIに話しかけてください（「ラーメン800円で登録して」）。</p>
-    </div>`;
+    </div>
+`;
+  const selectPosTile = (panelId) => {
+    document.querySelectorAll("[data-pos-tile]").forEach(btn => {
+      const on = btn.dataset.posTile === panelId;
+      btn.classList.toggle("selected", on);
+      btn.setAttribute("aria-selected", String(on));
+    });
+    ["posOrdersCard", "posRegisterCard", "inquiryCard", "chatCard"].forEach(id => {
+      const el = $(id);
+      if(el) el.classList.toggle("open", id === panelId);
+    });
+  };
+  document.querySelectorAll("[data-pos-tile]").forEach(btn =>
+    btn.onclick = () => selectPosTile(btn.dataset.posTile));
+  $("posReceipt").onchange = () => $("posReceiptFields").classList.toggle("show", $("posReceipt").checked);
   $("soundBtn").onclick = () => {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     soundOn = !soundOn;
@@ -2423,6 +2471,7 @@ async function renderPos() {
   notifyBtn.type = "button"; notifyBtn.id = "inquiryNotifyBtn"; notifyBtn.className = "hidden";
   document.querySelector("header").appendChild(notifyBtn);
   const jumpToInquiries = () => {
+    selectPosTile("inquiryCard");
     const card = $("inquiryCard");
     if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -2468,6 +2517,11 @@ async function renderPos() {
       const badge = $("inquiryUnreadBadge");
       badge.textContent = unreadCount > 0 ? `未読 ${unreadCount}件` : "";
       badge.classList.toggle("hidden", !(unreadCount > 0));
+      const tileInquiryBadge = $("tileInquiryBadge");
+      if (tileInquiryBadge) {
+        tileInquiryBadge.textContent = unreadCount > 0 ? String(unreadCount) : "";
+        tileInquiryBadge.classList.toggle("hidden", !(unreadCount > 0));
+      }
       $("inquiryList").innerHTML = inquiries.length ? inquiries.map(q => {
         const unread = q.status !== "read";
         const open = openInquiryIds.has(q.id);
@@ -2524,11 +2578,18 @@ async function renderPos() {
   async function loadChatThreads() {
     try {
       const { entitled, threads, unreadCount } = await ownerApi("chat/threads");
-      $("chatCard").classList.toggle("hidden", !entitled);
+      const tileChatBtn = $("tileChatBtn");
+      if (tileChatBtn) tileChatBtn.classList.toggle("hidden", !entitled);
+      if (!entitled && $("chatCard").classList.contains("open")) selectPosTile("posOrdersCard");
       if (!entitled) return;
       const badge = $("chatUnreadBadge");
       badge.textContent = unreadCount > 0 ? `未読 ${unreadCount}件` : "";
       badge.classList.toggle("hidden", !(unreadCount > 0));
+      const tileChatBadge = $("tileChatBadge");
+      if (tileChatBadge) {
+        tileChatBadge.textContent = unreadCount > 0 ? String(unreadCount) : "";
+        tileChatBadge.classList.toggle("hidden", !(unreadCount > 0));
+      }
       $("chatThreadList").innerHTML = threads.length ? threads.map(t => `
         <button type="button" class="ghost" data-chat-thread="${esc(t.customerId)}" style="display:block;width:100%;text-align:left;margin:4px 0">
           ${t.unreadForShop ? `<span class="badge hot">未読 ${t.unreadForShop}件</span> ` : ""}${t.aiDraft ? `<span class="badge">AIの下書きあり</span> ` : ""}${esc(t.lastMessageFrom === "shop" ? "お店: " : "お客さん: ")}${esc(t.lastMessageText || "")}
@@ -2600,6 +2661,11 @@ async function renderPos() {
       const visitFunList = (visitData.visitFun || []).filter(v =>
         (v.lottery || []).some(d => !d.revealed || d.result === "win") || (v.coupons || []).length);
       $("summaryLine").textContent = `本日売上 ${yen(summary.sales)}（${summary.paidOrders}件）・未会計 ${summary.openOrders}件`;
+      const tileOrdersBadge = $("tileOrdersBadge");
+      if (tileOrdersBadge) {
+        tileOrdersBadge.textContent = summary.openOrders > 0 ? String(summary.openOrders) : "";
+        tileOrdersBadge.classList.toggle("hidden", !(summary.openOrders > 0));
+      }
       const kitchenBadge = $("kitchenNewBadge");
       if (kitchenBadge) {
         const newCount = orders.filter(o => o.status === "new").length;
@@ -2661,7 +2727,7 @@ async function renderPos() {
               <button class="small ghost" data-act="cancelled" data-id="${o.id}">取消</button>
             </div>
           </div>`).join("")}
-          <div class="row" style="margin-top:12px">
+          <div class="order-pay">
             <span class="muted">この席をまとめて会計:</span>
             <button class="small orange" data-pay-seat="${esc(g.seatId || "")}" data-pay-method="cash">現金 ${yen(g.total)}</button>
             ${settings.tapToPayEnabled
@@ -2681,8 +2747,10 @@ async function renderPos() {
           </div>
           <div class="row" style="margin-top:8px">
             <label style="margin:0;font-size:13px"><input type="checkbox" data-receipt-check="${esc(g.seatId || "")}" style="width:auto"> 領収書も出す</label>
-            <input data-receipt-name="${esc(g.seatId || "")}" maxlength="50" placeholder="宛名（空欄なら上様）" style="width:200px">
-            <input data-receipt-note="${esc(g.seatId || "")}" maxlength="50" value="飲食代として" style="width:160px">
+            <span class="receipt-fields" data-receipt-fields="${esc(g.seatId || "")}">
+              <input data-receipt-name="${esc(g.seatId || "")}" maxlength="50" placeholder="宛名（空欄なら上様）" style="width:200px">
+              <input data-receipt-note="${esc(g.seatId || "")}" maxlength="50" value="飲食代として" style="width:160px">
+            </span>
           </div>
         </div>`).join("") : `<p class="muted">未会計の注文はありません。</p>`);
       for (const [k, v] of Object.entries(receiptInputs)) {
@@ -2694,6 +2762,11 @@ async function renderPos() {
         if (nameEl) nameEl.value = v.name;
         if (noteEl) noteEl.value = v.note;
       }
+      $("orderList").querySelectorAll("[data-receipt-check]").forEach(check => {
+        const fields = $("orderList").querySelector(`[data-receipt-fields="${CSS.escape(check.dataset.receiptCheck)}"]`);
+        if (fields) fields.classList.toggle("show", check.checked);
+        check.onchange = () => { if (fields) fields.classList.toggle("show", check.checked); };
+      });
       $("orderList").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
         try { await ownerApi(`orders/${b.dataset.id}`, { method: "PATCH", body: { status: b.dataset.act, paymentMethod: "cash" } }); loadOrders(); }
         catch (e) { showErr(e); }

@@ -71,7 +71,8 @@ test("画面編集: 下にAI編集・メニューページを追加・お店の�
   assert.ok(index.includes("このページを登録"), "ページ毎に編集・登録");
   assert.ok(index.includes("表紙から順に並んでいます"), "ページ番号付きリスト");
   assert.ok(index.includes("メニューページは別料金オプションです（現在準備中・価格未定）"));
-  assert.ok(index.includes("メニューページ 価格未定（準備中）"));
+  assert.ok(index.includes("価格未定"));
+  assert.ok(index.includes("準備中です。"));
 });
 
 test("客席画面: 表紙からタップでめくり、右上切替、商品は商品一覧が正", () => {

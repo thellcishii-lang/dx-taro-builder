@@ -147,7 +147,7 @@ test("公開ページ注入・コンソール・POS・説明書", () => {
   assert.match(consoleHtml, /chatWidgetToggle/);
   assert.match(consoleHtml, /data-chat-ai-mode="auto"/);
   assert.match(consoleHtml, /chatDraftSendBtn/);
-  assert.match(consoleHtml, /チャットオプション（月額1,500円・税別）を付けたら使えます。未契約では付けられません/);
+  assert.match(consoleHtml, /お客さんと1対1でやり取りできます（店とお客さんだけの形）/);
   assert.match(shopHtml, /chatDraftSendBtn/);
   assert.match(shopHtml, /AIの下書きあり/);
   // 説明書: 付け方・ゲート・Muse連携・作法
