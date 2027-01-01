@@ -15,18 +15,38 @@ test("行頭につまみがあり、Pointer Eventsでドラッグできる（タ
   assert.ok(index.includes(".page-grip{"));
   assert.ok(index.includes("touch-action:none"));
   assert.ok(index.includes('g.addEventListener("pointerdown", startPageDrag)'));
-  assert.ok(index.includes('addEventListener("pointermove", onPageDragMove)'));
-  assert.ok(index.includes('addEventListener("pointerup", endPageDrag'));
-  assert.ok(index.includes("list.insertBefore(pageDrag.row, other)"));
+  // 掴みはwindowで受ける（行の付け替えでポインタキャプチャが切れても続く）
+  assert.ok(index.includes('window.addEventListener("pointermove", onPageDragMove)'));
+  assert.ok(index.includes('window.addEventListener("pointerup", endPageDrag)'));
+  // 入る場所は点線の枠で示し、掴んだ行自体は一覧の中で付け替えない
+  assert.ok(index.includes("page-drag-placeholder"));
+  assert.ok(index.includes("list.insertBefore(pageDrag.placeholder, before)"));
+  assert.ok(!index.includes("list.insertBefore(pageDrag.row, other)"));
 });
 
 test("行が指について来て、画面端で自動スクロールし、好きな位置まで一気に運べる", () => {
   assert.ok(index.includes("function positionPageDragRow()"));
-  assert.ok(index.includes("pageDrag.row.style.transform = `translateY(${pageDrag.transform}px)`"));
+  assert.ok(index.includes(".page-item.dragging{") && index.includes("position:fixed"));
   assert.ok(index.includes("function pageDragAutoScroll()"));
+  // 掴んだ行は一覧の欄の外に出ない（上端・下端を一覧の範囲内に収める）
+  assert.ok(index.includes("const listTopLimit = listRect.top;"));
+  assert.ok(index.includes("const listBottomLimit = listRect.bottom - pageDrag.rowHeight;"));
+  assert.ok(index.includes("const rowTop = Math.max(listTopLimit, Math.min(listBottomLimit, y - pageDrag.grabDy));"));
+  assert.ok(index.includes('pageDrag.row.style.top = rowTop + "px"'));
+  // 入る場所は指の位置ではなく、枠内に収めた行の中心で決める（点線枠も枠内）
+  assert.ok(index.includes("const centerY = rowTop + pageDrag.rowHeight / 2;"));
+  // 自動スクロールはポインタが一覧の枠の中にある時だけ。枠外では止まる
+  assert.ok(index.includes("const insideList = pageDrag.lastX >= listRect.left && pageDrag.lastX <= listRect.right"));
+  assert.ok(index.includes("if(insideList && pageDrag.lastY < edge)"));
+  assert.ok(index.includes("else if(insideList && pageDrag.lastY > vh - edge)"));
+  // 一覧の上端まで運んだら先頭、下端まで運んだら末尾に入る
+  assert.ok(index.includes("if(rowTop <= listTopLimit + 1){"));
+  assert.ok(index.includes("}else if(rowTop < listBottomLimit - 1){"));
+  // スマホでページ自体がスクロールして掴みが切れないようにする
+  assert.ok(index.includes('window.addEventListener("touchmove", preventPageDragScroll, { passive: false })'));
   assert.ok(index.includes("window.scrollBy(0, dy)"));
   assert.ok(index.includes("requestAnimationFrame(pageDragAutoScroll)"));
-  assert.ok(index.includes("cancelAnimationFrame(pageDrag.raf)"));
+  assert.ok(index.includes("cancelAnimationFrame(drag.raf)"));
 });
 
 test("キーボードでも一気に動かせる（PageUp/PageDown・Home/End）", () => {

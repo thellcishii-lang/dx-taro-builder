@@ -56,11 +56,14 @@
   .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   .muted{ color:var(--muted); font-size:13px; }
   .site-item, .page-item, .ver-item{ display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid var(--line); }
-  /* ページ並び替え: 行頭のつまみ（⠿）を掴んでドラッグ。見積の明細と同じ仕組み */
-  .page-grip{ flex:none; width:40px; height:44px; padding:0; background:transparent; color:var(--muted); font-size:18px; line-height:1; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; border-radius:8px; }
+  /* ページ並び替え: 行頭のつまみ（点6つ）を掴んでドラッグ。
+     掴んだ行は指について来て、入る場所は点線の枠で示す */
+  .page-grip{ flex:none; width:40px; height:44px; padding:0; background:transparent; color:#8a94a6; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; border-radius:8px; display:flex; align-items:center; justify-content:center; }
+  .page-grip svg{ display:block; pointer-events:none; }
   .page-grip:hover{ background:#eef2f8; color:var(--navy); }
-  .page-grip:active{ cursor:grabbing; }
-  .page-item.dragging{ opacity:.96; will-change:transform; background:#fff7ef; box-shadow:0 8px 24px rgba(11,30,58,.18); border-radius:10px; position:relative; z-index:5; }
+  .page-grip:active{ cursor:grabbing; color:var(--orange); }
+  .page-item.dragging{ opacity:.97; background:#fff7ef; box-shadow:0 10px 28px rgba(11,30,58,.22); border-radius:10px; position:fixed; z-index:70; margin:0; pointer-events:none; }
+  .page-drag-placeholder{ border:2px dashed var(--orange); background:#fff7ef; border-radius:10px; box-sizing:border-box; }
   body.page-dragging{ cursor:grabbing; }
   body.page-dragging *{ user-select:none !important; -webkit-user-select:none !important; }
   .site-item:last-child, .page-item:last-child, .ver-item:last-child{ border-bottom:none; }
@@ -8941,7 +8944,7 @@ function renderPageList(){
   $("sitePageCount").textContent = currentPages.length;
   $("pageList").innerHTML = currentPages.length ? currentPages.map(p => `
     <div class="page-item" data-page-row="${p.id}">
-      <button class="page-grip" data-grip="${p.id}" title="つまんでドラッグすると順番を入れ替えられます" aria-label="順番を入れ替え">⠿</button>
+      <button class="page-grip" data-grip="${p.id}" title="つまんでドラッグすると順番を入れ替えられます" aria-label="順番を入れ替え"><svg width="14" height="22" viewBox="0 0 14 22" aria-hidden="true"><circle cx="3.5" cy="3.5" r="2.4" fill="currentColor"/><circle cx="10.5" cy="3.5" r="2.4" fill="currentColor"/><circle cx="3.5" cy="11" r="2.4" fill="currentColor"/><circle cx="10.5" cy="11" r="2.4" fill="currentColor"/><circle cx="3.5" cy="18.5" r="2.4" fill="currentColor"/><circle cx="10.5" cy="18.5" r="2.4" fill="currentColor"/></svg></button>
       <div class="grow"><span class="name">${escapeHtml(p.title || "(無題)")}</span> <span class="muted">${escapeHtml(p.path || "/")}</span></div>
       <button class="small ghost" data-archive-page="${p.id}">書庫に入れる</button>
       <button class="small ghost" data-edit="${p.id}">編集</button>
@@ -8955,69 +8958,103 @@ function renderPageList(){
 }
 
 // 行頭のつまみを掴んで上下に動かすと、行が指（マウス）について来て、
-// 好きな位置まで一気に運べる。画面の上下端に近づくと自動でスクロールするので、
-// ページ数が多くて一覧が画面に収まらなくても端まで運べる。
+// 好きな位置まで一気に運べる。掴んだ行は一覧の欄の外には出ない。
+// 一覧の枠の中で画面の上下端に近づいた時だけ自動でスクロールするので、
+// ページ数が多くて一覧が画面に収まらなくても端まで運べる。枠の外へ
+// ポインタを出すと自動スクロールは止まる。
 // Pointer Eventsなのでマウスもタッチも同じ動き。離した位置で確定し、
 // sortOrderを保存してプレビューのタブ順も一緒に変える。
 let pageDrag = null;
 function startPageDrag(e){
-  if(billingRestricted || currentPages.length < 2) return;
+  if(billingRestricted || currentPages.length < 2 || pageDrag) return;
+  if(e.pointerType === "mouse" && e.button !== 0) return;
   const row = e.currentTarget.closest("[data-page-row]");
   if(!row) return;
   e.preventDefault();
+  const list = $("pageList");
   const rect = row.getBoundingClientRect();
-  pageDrag = { id: row.dataset.pageRow, row, pointerId: e.pointerId, moved: false,
-    grabDy: e.clientY - rect.top, lastY: e.clientY, transform: 0, raf: 0 };
+  // 掴んだ行は一覧の中では動かさず、指について来る形（fixed）にする。
+  // 入る場所は点線の枠（placeholder）が示す。行自体を一覧の中で
+  // 付け替えると、掴み（ポインタキャプチャ）が切れて途中で落ちたり、
+  // 行が他の行に重なって入る場所が分からなくなったりする。
+  const placeholder = document.createElement("div");
+  placeholder.className = "page-drag-placeholder";
+  placeholder.style.height = rect.height + "px";
+  list.insertBefore(placeholder, row);
+  const fromIndex = [...list.querySelectorAll("[data-page-row]")].indexOf(row);
+  pageDrag = { id: row.dataset.pageRow, row, placeholder, pointerId: e.pointerId,
+    fromIndex, grabDy: e.clientY - rect.top, rowHeight: rect.height, lastX: e.clientX, lastY: e.clientY, raf: 0 };
   row.classList.add("dragging");
+  row.style.left = rect.left + "px";
+  row.style.top = rect.top + "px";
+  row.style.width = rect.width + "px";
   document.body.classList.add("page-dragging");
+  // 掴んだ要素ではなくwindowで受ける（要素の付け替えで掴みが切れても続く）
+  window.addEventListener("pointermove", onPageDragMove);
+  window.addEventListener("pointerup", endPageDrag);
+  window.addEventListener("pointercancel", cancelPageDrag);
+  window.addEventListener("touchmove", preventPageDragScroll, { passive: false });
+  window.addEventListener("blur", cancelPageDragBlur);
   try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){}
-  e.currentTarget.addEventListener("pointermove", onPageDragMove);
-  e.currentTarget.addEventListener("pointerup", endPageDrag, { once: true });
-  e.currentTarget.addEventListener("pointercancel", endPageDrag, { once: true });
   pageDrag.raf = requestAnimationFrame(pageDragAutoScroll);
 }
 function positionPageDragRow(){
   if(!pageDrag) return;
   const list = $("pageList");
   const y = pageDrag.lastY;
-  const rows = [...list.querySelectorAll("[data-page-row]")];
-  let placed = false;
-  for(const other of rows){
-    if(other === pageDrag.row) continue;
-    const r = other.getBoundingClientRect();
-    if(y < r.top + r.height / 2){
-      if(other.previousElementSibling !== pageDrag.row){
-        list.insertBefore(pageDrag.row, other);
-        pageDrag.moved = true;
-      }
-      placed = true;
-      break;
+  // 掴んだ行は指の位置について来る。ただし一覧の欄の外には出ない。
+  // 行の上端は一覧の上端より上へ、下端は一覧の下端より下へ行かない。
+  const listRect = list.getBoundingClientRect();
+  const listTopLimit = listRect.top;
+  const listBottomLimit = listRect.bottom - pageDrag.rowHeight;
+  const rowTop = Math.max(listTopLimit, Math.min(listBottomLimit, y - pageDrag.grabDy));
+  pageDrag.row.style.top = rowTop + "px";
+  // 点線の枠は、指の位置ではなく枠内に収めた行の中心で入る場所を決める。
+  // つまみの上端／下端を掴んだ時に、少し動かしただけで枠が先走らないようにする。
+  // 中心も一覧の範囲内なので、点線の枠も一覧の外には出ない。
+  const centerY = rowTop + pageDrag.rowHeight / 2;
+  const rows = [...list.querySelectorAll("[data-page-row]")].filter(r => r !== pageDrag.row);
+  let before = null;
+  if(rowTop <= listTopLimit + 1){
+    // 一覧の上端まで運んだら先頭に入る
+    before = rows[0] || null;
+  }else if(rowTop < listBottomLimit - 1){
+    for(const other of rows){
+      const r = other.getBoundingClientRect();
+      if(centerY < r.top + r.height / 2){ before = other; break; }
     }
   }
-  if(!placed && list.lastElementChild !== pageDrag.row){
-    list.appendChild(pageDrag.row);
-    pageDrag.moved = true;
+  // 一覧の下端まで運んだら末尾に入る（before は null のまま）
+  if(before){
+    if(pageDrag.placeholder.nextElementSibling !== before) list.insertBefore(pageDrag.placeholder, before);
+  }else if(list.lastElementChild !== pageDrag.placeholder){
+    list.appendChild(pageDrag.placeholder);
   }
-  // 並び替えで変わった本来の位置を差し引いて、行が指の位置に残るようにする
-  const naturalTop = pageDrag.row.getBoundingClientRect().top - pageDrag.transform;
-  pageDrag.transform = (y - pageDrag.grabDy) - naturalTop;
-  pageDrag.row.style.transform = `translateY(${pageDrag.transform}px)`;
 }
 function pageDragAutoScroll(){
   if(!pageDrag) return;
-  const edge = 76;
+  const edge = 64;
   const vh = window.innerHeight || document.documentElement.clientHeight;
+  // 自動スクロールは、ポインタが一覧の枠の中にあり、画面の上下端に
+  // 近い時だけ働く。枠の外（上下左右）へ出たら止まる。枠外で
+  // どんどん上がったり下がったりしないようにする。
+  const listRect = $("pageList").getBoundingClientRect();
+  const insideList = pageDrag.lastX >= listRect.left && pageDrag.lastX <= listRect.right
+    && pageDrag.lastY >= listRect.top && pageDrag.lastY <= listRect.bottom;
   let dy = 0;
-  if(pageDrag.lastY < edge) dy = -Math.ceil((edge - pageDrag.lastY) / edge * 18);
-  else if(pageDrag.lastY > vh - edge) dy = Math.ceil((pageDrag.lastY - (vh - edge)) / edge * 18);
+  if(insideList && pageDrag.lastY < edge) dy = -Math.ceil((edge - pageDrag.lastY) / edge * 12);
+  else if(insideList && pageDrag.lastY > vh - edge) dy = Math.ceil((pageDrag.lastY - (vh - edge)) / edge * 12);
   if(dy){
     window.scrollBy(0, dy);
     positionPageDragRow();
   }
   pageDrag.raf = requestAnimationFrame(pageDragAutoScroll);
 }
+function preventPageDragScroll(e){ if(pageDrag) e.preventDefault(); }
+function cancelPageDragBlur(){ if(pageDrag) cancelPageDrag({ pointerId: pageDrag.pointerId }); }
 function onPageDragMove(e){
   if(!pageDrag || e.pointerId !== pageDrag.pointerId) return;
+  pageDrag.lastX = e.clientX;
   pageDrag.lastY = e.clientY;
   positionPageDragRow();
 }
@@ -9062,19 +9099,41 @@ async function savePageOrder(ids){
     await loadPages();
   }
 }
-async function endPageDrag(e){
-  if(!pageDrag) return;
-  const grip = e.currentTarget;
-  grip.removeEventListener("pointermove", onPageDragMove);
-  cancelAnimationFrame(pageDrag.raf);
-  const { row, moved } = pageDrag;
+function finishPageDrag(){
+  const drag = pageDrag;
   pageDrag = null;
-  row.classList.remove("dragging");
-  row.style.transform = "";
+  window.removeEventListener("pointermove", onPageDragMove);
+  window.removeEventListener("pointerup", endPageDrag);
+  window.removeEventListener("pointercancel", cancelPageDrag);
+  window.removeEventListener("touchmove", preventPageDragScroll);
+  window.removeEventListener("blur", cancelPageDragBlur);
+  cancelAnimationFrame(drag.raf);
   document.body.classList.remove("page-dragging");
-  if(!moved || !currentSite){ renderPageList(); return; }
-  const ids = [...$("pageList").querySelectorAll("[data-page-row]")].map(r => r.dataset.pageRow);
+  return drag;
+}
+async function endPageDrag(e){
+  if(!pageDrag || e.pointerId !== pageDrag.pointerId) return;
+  pageDrag.lastX = e.clientX;
+  pageDrag.lastY = e.clientY;
+  positionPageDragRow();
+  const drag = finishPageDrag();
+  // 点線の枠の位置が、離した時の入る場所
+  const ids = [];
+  for(const child of $("pageList").children){
+    if(child === drag.placeholder) ids.push(drag.id);
+    else if(child !== drag.row && child.dataset && child.dataset.pageRow) ids.push(child.dataset.pageRow);
+  }
+  drag.placeholder.remove();
+  drag.row.classList.remove("dragging");
+  drag.row.style.left = drag.row.style.top = drag.row.style.width = "";
+  if(!currentSite || ids.indexOf(drag.id) === drag.fromIndex){ renderPageList(); return; }
   await savePageOrder(ids);
+}
+function cancelPageDrag(e){
+  if(!pageDrag || e.pointerId !== pageDrag.pointerId) return;
+  const drag = finishPageDrag();
+  drag.placeholder.remove();
+  renderPageList();
 }
 
 async function loadPages(){
