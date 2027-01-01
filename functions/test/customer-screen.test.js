@@ -64,3 +64,18 @@ test("管理画面: プッシュは送信だけ・お客さん画面編集は別
   assert.ok(pushSection.includes("プッシュ通知を送る"));
   assert.ok(!pushSection.includes("pushDesignTitle"), "プッシュ欄に画面デザインが残っていない");
 });
+
+test("誕生日・記念日の案内文はクーポン設定の所にある", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+  assert.ok(!html.includes('id="customerBirthdayMessage"'), "お客さん画面編集に案内文が残っていない");
+  assert.ok(html.includes("誕生日・記念日の案内文（マイページに出ます）"));
+  assert.ok(html.includes('kind === "birthday" || kind === "anniversary"'));
+});
+
+test("お客さん画面: 淡いアイコン・浮かせる・戻るボタン", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../../public/stamp.html"), "utf8");
+  for (const needle of ["backBtn", "panelBar", "#f6ddd3", "#fbe8c8", "#d9ece5", "#dde3f2", "COUPON_ICONS"]) {
+    assert.ok(html.includes(needle), needle);
+  }
+  assert.ok(!html.includes('color: "#c0392b"'), "原色アイコンが残っていない");
+});

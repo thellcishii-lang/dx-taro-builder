@@ -30,17 +30,23 @@
   #refreshBtn{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:inherit;font-size:20px;cursor:pointer}
   #refreshBtn.spin{animation:spin .7s linear}
   @keyframes spin{to{transform:rotate(360deg)}}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 4px 18px rgba(0,0,0,.05)}
+  .card{background:var(--card);border:1px solid rgba(0,0,0,.04);border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 14px 30px rgba(90,70,50,.12),0 3px 8px rgba(90,70,50,.07)}
+  #panelBar{display:flex;align-items:center;gap:10px;margin:2px 0 4px}
+  #backBtn{width:auto;padding:10px 18px;border-radius:999px;border:1px solid rgba(0,0,0,.05);background:var(--card);color:inherit;font:inherit;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(90,70,50,.16),0 2px 6px rgba(90,70,50,.09)}
+  #panelTitle{font-size:17px;font-weight:900}
+  .couponKindIcon{display:inline-flex;align-items:center;gap:7px}
+  .couponKindIcon .chip{width:34px;height:34px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;font-size:18px;border:1px solid rgba(0,0,0,.04);box-shadow:0 8px 16px rgba(90,70,50,.14),0 2px 5px rgba(90,70,50,.08)}
   .today{font-weight:800;color:var(--stamp)}
   /* 毎日ログイン（頭に出す） */
-  #dailyLogin{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,var(--stamp),#e67e22);color:#fff;border-radius:18px;padding:14px 16px;margin:0 0 14px}
+  #dailyLogin{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#fdf3e7,#fbe9d9);color:var(--ink);border:1px solid rgba(0,0,0,.04);border-radius:18px;padding:14px 16px;margin:0 0 14px;box-shadow:0 12px 26px rgba(120,80,40,.14),0 2px 6px rgba(120,80,40,.08)}
+  body.theme-dark #dailyLogin{background:linear-gradient(135deg,#2a2622,#33291f)}
   #dailyLogin .big{font-size:22px;font-weight:900}
   /* アイコン並び（iPhoneのホーム画面の感じ） */
   .iconGrid{display:grid;gap:18px 10px;margin:10px 0 4px}
   .iconGrid.cols4{grid-template-columns:repeat(4,1fr)}
   .iconGrid.cols3{grid-template-columns:repeat(3,1fr)}
   .appIcon{background:none;border:0;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0}
-  .appIcon .face{width:100%;max-width:76px;aspect-ratio:1;border-radius:22%;display:flex;align-items:center;justify-content:center;font-size:34px;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.16);position:relative;overflow:hidden}
+  .appIcon .face{width:100%;max-width:76px;aspect-ratio:1;border-radius:22%;display:flex;align-items:center;justify-content:center;font-size:34px;color:var(--ink);border:1px solid rgba(0,0,0,.04);box-shadow:0 12px 24px rgba(90,70,50,.16),0 3px 7px rgba(90,70,50,.10);position:relative;overflow:hidden}
   body.icon-circle .appIcon .face{border-radius:50%}
   body.form-big .appIcon .face{max-width:96px;font-size:42px}
   body.form-photo .appIcon .face{border-radius:18%}
@@ -117,6 +123,11 @@
     <button class="main hidden" id="installBtn">ホーム画面に追加する</button>
     <button class="ghost" id="pushBtn" style="margin-top:8px">お知らせを受け取る</button>
     <p class="muted" id="pushMsg"></p>
+  </div>
+
+  <div id="panelBar" class="hidden">
+    <button type="button" id="backBtn">‹ 戻る</button>
+    <div id="panelTitle"></div>
   </div>
 
   <!-- スタンプ -->
@@ -261,18 +272,28 @@ $("cols4Btn").onclick = () => { localStorage.setItem("customerIconCols", "4"); a
 applyCols();
 
 let selectedPanel = null;
+const PANEL_TITLES = { stampCard: "スタンプカード", couponPanel: "クーポン", chatCard: "チャット", mypagePanel: "マイページ" };
 function selectPanel(id) {
   selectedPanel = id;
   document.querySelectorAll(".panel").forEach(p => p.classList.toggle("hidden", p.id !== id));
   document.querySelectorAll(".appIcon").forEach(b => b.classList.toggle("selected", b.dataset.panel === id));
+  // アイコンから開くと他のアイコンは消える。戻るボタンでアイコンが並ぶ画面へ
+  const inPanel = !!id;
+  $("iconGrid").classList.toggle("hidden", inPanel);
+  $("dailyLogin").classList.toggle("hidden", inPanel || $("dailyLogin").dataset.on !== "1");
+  document.querySelector(".colsToggle").classList.toggle("hidden", inPanel);
+  $("panelBar").classList.toggle("hidden", !inPanel);
+  if (inPanel) $("panelTitle").textContent = PANEL_TITLES[id] || "";
+  window.scrollTo(0, 0);
   if (id === "chatCard") loadChat();
 }
+$("backBtn").onclick = () => selectPanel(null);
 const ICON_DEFS = [
-  { id: "stamp", panel: "stampCard", label: "スタンプ", face: "🎟️", color: "#c0392b", show: f => f.stamp },
-  { id: "coupon", panel: "couponPanel", label: "クーポン", face: "🎫", color: "#e67e22", show: f => f.coupon,
+  { id: "stamp", panel: "stampCard", label: "スタンプ", face: "🎟️", color: "#f6ddd3", show: f => f.stamp },
+  { id: "coupon", panel: "couponPanel", label: "クーポン", face: "🎫", color: "#fbe8c8", show: f => f.coupon,
     badge: () => (lastState ? lastState.coupons.filter(c => c.status === "issued").length : 0) },
-  { id: "chat", panel: "chatCard", label: "チャット", face: "💬", color: "#2a9d8f", show: () => shop && shop.chatEnabled },
-  { id: "mypage", panel: "mypagePanel", label: "マイページ", face: "👤", color: "#5b6abf", show: () => true },
+  { id: "chat", panel: "chatCard", label: "チャット", face: "💬", color: "#d9ece5", show: () => shop && shop.chatEnabled },
+  { id: "mypage", panel: "mypagePanel", label: "マイページ", face: "👤", color: "#dde3f2", show: () => true },
 ];
 function renderIcons() {
   const features = (shop && shop.features) || {};
@@ -284,9 +305,8 @@ function renderIcons() {
       <span class="label">${d.label}</span></button>`;
   }).join("");
   document.querySelectorAll(".appIcon").forEach(b => b.onclick = () => selectPanel(b.dataset.panel));
-  if (!selectedPanel || !icons.some(d => d.panel === selectedPanel)) {
-    selectPanel(icons.length ? icons[0].panel : null);
-  } else selectPanel(selectedPanel);
+  if (selectedPanel && !icons.some(d => d.panel === selectedPanel)) selectedPanel = null;
+  selectPanel(selectedPanel);
 }
 
 let gachaOffers = [];
@@ -326,7 +346,8 @@ function render(shopData, state, offers) {
   // 毎日ログインは頭に出す（オンの時だけ）
   const kindsOn = shop.couponKinds || {};
   const dailyOn = features.coupon && kindsOn.dailyLogin !== false;
-  $("dailyLogin").classList.toggle("hidden", !dailyOn);
+  $("dailyLogin").dataset.on = dailyOn ? "1" : "";
+  $("dailyLogin").classList.toggle("hidden", !dailyOn || !!selectedPanel);
   if (dailyOn) {
     $("dailyLoginText").textContent = loginInfo.streak > 1
       ? `毎日ログイン ${loginInfo.streak}日連続中` : "毎日ログイン";
@@ -432,9 +453,14 @@ function render(shopData, state, offers) {
   const offer = kindsOn.gacha === false ? null : gachaOffers[0];
   $("gachaCard").classList.toggle("hidden", !offer);
   if (offer) $("gachaText").textContent = `当たると「${offer.text}」がもらえます。今日1回だけ回せます。`;
+  const COUPON_ICONS = { welcome: ["🌱", "#e2efdb"], stepup: ["🪜", "#fbe8c8"], streak: ["🔥", "#f9ded2"],
+    achievement: ["🏅", "#f7ecc8"], normal: ["🎫", "#fbe8c8"], dormant: ["💌", "#f6dde4"],
+    dailyLogin: ["📅", "#fdeeda"], birthday: ["🎂", "#f9e2ec"], anniversary: ["💐", "#e8e2f4"],
+    referral: ["🤝", "#d9ece5"], reservation: ["🗓️", "#dde8f2"], rainy: ["☔", "#dde8f2"],
+    scheduled: ["📣", "#f6ddd3"], gacha: ["🎰", "#efe0f2"] };
   $("coupons").innerHTML = coupons.map(c => `
     <div class="coupon ${esc(c.status)}">
-      <div class="muted">${esc(c.kindLabel || "")}</div>
+      <div class="muted couponKindIcon"><span class="chip" style="background:${(COUPON_ICONS[c.kind] || ["🎫", "#fbe8c8"])[1]}">${(COUPON_ICONS[c.kind] || ["🎫"])[0]}</span>${esc(c.kindLabel || "")}</div>
       <div>${esc(c.text)}</div>
       ${c.status === "issued" ? `<img src="/shop-api/qr?text=${encodeURIComponent(c.code)}" alt="クーポンQRコード" width="160" height="160" style="display:block;margin:8px auto;background:#fff">` : ""}
       <div class="code">${esc(c.code)}</div>
