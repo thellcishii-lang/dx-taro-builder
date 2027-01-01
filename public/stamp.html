@@ -48,8 +48,13 @@
   .appIcon{background:none;border:0;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0}
   .appIcon .face{width:100%;max-width:76px;aspect-ratio:1;border-radius:22%;display:flex;align-items:center;justify-content:center;font-size:34px;color:var(--ink);border:1px solid rgba(0,0,0,.04);box-shadow:0 12px 24px rgba(90,70,50,.16),0 3px 7px rgba(90,70,50,.10);position:relative;overflow:hidden}
   body.icon-circle .appIcon .face{border-radius:50%}
-  body.form-big .appIcon .face{max-width:96px;font-size:42px}
-  body.form-photo .appIcon .face{border-radius:18%}
+  /* 形の違い（色違いにしない）: 標準=アイコン並び / 写真大きめ=写真が主役でアイコン小さめ / 大きなアイコン=2列で大きく */
+  body.form-big .iconGrid{grid-template-columns:repeat(2,1fr)!important;gap:24px 18px}
+  body.form-big .appIcon .face{max-width:118px;font-size:52px;border-radius:26%}
+  body.form-big .appIcon .label{font-size:15px}
+  body.form-photo .appIcon .face{border-radius:18%;max-width:58px;font-size:26px}
+  body.form-photo #pushHero{height:270px;object-fit:cover;border-radius:24px;box-shadow:0 18px 34px rgba(90,70,50,.22)}
+  body.theme-dark.form-photo #pushHero{border:1px solid rgba(255,255,255,.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 18px 34px rgba(0,0,0,.55)}
   .appIcon .face img{width:100%;height:100%;object-fit:cover}
   .appIcon .label{font-size:12px;font-weight:700;text-align:center;line-height:1.3}
   .appIcon.selected .label{color:var(--stamp)}
@@ -79,6 +84,12 @@
   #siteFrameWrap{position:fixed;inset:0;z-index:40;background:#fff;display:flex;flex-direction:column}
   #siteFrameBar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--card)}
   #siteFrame{flex:1;border:0;width:100%}
+
+  /* ダーク背景の浮かせ方: 影だけでは沈むので、明るい縁取り＋内側上部の光＋黒い落ち影 */
+  body.theme-dark .appIcon .face{border:1px solid rgba(255,255,255,.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -10px 18px rgba(0,0,0,.14),0 16px 28px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.45)}
+  body.theme-dark .card,body.theme-dark #dailyLogin{border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 18px 34px rgba(0,0,0,.55),0 4px 10px rgba(0,0,0,.45)}
+  body.theme-dark #backBtn,body.theme-dark #refreshBtn,body.theme-dark #shopIcon{border:1px solid rgba(255,255,255,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 14px 26px rgba(0,0,0,.55),0 3px 8px rgba(0,0,0,.45)}
+  body.theme-dark .couponKindIcon .chip{border:1px solid rgba(255,255,255,.42);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 10px 20px rgba(0,0,0,.5),0 3px 7px rgba(0,0,0,.42)}
 </style>
 </head>
 <body>
@@ -104,11 +115,6 @@
   <p class="muted hidden" id="pushMessage"></p>
 
   <div class="iconGrid cols4" id="iconGrid"></div>
-  <div class="colsToggle" style="justify-content:flex-end;margin-top:8px">
-    <span>アイコンの列</span>
-    <button type="button" id="cols3Btn">3列</button>
-    <button type="button" id="cols4Btn">4列</button>
-  </div>
 
   <!-- 登録・ホーム画面追加・通知許可 -->
   <div class="card hidden" id="registerCard">
@@ -195,6 +201,13 @@
       </div>
       <button class="main" id="profileDatesBtn">登録する</button>
       <p class="muted" id="profileDatesMsg"></p>
+    </div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+    <p class="reward">画面設定</p>
+    <div class="colsToggle">
+      <span>アイコンの列</span>
+      <button type="button" id="cols3Btn">3列</button>
+      <button type="button" id="cols4Btn">4列</button>
     </div>
     <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
     <p class="reward">オーセンティケーター連携</p>
@@ -337,7 +350,8 @@ function render(shopData, state, offers) {
   if (cd.splashImageUrl) { $("splashImg").src = cd.splashImageUrl; $("splashImg").classList.remove("hidden"); }
   $("splashText").textContent = cd.splashText || shop.siteName || "";
   setTimeout(() => $("splash").classList.add("gone"), 900);
-  if (pd.imageUrl && form === "photo") { $("pushHero").src = pd.imageUrl; $("pushHero").classList.remove("hidden"); }
+  const heroUrl = pd.imageUrl || cd.splashImageUrl || cd.homeIconUrl;
+  if (heroUrl && form === "photo") { $("pushHero").src = heroUrl; $("pushHero").classList.remove("hidden"); }
   else $("pushHero").classList.add("hidden");
   $("pushMessage").textContent = pd.message || "";
   $("pushMessage").classList.toggle("hidden", !pd.message || !features.push);
