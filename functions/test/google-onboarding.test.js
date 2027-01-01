@@ -23,8 +23,7 @@ test("公開直後・未登録: 決めた声かけと一緒に登録する手順
   assert.match(o.prompt, /やり方を説明しますので、一緒に登録していきましょう/);
   assert.match(o.prompt, /ページ毎に、申し込み・問い合わせページへの到達、どこまで見たか、何回目の訪問か/);
   assert.match(o.prompt, /オススメの仕様を提案しましょうか/);
-  assert.match(o.prompt, /登録と計測自体は今すぐ始められます/);
-  assert.match(o.prompt, /数字をAIが直接読む連携は現在準備中/);
+  assert.doesNotMatch(o.prompt, /連携/);
   assert.ok(o.steps.some((s) => s.includes("https://dx-taro.web.app/s/abc/sitemap.xml")));
   assert.ok(o.steps.some((s) => s.includes("gscVerificationCode")));
   assert.ok(o.steps.some((s) => s.includes("gaMeasurementId")));
@@ -36,13 +35,13 @@ test("公開直後・未登録: 決めた声かけと一緒に登録する手順
   assert.match(events, /dx_cta_click/);
   assert.match(events, /dx_form_submit/);
   assert.match(o.measurementSpec.perPage.label, /ページ毎/);
-  assert.match(o.measurementSpec.perPage.detail, /検索側も、ページ毎にどの検索語/);
+  assert.match(o.measurementSpec.perPage.detail, /検索側も、GSCの画面や書き出しでページ毎にどの検索語/);
   assert.ok(o.measurementSpec.automatic.every((x) => /ページ毎|どのページ/.test(x.detail)));
   assert.ok(o.measurementSpec.ga4Side.some((s) => s.includes("キーイベント")));
   assert.ok(o.measurementSpec.ga4Side.some((s) => s.includes("入力内容はGA4へ送りません")));
 });
 
-test("登録済み・読み取り未連携／連携済みの段階を分ける", () => {
+test("登録済みは registration_ready、連携の段階は無い", () => {
   const base = {
     siteId: "abc",
     publicUrl: "https://dx-taro.web.app/s/abc/",
@@ -50,26 +49,14 @@ test("登録済み・読み取り未連携／連携済みの段階を分ける",
     gaMeasurementId: "G-ABC123XYZ9",
     gscVerificationCode: "code",
   };
-  const unavailable = googleOnboarding({ ...base, configured: false });
-  assert.equal(unavailable.stage, "registration_ready_read_unavailable");
-  assert.deepEqual(unavailable.missing, []);
-  assert.match(unavailable.prompt, /登録と計測は始まっています/);
-  assert.match(unavailable.prompt, /画面やエクスポート/);
-
-  const needsConnect = googleOnboarding({ ...base, configured: true });
-  assert.equal(needsConnect.stage, "needs_read_connection");
-  assert.deepEqual(needsConnect.missing, ["Google読み取り連携の許可"]);
-
-  const ready = googleOnboarding({
-    ...base,
-    configured: true,
-    connected: true,
-    gscSiteUrl: "https://dx-taro.web.app/s/abc/",
-    gaPropertyId: "222",
-  });
-  assert.equal(ready.stage, "ready");
+  const ready = googleOnboarding(base);
+  assert.equal(ready.stage, "registration_ready");
   assert.deepEqual(ready.missing, []);
+  assert.match(ready.prompt, /登録と計測は始まっています/);
+  assert.match(ready.prompt, /画面や書き出しを見せてください/);
   assert.match(ready.prompt, /ページ毎の到達・どこまで見たか・再訪/);
+  assert.ok(!("readConnection" in ready));
+  assert.ok(ready.steps.every((x) => !x.includes("Google連携ボタン")));
 });
 
 test("readiness: 片方だけ未登録でも公開後の登録を促す", () => {
@@ -112,20 +99,21 @@ test("配線: 公開・再接続・seo-report・コンソール・説明書が�
   assert.match(manual, /dx_visit_1／2／3／4_5／6_10／11_plus/);
   assert.match(manual, /キーイベントに印付ける/);
   assert.match(manual, /googleOnboarding\.prompt／steps/);
-  assert.match(manual, /pageBreakdown/);
-  assert.match(manual, /queryPages/);
-  assert.match(manual, /ページ毎に示してください/);
+  assert.match(manual, /画面や書き出しを見せてもらって/);
+  assert.match(manual, /ページ毎に「どのページが、どの検索語で/);
+  assert.doesNotMatch(manual, /Google連携ボタン/);
 
   const consoleHtml = read("public/index.html");
   assert.match(consoleHtml, /wasPublished/);
   assert.match(consoleHtml, /アクセス解析・検索の設定を開きますか/);
-  assert.match(consoleHtml, /GSC・GA4を一緒に登録する流れ/);
-  assert.match(consoleHtml, /申し込み・問い合わせ等の到達/);
+  assert.match(consoleHtml, /GSC・GA4を一緒に登録する/);
+  assert.match(consoleHtml, /申し込み・問い合わせページへの到達/);
   assert.match(consoleHtml, /どこまで見たか/);
   assert.match(consoleHtml, /何回目の訪問か/);
-  assert.match(consoleHtml, /ページ毎の様子/);
-  assert.match(consoleHtml, /ページ毎の検索キーワード/);
-  assert.match(consoleHtml, /pageBreakdown/);
+  assert.match(consoleHtml, /公開後の流れ：GSC・GA4を一緒に登録する/);
+  assert.match(consoleHtml, /画面や書き出しをAIに見せてください/);
+  assert.doesNotMatch(consoleHtml, /seoGoogleBox/);
+  assert.doesNotMatch(consoleHtml, /Google連携で検索・流入を見守る/);
 
   const view = read("public/view.html");
   assert.match(view, /dx-taro-ga-measurement/);

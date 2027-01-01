@@ -359,16 +359,13 @@ test("fetchモック: 片方の取得失敗はerrorsに入り、もう片方は�
   assert.equal(report.errors.length, 1);
 });
 
-test("readiness: 公開済みで未連携なら seo-connection（ask）、連携済みなら出ない", () => {
+test("readiness: 登録済みなら連携の提案は出ない（OAuth連携は外した）", () => {
   const pages = [{ title: "トップ", path: "/", html: "<title>店</title><h1>店</h1>営業時間 住所 〒123-4567" }];
-  const base = { name: "店", kind: "production", industry: "restaurant", gaMeasurementId: "G-ABC123", gscVerificationCode: "code", googleConfigured: true };
-  const notConnected = readinessCheck({ site: { ...base, status: "published", googleConnected: false }, pages });
-  const item = notConnected.missing.find((m) => m.id === "seo-connection");
-  assert.ok(item);
-  assert.equal(item.severity, "ask");
-  const connected = readinessCheck({ site: { ...base, status: "published", googleConnected: true, gscSiteUrl: "https://example.com/", gaPropertyId: "222" }, pages });
-  assert.ok(!connected.missing.some((m) => m.id === "seo-connection"));
-  const draft = readinessCheck({ site: { ...base, status: "draft", googleConnected: false }, pages });
+  const base = { name: "店", kind: "production", industry: "restaurant", gaMeasurementId: "G-ABC123", gscVerificationCode: "code" };
+  const published = readinessCheck({ site: { ...base, status: "published" }, pages });
+  assert.ok(!published.missing.some((m) => m.id === "seo-connection"));
+  assert.ok(!published.missing.some((m) => m.id === "analytics"));
+  const draft = readinessCheck({ site: { ...base, status: "draft" }, pages });
   assert.ok(!draft.missing.some((m) => m.id === "seo-connection"));
 });
 
@@ -429,11 +426,12 @@ test("readiness: SEOの中身（重複・長さ・構造化データ）も指摘
   assert.match(byId["seo-structured-data"].suggestion, /でっち上げない/);
 });
 
-test("書いた事と実装: 未設定時に「常に監視できます」と言わせない／llms rewrite順", () => {
+test("書いた事と実装: 「常に監視できます」と言わせない／OAuth開始口は無効／llms rewrite順", () => {
   const api = read("functions/index.js");
-  const notConfigured = api.slice(api.indexOf("if (!status.configured)"), api.indexOf("} else if (!status.connected)"));
-  assert.match(notConfigured, /「常に監視できます」とは言わず/);
-  assert.doesNotMatch(notConfigured, /常に監視して、状況把握から改善案まで出せますよ」と示唆/);
+  assert.match(api, /「常に監視できます」とは言わないでください/);
+  assert.doesNotMatch(api, /常に監視して、状況把握から改善案まで出せますよ」と示唆/);
+  assert.match(api, /google_oauth_removed/);
+  assert.doesNotMatch(api, /authUrl: seoLib\.buildAuthUrl/);
   const manual = read("public/ai-manual.html");
   assert.match(manual, /青果店・果物屋・近くの八百屋/);
   assert.match(manual, /110〜130文字目安/);

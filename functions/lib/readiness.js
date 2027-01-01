@@ -115,10 +115,6 @@ function readinessCheck({ site = {}, pages = [], contact = null, shop = null } =
     status: site.status,
     gaMeasurementId: site.gaMeasurementId || null,
     gscVerificationCode: site.gscVerificationCode || null,
-    configured: !!site.googleConfigured,
-    connected: !!site.googleConnected,
-    gscSiteUrl: site.gscSiteUrl || null,
-    gaPropertyId: site.gaPropertyId || null,
   });
   if (!site.gaMeasurementId || !site.gscVerificationCode) {
     const missingLabels = [
@@ -130,17 +126,6 @@ function readinessCheck({ site = {}, pages = [], contact = null, shop = null } =
         ? `公開済みですが${missingLabels}の登録がまだです`
         : `公開後に${missingLabels}の登録が必要です`,
       "GSCが無いとGoogleに見つけてもらうための登録・サイトマップ送信・検索状況の確認ができません。GA4が無いと訪問者の動向、申し込み・問い合わせページへの到達、どこまで見たか、再訪の様子が分かりません。",
-      `${onboarding.prompt} 手順: ${onboarding.steps.join(" ")} 設定画面はpreview-command scroll-to analytics-settingsで出せます。`);
-  } else if (site.status === "published" && !site.googleConnected) {
-    add("seo-connection", "ask", "GSC・GA4の登録後の読み取り連携を提案しましょう",
-      onboarding.readConnection.available
-        ? "本人が読み取りを許可すると、検索での表示・クリックや訪問者の動向、到達・スクロール・再訪の数字をAIが読んで改善案まで出せます。"
-        : "登録と計測は始まっています。数字の読み取り連携は現在使えないため、その間はGSC・GA4の画面やエクスポートを見せてもらえば改善案を出せます。",
-      `${onboarding.prompt} 手順: ${onboarding.steps.join(" ")} 設定画面はpreview-command scroll-to analytics-settingsで出せます。`);
-  } else if (site.status === "published" && site.googleConnected
-      && (!site.gscSiteUrl || !site.gaPropertyId)) {
-    add("seo-connection", "ask", "Google連携先プロパティの選択がまだです",
-      "対象のSearch ConsoleとGA4を選ばないと、検索と訪問者の数字を読めません。",
       `${onboarding.prompt} 手順: ${onboarding.steps.join(" ")} 設定画面はpreview-command scroll-to analytics-settingsで出せます。`);
   }
 

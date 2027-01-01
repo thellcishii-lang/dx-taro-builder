@@ -961,6 +961,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       res.set("Content-Type", "text/html; charset=utf-8");
       return res.redirect(302, `/?google=error&message=${encodeURIComponent(message)}`);
     };
+    // Google OAuth連携は外したため、戻り先も無効（コードは残すが到達させない）。
+    return redirectError("Google連携は終了しました。GSC・GA4の登録案内と計測設定はそのまま使えます。");
     try {
       if (req.method !== "GET") return redirectError("Google連携の戻り先が正しくありません。");
       const config = seoLib.getConfig();
@@ -1103,21 +1105,12 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       }
       const config = seoLib.getConfig();
       if (seg0.length === 7 && seg0[6] === "connect") {
-        if (req.method !== "POST") return send(404, { error: "not_found" });
-        if (!config.configured) {
-          return send(503, {
-            error: "google_oauth_not_configured",
-            message: "Google連携の読み取りはまだ使えません。上のGA測定ID・Search Console確認コードを各自で設定し、サイトマップを登録してください。",
-          });
-        }
-        const state = crypto.randomBytes(32).toString("base64url");
-        await db.doc(`googleOAuthStates/${sha256(state)}`).set({
-          uid: decoded.uid,
-          siteId,
-          expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 10 * 60 * 1000),
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        // Google OAuth連携は外した（登録案内と2種類あると困惑するため）。
+        // 開始口は無効。GSC・GA4登録案内と計測設定だけが残る形。
+        return send(410, {
+          error: "google_oauth_removed",
+          message: "Google連携は終了しました。GSC・GA4の登録と、確認コード・測定IDの設定、計測設定はそのまま使えます。数字はGSC・GA4の画面や書き出しをAIに見せてください。",
         });
-        return send(200, { authUrl: seoLib.buildAuthUrl(config, state) });
       }
       if (seg0.length === 7 && seg0[6] === "sync") {
         if (req.method !== "POST") return send(404, { error: "not_found" });
@@ -2478,8 +2471,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         return send(200, { ok: true, action, siteId: r[1], pageId, imageId, imageLabel, imageScope, itemId, customerId, baseId, color, selector, path: dragPath, ...fields });
       }
 
-      // GET /api/v1/sites/:id/seo-report — Google連携（Search Console / GA4）の
-      // 状態と最新レポート。未接続なら連携の案内、接続済みなら findings を返す。
+      // GET /api/v1/sites/:id/seo-report — GSC・GA4登録案内（googleOnboarding）と
+      // サイトマップ・robots・llms のURLを返す。数字は画面/書き出しで見せてもらう形。
       if (r[2] === "seo-report" && r.length === 3 && req.method === "GET") {
         const status = await seoStatus(r[1]);
         const onboarding = googleOnboardingLib.googleOnboarding({
@@ -2495,34 +2488,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         });
         const guidance = [onboarding.prompt];
         const nextSteps = [...onboarding.steps];
-        if (!status.configured) {
-          // 読み取り連携（OAuth）はまだ使えない。各自で進められる
-          // GA測定ID・確認コード設定とサイトマップ登録を案内する。
-          guidance.push("GSC・GA4は各自で連携させる形です。本人のGoogleアカウントでGA4プロパティとSearch Consoleプロパティを作り、GA測定IDと所有権確認コードをサイト設定へ入れて、サイトマップを登録する所までは今すぐ進められます。");
-          guidance.push("数字の読み取り連携はまだ使えないので、監視できるとは言わないでください。その間は、本人にGSC・GA4の画面やエクスポートを見せてもらえば、状況把握から改善案まで出せます。");
-          nextSteps.push("公開後の流れとして、つなぎ方（GA4作成→測定ID設定、Search Console登録→確認コード設定→所有権確認→サイトマップ登録）を順に案内し、計測を始めてもらってください。今は数字の読み取りが使えないので「常に監視できます」とは言わず、「GSC・GA4の画面やエクスポートを見せてもらえれば、状況把握から改善案まで出せます」と伝えてください。");
-          nextSteps.push("あわせて、ページ毎のtitle・meta description・見出し・構造化データ等の土台（GET /sites/{siteId}/readiness のSEO項目）を整える提案をしてください。");
-        } else if (!status.connected) {
-          guidance.push("公開後の流れとしてGSC・GA4を各自で連携すると、検索での表示・クリックやアクセスの変化を常に監視でき、対策屋さんに頼まなくても状況把握から改善案まで出せるようになります。");
-          guidance.push("つなぎ方: 本人のGoogleアカウントでGA4プロパティとSearch Consoleプロパティを作る→GA測定IDと所有権確認コードをサイト設定へ入れる→所有権確認とサイトマップ登録→コンソールのGoogle連携ボタンで本人が読み取りを許可する。AIが代わりに許可することはできません。");
-          nextSteps.push("「連携しておくと、対策屋さんに頼まなくても常に監視して、状況把握から改善案まで出せますよ」と示唆し、preview-command scroll-to analytics-settings で設定画面へ案内して、本人に連携してもらってください。連携できたら GET /sites/{siteId}/seo-report で結果を確認できます。");
-        } else {
-          const findings = (status.report && status.report.findings) || [];
-          if (!status.gscSiteUrl && !status.gaPropertyId) {
-            guidance.push("Google連携は済んでいますが、見るプロパティ（Search Console / Analytics）が選ばれていません。");
-            nextSteps.push("コンソールのサイト設定「アクセス解析・検索の設定」でプロパティを選んでもらってください（preview-command scroll-to analytics-settings）。");
-          } else if (findings.length) {
-            guidance.push(`直近のレポートに指摘が${findings.length}件あります（findings参照）。重要度の高いものから、根拠の数字と一緒に本人へ伝えてください。数字は全体集計だけでなく、report.ga.pageBreakdown と report.gsc.queryPages でページ毎に示してください。`);
-            nextSteps.push("本人の同意の上で、title・meta description・見出し・本文・内部リンクを直してください。順位やクリックが上がる保証はしないでください。");
-            nextSteps.push("直したら公開し、次回レポート（週次自動取得、または POST /sites/{siteId}/seo-sync）で変化を確認してください。");
-          } else {
-            guidance.push("Google連携済みで、直近のレポートに大きな指摘はありません。");
-            nextSteps.push("数字の推移を短く伝えるだけにし、無理に直す提案はしないでください。");
-          }
-          if (status.lastError) {
-            guidance.push(`前回の取得でエラーがありました: ${status.lastError}`);
-          }
-        }
+        guidance.push("形はひとつです。本人のGoogleアカウントでGSC・GA4を作り、確認コードと測定IDをサイト設定へ入れてサイトマップを登録し、計測の細かな設定までAIが行います。数字はGSC・GA4の画面や書き出しを見せてもらって読み、「常に監視できます」とは言わないでください。");
+        nextSteps.push("あわせて、ページ毎のtitle・meta description・見出し・構造化データ等の土台（GET /sites/{siteId}/readiness のSEO項目）を整える提案をしてください。");
         return send(200, {
           siteId: r[1],
           configured: status.configured,
@@ -2716,6 +2683,8 @@ exports.seoWeeklySync = onSchedule({
   region: "asia-northeast1",
   secrets: [INFOMAIL_USER, INFOMAIL_PASS],
 }, async () => {
+  // Google OAuth連携を外したため週次取得は停止（コードは残す）。
+  return;
   if (!seoLib.getConfig().configured) return;
   const snap = await db.collectionGroup("googleConnection")
     .where("connected", "==", true).get();
