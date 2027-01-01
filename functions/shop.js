@@ -346,7 +346,8 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const text = typeof req.query.text === "string" ? req.query.text : "";
       const base = plans.publicBaseUrl();
       const ownSiteUrl = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/s/[A-Za-z0-9_-]+/?$`).test(text);
-      if (!(text.startsWith(`${base}/shop.html?site=`) || text.startsWith(`${base}/stamp.html?site=`) || ownSiteUrl) || text.length > 300) {
+      const memberCode = /^c_[A-Za-z0-9_-]{10,40}$/.test(text); // お客さん画面の会員コード（レジのQRリーダー用）
+      if (!(text.startsWith(`${base}/shop.html?site=`) || text.startsWith(`${base}/stamp.html?site=`) || ownSiteUrl || memberCode) || text.length > 300) {
         return send(400, { error: "qr_text_invalid", message: "QRにできるのはお店機能と公開サイトのURLだけです。" });
       }
       const svg = await require("qrcode").toString(text, { type: "svg", margin: 1, width: 320 });

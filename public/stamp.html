@@ -49,6 +49,10 @@
     <div class="grid" id="grid"></div>
     <p class="reward" id="reward"></p>
     <p class="muted" id="progress"></p>
+    <div id="memberQr" class="hidden" style="text-align:center;margin:12px 0">
+      <img id="memberQrImg" alt="会員コードQR" width="160" height="160" style="background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px">
+      <p class="muted" style="margin:6px 0 0">レジでこのQRを見せてください</p>
+    </div>
     <div id="coupons"></div>
   </div>
 
@@ -262,6 +266,8 @@ function render(shopData, state, offers) {
   }
   if (cred && cred.customerId) {
     $("progress").textContent += `　会員コード: ${cred.customerId}（レジで見せてください）`;
+    $("memberQrImg").src = `/shop-api/qr?text=${encodeURIComponent(cred.customerId)}`;
+    $("memberQr").classList.remove("hidden");
   }
   const coupons = state ? state.coupons : [];
   if (state && state.achievedCount && !(shop.features || {}).coupon) {
