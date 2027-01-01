@@ -2850,7 +2850,7 @@ let cursorWriteTimer = 0, cursorUnsub = null, cursorSiteId = null;
 let sketchMode = false, sketchOwnStrokes = [], sketchRemoteStrokes = [], sketchClearedAt = 0;
 let sketchDrawing = null, sketchWriteTimer = 0, sketchUnsub = null, sketchSiteId = null;
 let shapeMode = false, shapeTarget = null, shapeEdit = null, shapeRemote = null;
-let shapeWriteTimer = 0, shapeUnsub = null, shapeSiteId = null, shapeRemoteKey = "";
+let shapeWriteTimer = 0, shapeUnsub = null, shapeSiteId = null, shapeRemoteKey = "", shapeRemoteTimer = 0;
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
 let previewCommandUnsub = null, lastPreviewCommandNonce = null;
@@ -11086,13 +11086,23 @@ function renderSketch(){
     }
   }
 }
+// Firestoreは配列の中の配列を保存できない。点は [x,y,pageX,pageY] の配列のまま
+// 送ると書き込み全体が黙って弾かれ、AIにも相手画面にも線が届かない。
+// 保存時は点を {x,y,pageX,pageY} の形に直し、受け取る時は配列に戻す。
+function sketchStrokeForSave(st){
+  return { ...st, points: st.points.map(pt => ({ x: pt[0], y: pt[1], pageX: pt[2], pageY: pt[3] })) };
+}
+function sketchStrokeFromSave(st){
+  if(!st || !Array.isArray(st.points)) return st;
+  return { ...st, points: st.points.map(pt => Array.isArray(pt) ? pt : [pt.x, pt.y, pt.pageX, pt.pageY]) };
+}
 function writeSketchNow(){
   if(!user || !currentSite) return;
   sketchWriteTimer = Date.now();
   setDoc(doc(db, "sites", currentSite.id, "previewState", "sketch-" + previewSessionId), {
     sessionId: previewSessionId,
     pageId: currentPreviewPageId || null,
-    strokes: sketchFreshStrokes(sketchOwnStrokes).slice(-50),
+    strokes: sketchFreshStrokes(sketchOwnStrokes).slice(-50).map(sketchStrokeForSave),
     sentAt: Date.now(),
     updatedAt: serverTimestamp(),
   }).catch(() => {});
@@ -11111,7 +11121,7 @@ function ensureSketchSubscription(){
       if(d.id === "sketchClear"){
         sketchClearedAt = Math.max(sketchClearedAt, Number(d.data().clearedAt) || 0);
       }else if(d.id.startsWith("sketch-") && d.id !== "sketch-" + previewSessionId){
-        remote.push(...(Array.isArray(d.data().strokes) ? d.data().strokes : []));
+        remote.push(...(Array.isArray(d.data().strokes) ? d.data().strokes.map(sketchStrokeFromSave) : []));
       }
     });
     sketchRemoteStrokes = remote;
@@ -11226,7 +11236,12 @@ function ensureShapeSubscription(){
       if(data.pageId && data.pageId !== currentPreviewPageId) return;
       if(!latest || (data.sentAt || 0) > (latest.sentAt || 0)) latest = data;
     });
-    const remote = latest ? latest.shape : null;
+    // 相手が図形を選んだだけ（phase:"start"、変形なし）の青い点線枠は
+    // こちらの画面に出さない。位置判定の基準線ではなく、ただの選択枠で、
+    // 全画面の画像だと上と左の線だけが見え隠れして紛らわしい。
+    // 実際に引っぱっている間と直後（60秒）だけ、変形と印を見せる。
+    let remote = latest ? latest.shape : null;
+    if(remote && (remote.phase === "start" || Date.now() - (latest.sentAt || 0) >= 60000)) remote = null;
     const key = remote ? JSON.stringify([remote.path, remote.shape]) : "";
     if(key === shapeRemoteKey) return;
     shapeRemoteKey = key;
@@ -11235,6 +11250,16 @@ function ensureShapeSubscription(){
     if(!shapeMode){
       $("largePreviewFrame").contentWindow?.postMessage(
         { type: "dx-taro-preview-shape-apply", shape: remote }, "*");
+    }
+    if(remote){
+      // 60秒たったら枠を消す（ドキュメントが変わらなくても消える形）
+      clearTimeout(shapeRemoteTimer);
+      shapeRemoteTimer = setTimeout(() => {
+        if(shapeRemoteKey !== key) return;
+        shapeRemoteKey = ""; shapeRemote = null;
+        if(!shapeMode) $("largePreviewFrame").contentWindow?.postMessage(
+          { type: "dx-taro-preview-shape-apply", shape: null }, "*");
+      }, Math.max(0, 60000 - (Date.now() - (latest.sentAt || 0))));
     }
   }, () => {});
 }

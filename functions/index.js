@@ -2154,10 +2154,13 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
             if (!st || !Array.isArray(st.points) || !st.points.length) continue;
             if ((st.createdAt || 0) <= sketchClearedAt) continue;
             if (Date.now() - (st.createdAt || 0) >= 10 * 60 * 1000) continue;
-            const xs = st.points.map((pt) => Number(pt[0]) || 0);
-            const ys = st.points.map((pt) => Number(pt[1]) || 0);
-            const pxs = st.points.map((pt) => Number(pt[2]) || 0);
-            const pys = st.points.map((pt) => Number(pt[3]) || 0);
+            // 点は {x,y,pageX,pageY} の形で保存される（Firestoreは配列の中の
+            // 配列を保存できないため）。配列の形で来ても読めるようにする。
+            const ptVal = (pt, i, key) => Number(Array.isArray(pt) ? pt[i] : pt && pt[key]) || 0;
+            const xs = st.points.map((pt) => ptVal(pt, 0, "x"));
+            const ys = st.points.map((pt) => ptVal(pt, 1, "y"));
+            const pxs = st.points.map((pt) => ptVal(pt, 2, "pageX"));
+            const pys = st.points.map((pt) => ptVal(pt, 3, "pageY"));
             const bounds = (a, b) => ({ minX: Math.min(...a), maxX: Math.max(...a), minY: Math.min(...b), maxY: Math.max(...b) });
             sketchStrokes.push({
               pageId: st.pageId ?? null,

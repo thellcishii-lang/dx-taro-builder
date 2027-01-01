@@ -172,6 +172,14 @@ test("スケッチ（まる・線）を書いて共有し、AIも範囲を読め
   // 消す操作と10分で消える形
   assert.ok(index.includes('"sketchClear"'));
   assert.ok(index.includes("SKETCH_TTL_MS = 10 * 60 * 1000"));
+  // Firestoreは配列の中の配列を保存できない。点を [x,y,pageX,pageY] の配列のまま
+  // 送ると書き込み全体が黙って弾かれ、書いてもAIに分からない（実際に起きた）。
+  // 保存時は {x,y,pageX,pageY} に直し、受け取る側とAI側はその形を読む。
+  assert.ok(index.includes("function sketchStrokeForSave(st){"));
+  assert.ok(index.includes("points: st.points.map(pt => ({ x: pt[0], y: pt[1], pageX: pt[2], pageY: pt[3] }))"));
+  assert.ok(index.includes(".map(sketchStrokeForSave)"));
+  assert.ok(index.includes("function sketchStrokeFromSave(st){"));
+  assert.ok(functionsIndex.includes('ptVal(pt, 2, "pageX")'));
   // AI側: preview-state が sketch の範囲を返す
   assert.ok(functionsIndex.includes("boundsPagePercent"));
   assert.ok(functionsIndex.includes("boundsViewPercent"));
@@ -200,6 +208,10 @@ test("図形変形の印を引っぱって形を変え、AIも最終形を読め
   assert.ok(index.includes("dx-taro-preview-make-shape-editable"));
   assert.ok(functionsIndex.includes('"make-shape-editable": {}'));
   assert.ok(functionsIndex.includes('"stop-shape-editable": {}'));
+  // 相手が図形を選んだだけ（phase:"start"）の青い点線枠はこちらの画面に出さない。
+  // 位置判定の基準線ではなく選択枠で、全画面画像だと上と左の線だけ見え隠れする。
+  assert.ok(index.includes('remote.phase === "start"'));
+  assert.ok(index.includes("shapeRemoteTimer"));
   // AI側: preview-state が shapeEdit（丸み・回転角つき）を返す
   assert.ok(functionsIndex.includes("shapeEdit:"));
   assert.ok(manual.includes("<code>shapeEdit</code>"));
