@@ -264,3 +264,35 @@ test("図形変形の印を引っぱって形を変え、AIも最終形を読め
   assert.ok(manual.includes("<code>shapeEdit</code>"));
   assert.ok(manual.includes("make-shape-editable"));
 });
+
+test("スケッチの線そのものを図形変形で変形できる", () => {
+  // 図形変形モードではスケッチ層が押しを受け止め、線に当たれば印が出る
+  assert.ok(index.includes(".sketch-layer.shape-pick{ pointer-events:auto;"));
+  assert.ok(index.includes('classList.toggle("shape-pick", on)'));
+  assert.ok(index.includes("function sketchHitTest(canvas, px, py){"));
+  assert.ok(index.includes("function selectSketchShape(st){"));
+  assert.ok(index.includes("function drawSketchShapeHandles(ctx, w, h){"));
+  assert.ok(index.includes("function applySketchShapeTransform(canvas){"));
+  // 角・辺・回転の印
+  for (const name of ['["nw"', '["ne"', '["sw"', '["se"', '["n"', '["s"', '["w"', '["e"', '["rotate"']) {
+    assert.ok(index.includes(name), name);
+  }
+  // 線に当たらなければページ要素の図形変形へ渡す
+  assert.ok(index.includes("dx-taro-preview-shape-pick-at"));
+  assert.ok(index.includes("document.elementFromPoint("));
+  // 変形後の点列を自分のスケッチドキュメントへ書くので相手画面にも見える
+  assert.ok(index.includes("st.updatedAt = Date.now();"));
+  assert.ok(index.includes("writeSketchThrottled();\n    writeShapeThrottled();"));
+  // AI側: shapeEdit に targetType:"sketch" と変形後の範囲・点列が入る
+  assert.ok(index.includes('targetType: "sketch"'));
+  assert.ok(index.includes("boundsPagePercent: bounds.boundsPagePercent"));
+  assert.ok(index.includes("points: st.points.map(pt => ({ x: pt[0], y: pt[1], pageX: pt[2], pageY: pt[3] }))"));
+  // 引っぱり終わりに shape-finished イベントが届く
+  assert.ok(index.includes('recordPreviewEvent("shape-finished", "shape", {\n      targetType: "sketch",'));
+  // 別セッションの線を掴んだ時は同じ線IDの最新版だけが残る（AI側・相手画面側）
+  assert.ok(functionsIndex.includes("latestStrokeById"));
+  assert.ok(index.includes("const byId = new Map();"));
+  // 消す操作と10分で消える形はそのまま
+  assert.ok(index.includes("sketchShape = null; sketchShapeDrag = null;\n  sketchOwnStrokes = [];"));
+  assert.ok(manual.includes('targetType:"sketch"'));
+});

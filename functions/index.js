@@ -2150,8 +2150,21 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           }
         });
         const sketchStrokes = [];
+        // 同じ線IDが複数セッションにある時は一番新しい版だけ返す
+        // （別セッションの線を掴んで変形すると、変形した側のドキュメントへ移るため）
+        const latestStrokeById = new Map();
         for (const docData of sketchDocs) {
           for (const st of Array.isArray(docData.strokes) ? docData.strokes : []) {
+            if (!st || !st.id) continue;
+            const prev = latestStrokeById.get(st.id);
+            if (!prev || (st.updatedAt || st.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) {
+              latestStrokeById.set(st.id, st);
+            }
+          }
+        }
+        for (const docData of sketchDocs) {
+          for (const st of Array.isArray(docData.strokes) ? docData.strokes : []) {
+            if (st && st.id && latestStrokeById.get(st.id) !== st) continue;
             if (!st || !Array.isArray(st.points) || !st.points.length) continue;
             if ((st.createdAt || 0) <= sketchClearedAt) continue;
             if (Date.now() - (st.createdAt || 0) >= 10 * 60 * 1000) continue;
@@ -2164,6 +2177,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
             const pys = st.points.map((pt) => ptVal(pt, 3, "pageY"));
             const bounds = (a, b) => ({ minX: Math.min(...a), maxX: Math.max(...a), minY: Math.min(...b), maxY: Math.max(...b) });
             sketchStrokes.push({
+              id: st.id ?? null,
               pageId: st.pageId ?? null,
               pointCount: st.points.length,
               boundsViewPercent: bounds(xs, ys),

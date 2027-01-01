@@ -172,6 +172,7 @@
      （左上しか書けず、描き直しのたびに属性サイズで膨らむ）。幅・高さを明示する */
   .sketch-layer{ position:absolute; inset:0; width:100%; height:100%; z-index:7; pointer-events:none; }
   .sketch-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }
+  .sketch-layer.shape-pick{ pointer-events:auto; cursor:pointer; touch-action:none; }
   .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; background:transparent; display:none; }
   .range-layer.active{ display:block; pointer-events:auto; cursor:crosshair; touch-action:none; }
   .range-rect{ position:absolute; border:2px solid var(--orange); background:transparent; box-shadow:0 0 0 1px #fff inset; display:none; }
@@ -2850,6 +2851,7 @@ let cursorWriteTimer = 0, cursorUnsub = null, cursorSiteId = null;
 let sketchMode = false, sketchOwnStrokes = [], sketchRemoteStrokes = [], sketchClearedAt = 0;
 let sketchDrawing = null, sketchWriteTimer = 0, sketchUnsub = null, sketchSiteId = null;
 let shapeMode = false, shapeTarget = null, shapeEdit = null, shapeRemote = null;
+let sketchShape = null, sketchShapeDrag = null; // スケッチ線の図形変形 {id, basePoints, centerPage, ...}
 let shapeWriteTimer = 0, shapeUnsub = null, shapeSiteId = null, shapeRemoteKey = "", shapeRemoteTimer = 0;
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
@@ -10245,6 +10247,18 @@ function previewHtml(html){
         makeShapeEditable(d.selector || "", d.path || "", true);
       }
       if(d.type === "dx-taro-preview-stop-shape"){ shapeMode = false; stopShape(); }
+      if(d.type === "dx-taro-preview-shape-pick-at"){
+        // 親のスケッチ層で線に当たらなかった押し。座標の要素を図形変形の対象にする
+        shapeMode = true;
+        var pel = document.elementFromPoint(
+          Number(d.xPercent || 0) / 100 * window.innerWidth,
+          Number(d.yPercent || 0) / 100 * window.innerHeight);
+        if(pel && pel.nodeType === 1 && pel !== document.body && pel !== document.documentElement
+          && !(pel.dataset && pel.dataset.shapeHandle)){
+          setShapeTarget(pel, false, null);
+          sendShape("start");
+        }
+      }
       if(d.type === "dx-taro-preview-shape-apply"){
         // 相手画面の印と変形をそのまま見せる（自分の操作ではないので送り返さない）
         if(d.shape && d.shape.path && !shapeMode){
@@ -10727,6 +10741,7 @@ window.addEventListener("message", e => {
   }
   if(e.data.type === "dx-taro-preview-shape" && fromLarge){
     if(e.data.result){
+      if(sketchShape){ sketchShape = null; renderSketch(); }
       shapeEdit = { ...e.data.result, pageId: currentPreviewPageId,
         sentAt: new Date().toISOString() };
       if(e.data.phase === "end"){
@@ -11139,7 +11154,9 @@ function sketchSmoothPoints(pts, eps){
 }
 function renderSketch(){
   const own = sketchFreshStrokes(sketchOwnStrokes);
-  const remote = sketchFreshStrokes(sketchRemoteStrokes);
+  const ownIds = new Set(own.map(st => st.id).filter(Boolean));
+  const remote = sketchFreshStrokes(sketchRemoteStrokes).filter(st => !st.id || !ownIds.has(st.id));
+  if(sketchShape && !own.some(st => st.id === sketchShape.id)) sketchShape = null;
   const clearBtn = $("sketchClearBtn");
   if(clearBtn) clearBtn.classList.toggle("hidden", !(own.length || remote.length));
   for(const id of ["sketchLayerSmall", "sketchLayerLarge"]){
@@ -11181,6 +11198,7 @@ function renderSketch(){
         ctx.stroke();
       }
     }
+    if(id === "sketchLayerLarge" && shapeMode && sketchShape) drawSketchShapeHandles(ctx, w, h);
   }
 }
 // Firestoreは配列の中の配列を保存できない。点は [x,y,pageX,pageY] の配列のまま
@@ -11221,7 +11239,15 @@ function ensureSketchSubscription(){
         remote.push(...(Array.isArray(d.data().strokes) ? d.data().strokes.map(sketchStrokeFromSave) : []));
       }
     });
-    sketchRemoteStrokes = remote;
+    // 同じ線IDが複数セッションにある時は一番新しい版だけ残す
+    // （別セッションの線を掴んで変形すると、自分のドキュメントへ移して書くため）
+    const byId = new Map();
+    for(const st of remote){
+      if(!st || !st.id){ byId.set(Symbol(), st); continue; }
+      const prev = byId.get(st.id);
+      if(!prev || (st.updatedAt || st.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) byId.set(st.id, st);
+    }
+    sketchRemoteStrokes = [...byId.values()];
     renderSketch();
   }, () => {});
 }
@@ -11242,6 +11268,7 @@ function setSketchMode(on){
   renderSketch();
 }
 function clearSketch(){
+  sketchShape = null; sketchShapeDrag = null;
   sketchOwnStrokes = [];
   sketchRemoteStrokes = [];
   sketchClearedAt = Date.now();
@@ -11302,6 +11329,340 @@ function clearSketch(){
   canvas.addEventListener("pointercancel", finish);
   setInterval(renderSketch, 30000);
   window.addEventListener("resize", renderSketch);
+})();
+
+
+// ---- スケッチ線の図形変形（書いた線そのものを印で変形する） ----
+// 図形変形モードでスケッチの線を押すと、その線の周りに視点の印が出る。
+// 角・辺の印で幅・高さ、上の丸い印で向きを変えられ、引っぱると線そのものが
+// 変形して見える。変形後の点列は自分のスケッチドキュメントへ書くので
+// 相手画面にもリアルタイムで見え、AIは preview-state の sketch の範囲と
+// shapeEdit（targetType:"sketch"、変形後の範囲と点列）で読める。
+// 別セッションで書いた線（再読み込み後など）は、掴んだ時に自分の
+// ドキュメントへ移して書く。同じ線IDは一番新しい版だけが残る形にしてある。
+// 線に当たらなかった押しは、ページの要素の図形変形へそのまま渡す。
+function sketchBoundsOf(points){
+  const view = points.map(pt => sketchViewPoint(pt));
+  const b = (vals) => ({ min: Math.min(...vals), max: Math.max(...vals) });
+  const vx = b(view.map(p => p[0])), vy = b(view.map(p => p[1]));
+  const px = b(points.map(p => p[2])), py = b(points.map(p => p[3]));
+  return {
+    boundsViewPercent: { minX: vx.min, maxX: vx.max, minY: vy.min, maxY: vy.max },
+    boundsPagePercent: { minX: px.min, maxX: px.max, minY: py.min, maxY: py.max },
+  };
+}
+function sketchShapeGeometry(canvas){
+  if(!sketchShape || !canvas) return null;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if(!w || !h) return null;
+  const [cvx, cvy] = sketchViewPoint([0, 0, sketchShape.centerPage[0], sketchShape.centerPage[1]]);
+  const center = [cvx / 100 * w, cvy / 100 * h];
+  const v = previewView || {};
+  const widthPx = v.pageWidth && v.viewportWidth
+    ? sketchShape.baseWidthPagePercent / 100 * v.pageWidth / v.viewportWidth * w
+    : sketchShape.baseWidthViewPercent / 100 * w;
+  const heightPx = v.pageHeight && v.viewportHeight
+    ? sketchShape.baseHeightPagePercent / 100 * v.pageHeight / v.viewportHeight * h
+    : sketchShape.baseHeightViewPercent / 100 * h;
+  return { w, h, center, widthPx: Math.max(12, widthPx), heightPx: Math.max(12, heightPx) };
+}
+function sketchShapeHandlePoints(canvas){
+  const g = sketchShapeGeometry(canvas);
+  if(!g) return [];
+  const hw = g.widthPx * sketchShape.scaleX / 2, hh = g.heightPx * sketchShape.scaleY / 2;
+  const rad = sketchShape.rotationDeg * Math.PI / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const defs = [
+    ["nw", -hw, -hh], ["ne", hw, -hh], ["sw", -hw, hh], ["se", hw, hh],
+    ["n", 0, -hh], ["s", 0, hh], ["w", -hw, 0], ["e", hw, 0],
+    ["rotate", 0, -hh - 36],
+  ];
+  return defs.map(([name, lx, ly]) => ({
+    name,
+    x: g.center[0] + lx * cos - ly * sin,
+    y: g.center[1] + lx * sin + ly * cos,
+  }));
+}
+function drawSketchShapeHandles(ctx, w, h){
+  const canvas = $("sketchLayerLarge");
+  const g = sketchShapeGeometry(canvas);
+  if(!g) return;
+  const handles = sketchShapeHandlePoints(canvas);
+  const corners = ["nw", "ne", "se", "sw"].map(n => handles.find(x => x.name === n));
+  ctx.save();
+  ctx.strokeStyle = "#ff7a1a"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  corners.forEach((pt, i) => { if(i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y); });
+  ctx.closePath(); ctx.stroke();
+  const top = handles.find(x => x.name === "n"), rot = handles.find(x => x.name === "rotate");
+  ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(rot.x, rot.y); ctx.stroke();
+  for(const pt of handles){
+    const isRotate = pt.name === "rotate";
+    const r = isRotate ? 13 : 9;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#ff7a1a"; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.stroke();
+    if(isRotate){
+      ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("↻", pt.x, pt.y + 1);
+    }
+  }
+  ctx.restore();
+}
+function sketchShapeStroke(){
+  return sketchFreshStrokes(sketchOwnStrokes).find(st => sketchShape && st.id === sketchShape.id) || null;
+}
+function updateSketchShapeEdit(phase){
+  const st = sketchShapeStroke();
+  if(!st || !sketchShape) return;
+  const bounds = sketchBoundsOf(st.points);
+  const round1 = (n) => Math.round(n * 10) / 10;
+  const widthPagePercent = round1(bounds.boundsPagePercent.maxX - bounds.boundsPagePercent.minX);
+  const heightPagePercent = round1(bounds.boundsPagePercent.maxY - bounds.boundsPagePercent.minY);
+  shapeEdit = {
+    targetType: "sketch",
+    label: "スケッチの線",
+    text: null,
+    path: null,
+    sketchId: st.id,
+    phase,
+    pageId: currentPreviewPageId || null,
+    sentAt: new Date().toISOString(),
+    shape: {
+      widthViewPercent: round1(bounds.boundsViewPercent.maxX - bounds.boundsViewPercent.minX),
+      heightViewPercent: round1(bounds.boundsViewPercent.maxY - bounds.boundsViewPercent.minY),
+      widthPagePercent,
+      heightPagePercent,
+      rotationDeg: round1((sketchShape.totalRotationDeg || 0) + sketchShape.rotationDeg),
+      scaleX: Math.round(sketchShape.scaleX * 100) / 100,
+      scaleY: Math.round(sketchShape.scaleY * 100) / 100,
+      boundsViewPercent: bounds.boundsViewPercent,
+      boundsPagePercent: bounds.boundsPagePercent,
+      before: sketchShape.before,
+      delta: {
+        widthPagePercent: round1(widthPagePercent - sketchShape.before.widthPagePercent),
+        heightPagePercent: round1(heightPagePercent - sketchShape.before.heightPagePercent),
+        rotationDeg: round1((sketchShape.totalRotationDeg || 0) + sketchShape.rotationDeg),
+      },
+      points: st.points.map(pt => ({ x: pt[0], y: pt[1], pageX: pt[2], pageY: pt[3] })),
+    },
+  };
+}
+function selectSketchShape(st){
+  // 別セッションの線は自分のドキュメントへ移す（変形を書き込めるように）
+  if(!sketchOwnStrokes.some(x => x.id === st.id)){
+    sketchOwnStrokes = [...sketchFreshStrokes(sketchOwnStrokes),
+      { ...st, points: st.points.map(pt => [...pt]) }].slice(-50);
+    writeSketchNow();
+  }
+  const own = sketchOwnStrokes.find(x => x.id === st.id);
+  const bounds = sketchBoundsOf(own.points);
+  const round1 = (n) => Math.round(n * 10) / 10;
+  sketchShape = {
+    id: st.id,
+    basePoints: own.points.map(pt => [...pt]),
+    centerPage: [
+      (bounds.boundsPagePercent.minX + bounds.boundsPagePercent.maxX) / 2,
+      (bounds.boundsPagePercent.minY + bounds.boundsPagePercent.maxY) / 2,
+    ],
+    baseWidthPagePercent: Math.max(0.1, bounds.boundsPagePercent.maxX - bounds.boundsPagePercent.minX),
+    baseHeightPagePercent: Math.max(0.1, bounds.boundsPagePercent.maxY - bounds.boundsPagePercent.minY),
+    baseWidthViewPercent: Math.max(0.1, bounds.boundsViewPercent.maxX - bounds.boundsViewPercent.minX),
+    baseHeightViewPercent: Math.max(0.1, bounds.boundsViewPercent.maxY - bounds.boundsViewPercent.minY),
+    scaleX: 1, scaleY: 1, rotationDeg: 0, totalRotationDeg: 0,
+    before: {
+      widthPagePercent: round1(bounds.boundsPagePercent.maxX - bounds.boundsPagePercent.minX),
+      heightPagePercent: round1(bounds.boundsPagePercent.maxY - bounds.boundsPagePercent.minY),
+      boundsPagePercent: bounds.boundsPagePercent,
+      boundsViewPercent: bounds.boundsViewPercent,
+    },
+  };
+  // ページ要素側の印は止める（印が二重に出ないように）
+  $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-stop-shape" }, "*");
+  updateSketchShapeEdit("start");
+  writeShapeNow();
+  setPreviewMsgNote("スケッチの線を選んでいます。角・辺の印で幅・高さ、上の丸い印で向きを変えられます");
+  renderSketch();
+  schedulePreviewStateWrite();
+}
+function applySketchShapeTransform(canvas){
+  const st = sketchShapeStroke();
+  const g = sketchShapeGeometry(canvas);
+  if(!st || !g) return;
+  const rad = sketchShape.rotationDeg * Math.PI / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const v = previewView || {};
+  st.points = sketchShape.basePoints.map(pt => {
+    const [vx, vy] = sketchViewPoint(pt);
+    const dx = (vx / 100 * g.w - g.center[0]) * sketchShape.scaleX;
+    const dy = (vy / 100 * g.h - g.center[1]) * sketchShape.scaleY;
+    const nx = g.center[0] + dx * cos - dy * sin;
+    const ny = g.center[1] + dx * sin + dy * cos;
+    const x = Math.round(nx / g.w * 1000) / 10;
+    const y = Math.round(ny / g.h * 1000) / 10;
+    const pageX = v.pageWidth && v.viewportWidth
+      ? Math.round(((v.scrollX || 0) + x / 100 * v.viewportWidth) / v.pageWidth * 1000) / 10 : x;
+    const pageY = v.pageHeight && v.viewportHeight
+      ? Math.round(((v.scrollY || 0) + y / 100 * v.viewportHeight) / v.pageHeight * 1000) / 10 : y;
+    return [x, y, pageX, pageY];
+  });
+  st.updatedAt = Date.now();
+}
+function sketchHitTest(canvas, px, py){
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const ownIds = new Set(sketchOwnStrokes.map(st => st.id).filter(Boolean));
+  const strokes = [
+    ...sketchFreshStrokes(sketchOwnStrokes),
+    ...sketchFreshStrokes(sketchRemoteStrokes).filter(st => !st.id || !ownIds.has(st.id)),
+  ];
+  const segDist = (x, y, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy || 1;
+    const t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / len2));
+    return Math.hypot(x - (a[0] + t * dx), y - (a[1] + t * dy));
+  };
+  // 後から書いた線を優先する
+  for(let i = strokes.length - 1; i >= 0; i--){
+    const st = strokes[i];
+    const pts = st.points.map(pt => {
+      const [vx, vy] = sketchViewPoint(pt);
+      return [vx / 100 * w, vy / 100 * h];
+    });
+    let near = pts.length === 1 && Math.hypot(px - pts[0][0], py - pts[0][1]) <= 24;
+    for(let j = 1; j < pts.length && !near; j++){
+      if(segDist(px, py, pts[j - 1], pts[j]) <= 24) near = true;
+    }
+    if(!near && pts.length > 2){
+      // 閉じたまるの中を押しても選べる
+      const closed = Math.hypot(pts[0][0] - pts[pts.length - 1][0],
+        pts[0][1] - pts[pts.length - 1][1]) <= 40;
+      if(closed){
+        const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+        near = px >= Math.min(...xs) - 8 && px <= Math.max(...xs) + 8
+          && py >= Math.min(...ys) - 8 && py <= Math.max(...ys) + 8;
+      }
+    }
+    if(near) return st;
+  }
+  return null;
+}
+(function initSketchShape(){
+  const canvas = $("sketchLayerLarge");
+  if(!canvas) return;
+  canvas.addEventListener("pointerdown", e => {
+    if(!shapeMode || sketchMode) return;
+    const r = canvas.getBoundingClientRect();
+    if(!r.width || !r.height) return;
+    const px = (e.clientX - r.left) / r.width * canvas.clientWidth;
+    const py = (e.clientY - r.top) / r.height * canvas.clientHeight;
+    e.preventDefault();
+    // 印を掴んだら変形開始
+    if(sketchShape){
+      const handle = sketchShapeHandlePoints(canvas)
+        .find(pt => Math.hypot(px - pt.x, py - pt.y) <= 22);
+      if(handle){
+        const g = sketchShapeGeometry(canvas);
+        sketchShapeDrag = {
+          name: handle.name,
+          startScaleX: sketchShape.scaleX, startScaleY: sketchShape.scaleY,
+          startRotation: sketchShape.rotationDeg,
+          startAngle: Math.atan2(py - g.center[1], px - g.center[0]) * 180 / Math.PI,
+          changed: false,
+        };
+        try{ canvas.setPointerCapture(e.pointerId); }catch(_){}
+        return;
+      }
+    }
+    const st = sketchHitTest(canvas, px, py);
+    if(st){ selectSketchShape(st); return; }
+    // 線に当たらなければページの要素の図形変形へ渡す
+    sketchShape = null;
+    renderSketch();
+    $("largePreviewFrame").contentWindow?.postMessage({
+      type: "dx-taro-preview-shape-pick-at",
+      xPercent: px / canvas.clientWidth * 100,
+      yPercent: py / canvas.clientHeight * 100,
+    }, "*");
+  });
+  canvas.addEventListener("pointermove", e => {
+    if(!shapeMode || !sketchShapeDrag || !sketchShape) return;
+    const r = canvas.getBoundingClientRect();
+    if(!r.width || !r.height) return;
+    const px = (e.clientX - r.left) / r.width * canvas.clientWidth;
+    const py = (e.clientY - r.top) / r.height * canvas.clientHeight;
+    const g = sketchShapeGeometry(canvas);
+    if(!g) return;
+    e.preventDefault();
+    const name = sketchShapeDrag.name;
+    if(name === "rotate"){
+      const angle = Math.atan2(py - g.center[1], px - g.center[0]) * 180 / Math.PI;
+      let deg = sketchShapeDrag.startRotation + (angle - sketchShapeDrag.startAngle);
+      while(deg > 180) deg -= 360;
+      while(deg < -180) deg += 360;
+      const snapped = Math.round(deg / 45) * 45;
+      if(Math.abs(deg - snapped) < 3) deg = snapped;
+      sketchShape.rotationDeg = deg;
+    }else{
+      const rad = -sketchShape.rotationDeg * Math.PI / 180;
+      const dx = px - g.center[0], dy = py - g.center[1];
+      const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+      if(name.includes("e") || name.includes("w"))
+        sketchShape.scaleX = Math.min(5, Math.max(0.1, Math.abs(lx) * 2 / g.widthPx));
+      if(name.includes("n") || name.includes("s"))
+        sketchShape.scaleY = Math.min(5, Math.max(0.1, Math.abs(ly) * 2 / g.heightPx));
+    }
+    sketchShapeDrag.changed = sketchShape.scaleX !== sketchShapeDrag.startScaleX
+      || sketchShape.scaleY !== sketchShapeDrag.startScaleY
+      || sketchShape.rotationDeg !== sketchShapeDrag.startRotation;
+    applySketchShapeTransform(canvas);
+    updateSketchShapeEdit("move");
+    renderSketch();
+    writeSketchThrottled();
+    writeShapeThrottled();
+  });
+  const finish = () => {
+    if(!sketchShapeDrag) return;
+    const changed = sketchShapeDrag.changed;
+    sketchShapeDrag = null;
+    if(!changed || !sketchShape) return;
+    // 次の引っぱりは今の形を基準にする（回転後の軸で続けて変形できる）
+    const st = sketchShapeStroke();
+    if(st){
+      sketchShape.basePoints = st.points.map(pt => [...pt]);
+      const bounds = sketchBoundsOf(st.points);
+      sketchShape.centerPage = [
+        (bounds.boundsPagePercent.minX + bounds.boundsPagePercent.maxX) / 2,
+        (bounds.boundsPagePercent.minY + bounds.boundsPagePercent.maxY) / 2,
+      ];
+      sketchShape.baseWidthPagePercent = Math.max(0.1,
+        bounds.boundsPagePercent.maxX - bounds.boundsPagePercent.minX);
+      sketchShape.baseHeightPagePercent = Math.max(0.1,
+        bounds.boundsPagePercent.maxY - bounds.boundsPagePercent.minY);
+      sketchShape.baseWidthViewPercent = Math.max(0.1,
+        bounds.boundsViewPercent.maxX - bounds.boundsViewPercent.minX);
+      sketchShape.baseHeightViewPercent = Math.max(0.1,
+        bounds.boundsViewPercent.maxY - bounds.boundsViewPercent.minY);
+      sketchShape.totalRotationDeg = (sketchShape.totalRotationDeg || 0) + sketchShape.rotationDeg;
+      sketchShape.scaleX = 1; sketchShape.scaleY = 1; sketchShape.rotationDeg = 0;
+    }
+    updateSketchShapeEdit("end");
+    writeSketchNow();
+    writeShapeNow();
+    recordPreviewEvent("shape-finished", "shape", {
+      targetType: "sketch",
+      label: shapeEdit.label, text: null, path: null,
+      sketchId: shapeEdit.sketchId, shape: shapeEdit.shape,
+    });
+    const sh = shapeEdit.shape || {};
+    setPreviewMsgNote(`スケッチの線を変形しました（ページの横${sh.widthPagePercent}%・縦${sh.heightPagePercent}%）。チャットでAIに伝えてください`);
+    renderSketch();
+    schedulePreviewStateWrite();
+  };
+  canvas.addEventListener("pointerup", finish);
+  canvas.addEventListener("pointercancel", finish);
 })();
 
 // ---- 図形変形（印を引っぱって円・楕円・四角の形を変える） ----
@@ -11384,14 +11745,19 @@ function setShapeMode(on){
     if(rangeMode) setRangeMode(false);
     if(sketchMode) setSketchMode(false);
     ensureShapeSubscription();
+    ensureSketchSubscription();
     if(!largePreviewOpen) openLargePreview();
+  }else{
+    sketchShape = null; sketchShapeDrag = null;
   }
+  $("sketchLayerLarge").classList.toggle("shape-pick", on);
   $("shapeModeBtn").className = (on ? "orange" : "ghost") + " small";
   $("shapeModeBtn").setAttribute("aria-pressed", String(on));
   sendShapeMode();
+  renderSketch();
   if(on) setPreviewMsgNote(shapeTarget || elementSelection.length
     ? "図形変形中です。角・辺・丸み・回転の印を引っぱって形を変えられます。終わったら図形変形を押して戻ります"
-    : "図形変形中です。変えたい図形を押すと周りに印が出ます。角・辺・丸み・回転の印を引っぱってください");
+    : "図形変形中です。変えたい図形かスケッチの線を押すと周りに印が出ます。角・辺・回転の印を引っぱってください");
   schedulePreviewStateWrite();
 }
 function stopShapeTarget(){
