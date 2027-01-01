@@ -1425,9 +1425,11 @@
     </div>
 
     <div class="card">
-      <h2>バージョン履歴</h2>
+      <div class="media-list-head"><h2>バージョン履歴</h2><span class="media-count" id="versionsCount"></span><button type="button" class="small ghost media-list-toggle" data-media-toggle="versionsBody" aria-expanded="false" aria-controls="versionsBody">一覧を開く ▾</button></div>
+      <div id="versionsBody" class="media-list-body hidden">
       <div id="versionList"></div>
       <p class="muted" id="noVersions">まだ公開履歴がありません。「公開する」を押すと、その時点の内容が履歴に残ります。</p>
+      </div>
     </div>
     </div>
 
@@ -13347,7 +13349,7 @@ const AI_COMMAND_SECTIONS = {
   "pdfs": ["edit", null, "sitePdfsCard"],
   "videos": ["edit", null, "siteVideosCard"],
   "media-usage": ["edit", null, "mediaUsageCard"],
-  "versions": ["edit", null, "versionList"],
+  "versions": ["edit", null, "versionsBody"],
   "domain": ["settings", null, "domainCard"],
   "contact": ["settings", null, "contactCard"],
   "analytics-settings": ["settings", null, "analyticsCard"],
@@ -14498,6 +14500,7 @@ $("publishBtn").onclick = async () => {
 async function loadVersions(){
   const snap = await getDocs(query(collection(db, "sites", currentSite.id, "versions"), orderBy("publishedAt", "desc")));
   const vers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  setMediaCount("versionsCount", vers.length, "件");
   $("noVersions").classList.toggle("hidden", vers.length > 0);
   $("versionList").innerHTML = vers.map(v => `
     <div class="ver-item">

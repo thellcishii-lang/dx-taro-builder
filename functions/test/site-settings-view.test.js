@@ -33,6 +33,10 @@ test("サイト編集ビューはページ・プレビュー・公開まわり�
   assert.match(edit, /id="editorCard"/);
   assert.match(edit, /id="previewFrame"/);
   assert.match(edit, /id="versionList"/);
+  // バージョン履歴はアコーディオン（普段は畳まれ、開くと一覧が出る）
+  assert.match(edit, /data-media-toggle="versionsBody" aria-expanded="false"/);
+  assert.match(edit, /id="versionsBody" class="media-list-body hidden"/);
+  assert.match(edit, /id="versionsCount"/);
   assert.doesNotMatch(edit, /id="domainCard"/);
   assert.doesNotMatch(edit, /id="shopCard"/);
   assert.doesNotMatch(edit, /id="siteIndustry"/);
