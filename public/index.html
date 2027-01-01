@@ -2648,6 +2648,7 @@
         <button class="ghost small" id="sketchModeBtn" aria-pressed="false">スケッチ</button>
         <button class="ghost small hidden" id="sketchClearBtn">スケッチを消す</button>
         <button class="ghost small" id="shapeModeBtn" aria-pressed="false">図形変形</button>
+        <button class="ghost small" id="threeDModeBtn" aria-pressed="false">3D変形</button>
         <button class="ghost small" id="colorModeBtn" aria-pressed="false" title="ダブルクリックで元の場所に戻ります">カラー</button>
         <button type="button" class="ghost small" id="reloadLargePreviewBtn" title="最新の内容でプレビューを読み込み直します">↻ 再読み込み</button>
         <button class="small" id="closeLargePreviewBtn">閉じる</button>
@@ -2854,6 +2855,8 @@ let shapeMode = false, shapeTarget = null, shapeEdit = null, shapeRemote = null;
 let sketchShape = null, sketchShapeDrag = null; // スケッチ線の図形変形 {id, basePoints, centerPage, ...}
 let shapeElementDrag = false; // 要素の中を掴んで移動中（座標をプレビューへ転送する）
 let shapeWriteTimer = 0, shapeUnsub = null, shapeSiteId = null, shapeRemoteKey = "", shapeRemoteTimer = 0;
+let threeDMode = false, threeDTarget = null, threeDEdit = null, threeDRemote = null;
+let threeDWriteTimer = 0, threeDUnsub = null, threeDSiteId = null, threeDRemoteKey = "", threeDRemoteTimer = 0;
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
 let previewCommandUnsub = null, lastPreviewCommandNonce = null;
@@ -9975,7 +9978,12 @@ function previewHtml(html){
     // ページHTMLへは保存せず、最終形を親へ送ってAIが実際の形に反映する）。
     // 座標はページ全体に対する％でも送るので、スクロールしても図形に付き、
     // 画面の大きさが違っても同じ場所に出る。
-    var shapeMode = false, shapeEl = null, shapeHandles = [], shapeBox = null;
+    // 3D変形（threeDMode）も同じ印を使う。角=大きさ（縦横比維持）、辺=幅だけ／
+    // 高さだけ（X/Y比率の歪み）、上の丸い印を横に引っぱると左右回転（rotateY）、
+    // 縦に引っぱると上下回転（rotateX）、斜めなら両方変わる。perspective を
+    // transform に入れるので平らな要素でも立体らしく見え、立方体の面など
+    // 子要素の立体は transform-style: preserve-3d で保つ。試し表示で保存しない。
+    var shapeMode = false, threeDMode = false, shapeEl = null, shapeHandles = [], shapeBox = null;
     var shapeState = null, shapeBefore = null, shapeBaseTransform = "";
     var shapeMoveDrag = null, shapeHandleDrag = null;
     var shapeRemote = false, shapeSendTimer = 0, shapeLoopRunning = false;
@@ -10057,6 +10065,9 @@ function previewHtml(html){
       return { x: parseFloat(m[1]) || 0, y: parseFloat(m[2]) || 0 };
     }
     function shapeParseRotation(el){
+      var inline = el.style.transform || "";
+      var im = inline.match(/(?:^|\\s)rotate\\(\\s*(-?[\\d.]+)deg/);
+      if(im) return parseFloat(im[1]) || 0;
       var t = getComputedStyle(el).transform;
       if(!t || t === "none") return 0;
       var m = t.match(/matrix\\(([^)]+)\\)/);
@@ -10064,6 +10075,30 @@ function previewHtml(html){
       var p = m[1].split(",").map(function(x){ return parseFloat(x); });
       if(p.length < 2 || isNaN(p[0]) || isNaN(p[1])) return 0;
       return Math.atan2(p[1], p[0]) * 180 / Math.PI;
+    }
+    function shapeParseRotateAxis(el, axis){
+      var t = el.style.transform || "";
+      var m = t.match(new RegExp("rotate" + axis + "\\(\\s*(-?[\\d.]+)deg"));
+      return m ? (parseFloat(m[1]) || 0) : 0;
+    }
+    // 元の transform のうち、こちらで付け直す分（移動・回転・遠近）だけ外し、
+    // scale など他の指定は壊さず残す。
+    function shapeStripTransform(t){
+      return String(t || "")
+        .replace(/perspective\\([^)]*\\)/g, "")
+        .replace(/rotate[XYZ]\\([^)]*\\)/g, "")
+        .replace(/rotate\\([^)]*\\)/g, "")
+        .replace(/translate(?:3d)?\\([^)]*\\)/g, "").trim();
+    }
+    function shapeTransformCss(state){
+      var moved = "translate(" + Math.round(state.moveX || 0) + "px, "
+        + Math.round(state.moveY || 0) + "px) ";
+      if(threeDMode || state.rotateXDeg || state.rotateYDeg){
+        moved += "perspective(" + Math.round(state.perspectivePx || 900) + "px) "
+          + "rotateX(" + shapeRound1(state.rotateXDeg || 0) + "deg) "
+          + "rotateY(" + shapeRound1(state.rotateYDeg || 0) + "deg) ";
+      }
+      return moved + "rotate(" + shapeRound1(state.rotationDeg) + "deg)";
     }
     function shapeCenter(){
       var r = shapeEl.getBoundingClientRect();
@@ -10077,9 +10112,9 @@ function previewHtml(html){
       shapeEl.style.height = Math.round(shapeState.heightPx) + "px";
       shapeEl.style.borderRadius = shapeBorderRadiusCss(shapeState);
       shapeEl.style.transformOrigin = "center";
-      var moved = "translate(" + Math.round(shapeState.moveX || 0) + "px, "
-        + Math.round(shapeState.moveY || 0) + "px) rotate("
-        + shapeRound1(shapeState.rotationDeg) + "deg)";
+      if(threeDMode || shapeState.rotateXDeg || shapeState.rotateYDeg)
+        shapeEl.style.transformStyle = "preserve-3d";
+      var moved = shapeTransformCss(shapeState);
       shapeEl.style.transform = shapeBaseTransform ? shapeBaseTransform + " " + moved : moved;
       layoutShapeHandles();
     }
@@ -10112,6 +10147,10 @@ function previewHtml(html){
         },
         cornerRadii: shapeCornerRadii(shapeState),
         rotationDeg: shapeRound1(shapeState.rotationDeg),
+        rotateXDeg: shapeRound1(shapeState.rotateXDeg || 0),
+        rotateYDeg: shapeRound1(shapeState.rotateYDeg || 0),
+        rotateZDeg: shapeRound1(shapeState.rotationDeg),
+        perspectivePx: Math.round(shapeState.perspectivePx || 900),
         move: {
           xPx: Math.round(shapeState.moveX || 0),
           yPx: Math.round(shapeState.moveY || 0)
@@ -10129,6 +10168,8 @@ function previewHtml(html){
             left: shapeRound1(offsets.left - beforeOffsets.left)
           },
           rotationDeg: shapeRound1(shapeState.rotationDeg - shapeBefore.rotationDeg),
+          rotateXDeg: shapeRound1((shapeState.rotateXDeg || 0) - (shapeBefore.rotateXDeg || 0)),
+          rotateYDeg: shapeRound1((shapeState.rotateYDeg || 0) - (shapeBefore.rotateYDeg || 0)),
           moveXPx: Math.round((shapeState.moveX || 0) - (shapeBefore.moveXPx || 0)),
           moveYPx: Math.round((shapeState.moveY || 0) - (shapeBefore.moveYPx || 0))
         } : null,
@@ -10136,24 +10177,39 @@ function previewHtml(html){
           width: Math.round(shapeState.widthPx) + "px",
           height: Math.round(shapeState.heightPx) + "px",
           borderRadius: shapeBorderRadiusCss(shapeState),
-          transform: "translate(" + Math.round(shapeState.moveX || 0) + "px, "
-            + Math.round(shapeState.moveY || 0) + "px) rotate("
-            + shapeRound1(shapeState.rotationDeg) + "deg)"
+          transform: shapeTransformCss(shapeState),
+          perspective: Math.round(shapeState.perspectivePx || 900) + "px",
+          transformStyle: "preserve-3d"
         }
       };
+      if(threeDMode) info.threeD = info.shape;
       return info;
     }
     function sendShape(phase){
       if(!shapeEl || !shapeState || shapeRemote) return;
       var now = Date.now();
-      if(phase === "move" && now - shapeSendTimer < 80) return;
+      if(phase === "move" && now - shapeSendTimer < (threeDMode ? 150 : 80)) return;
       shapeSendTimer = now;
-      window.parent.postMessage({ type: "dx-taro-preview-shape",
+      window.parent.postMessage({
+        type: threeDMode ? "dx-taro-preview-3d" : "dx-taro-preview-shape",
         phase: phase, result: shapeInfo(phase) }, "*");
     }
     function shapeHandleDefs(){
       // name, ローカル座標（中心から、回転前）, カーソル, 説明
       var w = shapeState.widthPx, h = shapeState.heightPx;
+      if(threeDMode){
+        return [
+          ["nw", -w / 2, -h / 2, "nwse-resize", "角: 大きさ（縦横比維持）"],
+          ["ne", w / 2, -h / 2, "nesw-resize", "角: 大きさ（縦横比維持）"],
+          ["sw", -w / 2, h / 2, "nesw-resize", "角: 大きさ（縦横比維持）"],
+          ["se", w / 2, h / 2, "nwse-resize", "角: 大きさ（縦横比維持）"],
+          ["n", 0, -h / 2, "ns-resize", "辺: 高さだけ"],
+          ["s", 0, h / 2, "ns-resize", "辺: 高さだけ"],
+          ["w", -w / 2, 0, "ew-resize", "辺: 幅だけ"],
+          ["e", w / 2, 0, "ew-resize", "辺: 幅だけ"],
+          ["rotate", 0, -h / 2 - 36, "grab", "3D回転: 横=左右回転、縦=上下回転"]
+        ];
+      }
       var o = shapeOffsets(shapeState);
       var rx = shapeCornerRadii(shapeState).topLeft.horizontalPercent / 100 * w;
       return [
@@ -10194,6 +10250,7 @@ function previewHtml(html){
         document.body.appendChild(hd);
         shapeHandles.push(hd);
       }
+      shapeHandles.forEach(function(hd, i){ if(i >= defs.length) hd.style.display = "none"; });
       defs.forEach(function(def, i){
         var el = shapeHandles[i];
         var px = c.x + def[1] * cos - def[2] * sin;
@@ -10233,6 +10290,7 @@ function previewHtml(html){
     function stopShape(){
       removeShapeHandles();
       shapeEl = null; shapeState = null; shapeBefore = null; shapeRemote = false;
+      threeDMode = false;
       shapeMoveDrag = null; shapeHandleDrag = null;
     }
     function setShapeTarget(el, remote, given){
@@ -10247,13 +10305,14 @@ function previewHtml(html){
           radiusPercent: Math.min(50, Math.max(0, Number(given.radiusPercent) || 0)),
           tangentOffsets: shapeOffsets(given),
           rotationDeg: Number(given.rotationDeg) || 0,
+          rotateXDeg: Number(given.rotateXDeg) || 0,
+          rotateYDeg: Number(given.rotateYDeg) || 0,
+          perspectivePx: Number(given.perspectivePx) || 900,
           moveX: Number(given.move && given.move.xPx) || 0,
           moveY: Number(given.move && given.move.yPx) || 0
         };
         if(!same) shapeBefore = given.before || null;
-        var givenT = el.style.transform || "";
-        shapeBaseTransform = givenT.replace(/rotate\\([^)]*\\)/g, "")
-          .replace(/translate(?:3d)?\\([^)]*\\)/g, "").trim();
+        shapeBaseTransform = shapeStripTransform(el.style.transform || "");
       }else if(!same){
         var r = el.getBoundingClientRect();
         // 回転している要素は外接矩形が大きくなるので、素の幅・高さを使う
@@ -10266,18 +10325,21 @@ function previewHtml(html){
           radiusPercent: parsedRadius.radiusPercent,
           tangentOffsets: parsedRadius.tangentOffsets,
           rotationDeg: shapeParseRotation(el),
+          rotateXDeg: shapeParseRotateAxis(el, "X"),
+          rotateYDeg: shapeParseRotateAxis(el, "Y"),
+          perspectivePx: 900,
           moveX: parsedMove.x,
           moveY: parsedMove.y
         };
-        var inlineT = el.style.transform || "";
-        shapeBaseTransform = inlineT.replace(/rotate\\([^)]*\\)/g, "")
-          .replace(/translate(?:3d)?\\([^)]*\\)/g, "").trim();
+        shapeBaseTransform = shapeStripTransform(el.style.transform || "");
         shapeBefore = {
           widthPx: Math.round(shapeState.widthPx),
           heightPx: Math.round(shapeState.heightPx),
           radiusPercent: shapeRound1(shapeState.radiusPercent),
           tangentOffsets: shapeOffsets(shapeState),
           rotationDeg: shapeRound1(shapeState.rotationDeg),
+          rotateXDeg: shapeRound1(shapeState.rotateXDeg || 0),
+          rotateYDeg: shapeRound1(shapeState.rotateYDeg || 0),
           moveXPx: Math.round(shapeState.moveX),
           moveYPx: Math.round(shapeState.moveY),
           position: shapePosition()
@@ -10287,13 +10349,15 @@ function previewHtml(html){
       startShapeLoop();
       return true;
     }
-    function shapeHandleStart(name){
+    function shapeHandleStart(name, clientX, clientY){
       if(!shapeMode || shapeRemote || !shapeEl || !shapeState) return false;
       shapeHandleDrag = {
         name: name,
+        startClientX: Number(clientX) || 0, startClientY: Number(clientY) || 0,
         startState: {
           widthPx: shapeState.widthPx, heightPx: shapeState.heightPx,
           radiusPercent: shapeState.radiusPercent, rotationDeg: shapeState.rotationDeg,
+          rotateXDeg: shapeState.rotateXDeg || 0, rotateYDeg: shapeState.rotateYDeg || 0,
           tangentOffsets: shapeOffsets(shapeState),
           moveX: shapeState.moveX || 0, moveY: shapeState.moveY || 0
         }
@@ -10307,7 +10371,21 @@ function previewHtml(html){
       var c = shapeCenter();
       var dx = clientX + window.scrollX - c.x;
       var dy = clientY + window.scrollY - c.y;
-      if(name === "rotate"){
+      if(name === "rotate" && threeDMode){
+        // 横に引っぱると左右回転（rotateY）、縦に引っぱると上下回転（rotateX）。
+        // 斜めなら両方変わる。0・45・90度などの近くでは吸い付く。
+        function snap3d(v){
+          while(v > 180) v -= 360;
+          while(v < -180) v += 360;
+          var snapped = Math.round(v / 45) * 45;
+          return Math.abs(v - snapped) < 3 ? snapped : v;
+        }
+        var st0 = shapeHandleDrag.startState;
+        shapeState.rotateYDeg = snap3d(st0.rotateYDeg
+          + (clientX - shapeHandleDrag.startClientX) * 0.5);
+        shapeState.rotateXDeg = snap3d(st0.rotateXDeg
+          - (clientY - shapeHandleDrag.startClientY) * 0.5);
+      }else if(name === "rotate"){
         var deg = Math.atan2(dy, dx) * 180 / Math.PI + 90;
         while(deg > 180) deg -= 360;
         while(deg < -180) deg += 360;
@@ -10325,6 +10403,12 @@ function previewHtml(html){
           shapeState.radiusPercent = Math.min(50, Math.max(0,
             (lx + shapeState.widthPx / 2) / shapeState.widthPx * 100
             - shapeOffsets(shapeState).top));
+        }else if(name.length === 1 && threeDMode){
+          // 3Dの辺の印: 幅だけ／高さだけ（X/Y比率の歪み）。接点は動かさない。
+          if(name === "n" || name === "s")
+            shapeState.heightPx = Math.min(4000, Math.max(12, Math.abs(ly) * 2));
+          else
+            shapeState.widthPx = Math.min(4000, Math.max(12, Math.abs(lx) * 2));
         }else if(name.length === 1){
           // 辺の印: 垂直方向は幅／高さ、辺に沿う方向は接点のずれ。
           // 中心近くでは接点が中心へ吸い付く（均等な形に戻しやすい）。
@@ -10342,6 +10426,13 @@ function previewHtml(html){
             shapeState.tangentOffsets[name === "w" ? "left" : "right"] =
               snapOffset(ly / shapeState.heightPx * 100);
           }
+        }else if(threeDMode){
+          // 3Dの角の印: 縦横比を維持して大きさだけ変える。
+          var ss = shapeHandleDrag.startState;
+          var baseR = Math.hypot(ss.widthPx / 2, ss.heightPx / 2) || 1;
+          var scale = Math.hypot(lx, ly) / baseR;
+          shapeState.widthPx = Math.min(4000, Math.max(12, ss.widthPx * scale));
+          shapeState.heightPx = Math.min(4000, Math.max(12, ss.heightPx * scale));
         }else{
           if(name.indexOf("e") >= 0 || name.indexOf("w") >= 0)
             shapeState.widthPx = Math.min(4000, Math.max(12, Math.abs(lx) * 2));
@@ -10362,6 +10453,8 @@ function previewHtml(html){
         || shapeState.heightPx !== startState.heightPx
         || shapeState.radiusPercent !== startState.radiusPercent
         || shapeState.rotationDeg !== startState.rotationDeg
+        || (shapeState.rotateXDeg || 0) !== startState.rotateXDeg
+        || (shapeState.rotateYDeg || 0) !== startState.rotateYDeg
         || endOffsets.top !== startState.tangentOffsets.top
         || endOffsets.right !== startState.tangentOffsets.right
         || endOffsets.bottom !== startState.tangentOffsets.bottom
@@ -10373,7 +10466,7 @@ function previewHtml(html){
     function shapeHandleDown(e, name){
       if(!shapeMode || shapeRemote || !shapeEl || !shapeState) return;
       e.preventDefault(); e.stopPropagation();
-      if(!shapeHandleStart(name)) return;
+      if(!shapeHandleStart(name, e.clientX, e.clientY)) return;
       var move = function(ev){ shapeHandleMoveTo(ev.clientX, ev.clientY); };
       var up = function(){
         document.removeEventListener("pointermove", move, true);
@@ -10435,17 +10528,18 @@ function previewHtml(html){
       document.addEventListener("pointerup", up, true);
       document.addEventListener("pointercancel", up, true);
     }, true);
-    function makeShapeEditable(selector, path, scrollToEl){
+    function makeShapeEditable(selector, path, scrollToEl, is3d){
       var el = null;
       try{ el = document.querySelector(path || selector); }catch(_){}
       if(!el && selector){ try{ el = document.querySelector(selector); }catch(_){} }
       if(!el){
         stopShape();
-        window.parent.postMessage({ type: "dx-taro-preview-shape", phase: "error",
+        window.parent.postMessage({
+          type: is3d ? "dx-taro-preview-3d" : "dx-taro-preview-shape", phase: "error",
           result: null, error: "not_found", selector: selector || "", path: path || "" }, "*");
         return;
       }
-      shapeMode = true;
+      shapeMode = true; threeDMode = !!is3d;
       setShapeTarget(el, false, null);
       if(scrollToEl !== false) el.scrollIntoView({ block: "center" });
       sendShape("start");
@@ -10461,17 +10555,36 @@ function previewHtml(html){
       }
       if(d.type === "dx-taro-preview-make-draggable") makeDraggable(d.selector || "", d.path || "");
       if(d.type === "dx-taro-preview-shape-mode"){
-        shapeMode = !!d.enabled;
-        if(shapeMode){
-          if(d.selector || d.path) makeShapeEditable(d.selector || "", d.path || "", !!d.scrollToEl);
+        if(d.enabled){
+          if(shapeRemote) stopShape();
+          shapeMode = true; threeDMode = false;
+          if(d.selector || d.path) makeShapeEditable(d.selector || "", d.path || "", !!d.scrollToEl, false);
           else if(picked.length) setShapeTarget(picked[picked.length - 1], false, null);
-          if(shapeEl) sendShape("start");
-        }else if(!shapeRemote) stopShape();
+          if(shapeEl){ shapeApply(); sendShape("start"); }
+        }else if(threeDMode){
+          // 3D変形へ切り替えた直後の解除通知。対象と印はそのまま使う
+          shapeMode = true;
+        }else if(!shapeRemote){ shapeMode = false; stopShape(); }
+      }
+      if(d.type === "dx-taro-preview-3d-mode"){
+        if(d.enabled){
+          if(shapeRemote) stopShape();
+          shapeMode = true; threeDMode = true;
+          if(d.selector || d.path) makeShapeEditable(d.selector || "", d.path || "", !!d.scrollToEl, true);
+          else if(picked.length) setShapeTarget(picked[picked.length - 1], false, null);
+          if(shapeEl){ shapeApply(); sendShape("start"); }
+        }else if(shapeMode && !threeDMode){
+          // 図形変形へ切り替えた直後の解除通知。対象と印はそのまま使う
+        }else if(!shapeRemote){ shapeMode = false; stopShape(); }
       }
       if(d.type === "dx-taro-preview-make-shape-editable"){
-        makeShapeEditable(d.selector || "", d.path || "", true);
+        makeShapeEditable(d.selector || "", d.path || "", true, false);
+      }
+      if(d.type === "dx-taro-preview-make-3d-editable"){
+        makeShapeEditable(d.selector || "", d.path || "", true, true);
       }
       if(d.type === "dx-taro-preview-stop-shape"){ shapeMode = false; stopShape(); }
+      if(d.type === "dx-taro-preview-stop-3d"){ shapeMode = false; stopShape(); }
       if(d.type === "dx-taro-preview-shape-pick-at"){
         // 親のスケッチ層で線に当たらなかった押し。座標の要素を図形変形の対象にする
         shapeMode = true;
@@ -10493,7 +10606,7 @@ function previewHtml(html){
         var del = document.elementFromPoint(dxPx, dyPx);
         if(del && del.dataset && del.dataset.shapeHandle){
           // スケッチ層越しの印の引っぱり（辺の接点ずらし・角・丸み・回転）
-          shapeHandleStart(del.dataset.shapeHandle);
+          shapeHandleStart(del.dataset.shapeHandle, dxPx, dyPx);
         }else if(del && del.nodeType === 1 && del !== document.body
           && del !== document.documentElement){
           // 対象の中の子要素を掴んでも対象は変えず、そのまま移動する
@@ -10516,8 +10629,16 @@ function previewHtml(html){
         if(d.shape && d.shape.path && !shapeMode){
           var rel = null;
           try{ rel = document.querySelector(d.shape.path); }catch(_){}
-          if(rel) setShapeTarget(rel, true, d.shape.shape || d.shape);
-        }else if(!d.shape && shapeRemote) stopShape();
+          if(rel){ threeDMode = false; setShapeTarget(rel, true, d.shape.shape || d.shape); }
+        }else if(!d.shape && shapeRemote && !threeDMode) stopShape();
+      }
+      if(d.type === "dx-taro-preview-3d-apply"){
+        if(d.threeD && d.threeD.path && !shapeMode){
+          var rel3 = null;
+          try{ rel3 = document.querySelector(d.threeD.path); }catch(_){}
+          if(rel3){ threeDMode = true;
+            setShapeTarget(rel3, true, d.threeD.threeD || d.threeD.shape || d.threeD); }
+        }else if(!d.threeD && shapeRemote && threeDMode) stopShape();
       }
       if(d.type === "dx-taro-preview-stop-draggable"){ moveMode = false; stopDraggable(); layoutSelUi(); }
       if(d.type === "dx-taro-preview-range-query" && d.range){
@@ -11012,6 +11133,28 @@ window.addEventListener("message", e => {
     }
     return;
   }
+  if(e.data.type === "dx-taro-preview-3d" && fromLarge){
+    if(e.data.result){
+      if(sketchShape){ sketchShape = null; renderSketch(); }
+      threeDEdit = { ...e.data.result, pageId: currentPreviewPageId,
+        sentAt: new Date().toISOString() };
+      if(e.data.phase === "end"){
+        writeThreeDNow();
+        recordPreviewEvent("3d-finished", "3d", {
+          label: threeDEdit.label || null, text: threeDEdit.text || null,
+          path: threeDEdit.path || null,
+          threeD: threeDEdit.threeD || threeDEdit.shape || null,
+        });
+        const td = threeDEdit.threeD || threeDEdit.shape || {};
+        const mv = td.move || {};
+        setPreviewMsgNote(`3Dを変形しました（幅${td.widthPx}px・高さ${td.heightPx}px・左右回転${td.rotateYDeg}度・上下回転${td.rotateXDeg}度・移動 横${mv.xPx || 0}px 縦${mv.yPx || 0}px）。チャットでAIに伝えてください`);
+        schedulePreviewStateWrite();
+      }else writeThreeDThrottled();
+    }else if(e.data.error === "not_found"){
+      setPreviewMsgNote("立体が見つかりませんでした。変えたい立体を押してください");
+    }
+    return;
+  }
   if(e.data.type === "dx-taro-preview-confirmed" && (fromLarge || fromLibrary)){
     const elements = Array.isArray(e.data.elements) ? e.data.elements : [];
     if(!elements.length) return;
@@ -11103,9 +11246,14 @@ function loadFrame(frame, page, opts = {}){
           { type: "dx-taro-preview-make-draggable", ...dragTarget }, "*");
       }
       if(id === "largePreviewFrame" && shapeMode) sendShapeMode();
-      if(id === "largePreviewFrame" && !shapeMode && shapeRemote){
+      if(id === "largePreviewFrame" && threeDMode) sendThreeDMode();
+      if(id === "largePreviewFrame" && !shapeMode && !threeDMode && shapeRemote){
         $("largePreviewFrame").contentWindow?.postMessage(
           { type: "dx-taro-preview-shape-apply", shape: shapeRemote }, "*");
+      }
+      if(id === "largePreviewFrame" && !shapeMode && !threeDMode && threeDRemote){
+        $("largePreviewFrame").contentWindow?.postMessage(
+          { type: "dx-taro-preview-3d-apply", threeD: threeDRemote }, "*");
       }
       sendAppearance(); // 試しの色・テーマ色は自動更新後も付け直す
       const restore = pendingFrameRestore[id];
@@ -11512,6 +11660,7 @@ function setSketchMode(on){
     if(pickMode) setPickMode(false);
     if(rangeMode) setRangeMode(false);
     if(shapeMode) setShapeMode(false);
+    if(threeDMode) setThreeDMode(false);
     ensureSketchSubscription();
   }
   $("sketchModeBtn").className = (on ? "orange" : "ghost") + " small";
@@ -11809,14 +11958,14 @@ function sketchHitTest(canvas, px, py, interiorAllowed = true){
   const canvas = $("sketchLayerLarge");
   if(!canvas) return;
   canvas.addEventListener("pointerdown", e => {
-    if(!shapeMode || sketchMode) return;
+    if((!shapeMode && !threeDMode) || sketchMode) return;
     const r = canvas.getBoundingClientRect();
     if(!r.width || !r.height) return;
     const px = (e.clientX - r.left) / r.width * canvas.clientWidth;
     const py = (e.clientY - r.top) / r.height * canvas.clientHeight;
     e.preventDefault();
-    // 印を掴んだら変形開始
-    if(sketchShape){
+    // 印を掴んだら変形開始（スケッチ線の変形は図形変形の時だけ）
+    if(shapeMode && sketchShape){
       const handle = sketchShapeHandlePoints(canvas)
         .find(pt => Math.hypot(px - pt.x, py - pt.y) <= 22);
       if(handle){
@@ -11833,7 +11982,7 @@ function sketchHitTest(canvas, px, py, interiorAllowed = true){
       }
     }
     // 選んでいるスケッチ線の中を掴んだら、そのまま移動する
-    if(sketchShape){
+    if(shapeMode && sketchShape){
       const st0 = sketchShapeStroke();
       if(st0){
         const b = sketchBoundsOf(st0.points).boundsViewPercent;
@@ -11854,7 +12003,7 @@ function sketchHitTest(canvas, px, py, interiorAllowed = true){
     // ページ要素が対象の時は、閉じたまるの中の押しは要素の移動に使う
     // （線そのものを押した時だけスケッチ線の選択になる）
     const elementSelected = !!(shapeEdit && shapeEdit.targetType !== "sketch" && shapeEdit.path);
-    const st = sketchHitTest(canvas, px, py, !elementSelected);
+    const st = shapeMode ? sketchHitTest(canvas, px, py, !elementSelected) : null;
     if(st){ selectSketchShape(st); return; }
     // 線に当たらなければページの要素へ渡す。掴んだまま引っぱると要素が移動する。
     sketchShape = null;
@@ -11868,7 +12017,7 @@ function sketchHitTest(canvas, px, py, interiorAllowed = true){
     }, "*");
   });
   canvas.addEventListener("pointermove", e => {
-    if(!shapeMode) return;
+    if(!shapeMode && !threeDMode) return;
     if(shapeElementDrag){
       const r0 = canvas.getBoundingClientRect();
       if(!r0.width || !r0.height) return;
@@ -12037,7 +12186,7 @@ function ensureShapeSubscription(){
     shapeRemoteKey = key;
     shapeRemote = remote;
     // 自分が変形中は相手の形で上書きしない
-    if(!shapeMode){
+    if(!shapeMode && !threeDMode){
       $("largePreviewFrame").contentWindow?.postMessage(
         { type: "dx-taro-preview-shape-apply", shape: remote }, "*");
     }
@@ -12047,7 +12196,7 @@ function ensureShapeSubscription(){
       shapeRemoteTimer = setTimeout(() => {
         if(shapeRemoteKey !== key) return;
         shapeRemoteKey = ""; shapeRemote = null;
-        if(!shapeMode) $("largePreviewFrame").contentWindow?.postMessage(
+        if(!shapeMode && !threeDMode) $("largePreviewFrame").contentWindow?.postMessage(
           { type: "dx-taro-preview-shape-apply", shape: null }, "*");
       }, Math.max(0, 60000 - (Date.now() - (latest.sentAt || 0))));
     }
@@ -12057,20 +12206,31 @@ function setShapeMode(on){
   const wasShapeMode = shapeMode;
   shapeMode = on;
   if(on && !wasShapeMode) recordPreviewEvent("tool-selected", "shape", null);
+  let wasThreeDMode = false;
   if(on){
     if(pickMode) setPickMode(false);
     if(rangeMode) setRangeMode(false);
     if(sketchMode) setSketchMode(false);
+    // 3D変形からの切り替えは、図形変形の開始を先に知らせてから3Dを止める
+    // （対象要素と印をそのまま引き継ぐため）
+    wasThreeDMode = threeDMode;
+    if(threeDMode){
+      threeDMode = false;
+      $("threeDModeBtn").className = "ghost small";
+      $("threeDModeBtn").setAttribute("aria-pressed", "false");
+    }
     ensureShapeSubscription();
     ensureSketchSubscription();
     if(!largePreviewOpen) openLargePreview();
   }else{
     sketchShape = null; sketchShapeDrag = null; shapeElementDrag = false;
   }
-  $("sketchLayerLarge").classList.toggle("shape-pick", on);
+  $("sketchLayerLarge").classList.toggle("shape-pick", on || threeDMode);
   $("shapeModeBtn").className = (on ? "orange" : "ghost") + " small";
   $("shapeModeBtn").setAttribute("aria-pressed", String(on));
   sendShapeMode();
+  if(wasThreeDMode) $("largePreviewFrame").contentWindow?.postMessage(
+    { type: "dx-taro-preview-3d-mode", enabled: false }, "*");
   renderSketch();
   if(on) setPreviewMsgNote(shapeTarget || elementSelection.length
     ? "図形変形中です。角・辺・丸み・回転の印を引っぱって形を変えられます。辺の印を横にずらすと接点が動き、中を掴むと移動します。終わったら図形変形を押して戻ります"
@@ -12082,6 +12242,118 @@ function stopShapeTarget(){
   if(shapeMode) setShapeMode(false);
   else $("largePreviewFrame").contentWindow?.postMessage(
     { type: "dx-taro-preview-stop-shape" }, "*");
+}
+
+// ---- 3D変形（立体の向き・大きさ・位置を印で変える） ----
+// AIが立方体（CSS 3Dの面）や球（グラデーション）などの立体を出し、ユーザーが
+// 上の丸い印を横に引っぱると左右回転（rotateY）、縦に引っぱると上下回転
+// （rotateX）、斜めなら両方変わる。角は大きさ（縦横比維持）、辺は幅だけ／
+// 高さだけ（X/Y比率の歪み）、中を掴むと移動する。試し表示でページHTMLへは
+// 保存せず、最終形は preview-state の threeDEdit に入り、AIが角度・比率・
+// 位置を読んで実際のページへ反映する。相手画面へはセッションごとの
+// previewState/3d-<sessionId> で送り、印と変形がリアルタイムで見える。
+// 引っぱっている間は150ミリ秒に1回だけ送る（コストを抑える）。
+function sendThreeDMode(){
+  const sel = elementSelection.length ? elementSelection[elementSelection.length - 1] : null;
+  $("largePreviewFrame").contentWindow?.postMessage({
+    type: "dx-taro-preview-3d-mode", enabled: threeDMode,
+    selector: threeDTarget ? threeDTarget.selector : "",
+    path: threeDTarget ? threeDTarget.path : (sel ? sel.path || "" : ""),
+    scrollToEl: false,
+  }, "*");
+}
+function writeThreeDNow(){
+  if(!user || !currentSite || !threeDEdit) return;
+  threeDWriteTimer = Date.now();
+  setDoc(doc(db, "sites", currentSite.id, "previewState", "3d-" + previewSessionId), {
+    sessionId: previewSessionId,
+    pageId: currentPreviewPageId || null,
+    threeD: threeDEdit,
+    sentAt: Date.now(),
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+}
+function writeThreeDThrottled(){
+  if(Date.now() - threeDWriteTimer >= 150) writeThreeDNow();
+}
+function ensureThreeDSubscription(){
+  if(!user || !currentSite) return;
+  if(threeDSiteId === currentSite.id && threeDUnsub) return;
+  if(threeDUnsub) threeDUnsub();
+  threeDSiteId = currentSite.id;
+  threeDUnsub = onSnapshot(collection(db, "sites", currentSite.id, "previewState"), snap => {
+    let latest = null;
+    snap.forEach(d => {
+      if(!d.id.startsWith("3d-") || d.id === "3d-" + previewSessionId) return;
+      const data = d.data();
+      if(!data.threeD || Date.now() - (data.sentAt || 0) >= SHAPE_TTL_MS) return;
+      if(data.pageId && data.pageId !== currentPreviewPageId) return;
+      if(!latest || (data.sentAt || 0) > (latest.sentAt || 0)) latest = data;
+    });
+    // 相手が立体を選んだだけ（phase:"start"）の枠は出さない。実際に
+    // 引っぱっている間と直後（60秒）だけ、変形と印を見せる（図形変形と同じ）。
+    let remote = latest ? latest.threeD : null;
+    if(remote && (remote.phase === "start" || Date.now() - (latest.sentAt || 0) >= 60000)) remote = null;
+    const key = remote ? JSON.stringify([remote.path, remote.threeD || remote.shape]) : "";
+    if(key === threeDRemoteKey) return;
+    threeDRemoteKey = key;
+    threeDRemote = remote;
+    if(!shapeMode && !threeDMode){
+      $("largePreviewFrame").contentWindow?.postMessage(
+        { type: "dx-taro-preview-3d-apply", threeD: remote }, "*");
+    }
+    if(remote){
+      clearTimeout(threeDRemoteTimer);
+      threeDRemoteTimer = setTimeout(() => {
+        if(threeDRemoteKey !== key) return;
+        threeDRemoteKey = ""; threeDRemote = null;
+        if(!shapeMode && !threeDMode) $("largePreviewFrame").contentWindow?.postMessage(
+          { type: "dx-taro-preview-3d-apply", threeD: null }, "*");
+      }, Math.max(0, 60000 - (Date.now() - (latest.sentAt || 0))));
+    }
+  }, () => {});
+}
+function setThreeDMode(on){
+  const wasThreeDMode = threeDMode;
+  threeDMode = on;
+  if(on && !wasThreeDMode) recordPreviewEvent("tool-selected", "3d", null);
+  let wasShapeMode = false;
+  if(on){
+    if(pickMode) setPickMode(false);
+    if(rangeMode) setRangeMode(false);
+    if(sketchMode) setSketchMode(false);
+    // 図形変形からの切り替えは、3D変形の開始を先に知らせてから図形を止める
+    // （対象要素と印をそのまま引き継ぐため）
+    wasShapeMode = shapeMode;
+    if(shapeMode){
+      shapeMode = false;
+      sketchShape = null; sketchShapeDrag = null;
+      $("shapeModeBtn").className = "ghost small";
+      $("shapeModeBtn").setAttribute("aria-pressed", "false");
+    }
+    ensureThreeDSubscription();
+    ensureSketchSubscription();
+    if(!largePreviewOpen) openLargePreview();
+  }else{
+    shapeElementDrag = false;
+  }
+  $("sketchLayerLarge").classList.toggle("shape-pick", on || shapeMode);
+  $("threeDModeBtn").className = (on ? "orange" : "ghost") + " small";
+  $("threeDModeBtn").setAttribute("aria-pressed", String(on));
+  sendThreeDMode();
+  if(wasShapeMode) $("largePreviewFrame").contentWindow?.postMessage(
+    { type: "dx-taro-preview-shape-mode", enabled: false }, "*");
+  renderSketch();
+  if(on) setPreviewMsgNote(threeDTarget || elementSelection.length
+    ? "3D変形中です。上の丸い印を横に引っぱると左右回転、縦に引っぱると上下回転、斜めなら両方変わります。角は大きさ、辺は幅だけ・高さだけ、中を掴むと移動します。終わったら3D変形を押して戻ります"
+    : "3D変形中です。変えたい立体を押すと周りに印が出ます。上の丸い印を横に引っぱると左右回転、縦に引っぱると上下回転します。中を掴むと移動します");
+  schedulePreviewStateWrite();
+}
+function stopThreeDTarget(){
+  threeDTarget = null;
+  if(threeDMode) setThreeDMode(false);
+  else $("largePreviewFrame").contentWindow?.postMessage(
+    { type: "dx-taro-preview-stop-3d" }, "*");
 }
 
 async function writePreviewState(){
@@ -12133,7 +12405,7 @@ async function writePreviewState(){
         mode: colorMode,
         currentColor,
       },
-      tools: { pickMode, rangeMode, sketchMode, shapeMode, toolTarget },
+      tools: { pickMode, rangeMode, sketchMode, shapeMode, threeDMode, toolTarget },
     },
     pageId: currentPreviewPageId || null,
     pageTitle: page ? (page.title || "") : null,
@@ -12152,6 +12424,8 @@ async function writePreviewState(){
     dragResult,
     shapeEdit,
     shapeTarget,
+    threeDEdit,
+    threeDTarget,
     confirmedSelection,
     dragTarget,
     imageEdit: imageEditSelectionShare,
@@ -12169,6 +12443,7 @@ async function writePreviewState(){
     ensureCursorSubscription();
     ensureSketchSubscription();
     ensureShapeSubscription();
+    ensureThreeDSubscription();
     await setDoc(doc(db, "sites", currentSite.id, "previewState", "current"), stripUndefined(state));
   }catch(e){ console.error("preview state write failed", e); }
 }
@@ -12295,6 +12570,7 @@ function setPickMode(on){
   if(on && !wasPickMode) recordPreviewEvent("tool-selected", "pick", null);
   if(on && sketchMode) setSketchMode(false);
   if(on && shapeMode) setShapeMode(false);
+  if(on && threeDMode) setThreeDMode(false);
   if(on && rangeMode){
     rangeMode = false;
     $("rangeLayer").classList.remove("active");
@@ -12313,6 +12589,7 @@ function setRangeMode(on){
   if(on && !wasRangeMode) recordPreviewEvent("tool-selected", "range", null);
   if(on && sketchMode) setSketchMode(false);
   if(on && shapeMode) setShapeMode(false);
+  if(on && threeDMode) setThreeDMode(false);
   if(on && pickMode){
     pickMode = false;
     $("pickModeBtn").className = "ghost small";
@@ -12335,6 +12612,7 @@ $("rangeModeBtn").onclick = () => setRangeMode(!rangeMode);
 $("sketchModeBtn").onclick = () => setSketchMode(!sketchMode);
 $("sketchClearBtn").onclick = () => clearSketch();
 $("shapeModeBtn").onclick = () => setShapeMode(!shapeMode);
+$("threeDModeBtn").onclick = () => setThreeDMode(!threeDMode);
 
 // 端末プレビュー切り替え（PC／タブレット／スマホ）と向き切り替え（縦向き／横向き）。
 // 小さいプレビューと大きいプレビューで同じ切り替えを共有し、
@@ -12774,6 +13052,7 @@ async function executePreviewCommand(d){
       else if(d.tool === "range"){ setPickMode(false); setRangeMode(true); }
       else if(d.tool === "sketch"){ setSketchMode(true); }
       else if(d.tool === "shape"){ setShapeMode(true); }
+      else if(d.tool === "3d"){ setThreeDMode(true); }
       else if(d.tool === "color"){
         $("colorPopup").classList.add("show");
         $("colorModeBtn").className = "orange small";
@@ -12782,6 +13061,7 @@ async function executePreviewCommand(d){
         updateColorUI();
       }else{
         setPickMode(false); setRangeMode(false);
+        setSketchMode(false); setShapeMode(false); setThreeDMode(false);
         $("colorPopup").classList.remove("show");
         $("colorModeBtn").className = "ghost small";
         $("colorModeBtn").setAttribute("aria-pressed", "false");
@@ -12833,6 +13113,20 @@ async function executePreviewCommand(d){
       break;
     case "stop-shape-editable":
       stopShapeTarget();
+      break;
+    case "make-3d-editable":
+      // AIが立体を指定すると、周りに印が出て引っぱって向きを変えられる。
+      if(d.pageId) setPreview(d.pageId);
+      if(!largePreviewOpen) openLargePreview();
+      threeDTarget = { selector: d.selector || "", path: d.path || "" };
+      setThreeDMode(true);
+      setTimeout(() => {
+        $("largePreviewFrame").contentWindow?.postMessage(
+          { type: "dx-taro-preview-make-3d-editable", ...threeDTarget }, "*");
+      }, largePreviewOpen ? 60 : 600);
+      break;
+    case "stop-3d-editable":
+      stopThreeDTarget();
       break;
     case "focus-field": {
       const target = AI_FOCUS_FIELDS[d.field];
@@ -12978,6 +13272,7 @@ function clearSelectionState(side){
     pendingDragResult = null;
     stopDraggableTarget();
     stopShapeTarget();
+    stopThreeDTarget();
     $("rangeRect").style.display = "none";
     $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
     updateSelectionChip();

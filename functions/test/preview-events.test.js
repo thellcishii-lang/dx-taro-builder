@@ -15,7 +15,7 @@ const rules = fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "ut
 test("イベントの種類は道具選択と操作の終わりだけ", () => {
   assert.deepEqual(lib.EVENT_TYPES, [
     "tool-selected", "sketch-finished", "selection-confirmed",
-    "range-selected", "shape-finished",
+    "range-selected", "shape-finished", "3d-finished",
   ]);
 });
 
@@ -42,8 +42,8 @@ test("sinceより後だけを古い順に返し、nextSinceを進める", () => 
 test("クライアントは道具ボタンと操作の終わりでイベントを記録する", () => {
   assert.ok(index.includes("function recordPreviewEvent(type, tool, detail){"));
   assert.ok(index.includes('collection(db, "sites", currentSite.id, "previewEvents")'));
-  // 道具を選んだ時点（スケッチ・場所指定・自由範囲・図形変形）
-  for (const tool of ["sketch", "pick", "range", "shape"]) {
+  // 道具を選んだ時点（スケッチ・場所指定・自由範囲・図形変形・3D変形）
+  for (const tool of ["sketch", "pick", "range", "shape", "3d"]) {
     assert.ok(index.includes(`recordPreviewEvent("tool-selected", "${tool}", null)`), tool);
   }
   // 操作の終わり
@@ -51,6 +51,7 @@ test("クライアントは道具ボタンと操作の終わりでイベント�
   assert.ok(index.includes('recordPreviewEvent("selection-confirmed", "pick"'));
   assert.ok(index.includes('recordPreviewEvent("range-selected", "range"'));
   assert.ok(index.includes('recordPreviewEvent("shape-finished", "shape"'));
+  assert.ok(index.includes('recordPreviewEvent("3d-finished", "3d"'));
 });
 
 test("APIはロングポーリングでイベントを返し、ルールは所有者のみ", () => {

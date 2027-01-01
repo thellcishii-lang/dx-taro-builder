@@ -1,13 +1,14 @@
-// プレビュー操作イベント（スケッチ・場所指定・自由範囲・図形変形）。
+// プレビュー操作イベント（スケッチ・場所指定・自由範囲・図形変形・3D変形）。
 // 操作の終わりと道具を選んだ時点だけを記録し、AIがロングポーリングで
 // 受け取れる形にする。座標の点列など重いものはイベントに入れない
 // （中身は preview-state を読む）。
 const EVENT_TYPES = [
-  "tool-selected",        // 道具ボタン（スケッチ／場所指定／自由範囲／図形変形）を押した
+  "tool-selected",        // 道具ボタン（スケッチ／場所指定／自由範囲／図形変形／3D変形）を押した
   "sketch-finished",      // スケッチを書き終わった（1本ごと）
   "selection-confirmed",  // 場所指定を確定した
   "range-selected",       // 自由範囲を囲み終わった
   "shape-finished",       // 図形変形を引っぱり終わった
+  "3d-finished",          // 3D変形を引っぱり終わった
 ];
 
 function parsePreviewEventsQuery(query) {

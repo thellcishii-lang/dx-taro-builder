@@ -268,7 +268,7 @@ test("図形変形の印を引っぱって形を変え、AIも最終形を読め
 test("スケッチの線そのものを図形変形で変形できる", () => {
   // 図形変形モードではスケッチ層が押しを受け止め、線に当たれば印が出る
   assert.ok(index.includes(".sketch-layer.shape-pick{ pointer-events:auto;"));
-  assert.ok(index.includes('classList.toggle("shape-pick", on)'));
+  assert.ok(index.includes('classList.toggle("shape-pick", on || threeDMode)'));
   assert.ok(index.includes("function sketchHitTest(canvas, px, py, interiorAllowed = true){"));
   assert.ok(index.includes("function selectSketchShape(st){"));
   assert.ok(index.includes("function drawSketchShapeHandles(ctx, w, h){"));
@@ -340,7 +340,7 @@ test("辺の印を横にずらすと接点がずれ、要素の中を掴むと�
   assert.ok(index.includes("dx-taro-preview-shape-drag-move"));
   assert.ok(index.includes("dx-taro-preview-shape-drag-end"));
   // スケッチ層越しでも印（辺の接点ずらし含む）を引っぱれる
-  assert.ok(index.includes("shapeHandleStart(del.dataset.shapeHandle)"));
+  assert.ok(index.includes("shapeHandleStart(del.dataset.shapeHandle, dxPx, dyPx)"));
   assert.ok(index.includes("if(shapeHandleDrag) shapeHandleMoveTo(mxPx, myPx);"));
   // 相手画面へは shapeEdit 全体（接点のずれ・移動付き）が送られる
   assert.ok(index.includes('shape: shapeEdit,'));

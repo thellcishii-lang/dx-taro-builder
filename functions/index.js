@@ -2122,7 +2122,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, shapeEdit: null, confirmedSelection: null, updatedAt: null, cursor: null, sketch: null });
+          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, shapeEdit: null, threeDEdit: null, confirmedSelection: null, updatedAt: null, cursor: null, sketch: null });
         }
         const cursorSnap = await db.doc(`sites/${r[1]}/previewState/cursor`).get();
         const cursorRaw = cursorSnap.exists ? cursorSnap.data() : null;
@@ -2139,6 +2139,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         let sketchClearedAt = 0;
         const sketchDocs = [];
         let shapeDoc = null;
+        let threeDDoc = null;
         sketchSnap.forEach((docSnap) => {
           if (docSnap.id === "sketchClear") sketchClearedAt = Math.max(sketchClearedAt, Number(docSnap.data().clearedAt) || 0);
           else if (docSnap.id.startsWith("sketch-")) sketchDocs.push(docSnap.data());
@@ -2147,6 +2148,11 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
             // 図形変形: 10分以内の最新のものを返す（古い変形を今の形と誤読しない）
             if (data.shape && Date.now() - (data.sentAt || 0) < 10 * 60 * 1000
               && (!shapeDoc || (data.sentAt || 0) > (shapeDoc.sentAt || 0))) shapeDoc = data;
+          } else if (docSnap.id.startsWith("3d-")) {
+            const data = docSnap.data();
+            // 3D変形: 10分以内の最新のものを返す（古い変形を今の形と誤読しない）
+            if (data.threeD && Date.now() - (data.sentAt || 0) < 10 * 60 * 1000
+              && (!threeDDoc || (data.sentAt || 0) > (threeDDoc.sentAt || 0))) threeDDoc = data;
           }
         });
         const sketchStrokes = [];
@@ -2252,6 +2258,16 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
             if (!cur) return docShape;
             return Date.parse(docShape.sentAt || 0) > Date.parse(cur.sentAt || 0) ? docShape : cur;
           })(),
+          // 3D変形の最終形（対象・位置・大きさ・移動量・rotateX/rotateY/rotateZ・
+          // perspective・before/delta/css。試し表示でページHTMLへは未保存。
+          // AIが角度・比率・位置を読んで実際のページへ反映する）
+          threeDEdit: (() => {
+            const cur = d.threeDEdit ?? null;
+            const docThreeD = threeDDoc ? { ...threeDDoc.threeD, pageId: threeDDoc.pageId ?? null } : null;
+            if (!docThreeD) return cur;
+            if (!cur) return docThreeD;
+            return Date.parse(docThreeD.sentAt || 0) > Date.parse(cur.sentAt || 0) ? docThreeD : cur;
+          })(),
           // 確定ボタンで伝えた場所（elements と、移動した場合は drag に大きさ・移動先）
           confirmedSelection: d.confirmedSelection ?? null,
           updatedAt: updatedAtIso,
@@ -2260,7 +2276,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
 
       // GET /api/v1/sites/:id/preview-events?since=<ms>&wait=<sec>&limit=<n>
       // プレビュー操作イベント（道具を選んだ・スケッチ書き終わり・場所指定確定・
-      // 自由範囲・図形変形終わり）をAIへ知らせる。wait を付けると新しい
+      // 自由範囲・図形変形終わり・3D変形終わり）をAIへ知らせる。wait を付けると新しい
       // イベントが来るまで最大25秒待つ（ロングポーリング）。中身は
       // preview-state を読む。次回は nextSince を since に渡す。
       if (r[2] === "preview-events" && r.length === 3 && req.method === "GET") {
@@ -2340,7 +2356,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           "close-archive-preview": {},
           "set-media-list": { list: ["site-images", "site-pdfs", "site-videos", "shop-images", "shop-pdfs", "shop-videos"], state: ["open", "closed"] },
           "set-shop-sections": { state: ["open", "closed"] },
-          "set-preview-tool": { tool: ["pick", "range", "sketch", "shape", "color", "none"] },
+          "set-preview-tool": { tool: ["pick", "range", "sketch", "shape", "3d", "color", "none"] },
           "set-page-tree": { state: ["open", "closed"] },
           "set-trial-color": { mode: ["whole", "part"] },
           "reset-trial-color": {},
@@ -2349,6 +2365,8 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           "stop-draggable": {},
           "make-shape-editable": {},
           "stop-shape-editable": {},
+          "make-3d-editable": {},
+          "stop-3d-editable": {},
           "focus-field": { field: ["site-name", "page-title", "domain-desired", "domain-candidate", "contact-email", "ga-id", "gsc-code", "chat-reply"] },
           "close-all-overlays": {},
           "reload-console": {},
@@ -2412,7 +2430,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         const itemId = strField("itemId");
         // make-draggable: 対象要素は selector（CSS）か path（elementsのpath）で指定
         let selector = null, dragPath = null;
-        if (action === "make-draggable" || action === "make-shape-editable") {
+        if (action === "make-draggable" || action === "make-shape-editable" || action === "make-3d-editable") {
           selector = body.selector == null ? null : String(body.selector).trim().slice(0, 300) || null;
           dragPath = body.path == null ? null : String(body.path).trim().slice(0, 500) || null;
           if (!selector && !dragPath) {
