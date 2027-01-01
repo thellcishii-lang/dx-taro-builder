@@ -81,7 +81,7 @@ test("立方体の面を押すと入れ物が対象になり、全面画像へ�
 test("3D変形の枠は立体の辺に沿い、印も投影後の頂点に付く", () => {
   // 平らな四角ではなく、立方体なら12本の辺を投影して描く
   assert.ok(index.includes("function layoutShapeEdges(c, color){"));
-  assert.ok(index.includes("[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]"));
+  assert.ok(index.includes("var SHAPE_CUBE_EDGES = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],"));
   assert.ok(index.includes('shapeEdges.setAttribute("data-dx-shape-edges", "1")'));
   // 3Dでは平らな枠を隠し、図形変形では平らな枠のまま
   assert.ok(index.includes('shapeBox.style.display = "none";'));
@@ -92,8 +92,8 @@ test("3D変形の枠は立体の辺に沿い、印も投影後の頂点に付く
   // 奥行きは面の translateZ 等から読む
   assert.ok(index.includes("function shapeDepth(){"));
   assert.ok(index.includes("var depth = faces >= 2 ? maxT * 2 : 0;"));
-  // 印は手前の面の頂点・辺の真ん中（投影後の位置）
-  assert.ok(index.includes("印は手前の面の頂点・辺の真ん中に付く"));
+  // 印は見えている7頂点と見えている辺の真ん中（投影後の位置）
+  assert.ok(index.includes("見えている7頂点すべてに印を付け"));
   assert.ok(index.includes("var pp = shapeProject(def[1], def[2], def[5] || 0, c);"));
   // 引っぱりは開始位置からの差分を投影軸へ戻す（跳ねない）
   assert.ok(index.includes("shapeHandleDrag.axisX"));
@@ -143,10 +143,51 @@ test("ai-manualに上級の使い方と、できない事が書いてある", ()
   assert.ok(manual.includes("グラデーションで陰影を付けた球"));
   assert.ok(manual.includes("スクロールで回る形にもできます"));
   assert.ok(manual.includes("接点ずらしのような面の形の変更はできません"));
-  assert.ok(manual.includes("縦・横・奥行きの比率"));
+  assert.ok(manual.includes("歪ませられるのは頂点の位置までです"));
   assert.ok(manual.includes("make-3d-editable"));
   assert.ok(manual.includes("3d-finished"));
   assert.ok(!manual.includes("立体物の回転はこの機能には入っていません"));
+});
+
+test("頂点を引っぱるとその頂点だけ動き、3面が台形になって面が離れない", () => {
+  // 立体全体の拡大縮小ではなく、頂点だけが動く形。他の頂点は動かない
+  assert.ok(index.includes("角（頂点）の印を引っぱるとその頂点だけが動く形"));
+  assert.ok(index.includes("立体全体が大きくなったり小さくなったりはせず"));
+  assert.ok(index.includes("function shapeVertexOffsets(state){"));
+  assert.ok(index.includes("function shapeVertexPoint(i, state){"));
+  // 見えている7頂点すべてに印。回転すると印も一緒に移動し、
+  // その向きで見えている頂点が引っぱれる
+  assert.ok(index.includes("見えている7頂点すべてに印を付け"));
+  assert.ok(index.includes("function shapeVisibleCube(){"));
+  assert.ok(index.includes("回転すると頂点の印も立体と一緒に移動し"));
+  assert.ok(index.includes('"頂点: この頂点だけ動く（共有する3面が台形に）"'));
+  // 辺の真ん中の印は両端の頂点が一緒に動く（上の辺を下げると左右も下がる形）
+  assert.ok(index.includes('"辺: 両端の頂点が一緒に動く（面が台形に）"'));
+  assert.ok(index.includes("shapeHandleDrag.vertexIndices = vertexDef[6];"));
+  // 面は三角形2枚に分けて変形させるので、台形でも面同士がくっついたまま。
+  // 橙の辺は変形後の頂点で描くので面の辺に重なる
+  assert.ok(index.includes("function shapeUpdateFaceClones(){"));
+  assert.ok(index.includes("面を複製して三角形2枚に分け"));
+  assert.ok(index.includes("data-dx-face-clone"));
+  assert.ok(index.includes("頂点変形後の位置で辺を描くので、橙の辺は台形になった面の辺に重なる"));
+  // AIが読む形: 各頂点の元の位置・移動量・変形後の位置と、見えているか
+  for (const key of ["vertices: vertices,", "vertexOffsets:",
+    "base: r3(b), offset: r3(o)", "visible: !!visibleVerts[i]"]) {
+    assert.ok(index.includes(key), key);
+  }
+  // 相手画面へも頂点の移動量が渡り、青い辺で同じ形になる
+  assert.ok(index.includes("given.vertexOffsets"));
+  assert.ok(index.includes("(given.vertices || []).map(function(v){ return v && v.offset; })"));
+  // 平らな要素では今までどおり scale3d で大きさ・幅／高さを変える
+  assert.ok(index.includes("function shapeUseScale(state){"));
+  assert.ok(index.includes('" scale3d(" + shapeScaleRound(sc.x)'));
+  assert.ok(index.includes("shapeEl.style.width = Math.round(shapeState.baseWidthPx || shapeState.widthPx)"));
+  assert.ok(index.includes("function shapeParseScale(el){"));
+  // manual に頂点変形の読み方が書いてある
+  assert.ok(manual.includes("見えている7頂点すべてに印が付き、頂点の印を引っぱるとその頂点だけが動いて"));
+  assert.ok(manual.includes("回転すると頂点の印も立体と一緒に移動し、その向きでこちらから見えている頂点が引っぱれます"));
+  assert.ok(manual.includes("面1枚を三角形2枚に分け"));
+  assert.ok(manual.includes("面を四角のまま幅・高さ・translateZ だけ変えると面が離れます"));
 });
 
 test("i18nに3D変形がある", () => {

@@ -10102,8 +10102,17 @@ function previewHtml(html){
     // 縦に引っぱると上下回転（rotateX）、斜めなら両方変わる。perspective を
     // transform に入れるので平らな要素でも立体らしく見え、立方体の面など
     // 子要素の立体は transform-style: preserve-3d で保つ。試し表示で保存しない。
+    // 立方体では、角（頂点）の印を引っぱるとその頂点だけが動く形にする。
+    // 立体全体が大きくなったり小さくなったりはせず、その頂点を共有する3面が
+    // 台形に変形し、他の頂点は動かない。見えている頂点は全部で7個あるので
+    // 7個すべてに印を付け、辺の真ん中の印を引っぱるとその辺の両端の頂点が
+    // 一緒に動いて、面が奥行き方向・高さ方向へ離れずに付いてくる形にする。
+    // 面は三角形2枚に分けて変形させるので、台形になっても面同士は
+    // くっついたままで、橙の辺は面の辺に重なったままになる。
+    // 平らな要素では今までどおり角=大きさ、辺=幅／高さだけを scale3d で変える
+    // （入れ物の幅・高さだけ変えると面の translateZ が残って面が離れるため）。
     var shapeMode = false, threeDMode = false, shapeEl = null, shapeHandles = [], shapeBox = null;
-    var shapeEdges = null, shapeDepthCache = null;
+    var shapeEdges = null, shapeDepthCache = null, shapeFaceCloneCache = null;
     var shapeState = null, shapeBefore = null, shapeBaseTransform = "";
     var shapeMoveDrag = null, shapeHandleDrag = null;
     var shapeRemote = false, shapeSendTimer = 0, shapeLoopRunning = false;
@@ -10226,6 +10235,7 @@ function previewHtml(html){
       if(getComputedStyle(el).transformStyle !== "preserve-3d") return false;
       var faces = 0;
       for(var i = 0; i < el.children.length; i++){
+        if(el.children[i].dataset && el.children[i].dataset.dxFaceClone) continue;
         var ct = getComputedStyle(el.children[i]).transform || "";
         if(ct.indexOf("matrix3d(") === 0) faces++;
       }
@@ -10290,14 +10300,144 @@ function previewHtml(html){
       }
       return best || el;
     }
-    // 元の transform のうち、こちらで付け直す分（移動・回転・遠近）だけ外し、
-    // scale など他の指定は壊さず残す。
+    // 元の transform のうち、こちらで付け直す分（移動・回転・遠近・拡大縮小）
+    // だけ外し、他の指定は壊さず残す。拡大縮小は読み取って state へ移すので、
+    // 道具を切り替えて選び直しても大きさが跳ねない。
     function shapeStripTransform(t){
       return String(t || "")
         .replace(/perspective\\([^)]*\\)/g, "")
         .replace(/rotate[XYZ]\\([^)]*\\)/g, "")
         .replace(/rotate\\([^)]*\\)/g, "")
+        .replace(/scale3d\\([^)]*\\)/g, "")
+        .replace(/scale\\([^)]*\\)/g, "")
         .replace(/translate(?:3d)?\\([^)]*\\)/g, "").trim();
+    }
+    function shapeParseScale(el){
+      var t = el.style.transform || "";
+      var m = t.match(/scale3d\\(\\s*(-?[\\d.]+)\\s*,\\s*(-?[\\d.]+)\\s*,\\s*(-?[\\d.]+)/);
+      if(m) return { x: parseFloat(m[1]) || 1, y: parseFloat(m[2]) || 1,
+        z: parseFloat(m[3]) || 1 };
+      var m2 = t.match(/(?:^|\\s)scale\\(\\s*(-?[\\d.]+)(?:\\s*,\\s*(-?[\\d.]+))?/);
+      if(m2){
+        var sx = parseFloat(m2[1]) || 1;
+        return { x: sx, y: m2[2] != null ? (parseFloat(m2[2]) || 1) : sx, z: 1 };
+      }
+      return { x: 1, y: 1, z: 1 };
+    }
+    // 立体全体への拡大縮小で変形させるかどうか。3D変形では常に、図形変形でも
+    // 奥行きのある立体（立方体）では面が離れないよう同じ形にする。
+    function shapeUseScale(state){
+      return threeDMode || !!(state && state.baseDepthPx > 0);
+    }
+    function shapeScaleRound(v){ return Math.round(v * 10000) / 10000; }
+    // 元の大きさ（baseWidthPx等）に対する今の見えている大きさの割合。
+    // 奥行きの割合は scaleZ（角で全体と一緒に変わり、辺では変わらない）。
+    function shapeScales(state){
+      var sx = state.baseWidthPx > 0 ? state.widthPx / state.baseWidthPx : 1;
+      var sy = state.baseHeightPx > 0 ? state.heightPx / state.baseHeightPx : 1;
+      var sz = state.baseDepthPx > 0
+        ? (Number(state.scaleZ) || 1) : sx;
+      return { x: sx, y: sy, z: sz };
+    }
+    // 今の見えている奥行き（元の奥行き×scaleZ）。橙の辺と印はこれで描く。
+    function shapeEffectiveDepth(){
+      if(shapeState && shapeState.baseDepthPx != null)
+        return shapeState.baseDepthPx * (Number(shapeState.scaleZ) || 1);
+      return shapeDepth();
+    }
+    // ---- 立方体の頂点変形 ----
+    // 頂点は8個（0〜3=手前の面、4〜7=奥の面）。印を引っぱるとその頂点だけが
+    // 動き、共有する3面が台形になる。見えている頂点は7個で、その全部に印を
+    // 付ける。回転すると頂点の印も立体と一緒に移動し、その向きでこちらから
+    // 見えている頂点が引っぱれる形になる（見える面が変われば印も付いてくる）。
+    var SHAPE_CUBE_FACES = [
+      { name: "front", verts: [0, 1, 2, 3], normal: [0, 0, 1] },
+      { name: "back", verts: [5, 4, 7, 6], normal: [0, 0, -1] },
+      { name: "right", verts: [1, 5, 6, 2], normal: [1, 0, 0] },
+      { name: "left", verts: [4, 0, 3, 7], normal: [-1, 0, 0] },
+      { name: "top", verts: [4, 5, 1, 0], normal: [0, -1, 0] },
+      { name: "bottom", verts: [3, 2, 6, 7], normal: [0, 1, 0] }
+    ];
+    var SHAPE_CUBE_EDGES = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],
+      [0,4],[1,5],[2,6],[3,7]];
+    function shapeVertexOffsets(state){
+      var src = (state && state.vertexOffsets) || [];
+      var out = [];
+      for(var i = 0; i < 8; i++){
+        var o = src[i] || {};
+        out.push({ x: Number(o.x) || 0, y: Number(o.y) || 0, z: Number(o.z) || 0 });
+      }
+      return out;
+    }
+    function shapeHasVertexOffsets(state){
+      return shapeVertexOffsets(state).some(function(o){
+        return Math.abs(o.x) > 0.01 || Math.abs(o.y) > 0.01 || Math.abs(o.z) > 0.01;
+      });
+    }
+    // 頂点の元の位置（中心から、x右・y下・z手前。拡大縮小の前）
+    function shapeVertexBase(i, state){
+      var hw = (state.baseWidthPx || state.widthPx) / 2;
+      var hh = (state.baseHeightPx || state.heightPx) / 2;
+      var hd = (state.baseDepthPx || 0) / 2;
+      return {
+        x: (i === 1 || i === 2 || i === 5 || i === 6) ? hw : -hw,
+        y: (i === 2 || i === 3 || i === 6 || i === 7) ? hh : -hh,
+        z: i < 4 ? hd : -hd
+      };
+    }
+    // 変形後の頂点（拡大縮小を掛けた、投影前の位置）
+    function shapeVertexPoint(i, state){
+      var b = shapeVertexBase(i, state);
+      var o = shapeVertexOffsets(state)[i];
+      var sc = shapeScales(state);
+      return { x: (b.x + o.x) * sc.x, y: (b.y + o.y) * sc.y, z: (b.z + o.z) * sc.z };
+    }
+    function shapeIsCube(state){
+      return !!(state && state.baseDepthPx > 0 && shapeEl
+        && shapeCubeFaceEls(shapeEl).length >= 4);
+    }
+    // 立体の面（3Dの変換を持つ子。変形用の複製は除く）
+    function shapeCubeFaceEls(el){
+      var out = [];
+      if(!el || !el.children) return out;
+      for(var i = 0; i < el.children.length; i++){
+        var child = el.children[i];
+        if(child.dataset && child.dataset.dxFaceClone) continue;
+        var ct = getComputedStyle(child).transform || "";
+        if(ct.indexOf("matrix3d(") === 0) out.push(child);
+      }
+      return out;
+    }
+    // ローカル座標を回転だけ通した向き（rotateZ→rotateY→rotateX）
+    function shapeRotateVec(x, y, z){
+      var cz = (shapeState.rotationDeg || 0) * Math.PI / 180;
+      var cy = (shapeState.rotateYDeg || 0) * Math.PI / 180;
+      var cx = (shapeState.rotateXDeg || 0) * Math.PI / 180;
+      var x1 = x * Math.cos(cz) - y * Math.sin(cz);
+      var y1 = x * Math.sin(cz) + y * Math.cos(cz);
+      var x2 = x1 * Math.cos(cy) + z * Math.sin(cy);
+      var z2 = -x1 * Math.sin(cy) + z * Math.cos(cy);
+      var y3 = y1 * Math.cos(cx) - z2 * Math.sin(cx);
+      var z3 = y1 * Math.sin(cx) + z2 * Math.cos(cx);
+      return { x: x2, y: y3, z: z3 };
+    }
+    // 今の向きでこちらから見えている面・頂点・辺。
+    // 回転すると見える面が変わり、印もその向きで見えている頂点へ付いてくる。
+    function shapeVisibleCube(){
+      var faces = SHAPE_CUBE_FACES.filter(function(f){
+        return shapeRotateVec(f.normal[0], f.normal[1], f.normal[2]).z > 0.02;
+      });
+      var verts = {}, edges = {};
+      faces.forEach(function(f){
+        f.verts.forEach(function(v){ verts[v] = true; });
+      });
+      SHAPE_CUBE_EDGES.forEach(function(e, i){
+        var seen = faces.some(function(f){
+          return f.verts.indexOf(e[0]) >= 0 && f.verts.indexOf(e[1]) >= 0;
+        });
+        if(seen) edges[i] = true;
+      });
+      return { faces: faces, verts: verts, edges: edges };
     }
     function shapeTransformCss(state){
       var moved = "translate(" + Math.round(state.moveX || 0) + "px, "
@@ -10307,7 +10447,15 @@ function previewHtml(html){
           + "rotateX(" + shapeRound1(state.rotateXDeg || 0) + "deg) "
           + "rotateY(" + shapeRound1(state.rotateYDeg || 0) + "deg) ";
       }
-      return moved + "rotate(" + shapeRound1(state.rotationDeg) + "deg)";
+      moved += "rotate(" + shapeRound1(state.rotationDeg) + "deg)";
+      if(shapeUseScale(state)){
+        // 回転より内側（立体の軸方向）に掛けるので、面ごと一緒に変形し、
+        // 3面が台形になっても面同士がくっついたままになる
+        var sc = shapeScales(state);
+        moved += " scale3d(" + shapeScaleRound(sc.x) + ", "
+          + shapeScaleRound(sc.y) + ", " + shapeScaleRound(sc.z) + ")";
+      }
+      return moved;
     }
     function shapeCenter(){
       var r = shapeEl.getBoundingClientRect();
@@ -10332,15 +10480,134 @@ function previewHtml(html){
     function shapeApply(){
       if(!shapeEl || !shapeState) return;
       if(getComputedStyle(shapeEl).display === "inline") shapeEl.style.display = "inline-block";
-      shapeEl.style.width = Math.round(shapeState.widthPx) + "px";
-      shapeEl.style.height = Math.round(shapeState.heightPx) + "px";
+      if(shapeUseScale(shapeState)){
+        // 入れ物は元の大きさのまま、scale3d で面ごと変形させる
+        // （幅・高さだけ変えると面の translateZ が残って面が離れる）
+        shapeEl.style.width = Math.round(shapeState.baseWidthPx || shapeState.widthPx) + "px";
+        shapeEl.style.height = Math.round(shapeState.baseHeightPx || shapeState.heightPx) + "px";
+      }else{
+        shapeEl.style.width = Math.round(shapeState.widthPx) + "px";
+        shapeEl.style.height = Math.round(shapeState.heightPx) + "px";
+      }
       shapeEl.style.borderRadius = shapeBorderRadiusCss(shapeState);
       shapeEl.style.transformOrigin = "center";
       if(threeDMode || shapeState.rotateXDeg || shapeState.rotateYDeg)
         shapeEl.style.transformStyle = "preserve-3d";
       var moved = shapeTransformCss(shapeState);
       shapeEl.style.transform = shapeBaseTransform ? shapeBaseTransform + " " + moved : moved;
+      shapeUpdateFaceClones();
       layoutShapeHandles();
+    }
+    // 頂点変形の面の描き方: 面1枚は四角のままでは台形にできないので、
+    // 面を複製して三角形2枚に分け（clip-path）、それぞれの三角形の3頂点へ
+    // 合う matrix3d を掛ける。頂点を共有する3面とも同じ頂点位置を使うので、
+    // 台形になっても面同士はくっついたままになる。元の面は隠す。
+    function shapeFaceCornerPoints(face){
+      var ct = getComputedStyle(face).transform || "";
+      if(ct.indexOf("matrix3d(") !== 0) return null;
+      var v = ct.slice(9, -1).split(",").map(function(x){ return parseFloat(x); });
+      if(v.length < 16 || v.some(function(x){ return isNaN(x); })) return null;
+      var w = face.offsetWidth, h = face.offsetHeight;
+      var cx = face.offsetLeft + w / 2 - (shapeState.baseWidthPx || shapeState.widthPx) / 2;
+      var cy = face.offsetTop + h / 2 - (shapeState.baseHeightPx || shapeState.heightPx) / 2;
+      // 面の四隅（左上・右上・右下・左下）を入れ物の中心からの位置へ
+      return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]
+        .map(function(p){
+          return {
+            x: cx + v[0] * p[0] + v[4] * p[1] + v[12],
+            y: cy + v[1] * p[0] + v[5] * p[1] + v[13],
+            z: v[2] * p[0] + v[6] * p[1] + v[14]
+          };
+        });
+    }
+    function shapeEnsureFaceClones(){
+      if(shapeFaceCloneCache && shapeFaceCloneCache.el === shapeEl)
+        return shapeFaceCloneCache;
+      // 前回の複製が残っていたら消して作り直す（元の面は隠れたまま）
+      Array.prototype.forEach.call(
+        shapeEl.querySelectorAll("[data-dx-face-clone]"),
+        function(n){ n.remove(); });
+      var items = [];
+      shapeCubeFaceEls(shapeEl).forEach(function(face){
+        var corners = shapeFaceCornerPoints(face);
+        if(!corners) return;
+        var matched = corners.map(function(p){
+          var best = -1, bestDist = Infinity;
+          for(var i = 0; i < 8; i++){
+            var b = shapeVertexBase(i, shapeState);
+            var d = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z);
+            if(d < bestDist){ bestDist = d; best = i; }
+          }
+          return { vertex: best, orig: p, dist: bestDist };
+        });
+        var limit = Math.max(shapeState.baseWidthPx, shapeState.baseHeightPx,
+          shapeState.baseDepthPx || 0) * 0.35;
+        if(matched.some(function(m){ return m.dist > limit; })) return;
+        var clones = [0, 1].map(function(){
+          var clone = face.cloneNode(true);
+          clone.removeAttribute("id");
+          clone.setAttribute("data-dx-face-clone", "1");
+          clone.setAttribute("aria-hidden", "true");
+          clone.style.position = "absolute";
+          clone.style.left = face.offsetLeft + "px";
+          clone.style.top = face.offsetTop + "px";
+          clone.style.width = face.offsetWidth + "px";
+          clone.style.height = face.offsetHeight + "px";
+          clone.style.margin = "0";
+          clone.style.pointerEvents = "none";
+          clone.style.transformOrigin = "0 0";
+          // 大きく変形して三角形が裏返っても、面に穴が開かない形
+          clone.style.backfaceVisibility = "visible";
+          shapeEl.appendChild(clone);
+          return clone;
+        });
+        clones[0].style.clipPath = "polygon(0 0, 100% 0, 0 100%)";
+        clones[1].style.clipPath = "polygon(100% 0, 100% 100%, 0 100%)";
+        face.style.visibility = "hidden";
+        items.push({ face: face, clones: clones, corners: matched,
+          w: face.offsetWidth, h: face.offsetHeight,
+          left: face.offsetLeft, top: face.offsetTop });
+      });
+      shapeFaceCloneCache = { el: shapeEl, items: items };
+      return shapeFaceCloneCache;
+    }
+    function shapeUpdateFaceClones(){
+      if(!shapeEl || !shapeState || !shapeIsCube(shapeState)) return;
+      var hasOffsets = shapeHasVertexOffsets(shapeState);
+      if(!hasOffsets && !(shapeFaceCloneCache
+        && shapeFaceCloneCache.el === shapeEl)) return;
+      var cache = shapeEnsureFaceClones();
+      var offsets = shapeVertexOffsets(shapeState);
+      var centerX = (shapeState.baseWidthPx || shapeState.widthPx) / 2;
+      var centerY = (shapeState.baseHeightPx || shapeState.heightPx) / 2;
+      function deformed(corner){
+        var o = offsets[corner.vertex];
+        return { x: corner.orig.x + o.x, y: corner.orig.y + o.y,
+          z: corner.orig.z + o.z };
+      }
+      function matrixFor(item, t, u, v){
+        // f(x,y) = t + u*(x/w) + v*(y/h) を matrix3d（列優先）にする
+        function n(x){ return Math.round(x * 10000) / 10000; }
+        return "matrix3d("
+          + n(u.x / item.w) + ", " + n(u.y / item.w) + ", " + n(u.z / item.w) + ", 0, "
+          + n(v.x / item.h) + ", " + n(v.y / item.h) + ", " + n(v.z / item.h) + ", 0, "
+          + "0, 0, 1, 0, "
+          + n(t.x + centerX - item.left) + ", " + n(t.y + centerY - item.top)
+          + ", " + n(t.z) + ", 1)";
+      }
+      cache.items.forEach(function(item){
+        var p = item.corners.map(deformed); // 左上・右上・右下・左下
+        // 三角形1: 左上・右上・左下 / 三角形2: 右上・右下・左下
+        item.clones[0].style.transform = matrixFor(item, p[0],
+          { x: p[1].x - p[0].x, y: p[1].y - p[0].y, z: p[1].z - p[0].z },
+          { x: p[3].x - p[0].x, y: p[3].y - p[0].y, z: p[3].z - p[0].z });
+        var u2 = { x: p[2].x - p[3].x, y: p[2].y - p[3].y, z: p[2].z - p[3].z };
+        var v2 = { x: p[2].x - p[1].x, y: p[2].y - p[1].y, z: p[2].z - p[1].z };
+        item.clones[1].style.transform = matrixFor(item,
+          { x: p[1].x - u2.x, y: p[1].y - u2.y, z: p[1].z - u2.z }, u2, v2);
+      });
+      // 選び直しても変形が戻らないよう、要素に覚えさせる
+      shapeEl.__dxVertexOffsets = offsets;
     }
     function shapePosition(){
       var doc = docSize();
@@ -10359,9 +10626,45 @@ function previewHtml(html){
       info.phase = phase;
       var offsets = shapeOffsets(shapeState);
       var beforeOffsets = shapeBefore ? shapeOffsets(shapeBefore) : null;
+      var scales = shapeScales(shapeState);
+      // 頂点変形: 各頂点の元の位置・移動量・変形後の位置（中心から、x右・
+      // y下・z手前、px）。AIはこれを読んで面を三角形2枚に分ける形で
+      // 実ページへ反映できる。見えている頂点には visible が付く。
+      var vertexOffsets = shapeVertexOffsets(shapeState);
+      var visibleVerts = shapeIsCube(shapeState) ? shapeVisibleCube().verts : {};
+      var vertices = vertexOffsets.map(function(o, i){
+        var b = shapeVertexBase(i, shapeState);
+        function r3(p){
+          return { x: shapeRound1(p.x), y: shapeRound1(p.y), z: shapeRound1(p.z) };
+        }
+        return {
+          index: i, visible: !!visibleVerts[i],
+          base: r3(b), offset: r3(o),
+          position: r3({ x: b.x + o.x, y: b.y + o.y, z: b.z + o.z })
+        };
+      });
+      if(shapeFaceCloneCache && shapeFaceCloneCache.el === shapeEl
+        && shapeFaceCloneCache.items.length){
+        // 複製で文字が二重になるので、元の面の文字で読み上げる
+        info.text = shapeFaceCloneCache.items.map(function(item){
+          return (item.face.innerText || item.face.textContent || "").trim();
+        }).filter(Boolean).join(" ").slice(0, 60);
+      }
       info.shape = {
         widthPx: Math.round(shapeState.widthPx),
         heightPx: Math.round(shapeState.heightPx),
+        // 見えている奥行きと、元の大きさ・拡大縮小の割合。css の width／height は
+        // 元の大きさで、transform の scale3d と合わせて見えている形になる
+        // （widthPx を css の width に入れて scale3d も掛けると二重になる）。
+        depthPx: Math.round(shapeEffectiveDepth()),
+        baseWidthPx: Math.round(shapeState.baseWidthPx || shapeState.widthPx),
+        baseHeightPx: Math.round(shapeState.baseHeightPx || shapeState.heightPx),
+        baseDepthPx: Math.round(shapeState.baseDepthPx || 0),
+        scaleX: shapeScaleRound(scales.x),
+        scaleY: shapeScaleRound(scales.y),
+        scaleZ: shapeScaleRound(scales.z),
+        vertices: vertices,
+        vertexOffsets: vertices.map(function(v){ return v.offset; }),
         widthPagePercent: pagePct(shapeState.widthPx, doc.w),
         heightPagePercent: pagePct(shapeState.heightPx, doc.h),
         radiusPercent: shapeRound1(shapeState.radiusPercent),
@@ -10384,6 +10687,7 @@ function previewHtml(html){
         delta: shapeBefore ? {
           widthPx: Math.round(shapeState.widthPx - shapeBefore.widthPx),
           heightPx: Math.round(shapeState.heightPx - shapeBefore.heightPx),
+          depthPx: Math.round(shapeEffectiveDepth() - (shapeBefore.depthPx || 0)),
           radiusPercent: shapeRound1(shapeState.radiusPercent - shapeBefore.radiusPercent),
           tangentOffsets: {
             top: shapeRound1(offsets.top - beforeOffsets.top),
@@ -10395,11 +10699,18 @@ function previewHtml(html){
           rotateXDeg: shapeRound1((shapeState.rotateXDeg || 0) - (shapeBefore.rotateXDeg || 0)),
           rotateYDeg: shapeRound1((shapeState.rotateYDeg || 0) - (shapeBefore.rotateYDeg || 0)),
           moveXPx: Math.round((shapeState.moveX || 0) - (shapeBefore.moveXPx || 0)),
-          moveYPx: Math.round((shapeState.moveY || 0) - (shapeBefore.moveYPx || 0))
+          moveYPx: Math.round((shapeState.moveY || 0) - (shapeBefore.moveYPx || 0)),
+          vertexOffsets: vertexOffsets.map(function(o, i){
+            var bo = shapeVertexOffsets(shapeBefore)[i];
+            return { x: shapeRound1(o.x - bo.x), y: shapeRound1(o.y - bo.y),
+              z: shapeRound1(o.z - bo.z) };
+          })
         } : null,
         css: {
-          width: Math.round(shapeState.widthPx) + "px",
-          height: Math.round(shapeState.heightPx) + "px",
+          width: Math.round(shapeUseScale(shapeState)
+            ? (shapeState.baseWidthPx || shapeState.widthPx) : shapeState.widthPx) + "px",
+          height: Math.round(shapeUseScale(shapeState)
+            ? (shapeState.baseHeightPx || shapeState.heightPx) : shapeState.heightPx) + "px",
           borderRadius: shapeBorderRadiusCss(shapeState),
           transform: shapeTransformCss(shapeState),
           perspective: Math.round(shapeState.perspectivePx || 900) + "px",
@@ -10425,6 +10736,8 @@ function previewHtml(html){
       if(shapeDepthCache && shapeDepthCache.el === shapeEl) return shapeDepthCache.depth;
       var maxT = 0, faces = 0;
       for(var i = 0; i < shapeEl.children.length; i++){
+        if(shapeEl.children[i].dataset
+          && shapeEl.children[i].dataset.dxFaceClone) continue;
         var ct = getComputedStyle(shapeEl.children[i]).transform || "";
         if(ct.indexOf("matrix3d(") !== 0) continue;
         var v = ct.slice(9, -1).split(",").map(function(x){ return parseFloat(x); });
@@ -10474,15 +10787,17 @@ function previewHtml(html){
     // 立方体なら12本の辺（手前の面・奥の面・つなぐ4本）、平らな要素なら
     // 投影後の4隅を結ぶ。回すと辺も一緒に回る。相手画面では青。
     function layoutShapeEdges(c, color){
-      var w = shapeState.widthPx, h = shapeState.heightPx, d = shapeDepth();
+      var w = shapeState.widthPx, h = shapeState.heightPx, d = shapeEffectiveDepth();
       var hw = w / 2, hh = h / 2, hd = d / 2;
-      var corners = [
-        [-hw, -hh, hd], [hw, -hh, hd], [hw, hh, hd], [-hw, hh, hd],
-        [-hw, -hh, -hd], [hw, -hh, -hd], [hw, hh, -hd], [-hw, hh, -hd]
-      ].map(function(p){ return shapeProject(p[0], p[1], p[2], c); });
-      var pairs = d > 0
-        ? [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]
-        : [[0,1],[1,2],[2,3],[3,0]];
+      // 頂点変形後の位置で辺を描くので、橙の辺は台形になった面の辺に重なる
+      var corners = d > 0
+        ? [0, 1, 2, 3, 4, 5, 6, 7].map(function(i){
+            var p = shapeVertexPoint(i, shapeState);
+            return shapeProject(p.x, p.y, p.z, c);
+          })
+        : [[-hw, -hh, hd], [hw, -hh, hd], [hw, hh, hd], [-hw, hh, hd]]
+          .map(function(p){ return shapeProject(p[0], p[1], p[2], c); });
+      var pairs = d > 0 ? SHAPE_CUBE_EDGES : [[0,1],[1,2],[2,3],[3,0]];
       if(!shapeEdges){
         shapeEdges = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         shapeEdges.setAttribute("data-dx-shape-edges", "1");
@@ -10521,9 +10836,36 @@ function previewHtml(html){
     function shapeHandleDefs(){
       // name, ローカル座標（中心から、回転前）, カーソル, 説明, 奥行き位置
       var w = shapeState.widthPx, h = shapeState.heightPx;
+      if(threeDMode && shapeIsCube(shapeState)){
+        // 立方体: 見えている7頂点すべてに印を付け、見えている辺の真ん中にも
+        // 印を付ける。回転すると頂点の印も立体と一緒に移動し、その向きで
+        // こちらから見えている頂点が引っぱれる形になる。
+        var vis = shapeVisibleCube();
+        var defs = [];
+        var topPoint = null;
+        for(var vi = 0; vi < 8; vi++){
+          if(!vis.verts[vi]) continue;
+          var vp = shapeVertexPoint(vi, shapeState);
+          defs.push(["v" + vi, vp.x, vp.y, "grab",
+            "頂点: この頂点だけ動く（共有する3面が台形に）", vp.z, [vi]]);
+          if(!topPoint || vp.y < topPoint.y) topPoint = vp;
+        }
+        SHAPE_CUBE_EDGES.forEach(function(e, ei){
+          if(!vis.edges[ei]) return;
+          var a = shapeVertexPoint(e[0], shapeState);
+          var b = shapeVertexPoint(e[1], shapeState);
+          defs.push(["e" + e[0] + "-" + e[1], (a.x + b.x) / 2, (a.y + b.y) / 2,
+            "grab", "辺: 両端の頂点が一緒に動く（面が台形に）",
+            (a.z + b.z) / 2, [e[0], e[1]]]);
+        });
+        defs.push(["rotate", topPoint ? topPoint.x : 0,
+          (topPoint ? topPoint.y : -h / 2) - 36, "grab",
+          "3D回転: 横=左右回転、縦=上下回転", topPoint ? topPoint.z : 0]);
+        return defs;
+      }
       if(threeDMode){
-        // 印は手前の面の頂点・辺の真ん中に付く（投影後の位置へ置く）
-        var hd = shapeDepth() / 2;
+        // 平らな要素: 手前の面の頂点・辺の真ん中に印が付く（投影後の位置）
+        var hd = shapeEffectiveDepth() / 2;
         return [
           ["nw", -w / 2, -h / 2, "nwse-resize", "角: 大きさ（縦横比維持）", hd],
           ["ne", w / 2, -h / 2, "nesw-resize", "角: 大きさ（縦横比維持）", hd],
@@ -10588,7 +10930,17 @@ function previewHtml(html){
       defs.forEach(function(def, i){
         var el = shapeHandles[i];
         var px, py;
-        if(threeDMode){
+        if(threeDMode && def[0] === "rotate" && shapeIsCube(shapeState)){
+          // 回転の印は立体の真上に置く（頂点を動かしても付いて行かない）
+          var visVerts = shapeVisibleCube().verts;
+          var minY = Infinity;
+          for(var vi2 = 0; vi2 < 8; vi2++){
+            if(!visVerts[vi2]) continue;
+            var vp2 = shapeVertexPoint(vi2, shapeState);
+            minY = Math.min(minY, shapeProject(vp2.x, vp2.y, vp2.z, c).y);
+          }
+          px = c.x; py = (isFinite(minY) ? minY : c.y) - 36;
+        }else if(threeDMode){
           var pp = shapeProject(def[1], def[2], def[5] || 0, c);
           px = pp.x; py = pp.y;
         }else{
@@ -10640,9 +10992,21 @@ function previewHtml(html){
       shapeEl = el;
       shapeRemote = !!remote;
       if(given && given.widthPx){
+        var givenBaseDepth = Number(given.baseDepthPx);
+        if(!isFinite(givenBaseDepth)) givenBaseDepth = shapeDepth();
         shapeState = {
           widthPx: Math.max(12, Number(given.widthPx) || 12),
           heightPx: Math.max(12, Number(given.heightPx) || 12),
+          baseWidthPx: Math.max(12, Number(given.baseWidthPx) || el.offsetWidth || Number(given.widthPx) || 12),
+          baseHeightPx: Math.max(12, Number(given.baseHeightPx) || el.offsetHeight || Number(given.heightPx) || 12),
+          baseDepthPx: Math.max(0, givenBaseDepth),
+          scaleZ: Number(given.scaleZ) > 0 ? Number(given.scaleZ)
+            : (givenBaseDepth > 0 && Number(given.depthPx) > 0
+              ? Number(given.depthPx) / givenBaseDepth : 1),
+          vertexOffsets: shapeVertexOffsets({
+            vertexOffsets: given.vertexOffsets
+              || (given.vertices || []).map(function(v){ return v && v.offset; })
+          }),
           radiusPercent: Math.min(50, Math.max(0, Number(given.radiusPercent) || 0)),
           tangentOffsets: shapeOffsets(given),
           rotationDeg: Number(given.rotationDeg) || 0,
@@ -10660,9 +11024,18 @@ function previewHtml(html){
         var baseW = el.offsetWidth || r.width, baseH = el.offsetHeight || r.height;
         var parsedRadius = shapeRadiusFromCorners(shapeParseCorners(el, baseW, baseH));
         var parsedMove = shapeParseMove(el);
+        // 前回の試し表示の scale3d が残っていれば、見えている大きさから始める
+        var parsedScale = shapeParseScale(el);
         shapeState = {
-          widthPx: Math.max(12, baseW),
-          heightPx: Math.max(12, baseH),
+          widthPx: Math.max(12, baseW * Math.abs(parsedScale.x)),
+          heightPx: Math.max(12, baseH * Math.abs(parsedScale.y)),
+          baseWidthPx: Math.max(12, baseW),
+          baseHeightPx: Math.max(12, baseH),
+          baseDepthPx: shapeDepth(),
+          scaleZ: Math.abs(parsedScale.z) || 1,
+          vertexOffsets: shapeVertexOffsets({
+            vertexOffsets: el.__dxVertexOffsets
+          }),
           radiusPercent: parsedRadius.radiusPercent,
           tangentOffsets: parsedRadius.tangentOffsets,
           rotationDeg: shapeParseRotation(el),
@@ -10676,6 +11049,14 @@ function previewHtml(html){
         shapeBefore = {
           widthPx: Math.round(shapeState.widthPx),
           heightPx: Math.round(shapeState.heightPx),
+          depthPx: Math.round(shapeEffectiveDepth()),
+          baseWidthPx: Math.round(shapeState.baseWidthPx),
+          baseHeightPx: Math.round(shapeState.baseHeightPx),
+          baseDepthPx: Math.round(shapeState.baseDepthPx || 0),
+          scaleX: shapeScaleRound(shapeScales(shapeState).x),
+          scaleY: shapeScaleRound(shapeScales(shapeState).y),
+          scaleZ: shapeScaleRound(shapeScales(shapeState).z),
+          vertexOffsets: shapeVertexOffsets(shapeState),
           radiusPercent: shapeRound1(shapeState.radiusPercent),
           tangentOffsets: shapeOffsets(shapeState),
           rotationDeg: shapeRound1(shapeState.rotationDeg),
@@ -10699,13 +11080,29 @@ function previewHtml(html){
         startClientX: Number(clientX) || 0, startClientY: Number(clientY) || 0,
         startState: {
           widthPx: shapeState.widthPx, heightPx: shapeState.heightPx,
+          scaleZ: Number(shapeState.scaleZ) || 1,
           radiusPercent: shapeState.radiusPercent, rotationDeg: shapeState.rotationDeg,
           rotateXDeg: shapeState.rotateXDeg || 0, rotateYDeg: shapeState.rotateYDeg || 0,
           tangentOffsets: shapeOffsets(shapeState),
+          vertexOffsets: shapeVertexOffsets(shapeState),
           moveX: shapeState.moveX || 0, moveY: shapeState.moveY || 0
         }
       };
-      if(threeDMode && name !== "rotate"){
+      var vertexDef = shapeHandleDefs().filter(function(d){
+        return d[0] === name && d[6];
+      })[0];
+      if(vertexDef){
+        // 頂点の印はその頂点だけ、辺の印は両端の頂点が一緒に動く
+        shapeHandleDrag.vertexIndices = vertexDef[6];
+        var mid = { x: vertexDef[1], y: vertexDef[2], z: vertexDef[5] || 0 };
+        var camZ = shapeRotateVec(mid.x, mid.y, mid.z).z;
+        var persp = shapeState.perspectivePx || 900;
+        var factor = persp / Math.max(1, persp - camZ);
+        var parentP = shapeDepthCache && shapeDepthCache.el === shapeEl
+          ? shapeDepthCache.parentPerspective : 0;
+        if(parentP > 0) factor *= parentP / Math.max(1, parentP - camZ * factor);
+        shapeHandleDrag.vertexPersp = factor;
+      }else if(threeDMode && name !== "rotate"){
         // 印は投影後の頂点・辺に付くので、引っぱりは開始位置からの差分を
         // 投影された軸へ戻して計算する（絶対位置で計算すると跳ねる）。
         var c0 = shapeCenter();
@@ -10716,7 +11113,7 @@ function previewHtml(html){
         var sx = name.indexOf("e") >= 0 ? 1 : -1;
         var sy = name.indexOf("s") >= 0 ? 1 : -1;
         var diag = shapeProject(sx * shapeState.widthPx / 2,
-          sy * shapeState.heightPx / 2, shapeDepth() / 2, c0);
+          sy * shapeState.heightPx / 2, shapeEffectiveDepth() / 2, c0);
         shapeHandleDrag.diag = { x: diag.x - origin.x, y: diag.y - origin.y };
       }
       sendShape("start");
@@ -10728,7 +11125,33 @@ function previewHtml(html){
       var c = shapeCenter();
       var dx = clientX + window.scrollX - c.x;
       var dy = clientY + window.scrollY - c.y;
-      if(name === "rotate" && threeDMode){
+      if(shapeHandleDrag.vertexIndices){
+        // 画面の動きを立体の軸へ戻して、その頂点だけ（辺なら両端）を動かす。
+        // 他の頂点は動かず、共有する3面が台形になる。回転した後でも、
+        // その向きで見えている頂点を同じ形で引っぱれる。
+        var ddx = (clientX - shapeHandleDrag.startClientX)
+          / (shapeHandleDrag.vertexPersp || 1);
+        var ddy = (clientY - shapeHandleDrag.startClientY)
+          / (shapeHandleDrag.vertexPersp || 1);
+        var axisX = shapeRotateVec(1, 0, 0);
+        var axisY = shapeRotateVec(0, 1, 0);
+        var axisZ = shapeRotateVec(0, 0, 1);
+        var scales = shapeScales(shapeState);
+        var local = {
+          x: (ddx * axisX.x + ddy * axisX.y) / (scales.x || 1),
+          y: (ddx * axisY.x + ddy * axisY.y) / (scales.y || 1),
+          z: (ddx * axisZ.x + ddy * axisZ.y) / (scales.z || 1)
+        };
+        var startOffsets = shapeHandleDrag.startState.vertexOffsets;
+        shapeState.vertexOffsets = shapeVertexOffsets(shapeState);
+        shapeHandleDrag.vertexIndices.forEach(function(vi){
+          shapeState.vertexOffsets[vi] = {
+            x: startOffsets[vi].x + local.x,
+            y: startOffsets[vi].y + local.y,
+            z: startOffsets[vi].z + local.z
+          };
+        });
+      }else if(name === "rotate" && threeDMode){
         // 横に引っぱると左右回転（rotateY）、縦に引っぱると上下回転（rotateX）。
         // 斜めなら両方変わる。0・45・90度などの近くでは吸い付く。
         function snap3d(v){
@@ -10763,6 +11186,8 @@ function previewHtml(html){
         }else if(name.length === 1 && threeDMode){
           // 3Dの辺の印: 幅だけ／高さだけ（X/Y比率の歪み）。接点は動かさない。
           // 投影された軸に沿う差分を、元の長さへ戻して増減にする。
+          // scaleX／scaleY だけが変わり奥行きはそのままなので、横だけ・縦だけ
+          // 歪ませても面同士がくっついたままになる。
           var stE = shapeHandleDrag.startState;
           var ddx = clientX - shapeHandleDrag.startClientX;
           var ddy = clientY - shapeHandleDrag.startClientY;
@@ -10808,11 +11233,22 @@ function previewHtml(html){
           var scale = Math.max(0.05, 1 + frac);
           shapeState.widthPx = Math.min(4000, Math.max(12, ss.widthPx * scale));
           shapeState.heightPx = Math.min(4000, Math.max(12, ss.heightPx * scale));
+          // 奥行きも同じ割合で変える。見えている3面が台形になって、
+          // 面同士がくっついたまま立体全体が変形する形になる
+          shapeState.scaleZ = Math.max(0.05, (ss.scaleZ || 1) * scale);
         }else{
           if(name.indexOf("e") >= 0 || name.indexOf("w") >= 0)
             shapeState.widthPx = Math.min(4000, Math.max(12, Math.abs(lx) * 2));
           if(name.indexOf("n") >= 0 || name.indexOf("s") >= 0)
             shapeState.heightPx = Math.min(4000, Math.max(12, Math.abs(ly) * 2));
+          if(shapeState.baseDepthPx > 0){
+            // 図形変形で立方体の角を引っぱった時も、奥行きを一緒に変えて
+            // 面が離れない形にする
+            var stC = shapeHandleDrag.startState;
+            shapeState.scaleZ = Math.max(0.05, (stC.scaleZ || 1) * Math.sqrt(
+              (shapeState.widthPx / stC.widthPx)
+              * (shapeState.heightPx / stC.heightPx)));
+          }
         }
       }
       shapeApply();
@@ -10826,6 +11262,7 @@ function previewHtml(html){
       var endOffsets = shapeOffsets(shapeState);
       var changed = shapeState.widthPx !== startState.widthPx
         || shapeState.heightPx !== startState.heightPx
+        || (Number(shapeState.scaleZ) || 1) !== (startState.scaleZ || 1)
         || shapeState.radiusPercent !== startState.radiusPercent
         || shapeState.rotationDeg !== startState.rotationDeg
         || (shapeState.rotateXDeg || 0) !== startState.rotateXDeg
@@ -10835,7 +11272,11 @@ function previewHtml(html){
         || endOffsets.bottom !== startState.tangentOffsets.bottom
         || endOffsets.left !== startState.tangentOffsets.left
         || (shapeState.moveX || 0) !== startState.moveX
-        || (shapeState.moveY || 0) !== startState.moveY;
+        || (shapeState.moveY || 0) !== startState.moveY
+        || shapeVertexOffsets(shapeState).some(function(o, i){
+          var so = (startState.vertexOffsets || [])[i] || {};
+          return o.x !== (so.x || 0) || o.y !== (so.y || 0) || o.z !== (so.z || 0);
+        });
       if(changed) sendShape("end");
     }
     function shapeHandleDown(e, name){
@@ -11527,7 +11968,10 @@ window.addEventListener("message", e => {
         });
         const td = threeDEdit.threeD || threeDEdit.shape || {};
         const mv = td.move || {};
-        setPreviewMsgNote(`3Dを変形しました（幅${td.widthPx}px・高さ${td.heightPx}px・左右回転${td.rotateYDeg}度・上下回転${td.rotateXDeg}度・移動 横${mv.xPx || 0}px 縦${mv.yPx || 0}px）。チャットでAIに伝えてください`);
+        const movedVerts = (td.vertices || []).filter(v => v.offset
+          && (Math.abs(v.offset.x) > 0.05 || Math.abs(v.offset.y) > 0.05
+            || Math.abs(v.offset.z) > 0.05)).length;
+        setPreviewMsgNote(`3Dを変形しました（幅${td.widthPx}px・高さ${td.heightPx}px・左右回転${td.rotateYDeg}度・上下回転${td.rotateXDeg}度・移動 横${mv.xPx || 0}px 縦${mv.yPx || 0}px${movedVerts ? `・頂点${movedVerts}個を移動` : ""}）。チャットでAIに伝えてください`);
         schedulePreviewStateWrite();
       }else writeThreeDThrottled();
     }else if(e.data.error === "not_found"){
