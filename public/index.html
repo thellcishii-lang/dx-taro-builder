@@ -714,21 +714,16 @@
   .shop-intro-details{ margin:0 0 12px; }
   .shop-intro-details summary{ font-size:13px; font-weight:700; color:var(--navy); cursor:pointer; }
   .shop-intro-details p{ margin:8px 0 0; }
-  .poster-preview-wrap{ display:flex; justify-content:center; }
+  .poster-preview-wrap{ display:flex; justify-content:center; padding:16px; background:#e5e9f0; border:1px solid var(--line); border-radius:12px; margin-top:12px; }
   #posterPreview{ width:min(520px,100%); }
-  .poster-preview-wrap{ padding:16px; background:#eef2f8; border:1px solid var(--line); border-radius:12px; margin-top:12px; }
-  .poster-preview{ width:min(520px,100%); box-shadow:0 10px 34px rgba(11,30,58,.18); overflow:hidden; display:flex; flex-direction:column; }
-  .poster-preview img.poster-photo{ width:100%; height:28%; min-height:90px; object-fit:cover; display:block; }
-  .poster-preview .poster-inner{ flex:1; display:flex; flex-direction:column; align-items:center; text-align:center; gap:12px; padding:28px 24px; }
-  .poster-preview.layout-minimal .poster-inner{ align-items:flex-start; text-align:left; }
-  .poster-preview h2{ margin:0; font-size:clamp(26px,6vw,44px); line-height:1.25; }
-  .poster-preview.layout-bold h2{ font-size:clamp(34px,8vw,58px); }
-  .poster-preview .poster-sub{ font-size:17px; font-weight:700; line-height:1.6; }
-  .poster-preview .poster-message{ font-size:15px; line-height:1.8; }
-  .poster-preview ul{ margin:0; padding:0; list-style:none; display:grid; gap:7px; font-weight:800; }
-  .poster-preview .poster-qr{ margin-top:auto; background:#fff; padding:14px; border-radius:16px; }
-  .poster-preview .poster-qr img{ width:190px; height:190px; display:block; }
-  .poster-preview .poster-shop{ font-weight:900; font-size:20px; }
+  .poster-layout-tiles{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:10px 0 2px; }
+  .poster-layout-tile{ border:2px solid var(--line); background:#fff; border-radius:10px; padding:8px 6px 7px; cursor:pointer; text-align:center; font:inherit; }
+  .poster-layout-tile .mini{ height:68px; width:52px; margin-left:auto; margin-right:auto; border-radius:5px; margin-bottom:6px; position:relative; overflow:hidden; background:#fffaf3; border:1px solid #e3ddcf; }
+  .poster-layout-tile .mini i{ position:absolute; display:block; }
+  .poster-layout-tile b{ font-size:13px; display:block; }
+  .poster-layout-tile span{ font-size:11px; color:var(--muted,#667); display:block; margin-top:1px; }
+  .poster-layout-tile[aria-pressed="true"]{ border-color:#f97316; box-shadow:0 0 0 2px rgba(249,115,22,.25); }
+  @media (max-width:640px){ .poster-layout-tiles{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
   /* 公開後の流れ: GSC・GA4登録案内 */
   .seo-box{ border-top:1px solid var(--line); margin-top:20px; padding-top:4px; }
   /* 分析のベース表示: 数字カード＋軽い棒（グラフライブラリなし） */
@@ -1919,7 +1914,7 @@
               <option>A3</option><option>A4</option><option>A5</option><option>B4</option><option>B5</option></select></div>
             <div><label for="posterOrientation">向き</label><select id="posterOrientation" data-poster-field style="width:100%">
               <option value="portrait">縦</option><option value="landscape">横</option></select></div>
-            <div><label for="posterLayout">形</label><select id="posterLayout" data-poster-field style="width:100%">
+            <div><label>形</label><select id="posterLayout" data-poster-field class="hidden" aria-hidden="true" tabindex="-1">
               <option value="classic">定番</option><option value="photo">写真大きめ</option>
               <option value="bold">大きく目立つ</option><option value="minimal">すっきり</option></select></div>
             <div><label for="posterHeadline">見出し</label><input id="posterHeadline" data-poster-field type="text" maxlength="60"></div>
@@ -1930,6 +1925,12 @@
             <div><label for="posterImage">写真URL（任意）</label><input id="posterImage" data-poster-field type="text" placeholder="https://…（空で写真なし）"></div>
             <div><label for="posterQrLabel">QRの案内</label><input id="posterQrLabel" data-poster-field type="text" maxlength="40"></div>
             <div><label for="posterFooter">下部の文言（任意）</label><input id="posterFooter" data-poster-field type="text" maxlength="80"></div>
+          </div>
+          <div class="poster-layout-tiles" id="posterLayoutTiles" role="group" aria-label="ポスターの形">
+            <button type="button" class="poster-layout-tile" data-poster-layout="classic" aria-pressed="true"><span class="mini"><i style="inset:4px;border:2px solid #c0392b;border-radius:4px"></i><i style="left:22%;right:22%;top:12px;height:7px;background:#222;border-radius:2px"></i><i style="left:32%;right:32%;bottom:7px;height:16px;background:#fff;border:2px dashed #c0392b;border-radius:3px"></i></span><b>定番</b><span>枠と特典カード</span></button>
+            <button type="button" class="poster-layout-tile" data-poster-layout="photo" aria-pressed="false"><span class="mini"><i style="left:0;right:0;top:0;height:24px;background:linear-gradient(135deg,#7fb069,#2a9d8f)"></i><i style="left:24%;right:24%;top:29px;height:6px;background:#222;border-radius:2px"></i><i style="left:36%;right:36%;bottom:4px;height:13px;background:#fff;border:2px dashed #c0392b;border-radius:3px"></i></span><b>写真大きめ</b><span>写真が主役</span></button>
+            <button type="button" class="poster-layout-tile" data-poster-layout="bold" aria-pressed="false"><span class="mini" style="background:#c0392b"><i style="left:14%;right:14%;top:9px;height:10px;background:#fff;border-radius:2px"></i><i style="left:30%;right:30%;bottom:6px;height:18px;background:#fff;border-radius:3px"></i></span><b>大きく目立つ</b><span>色全面・特大文字</span></button>
+            <button type="button" class="poster-layout-tile" data-poster-layout="minimal" aria-pressed="false"><span class="mini" style="background:#fff"><i style="left:8px;top:8px;width:26px;height:4px;background:#c0392b"></i><i style="left:8px;top:17px;width:44px;height:7px;background:#222;border-radius:2px"></i><i style="left:8px;bottom:6px;width:17px;height:17px;background:#fff;border:2px dashed #c0392b;border-radius:3px"></i></span><b>すっきり</b><span>左寄せ・余白</span></button>
           </div>
           <div style="margin-top:8px"><label for="posterMessage">案内文</label><textarea id="posterMessage" data-poster-field rows="2" maxlength="240" style="width:100%"></textarea></div>
           <div style="margin-top:8px"><label for="posterBenefits">特典（1行に1つ・最大5つ）</label><textarea id="posterBenefits" data-poster-field rows="3" style="width:100%" placeholder="例:&#10;初回特典クーポン&#10;毎日ログインで特典&#10;たまにガチャが登場"></textarea></div>
@@ -7732,6 +7733,89 @@ function stampQrHtml(label, url, note){
     <div class="muted" style="word-break:break-all;max-width:220px;font-size:11px">${escapeHtml(url)}</div>
   </div>`;
 }
+const POSTER_CSS = `
+.poster-preview{ container-type:size; width:100%; overflow:hidden; display:flex; flex-direction:column; position:relative;
+  font-family:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif; box-shadow:0 10px 34px rgba(11,30,58,.18); }
+.poster-preview *{ box-sizing:border-box; }
+.poster-preview .poster-photo{ width:100%; height:34cqh; object-fit:cover; display:block; flex:none; }
+.poster-preview .poster-inner{ flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; text-align:center;
+  gap:1.3cqh; padding:3.2cqh 6.5cqw 3.2cqh; position:relative; }
+.poster-preview .poster-shop{ font-weight:900; font-size:4.8cqw; letter-spacing:.14em; }
+.poster-preview .poster-shop::before,.poster-preview .poster-shop::after{ content:""; display:inline-block; width:7cqw; height:.55cqw;
+  background:var(--poster-accent); vertical-align:middle; margin:0 2.4cqw; border-radius:1cqw; }
+.poster-preview h2{ margin:0; font-weight:900; font-size:10.2cqw; line-height:1.18; letter-spacing:.01em; text-wrap:balance; }
+.poster-preview h2.len-m{ font-size:9.4cqw; } .poster-preview h2.len-l{ font-size:7.8cqw; }
+.poster-preview .poster-sub{ font-size:4cqw; font-weight:700; line-height:1.55; }
+.poster-preview .poster-message{ font-size:3.6cqw; line-height:1.65; opacity:.88; max-width:88%; }
+.poster-preview ul.poster-benefits{ margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; justify-content:center; gap:1.8cqw; }
+.poster-preview ul.poster-benefits li{ font-weight:900; font-size:4cqw; line-height:1.3; padding:1.1cqw 3cqw;
+  border:.55cqw solid var(--poster-accent); border-radius:99px; background:rgba(255,255,255,.65); }
+.poster-preview ul.poster-benefits li::before{ content:"✓ "; color:var(--poster-accent); }
+.poster-preview ol.poster-steps{ margin:auto 0 0; padding:0; list-style:none; display:flex; gap:2cqw; width:100%; }
+.poster-preview ol.poster-steps li{ flex:1; font-weight:800; font-size:3.4cqw; line-height:1.35; padding:1.3cqw .6cqw; white-space:nowrap;
+  background:rgba(255,255,255,.6); border-radius:2.6cqw; }
+.poster-preview ol.poster-steps b{ display:inline-flex; align-items:center; justify-content:center; width:5cqw; height:5cqw; margin:0 1cqw 0 0; vertical-align:-1.2cqw;
+  border-radius:50%; background:var(--poster-accent); color:#fff; font-size:3.8cqw; }
+.poster-preview .poster-qr{ background:#fff; color:#222; padding:2.8cqw 2.8cqw 2.2cqw; border-radius:4cqw; position:relative;
+  border:.7cqw dashed var(--poster-accent); box-shadow:0 2.5cqw 6cqw rgba(0,0,0,.14); }
+.poster-preview .poster-qr img{ width:24cqw; height:24cqw; display:block; margin:0 auto; }
+.poster-preview .poster-qr-label{ font-weight:900; font-size:4.1cqw; margin-top:1.6cqw; line-height:1.4; }
+.poster-preview .poster-url{ font-size:3cqw; opacity:.65; word-break:break-all; margin-top:1cqw; }
+.poster-preview .poster-footer{ font-weight:800; font-size:4.2cqw; }
+.poster-preview.layout-classic::before{ content:""; position:absolute; inset:2.6cqw; border:.5cqw solid var(--poster-accent);
+  border-radius:3.5cqw; opacity:.55; pointer-events:none; }
+.poster-preview.layout-photo .poster-photo{ height:29cqh; }
+.poster-preview.layout-photo ol.poster-steps{ display:none; }
+.poster-preview.layout-photo .poster-message{ display:none; }
+.poster-preview.layout-bold .poster-message{ display:none; }
+.poster-preview.layout-photo .poster-inner{ padding-top:3.4cqh; gap:1.6cqh; }
+.poster-preview.layout-photo .poster-shop{ position:absolute; top:-9cqh; left:50%; transform:translateX(-50%); white-space:nowrap;
+  background:rgba(255,255,255,.92); color:#222; padding:1.6cqw 5cqw; border-radius:99px; box-shadow:0 1.5cqw 4cqw rgba(0,0,0,.2); }
+.poster-preview.layout-photo .poster-shop::before,.poster-preview.layout-photo .poster-shop::after{ display:none; }
+.poster-preview.layout-photo h2{ font-size:9.2cqw; } .poster-preview.layout-photo h2.len-l{ font-size:7.6cqw; }
+.poster-preview.layout-photo .poster-qr img{ width:21cqw; height:21cqw; }
+.poster-preview.layout-bold{ background:var(--poster-accent) !important; color:#fff !important; }
+.poster-preview.layout-bold .poster-shop{ color:#fff !important; }
+.poster-preview.layout-bold .poster-shop::before,.poster-preview.layout-bold .poster-shop::after{ background:#fff; }
+.poster-preview.layout-bold h2{ font-size:12cqw; } .poster-preview.layout-bold h2.len-m{ font-size:11cqw; }
+.poster-preview.layout-bold h2.len-l{ font-size:9cqw; }
+.poster-preview.layout-bold ul.poster-benefits li{ background:#fff; color:#222; border-color:#fff; }
+.poster-preview.layout-bold ol.poster-steps li{ background:rgba(255,255,255,.18); }
+.poster-preview.layout-bold ol.poster-steps b{ background:#fff; color:var(--poster-accent); }
+.poster-preview.layout-bold .poster-qr{ border-color:#fff; }
+.poster-preview.layout-minimal .poster-inner{ align-items:flex-start; text-align:left; padding:6.5cqh 9cqw 5cqh; }
+.poster-preview.layout-minimal .poster-shop{ letter-spacing:.3em; font-size:4.4cqw; }
+.poster-preview.layout-minimal .poster-shop::before{ display:none; }
+.poster-preview.layout-minimal .poster-shop::after{ width:16cqw; margin:0 0 0 3cqw; }
+.poster-preview.layout-minimal h2{ font-size:9.4cqw; } .poster-preview.layout-minimal h2.len-l{ font-size:7.6cqw; }
+.poster-preview.layout-minimal .poster-message{ max-width:100%; }
+.poster-preview.layout-minimal ul.poster-benefits{ flex-direction:column; align-items:flex-start; gap:1.6cqh; }
+.poster-preview.layout-minimal ul.poster-benefits li{ border:none; background:none; padding:0; border-radius:0; }
+.poster-preview.layout-minimal ol.poster-steps{ display:none; }
+.poster-preview.layout-minimal .poster-qr{ margin-top:auto; }
+.poster-preview.layout-minimal .poster-qr img{ width:26cqw; height:26cqw; }
+.poster-preview.orientation-landscape .poster-inner{ display:grid; grid-template-columns:1.3fr 1fr; align-content:center;
+  column-gap:4cqw; row-gap:1.2cqh; text-align:left; padding:3.5cqh 5cqw; }
+.poster-preview.orientation-landscape .poster-shop{ grid-column:1; justify-self:start; font-size:3.2cqw; white-space:nowrap; }
+.poster-preview.orientation-landscape .poster-shop::before{ display:none; }
+.poster-preview.orientation-landscape h2{ grid-column:1; font-size:6.1cqw; }
+.poster-preview.orientation-landscape h2.len-l{ font-size:5.4cqw; }
+.poster-preview.orientation-landscape .poster-sub{ grid-column:1; font-size:2.9cqw; }
+.poster-preview.orientation-landscape .poster-message{ display:none; }
+.poster-preview.orientation-landscape ul.poster-benefits{ grid-column:1; justify-content:flex-start; }
+.poster-preview.orientation-landscape ul.poster-benefits li{ font-size:2.9cqw; padding:.8cqw 2.2cqw; }
+.poster-preview.orientation-landscape ol.poster-steps{ grid-column:1; margin-top:0; }
+.poster-preview.orientation-landscape ol.poster-steps li{ font-size:2.5cqw; }
+.poster-preview.orientation-landscape .poster-qr{ grid-column:2; grid-row:1 / span 7; justify-self:center; align-self:center; }
+.poster-preview.orientation-landscape .poster-qr img{ width:17cqw; height:17cqw; }
+.poster-preview.orientation-landscape .poster-qr-label{ font-size:2.9cqw; }
+.poster-preview.orientation-landscape .poster-footer{ grid-column:1; font-size:3cqw; }
+.poster-preview.orientation-landscape .poster-photo{ height:24cqh; }
+.poster-preview.orientation-landscape.layout-photo .poster-shop{ position:static; transform:none; }
+.poster-preview.no-benefits .poster-qr img{ width:29cqw; height:29cqw; }
+.poster-preview.no-benefits h2{ font-size:11.4cqw; }
+`;
+{ const st=document.createElement("style"); st.textContent=POSTER_CSS; document.head.appendChild(st); }
 const POSTER_MM = { A3:[297,420], A4:[210,297], A5:[148,210], B4:[257,364], B5:[182,257] };
 function posterDesignFromInputs(){
   const base = (stampData && stampData.settings && stampData.settings.posterDesign) || {};
@@ -7766,26 +7850,34 @@ function posterHtml(design, url, printMode){
   const w = design.orientation === "landscape" ? mm[1] : mm[0];
   const h = design.orientation === "landscape" ? mm[0] : mm[1];
   const shopName = (stampData && stampData.siteName) || currentSite?.name || "";
-  const benefits = (design.benefits || []).map(b =>
-    `<li><span style="color:${escapeHtml(design.accentColor)}">●</span> ${escapeHtml(b)}</li>`).join("");
+  const benefits = (design.benefits || []).map(b => `<li>${escapeHtml(b)}</li>`).join("");
   const photo = design.imageUrl
     ? `<img class="poster-photo" src="${escapeHtml(design.imageUrl)}" alt="">` : "";
+  const stepsByTarget = {
+    customer: ["読み取る", "登録する", "ホーム画面へ"],
+    stamp: ["読み取る", "押される", "特典をもらう"],
+    site: ["読み取る", "サイトが開く", "お気に入りへ"],
+  };
+  const steps = (stepsByTarget[design.target] || stepsByTarget.customer)
+    .map((t, i) => `<li><b>${i + 1}</b>${escapeHtml(t)}</li>`).join("");
   const qr = url ? `<div class="poster-qr"><img src="${location.origin}/shop-api/qr?text=${encodeURIComponent(url)}" alt="QRコード">
-      <div style="font-weight:800;margin-top:8px">${escapeHtml(design.qrLabel || "")}</div></div>` : "";
-  const style = printMode
-    ? `width:${w}mm;height:${h}mm;background:${design.backgroundColor};color:${design.textColor}`
-    : `aspect-ratio:${w}/${h};background:${design.backgroundColor};color:${design.textColor}`;
-  return `<div class="poster-preview layout-${escapeHtml(design.layout || "classic")}" style="${style}">
+      <div class="poster-qr-label">${escapeHtml(design.qrLabel || "")}</div>
+      <div class="poster-url">${escapeHtml(url.replace(/^https:\/\//, ""))}</div></div>` : "";
+  const headline = design.headline || "";
+  const lenClass = headline.length > 22 ? "len-l" : headline.length > 13 ? "len-m" : "";
+  const style = (printMode ? `width:${w}mm;height:${h}mm;` : `aspect-ratio:${w}/${h};`)
+    + `background:${design.backgroundColor};color:${design.textColor};--poster-accent:${design.accentColor}`;
+  return `<div class="poster-preview layout-${escapeHtml(design.layout || "classic")} orientation-${escapeHtml(design.orientation || "portrait")}${benefits ? "" : " no-benefits"}" style="${style}">
     ${design.layout === "photo" || design.imageUrl ? photo : ""}
     <div class="poster-inner">
       ${shopName ? `<div class="poster-shop" style="color:${escapeHtml(design.accentColor)}">${escapeHtml(shopName)}</div>` : ""}
-      <h2>${escapeHtml(design.headline || "")}</h2>
+      <h2 class="${lenClass}">${escapeHtml(headline)}</h2>
       ${design.subheadline ? `<div class="poster-sub">${escapeHtml(design.subheadline)}</div>` : ""}
       ${design.message ? `<div class="poster-message">${escapeHtml(design.message)}</div>` : ""}
-      ${benefits ? `<ul>${benefits}</ul>` : ""}
+      ${benefits ? `<ul class="poster-benefits">${benefits}</ul>` : ""}
+      <ol class="poster-steps">${steps}</ol>
       ${qr}
-      ${design.footer ? `<div>${escapeHtml(design.footer)}</div>` : ""}
-      ${url ? `<div style="font-size:11px;word-break:break-all;opacity:.75">${escapeHtml(url)}</div>` : ""}
+      ${design.footer ? `<div class="poster-footer">${escapeHtml(design.footer)}</div>` : ""}
     </div></div>`;
 }
 function renderPosterPreview(){
@@ -7803,6 +7895,8 @@ function renderPosterDesign(){
   $("posterSize").value = d.size || "A4";
   $("posterOrientation").value = d.orientation || "portrait";
   $("posterLayout").value = d.layout || "classic";
+  document.querySelectorAll("[data-poster-layout]").forEach(b =>
+    b.setAttribute("aria-pressed", String(b.dataset.posterLayout === $("posterLayout").value)));
   $("posterHeadline").value = d.headline || "";
   $("posterSubheadline").value = d.subheadline || "";
   $("posterMessage").value = d.message || "";
@@ -8310,6 +8404,12 @@ $("stampPrintBtn").onclick = () => {
 };
 document.querySelectorAll("[data-poster-field]").forEach(el =>
   el.addEventListener("input", renderPosterPreview));
+document.querySelectorAll("[data-poster-layout]").forEach(b => b.onclick = () => {
+  $("posterLayout").value = b.dataset.posterLayout;
+  document.querySelectorAll("[data-poster-layout]").forEach(x =>
+    x.setAttribute("aria-pressed", String(x === b)));
+  renderPosterPreview();
+});
 $("posterSaveBtn").onclick = async () => {
   if(!currentSite) return;
   try{
@@ -8333,19 +8433,9 @@ $("posterPrintBtn").onclick = () => {
     <style>
       @page{ size:${design.size} ${design.orientation}; margin:0; }
       *{ box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-      body{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; }
-      .poster-preview{ width:${w}mm; height:${h}mm; overflow:hidden; display:flex; flex-direction:column; }
-      .poster-preview img.poster-photo{ width:100%; height:28%; object-fit:cover; display:block; }
-      .poster-inner{ flex:1; display:flex; flex-direction:column; align-items:center; text-align:center; gap:5mm; padding:12mm; }
-      .layout-minimal .poster-inner{ align-items:flex-start; text-align:left; }
-      h2{ margin:0; font-size:${design.orientation === "landscape" ? "34pt" : "38pt"}; line-height:1.25; }
-      .layout-bold h2{ font-size:52pt; }
-      .poster-sub{ font-size:16pt; font-weight:700; line-height:1.6; }
-      .poster-message{ font-size:13pt; line-height:1.8; }
-      ul{ margin:0; padding:0; list-style:none; display:grid; gap:2mm; font-size:15pt; font-weight:800; }
-      .poster-qr{ margin-top:auto; background:#fff; padding:5mm; border-radius:5mm; }
-      .poster-qr img{ width:58mm; height:58mm; display:block; }
-      .poster-shop{ font-weight:900; font-size:18pt; }
+      body{ margin:0; font-family:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif; }
+      .poster-preview{ box-shadow:none; }
+      ${POSTER_CSS}
     </style></head><body>${posterHtml(design, state.url, true)}
     <script>window.onload = () => setTimeout(() => window.print(), 300)<\/script></body></html>`);
   win.document.close();

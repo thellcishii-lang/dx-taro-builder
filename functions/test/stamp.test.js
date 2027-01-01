@@ -1225,6 +1225,10 @@ test("店舗ポスター: 文言・色・用紙・QR行き先をAI/コンソー�
   assert.match(consoleHtml, /ポスターデザイン/);
   assert.match(consoleHtml, /posterPrintBtn/);
   assert.match(consoleHtml, /posterPreview/);
+  assert.match(consoleHtml, /poster-layout-tile/); // 形はタイルで選ぶ
+  assert.match(consoleHtml, /poster-steps/); // 手順帯
+  assert.match(consoleHtml, /poster-benefits/); // 特典カード
+  assert.match(consoleHtml, /POSTER_CSS/); // プレビューと印刷で同じCSS
   const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
   assert.match(manual, /posterDesign/);
   assert.match(manual, /everyDays/);
