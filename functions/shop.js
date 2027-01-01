@@ -110,6 +110,8 @@ function stampPublicShape(site, settings, features, targetItemNames = []) {
     rewardText: s.stampRewardText,
     design: s.stampDesign,
     pushDesign: s.pushDesign,
+    customerDesign: s.customerDesign,
+    siteUrl: `/s/${site.id}/`,
     dailyLimit: s.stampDailyLimit,
     triggers: s.stampTriggers,
     guide: s.stampEnabled && f.stamp ? stampLib.stampTriggerGuide(settings, targetItemNames) : [],
@@ -418,20 +420,22 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       const shape = () => stampPublicShape(site, settings, features, targetNames);
       if (r[2] === "stamp-manifest" && r.length === 3 && req.method === "GET") {
         const pd = stampLib.resolvePushDesign(settings.pushDesign);
-        const name = features.push && !features.stamp
-          ? `${site.name || "お店"} ${pd.title}` : `${site.name || "お店"} スタンプ`;
+        const cd = stampLib.resolveCustomerDesign(settings.customerDesign);
+        const name = site.name || "お店";
         res.set("Content-Type", "application/manifest+json");
         return res.status(200).send(JSON.stringify({
           name, short_name: name.slice(0, 12),
           start_url: `/stamp.html?site=${siteId}`,
           scope: "/", display: "standalone",
-          background_color: features.push ? pd.backgroundColor : "#ffffff",
-          theme_color: features.push ? pd.accentColor
-            : stampLib.resolveStampSettings(settings).stampDesign.color,
-          icons: [
-            { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-            { src: "/favicon-32.png", sizes: "32x32", type: "image/png" },
-          ],
+          background_color: cd.splashBackgroundColor,
+          theme_color: cd.accentColor,
+          icons: cd.homeIconUrl
+            ? [{ src: cd.homeIconUrl, sizes: "512x512", type: "image/png", purpose: "any" },
+               { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }]
+            : [
+              { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+              { src: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+            ],
         }));
       }
       if (r.length === 3 && req.method === "GET") {
@@ -465,6 +469,13 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         const state = await stampStore.customerState(db(), siteId, settings, customer.id);
         return send(200, { shop: shape(), state,
           birthMonth: Number.isInteger(customer.birthMonth) ? customer.birthMonth : null,
+          profile: {
+            birthMonth: Number.isInteger(customer.birthMonth) ? customer.birthMonth : null,
+            birthDay: Number.isInteger(customer.birthDay) ? customer.birthDay : null,
+            anniversaryMonth: Number.isInteger(customer.anniversaryMonth) ? customer.anniversaryMonth : null,
+            anniversaryDay: Number.isInteger(customer.anniversaryDay) ? customer.anniversaryDay : null,
+            authenticatorLinked: !!customer.totpSecret,
+          },
           issuedCoupons: activity.issuedCoupons, loginStreakDays: activity.loginStreakDays,
           loginCount: activity.loginCount || 0,
           gachaOffers: activity.gachaOffers || [] });
@@ -509,6 +520,53 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         const issuedCoupons = await stampStore.issueBirthdayCoupons(
           db(), siteId, settings, features, customer.id, shop.todayJst(), { birthMonth });
         return send(200, { ok: true, birthMonth, issuedCoupons, shop: shape() });
+      }
+      // マイページ: 誕生日・記念日（何月何日だけ）の登録
+      if (r.length === 4 && r[3] === "profile-dates" && req.method === "POST") {
+        const customer = await stampStore.findCustomer(db(), siteId, body.customerId, body.token);
+        if (!customer) return send(401, { error: "unauthorized", message: "控えが確認できませんでした。QRコードから開き直してください。" });
+        const dates = {};
+        for (const [field, max] of [["birthMonth", 12], ["birthDay", 31], ["anniversaryMonth", 12], ["anniversaryDay", 31]]) {
+          if (body[field] === undefined) continue;
+          if (body[field] === null) { dates[field] = null; continue; }
+          if (!Number.isInteger(body[field]) || body[field] < 1 || body[field] > max) {
+            return send(422, { error: "validation", messages: [`${field} は1〜${max}の整数で送ってください。`] });
+          }
+          dates[field] = body[field];
+        }
+        await stampStore.setProfileDates(db(), siteId, customer.id, dates);
+        const cust = { ...customer, ...dates };
+        const issuedCoupons = [
+          ...await stampStore.issueBirthdayCoupons(db(), siteId, settings, features, customer.id, shop.todayJst(), cust),
+          ...await stampStore.issueAnniversaryCoupons(db(), siteId, settings, features, customer.id, shop.todayJst(), cust),
+        ];
+        return send(200, { ok: true, profile: {
+          birthMonth: cust.birthMonth ?? null, birthDay: cust.birthDay ?? null,
+          anniversaryMonth: cust.anniversaryMonth ?? null, anniversaryDay: cust.anniversaryDay ?? null,
+          authenticatorLinked: !!customer.totpSecret,
+        }, issuedCoupons, shop: shape() });
+      }
+      // オーセンティケーター連携（任意・機種変更対応）
+      if (r.length === 5 && r[3] === "authenticator" && r[4] === "setup" && req.method === "POST") {
+        const customer = await stampStore.findCustomer(db(), siteId, body.customerId, body.token);
+        if (!customer) return send(401, { error: "unauthorized", message: "控えが確認できませんでした。QRコードから開き直してください。" });
+        const setup = await stampStore.startAuthenticatorSetup(db(), siteId, customer.id, site.name || "お店");
+        return send(200, { ok: true, otpauthUrl: setup.otpauthUrl, secret: setup.secret });
+      }
+      if (r.length === 5 && r[3] === "authenticator" && r[4] === "confirm" && req.method === "POST") {
+        const customer = await stampStore.findCustomer(db(), siteId, body.customerId, body.token);
+        if (!customer) return send(401, { error: "unauthorized", message: "控えが確認できませんでした。QRコードから開き直してください。" });
+        const result = await stampStore.confirmAuthenticator(db(), siteId, customer.id, body.code);
+        if (!result.ok) return send(422, { error: result.error, message: "コードが合いませんでした。オーセンティケーターの6桁コードを入れてください。" });
+        return send(200, { ok: true, authenticatorLinked: true });
+      }
+      // 機種変更の引き継ぎ（会員コード＋6桁コード）
+      if (r.length === 5 && r[3] === "authenticator" && r[4] === "recover" && req.method === "POST") {
+        const gate = await creditGate(siteId, settings, "register");
+        if (gate) return send(503, gate);
+        const recovered = await stampStore.recoverWithAuthenticator(db(), siteId, body.customerId, body.code);
+        if (!recovered) return send(401, { error: "unauthorized", message: "会員コードか6桁コードが合いませんでした。" });
+        return send(200, { ok: true, customerId: recovered.customerId, token: recovered.token, shop: shape() });
       }
       if (r.length === 4 && r[3] === "subscribe" && req.method === "POST") {
         if (body.unsubscribe === true) {
@@ -665,7 +723,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
               return send(403, { error: "menu_option_required", message: "メニューページは別料金オプションです（現在準備中・価格未定）。開始後に申し込めるようになります。" });
             }
             if (v.value.pushDesign !== undefined && !features.push) {
-              return send(403, { error: "push_option_required", message: "通知画面の編集はプッシュ通知オプション（月額5,000円・税別）の機能です。先にオプションをお申し込みください。" });
+              return send(403, { error: "push_option_required", message: "通知画面の編集はプッシュ通知オプション（月額1,800円・税別）の機能です。先にオプションをお申し込みください。" });
             }
           }
           return send(200, { settings: await store.updateSettings(db(), siteId, v.value) });

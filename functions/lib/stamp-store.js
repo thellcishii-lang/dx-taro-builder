@@ -15,6 +15,7 @@ const admin = require("firebase-admin");
 const stamp = require("./stamp");
 const shop = require("./shop");
 const push = require("./push");
+const authenticator = require("./authenticator");
 const { ensureVapid } = require("./vapid-store");
 
 function iso(v) { return v && v.toDate ? v.toDate().toISOString() : null; }
@@ -226,6 +227,7 @@ async function touchCustomerActivity(db, siteId, settings, features, customerId,
   if (stamp.normalizeFeatures(features).coupon) {
     // 誕生日クーポン（誕生月に開いたら年1回）
     issued.push(...await issueBirthdayCoupons(db, siteId, settings, features, customerId, today, cust));
+    issued.push(...await issueAnniversaryCoupons(db, siteId, settings, features, customerId, today, cust));
     // 雨の日クーポン（店の所在地が雨の日だけ。判定は1日1回キャッシュ）
     issued.push(...await issueRainyCoupons(db, siteId, settings, features, customerId, today, fetchWeather));
   }
@@ -438,8 +440,9 @@ async function issueBirthdayCoupons(db, siteId, settings, features, customerId,
     cust = snap.data();
   }
   const birthMonth = Number.isInteger(cust.birthMonth) ? cust.birthMonth : null;
+  const birthDay = Number.isInteger(cust.birthDay) ? cust.birthDay : 1;
   const thisMonth = Number(today.slice(5, 7));
-  if (!birthMonth || birthMonth !== thisMonth) return issued;
+  if (!birthMonth || birthMonth !== thisMonth || Number(today.slice(8, 10)) < birthDay) return issued;
   for (const rule of rules) {
     const ref = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_${today.slice(0, 4)}`);
     const existing = await ref.get();
@@ -453,6 +456,70 @@ async function issueBirthdayCoupons(db, siteId, settings, features, customerId,
 async function setBirthMonth(db, siteId, customerId, birthMonth) {
   await db.doc(`sites/${siteId}/stampCustomers/${customerId}`)
     .set({ birthMonth, updatedAt: now() }, { merge: true });
+}
+// 誕生日・記念日（何月何日だけ。年は持たない）の自己申告。
+async function setProfileDates(db, siteId, customerId, dates) {
+  const patch = { updatedAt: now() };
+  for (const key of ["birthMonth", "birthDay", "anniversaryMonth", "anniversaryDay"]) {
+    if (dates[key] !== undefined) patch[key] = dates[key];
+  }
+  await db.doc(`sites/${siteId}/stampCustomers/${customerId}`).set(patch, { merge: true });
+}
+// 記念日クーポン。記念日の月に入り、その日以降に開いたら年1回発行。
+async function issueAnniversaryCoupons(db, siteId, settings, features, customerId,
+  today = shop.todayJst(), customerData = null) {
+  const issued = [];
+  if (!stamp.normalizeFeatures(features).coupon) return issued;
+  const rules = stamp.couponRulesFor(settings, "anniversary");
+  if (!rules.length) return issued;
+  let cust = customerData;
+  if (!cust) {
+    const snap = await db.doc(`sites/${siteId}/stampCustomers/${customerId}`).get();
+    if (!snap.exists) return issued;
+    cust = snap.data();
+  }
+  const month = Number.isInteger(cust.anniversaryMonth) ? cust.anniversaryMonth : null;
+  const day = Number.isInteger(cust.anniversaryDay) ? cust.anniversaryDay : 1;
+  if (!month || month !== Number(today.slice(5, 7)) || Number(today.slice(8, 10)) < day) return issued;
+  for (const rule of rules) {
+    const ref = db.doc(`sites/${siteId}/stampCoupons/${customerId}_${rule.id}_${today.slice(0, 4)}`);
+    const existing = await ref.get();
+    if (existing.exists) continue;
+    const coupon = couponDoc(customerId, rule, settings, today);
+    await ref.set(coupon);
+    issued.push(couponShape(ref.id, { ...coupon, createdAt: null }, today));
+  }
+  return issued;
+}
+// オーセンティケーター連携。秘密鍵はサーバーだけが持ち、外には出さない
+// （登録時だけ otpauth URL として本人に渡す）。連携は任意で、
+// しなくても端末の控えだけで今まで通り使える。
+async function startAuthenticatorSetup(db, siteId, customerId, shopName) {
+  const secret = authenticator.newTotpSecret();
+  await db.doc(`sites/${siteId}/stampCustomers/${customerId}`)
+    .set({ totpPendingSecret: secret, updatedAt: now() }, { merge: true });
+  return { otpauthUrl: authenticator.otpauthUrl(secret, shopName, customerId), secret };
+}
+async function confirmAuthenticator(db, siteId, customerId, code) {
+  const ref = db.doc(`sites/${siteId}/stampCustomers/${customerId}`);
+  const snap = await ref.get();
+  if (!snap.exists || !snap.data().totpPendingSecret) return { ok: false, error: "setup_not_started" };
+  if (!authenticator.verifyTotp(snap.data().totpPendingSecret, code)) return { ok: false, error: "code_mismatch" };
+  await ref.set({ totpSecret: snap.data().totpPendingSecret, totpPendingSecret: null,
+    authenticatorLinkedAt: now(), updatedAt: now() }, { merge: true });
+  return { ok: true };
+}
+// 機種変更の引き継ぎ。会員コード＋6桁コードで、新しい端末用の控えを発行する。
+// 控えは1つだけ持つ形のため、古い端末の控えは使えなくなる。
+async function recoverWithAuthenticator(db, siteId, customerId, code) {
+  if (!stamp.isCustomerId(customerId)) return null;
+  const ref = db.doc(`sites/${siteId}/stampCustomers/${customerId}`);
+  const snap = await ref.get();
+  if (!snap.exists || !snap.data().totpSecret) return null;
+  if (!authenticator.verifyTotp(snap.data().totpSecret, code)) return null;
+  const creds = stamp.newCustomer();
+  await ref.set({ tokenHash: stamp.hashToken(creds.token), updatedAt: now() }, { merge: true });
+  return { customerId, token: creds.token };
 }
 // 紹介クーポン。紹介リンク（?ref=紹介した人の匿名ID）から初めて登録した時に、
 // 紹介した人・された人の両方へ発行する。紹介した人分は紹介のたびに1枚。
@@ -1222,7 +1289,8 @@ module.exports = {
   sendChatMessage, listChatThreads, listChatMessages, markChatRead, chatThreadShape,
   saveChatDraft, clearChatDraft, getChatThread,
   issueWelcomeCoupons, touchCustomerActivity, issueNormalCoupons, issueDormantCoupons, issueCouponsByRequest,
-  issueBirthdayCoupons, setBirthMonth, issueReferralCoupons,
+  issueBirthdayCoupons, setBirthMonth, setProfileDates, issueAnniversaryCoupons,
+  startAuthenticatorSetup, confirmAuthenticator, recoverWithAuthenticator, issueReferralCoupons,
   issueReservationCoupons, confirmReservationCoupons, expireReservationCoupons,
   fetchRainyToday, issueRainyCoupons,
   rollGachaAppearance, playGacha,

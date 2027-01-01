@@ -188,8 +188,10 @@ const COUPON_KINDS = {
     defaultText: "お久しぶり特典クーポン" },
   dailyLogin: { id: "dailyLogin", name: "毎日ログイン達成クーポン", note: "毎日開く達成で（連続日数／ログイン回数）",
     defaultText: "毎日ログイン特典クーポン" },
-  birthday: { id: "birthday", name: "誕生日クーポン", note: "誕生月（自己申告・月だけ）に年1回",
+  birthday: { id: "birthday", name: "誕生日クーポン", note: "誕生日（自己申告・何月何日だけ）に年1回",
     defaultText: "誕生日特典クーポン" },
+  anniversary: { id: "anniversary", name: "記念日クーポン", note: "記念日（自己申告・何月何日だけ）に年1回",
+    defaultText: "記念日特典クーポン" },
   referral: { id: "referral", name: "紹介クーポン", note: "紹介した人・された人の両方へ",
     defaultText: "紹介特典クーポン" },
   reservation: { id: "reservation", name: "予約クーポン", note: "予約完了で仮発行→来店で確定、または来店で発行（timing）",
@@ -470,6 +472,20 @@ const DEFAULT_STAMP_SETTINGS = {
     accentColor: "#c0392b",
     imageUrl: "", // 画面上部の画像（任意。サイトの写真など）
   },
+  // お客さん画面デザイン（ホームアイコン・立ち上げ画面・メイン画面）。
+  // メインはモバイルオーダーと同じく色3種×形3種＝9種類から選ぶ。
+  customerDesign: {
+    homeIconUrl: "", // ホーム画面アイコン画像（空で既定アイコン）
+    splashImageUrl: "", // 立ち上げ画面の画像（任意）
+    splashText: "", // 立ち上げ画面の文言（空で店名）
+    splashBackgroundColor: "#fffaf3",
+    mainType: "simple-standard", // 色(simple/dark/colorful)×形(standard/photo/big)
+    iconShape: "rounded", // rounded=角丸アイコン / circle=まるアイコン
+    backgroundColor: "#fffaf3",
+    textColor: "#222222",
+    accentColor: "#c0392b",
+    birthdayMessage: "お誕生日もしくは記念日をご登録頂くとささやかな特典を差し上げております",
+  },
   // 店舗に貼る広告ポスター。文言・色・写真・用紙・QRの行き先をAI/コンソールで変える。
   posterDesign: {
     target: "customer", // customer=登録・クーポン・通知画面 / stamp=店頭QR（押印） / site=公開サイト
@@ -609,6 +625,68 @@ function resolvePushDesign(design) {
     textColor: color(d.textColor, def.textColor),
     accentColor: color(d.accentColor, def.accentColor),
     imageUrl: isHttpUrlOrPath(d.imageUrl) ? d.imageUrl : "",
+  };
+}
+// お客さん画面デザイン。メイン9種類（色3×形3）・アイコン形・立ち上げ画面。
+const CUSTOMER_MAIN_TYPES = [
+  "simple-standard", "simple-photo", "simple-big",
+  "dark-standard", "dark-photo", "dark-big",
+  "colorful-standard", "colorful-photo", "colorful-big",
+];
+function validateCustomerDesign(input, current) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["お客さん画面デザイン（customerDesign）は { homeIconUrl?, splashImageUrl?, splashText?, splashBackgroundColor?, mainType?, iconShape?, backgroundColor?, textColor?, accentColor?, birthdayMessage? } の形で送ってください。"] };
+  }
+  const out = { ...resolveCustomerDesign(current) }; const errors = [];
+  for (const field of ["homeIconUrl", "splashImageUrl"]) {
+    if (input[field] === undefined) continue;
+    if (input[field] === null || input[field] === "") out[field] = "";
+    else if (!isHttpUrlOrPath(input[field])) errors.push(`お客さん画面の画像（customerDesign.${field}）は https:// か / で始まるURLで送ってください（空文字で画像なし）。`);
+    else out[field] = input[field];
+  }
+  if (input.splashText !== undefined) {
+    if (typeof input.splashText !== "string" || input.splashText.trim().length > 60) {
+      errors.push("立ち上げ画面の文言（customerDesign.splashText）は60字までで送ってください（空で店名）。");
+    } else out.splashText = input.splashText.trim();
+  }
+  if (input.birthdayMessage !== undefined) {
+    if (typeof input.birthdayMessage !== "string" || !input.birthdayMessage.trim() || input.birthdayMessage.trim().length > 120) {
+      errors.push("誕生日・記念日の案内文（customerDesign.birthdayMessage）は1〜120字で送ってください。");
+    } else out.birthdayMessage = input.birthdayMessage.trim();
+  }
+  if (input.mainType !== undefined) {
+    if (!CUSTOMER_MAIN_TYPES.includes(input.mainType)) {
+      errors.push(`メイン画面の種類（customerDesign.mainType）は ${CUSTOMER_MAIN_TYPES.join(" / ")} のどれかで送ってください。`);
+    } else out.mainType = input.mainType;
+  }
+  if (input.iconShape !== undefined) {
+    if (!["rounded", "circle"].includes(input.iconShape)) {
+      errors.push("アイコンの形（customerDesign.iconShape）は rounded（角丸）/ circle（まる）で送ってください。");
+    } else out.iconShape = input.iconShape;
+  }
+  for (const [field, label] of [["splashBackgroundColor", "立ち上げ画面の背景色"], ["backgroundColor", "背景色"], ["textColor", "文字色"], ["accentColor", "差し色"]]) {
+    if (input[field] === undefined) continue;
+    if (!COLOR_RE.test(input[field] || "")) errors.push(`お客さん画面の${label}（customerDesign.${field}）は #rrggbb 形式で送ってください。`);
+    else out[field] = input[field].toLowerCase();
+  }
+  return { ok: !errors.length, value: out, errors };
+}
+function resolveCustomerDesign(design) {
+  const d = design && typeof design === "object" ? design : {};
+  const def = DEFAULT_STAMP_SETTINGS.customerDesign;
+  const color = (v, fallback) => (COLOR_RE.test(v || "") ? v.toLowerCase() : fallback);
+  return {
+    homeIconUrl: isHttpUrlOrPath(d.homeIconUrl) ? d.homeIconUrl : "",
+    splashImageUrl: isHttpUrlOrPath(d.splashImageUrl) ? d.splashImageUrl : "",
+    splashText: typeof d.splashText === "string" ? d.splashText.trim().slice(0, 60) : def.splashText,
+    splashBackgroundColor: color(d.splashBackgroundColor, def.splashBackgroundColor),
+    mainType: CUSTOMER_MAIN_TYPES.includes(d.mainType) ? d.mainType : def.mainType,
+    iconShape: d.iconShape === "circle" ? "circle" : "rounded",
+    backgroundColor: color(d.backgroundColor, def.backgroundColor),
+    textColor: color(d.textColor, def.textColor),
+    accentColor: color(d.accentColor, def.accentColor),
+    birthdayMessage: typeof d.birthdayMessage === "string" && d.birthdayMessage.trim()
+      ? d.birthdayMessage.trim().slice(0, 120) : def.birthdayMessage,
   };
 }
 const POSTER_TARGETS = ["customer", "stamp", "site"];
@@ -850,6 +928,7 @@ function resolveStampSettings(settings) {
     stampCouponValidDays: Math.min(365, Math.max(1, validDays)),
     stampDesign: resolveStampDesign(s.stampDesign),
     pushDesign: resolvePushDesign(s.pushDesign),
+    customerDesign: resolveCustomerDesign(s.customerDesign),
     posterDesign: resolvePosterDesign(s.posterDesign),
     stampDailyLimit: Number.isInteger(s.stampDailyLimit)
       ? Math.min(STAMP_DAILY_LIMIT_MAX, Math.max(1, s.stampDailyLimit)) : DEFAULT_STAMP_SETTINGS.stampDailyLimit,
@@ -917,6 +996,10 @@ function validateStampSettingsPatch(body, currentSettings) {
   if (b.pushDesign !== undefined) {
     const v = validatePushDesign(b.pushDesign, currentSettings && currentSettings.pushDesign);
     if (!v.ok) errors.push(...v.errors); else out.pushDesign = v.value;
+  }
+  if (b.customerDesign !== undefined) {
+    const v = validateCustomerDesign(b.customerDesign, currentSettings && currentSettings.customerDesign);
+    if (!v.ok) errors.push(...v.errors); else out.customerDesign = v.value;
   }
   if (b.posterDesign !== undefined) {
     const v = validatePosterDesign(b.posterDesign, currentSettings && currentSettings.posterDesign);
@@ -1153,6 +1236,7 @@ module.exports = {
   DEFAULT_STAMP_SETTINGS, STAMP_GOAL_MIN, STAMP_GOAL_MAX,
   validateStampKinds, validateStampDesign, resolveStampDesign,
   validatePushDesign, resolvePushDesign,
+  validateCustomerDesign, resolveCustomerDesign, CUSTOMER_MAIN_TYPES,
   validatePosterDesign, resolvePosterDesign, POSTER_TARGETS, POSTER_SIZES, POSTER_LAYOUTS,
   resolveStampSettings, validateStampSettingsPatch, kindForDate,
   STAMP_TRIGGER_KEYS, STAMP_DAILY_LIMIT_MAX, resolveStampTriggers, validateStampTriggers,

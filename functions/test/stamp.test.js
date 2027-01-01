@@ -412,11 +412,11 @@ test("画面と説明書にスタンプ・通知・クーポン・チャット�
   assert.match(stampJs, /月額 5,000円（税別）/);
   assert.doesNotMatch(consoleHtml, /チャットとセットは準備中/);
   assert.doesNotMatch(consoleHtml, /バラ合計5,300円/);
-  assert.match(consoleHtml, /pushDesignSaveBtn/);
+  assert.match(consoleHtml, /customerDesignSaveBtn/);
   assert.match(consoleHtml, /data-stamp-option-cancel/);
   assert.match(consoleHtml, /chatToggle/);
   const stampHtml = fs.readFileSync(path.join(root, "public/stamp.html"), "utf8");
-  assert.match(stampHtml, /ホーム画面にしまってね/);
+  assert.match(stampHtml, /ホーム画面に登録してください/);
   assert.match(stampHtml, /stamp-sw\.js/);
   const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
   assert.match(manual, /スタンプ・通知・クーポン・チャット（サイト毎の別料金オプション）/);
@@ -838,7 +838,7 @@ test("画面にチャットと単体契約の入口が入っている", () => {
 });
 
 test("クーポン11: ルール検証（11種類＋予約配信＋ガチャ）と特別達成の既定・停止", () => {
-  assert.equal(Object.keys(stamp.COUPON_KINDS).length, 13);
+  assert.equal(Object.keys(stamp.COUPON_KINDS).length, 14);
   const v = stamp.validateCouponRules([
     { id: "w1", kind: "welcome", text: "初回ドリンク無料", validDays: 30 },
     { kind: "stepup", every: 5 },
@@ -1036,7 +1036,8 @@ test("画面と説明書にクーポン11と予約配信・ガチャ・種類オ
   assert.match(manual, /weatherLat/);
   assert.match(manual, /coupon-issue/);
   const stampHtml = fs.readFileSync(path.join(root, "public/stamp.html"), "utf8");
-  assert.match(stampHtml, /誕生日クーポン/);
+  assert.match(stampHtml, /マイページ/);
+  assert.match(stampHtml, /記念日/);
   assert.match(stampHtml, /紹介リンクをコピー/);
   assert.match(stampHtml, /仮発行です。ご来店で確定します/);
 });

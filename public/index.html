@@ -1901,6 +1901,39 @@
         <div class="option-cards" id="stampOptionBtns"></div>
         <div id="stampTransferCredit"></div>
       </div>
+      <div class="shop-section" id="shopCustomerDesignSection">
+        <h3>お客さん画面編集</h3>
+        <p class="muted">お客さんがホーム画面にしまう画面の編集です。ホームアイコン、立ち上げ画面、メイン画面（色3種×形3種＝9種類）を変えられます。アイコンは角丸かまるかを選べ、つける機能で数が変わります。毎日ログインは頭に出ます。</p>
+        <div class="terminal-grid">
+          <div><label for="customerHomeIcon">ホームアイコン画像URL（任意）</label><input id="customerHomeIcon" type="text" placeholder="https://…（空で既定アイコン）"></div>
+          <div><label for="customerSplashImage">立ち上げ画面の画像URL（任意）</label><input id="customerSplashImage" type="text" placeholder="https://…（空で文言だけ）"></div>
+          <div><label for="customerSplashText">立ち上げ画面の文言（空で店名）</label><input id="customerSplashText" type="text" maxlength="60"></div>
+          <div><label for="customerSplashBg">立ち上げ画面の背景色</label><input id="customerSplashBg" type="color"></div>
+          <div><label for="customerMainType">メイン画面の種類（9種類）</label><select id="customerMainType" style="width:100%">
+            <option value="simple-standard">シンプル白・標準</option><option value="simple-photo">シンプル白・写真大きめ</option><option value="simple-big">シンプル白・大きなアイコン</option>
+            <option value="dark-standard">夜の店ダーク・標準</option><option value="dark-photo">夜の店ダーク・写真大きめ</option><option value="dark-big">夜の店ダーク・大きなアイコン</option>
+            <option value="colorful-standard">元気カラフル・標準</option><option value="colorful-photo">元気カラフル・写真大きめ</option><option value="colorful-big">元気カラフル・大きなアイコン</option>
+          </select></div>
+          <div><label for="customerIconShape">アイコンの形</label><select id="customerIconShape" style="width:100%">
+            <option value="rounded">角丸アイコン</option><option value="circle">まるアイコン</option>
+          </select></div>
+          <div><label for="customerBg">背景色</label><input id="customerBg" type="color"></div>
+          <div><label for="customerTextColor">文字色</label><input id="customerTextColor" type="color"></div>
+          <div><label for="customerAccent">差し色</label><input id="customerAccent" type="color"></div>
+        </div>
+        <div style="margin-top:8px"><label for="customerBirthdayMessage">誕生日・記念日の案内文</label><textarea id="customerBirthdayMessage" rows="2" maxlength="120" style="width:100%"></textarea></div>
+        <h4 style="margin:16px 0 4px">通知の案内文</h4>
+        <div class="terminal-grid">
+          <div><label for="pushDesignTitle">画面の見出し</label><input id="pushDesignTitle" type="text" maxlength="40" placeholder="例: お知らせ"></div>
+          <div><label for="pushDesignButton">ボタンの文言</label><input id="pushDesignButton" type="text" maxlength="30" placeholder="例: お知らせを受け取る"></div>
+          <div><label for="pushDesignImage">画面上部の写真URL（任意）</label><input id="pushDesignImage" type="text" placeholder="https://…（空で写真なし）"></div>
+        </div>
+        <div style="margin-top:8px"><label for="pushDesignMessage">案内文</label><textarea id="pushDesignMessage" rows="2" maxlength="200" style="width:100%" placeholder="例: 今日のおすすめやお得な日を、プッシュ通知でお送りします。"></textarea></div>
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="orange" id="customerDesignSaveBtn">お客さん画面を保存</button>
+          <span class="muted" id="customerDesignMsg"></span>
+        </div>
+      </div>
       <div class="shop-section" id="shopPosterSection">
         <h3>ポスターデザイン</h3>
         <div id="posterBlock">
@@ -2023,22 +2056,7 @@
       <div class="shop-section" id="shopPushSection">
         <h3>プッシュ通知</h3>
           <div id="pushBlock">
-          <h4 style="margin:4px 0">お客さん画面を、お店の世界観にする</h4>
-          <p class="muted">お客さんがホーム画面にしまう画面の文言・色・写真を変えられます。AIに「通知の画面をうちの店らしくして」と頼んでも変えられます。ここは確認・微調整用です。</p>
-          <div class="terminal-grid">
-            <div><label for="pushDesignTitle">画面の見出し</label><input id="pushDesignTitle" type="text" maxlength="40" placeholder="例: お知らせ"></div>
-            <div><label for="pushDesignButton">ボタンの文言</label><input id="pushDesignButton" type="text" maxlength="30" placeholder="例: お知らせを受け取る"></div>
-            <div><label for="pushDesignBg">背景色</label><input id="pushDesignBg" type="color"></div>
-            <div><label for="pushDesignText">文字色</label><input id="pushDesignText" type="color"></div>
-            <div><label for="pushDesignAccent">差し色（ボタン）</label><input id="pushDesignAccent" type="color"></div>
-            <div><label for="pushDesignImage">画面上部の写真URL（任意）</label><input id="pushDesignImage" type="text" placeholder="https://…（空で写真なし）"></div>
-          </div>
-          <div style="margin-top:8px"><label for="pushDesignMessage">案内文</label><textarea id="pushDesignMessage" rows="2" maxlength="200" style="width:100%" placeholder="例: 今日のおすすめやお得な日を、プッシュ通知でお送りします。"></textarea></div>
-          <div class="row" style="margin-top:8px">
-            <button type="button" class="orange" id="pushDesignSaveBtn">通知画面を保存</button>
-            <span class="muted" id="pushDesignMsg"></span>
-          </div>
-          <h4 style="margin:20px 0 4px">プッシュ通知を送る</h4>
+          <h4 style="margin:4px 0">プッシュ通知を送る</h4>
           <p class="muted" id="stampPushState"></p>
           <div class="terminal-grid">
             <div><label for="pushTitle">タイトル</label><input id="pushTitle" type="text" maxlength="60" placeholder="例: 今日の国はモンゴルです"></div>
@@ -8033,10 +8051,19 @@ function renderStampSection(){
   $("pushDesignTitle").value = pd.title || "お知らせ";
   $("pushDesignMessage").value = pd.message || "";
   $("pushDesignButton").value = pd.buttonLabel || "お知らせを受け取る";
-  $("pushDesignBg").value = pd.backgroundColor || "#fffaf3";
-  $("pushDesignText").value = pd.textColor || "#222222";
-  $("pushDesignAccent").value = pd.accentColor || "#c0392b";
   $("pushDesignImage").value = pd.imageUrl || "";
+  const cd = st.customerDesign || {};
+  $("customerHomeIcon").value = cd.homeIconUrl || "";
+  $("customerSplashImage").value = cd.splashImageUrl || "";
+  $("customerSplashText").value = cd.splashText || "";
+  $("customerSplashBg").value = cd.splashBackgroundColor || "#fffaf3";
+  $("customerMainType").value = cd.mainType || "simple-standard";
+  $("customerIconShape").value = cd.iconShape || "rounded";
+  $("customerBg").value = cd.backgroundColor || pd.backgroundColor || "#fffaf3";
+  $("customerTextColor").value = cd.textColor || pd.textColor || "#222222";
+  $("customerAccent").value = cd.accentColor || pd.accentColor || "#c0392b";
+  $("customerBirthdayMessage").value = cd.birthdayMessage
+    || "お誕生日もしくは記念日をご登録頂くとささやかな特典を差し上げております";
   $("stampKinds").value = (st.stampDesign.kinds || []).map(k => k.label).join("\n");
   const trg = st.stampTriggers || {};
   $("stampTrigQr").checked = trg.qr !== false;
@@ -8080,15 +8107,15 @@ function renderStampSection(){
         <span class="grow"><strong>${escapeHtml(m.title)}</strong> ${escapeHtml(m.body)}</span>
         <span class="muted">${m.successCount}/${m.targetCount}件・${escapeHtml(String(m.createdAt || "").slice(0, 16).replace("T", " "))}</span></div>`).join("")
     : "";
-  // クーポン13種（11種＋予約配信＋ランダム登場ガチャ）はオン／オフでは済まない。
+  // クーポン14種（12種＋予約配信＋ランダム登場ガチャ）はオン／オフでは済まない。
   // 種類ごとにタイルを出し、選んだ種類の設定画面だけが下に出る形にする。
   const couponKindNames = { welcome: "ウェルカム", stepup: "ステップアップ", streak: "連続",
     achievement: "特別達成", normal: "通常", dormant: "休眠復活", dailyLogin: "毎日ログイン達成",
-    birthday: "誕生日", referral: "紹介", reservation: "予約", rainy: "雨の日",
+    birthday: "誕生日", anniversary: "記念日", referral: "紹介", reservation: "予約", rainy: "雨の日",
     scheduled: "予約配信", gacha: "ランダム登場ガチャ" };
   const couponKindNotes = { welcome: "初回登録・初来店時", stepup: "スタンプが進むごとに段階的に",
     streak: "連続来店で", achievement: "目標達成・制覇で", normal: "店が自由に発行・配布",
-    dormant: "しばらく来ていない人へ", dailyLogin: "連続日数／ログイン回数の達成で", birthday: "誕生月に年1回",
+    dormant: "しばらく来ていない人へ", dailyLogin: "連続日数／ログイン回数の達成で", birthday: "誕生日に年1回", anniversary: "記念日に年1回",
     referral: "紹介した人・された人の両方へ", reservation: "予約・来店で", rainy: "雨の日に開いた人へ",
     scheduled: "日時を決めて全員へ", gacha: "平均間隔でランダム登場・上限で必ず登場" };
   const couponKindHow = {
@@ -8099,7 +8126,8 @@ function renderStampSection(){
     normal: "店の好きな時に、登録済みのお客さん全員へ発行できます。設定を保存しただけでは発行されません。",
     dormant: "設定した日数以上来ていないお客さんへ、まとめて発行できます。同じ休眠期間に二重発行はしません。",
     dailyLogin: "お客さんがスタンプ帳を開く達成で発行されます。連続日数か、通算ログイン回数かを選べます。",
-    birthday: "お客さんが自己申告した誕生月に開くと、年1回発行されます（生年月日は持ちません）。",
+    birthday: "お客さんがマイページで登録した誕生日（何月何日だけ）になると、年1回発行されます。",
+    anniversary: "お客さんがマイページで登録した記念日（何月何日だけ）になると、年1回発行されます。",
     referral: "紹介リンクから友達が初めて登録すると、紹介した人・された人の両方に発行されます。",
     reservation: "予約・来店に合わせて発行されます。予約完了で仮発行して来店で確定するか、来店で発行するかを選べます。",
     rainy: "店の所在地が雨の日にスタンプ帳を開いたお客さんへ、1日1回発行されます。所在地の緯度・経度が必要です（AIに市区町村名を言えば入れてもらえます）。",
@@ -8109,7 +8137,7 @@ function renderStampSection(){
   const couponKindDefaultText = { welcome: "初回特典クーポン", stepup: "ステップアップ特典クーポン",
     streak: "連続来店特典クーポン", achievement: "", normal: "特典クーポン",
     dormant: "お久しぶり特典クーポン", dailyLogin: "毎日ログイン特典クーポン",
-    birthday: "誕生日特典クーポン", referral: "紹介特典クーポン", reservation: "予約特典クーポン",
+    birthday: "誕生日特典クーポン", anniversary: "記念日特典クーポン", referral: "紹介特典クーポン", reservation: "予約特典クーポン",
     rainy: "雨の日特典クーポン", scheduled: "特典クーポン", gacha: "ガチャ当たりクーポン" };
   const kindOn = st.couponKinds || {};
   const allRules = st.couponRules || [];
@@ -8440,22 +8468,36 @@ $("posterPrintBtn").onclick = () => {
     <script>window.onload = () => setTimeout(() => window.print(), 300)<\/script></body></html>`);
   win.document.close();
 };
-$("pushDesignSaveBtn").onclick = async () => {
+$("customerDesignSaveBtn").onclick = async () => {
   if(!currentSite) return;
   try{
-    const { settings } = await shopApi("settings", { method: "PUT", body: { pushDesign: {
-      title: $("pushDesignTitle").value,
-      message: $("pushDesignMessage").value,
-      buttonLabel: $("pushDesignButton").value,
-      backgroundColor: $("pushDesignBg").value,
-      textColor: $("pushDesignText").value,
-      accentColor: $("pushDesignAccent").value,
-      imageUrl: $("pushDesignImage").value.trim(),
-    }}});
+    const { settings } = await shopApi("settings", { method: "PUT", body: {
+      customerDesign: {
+        homeIconUrl: $("customerHomeIcon").value.trim(),
+        splashImageUrl: $("customerSplashImage").value.trim(),
+        splashText: $("customerSplashText").value,
+        splashBackgroundColor: $("customerSplashBg").value,
+        mainType: $("customerMainType").value,
+        iconShape: $("customerIconShape").value,
+        backgroundColor: $("customerBg").value,
+        textColor: $("customerTextColor").value,
+        accentColor: $("customerAccent").value,
+        birthdayMessage: $("customerBirthdayMessage").value,
+      },
+      pushDesign: {
+        title: $("pushDesignTitle").value,
+        message: $("pushDesignMessage").value,
+        buttonLabel: $("pushDesignButton").value,
+        backgroundColor: $("customerBg").value,
+        textColor: $("customerTextColor").value,
+        accentColor: $("customerAccent").value,
+        imageUrl: $("pushDesignImage").value.trim(),
+      },
+    }});
     shopLastSettings = settings;
     await loadStampSection();
-    $("pushDesignMsg").textContent = "保存しました。お客さん画面にそのまま出ます。";
-  }catch(e){ $("pushDesignMsg").textContent = e.message; }
+    $("customerDesignMsg").textContent = "保存しました。お客さん画面にそのまま出ます。";
+  }catch(e){ $("customerDesignMsg").textContent = e.message; }
 };
 $("pushSendBtn").onclick = async () => {
   if(!currentSite) return;
@@ -8973,6 +9015,7 @@ const TILE_GROUPS = {
     { id: "shopPushSection", label: "プッシュ通知" },
     { id: "shopCouponSection", label: "クーポン" },
     { id: "shopChatSection", label: "チャット" },
+    { id: "shopCustomerDesignSection", label: "お客さん画面編集" },
     { id: "shopPosterSection", label: "ポスターデザイン" },
   ],
 };
