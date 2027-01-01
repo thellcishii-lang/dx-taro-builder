@@ -108,6 +108,44 @@ test("ルール: archivedPages は所有者だけ", () => {
   assert.ok(rules.includes("resource.data.ownerId == request.auth.uid"));
 });
 
+test("コンソール: サイト単位保管は速く、処理中表示と二重押し防止がある", () => {
+  // 2027-01-01 motteco報告: 1件ずつコピー・削除して何十秒もかかり、
+  // 終わったか分からず2度押して書庫に2件入った。
+  // コピー・削除はまとめて書き込む（件数とサイズで区切る）。
+  assert.ok(index.includes("function makeBatchWriter(){"));
+  assert.ok(index.includes("count >= 400 || chars + size > 2000000"));
+  const copyVersions = index.slice(index.indexOf("async function copyVersions"), index.indexOf("async function deleteVersions"));
+  assert.ok(copyVersions.includes("makeBatchWriter()"));
+  assert.ok(copyVersions.includes("Promise.all(pages.docs.map"));
+  assert.ok(!copyVersions.includes("await setDoc("));
+  // 状態表示の置き場所がある
+  assert.ok(index.includes('id="archiveSiteStatus"'));
+  // 保管・取り出し・削除とも処理中は二重に押せず、進み具合が出る
+  for (const [fn, next] of [["async function archiveSite(siteId){", "async function restoreArchivedSite"],
+                            ["async function restoreArchivedSite(archiveId){", "async function deleteArchivedSite"],
+                            ["async function deleteArchivedSite(archiveId){", "// ページ単位の書庫保管"]]) {
+    const body = index.slice(index.indexOf(fn), index.indexOf(next));
+    assert.ok(body.includes("archiveMoveInProgress.has("), fn);
+    assert.ok(body.includes("archiveMoveInProgress.add("), fn);
+    assert.ok(body.includes("archiveMoveInProgress.delete("), fn);
+    assert.ok(body.includes("setArchiveMoveStatus(`"), fn);
+    assert.ok(body.includes("終わるまでこの画面のままお待ちください"), fn);
+  }
+  const archiveSite = index.slice(index.indexOf("async function archiveSite(siteId){"), index.indexOf("async function restoreArchivedSite"));
+  assert.ok(archiveSite.includes('archiveBtn.textContent = "書庫へ保管中…"'));
+  assert.ok(archiveSite.includes("をMY書庫へ保管しました。"));
+});
+
+test("コンソール: 一覧の読み込みが重なっても同じサイトが2つ並ばない", () => {
+  // 2027-01-01報告: testoが2つに見えた。実データは1件で、読み込みの
+  // 重なりで両方が同じ配列へ足していたのが原因。
+  for (const name of ["loadSites", "loadStorage"]) {
+    assert.ok(index.includes(`let ${name}Running = null, ${name}Queued = false;`), name);
+    assert.ok(index.includes(`async function ${name}Once(){`), name);
+    assert.ok(index.includes(`do{ ${name}Queued = false; await ${name}Once(); }while(${name}Queued);`), name);
+  }
+});
+
 test("マニュアル: ページ単位保管と削除・置き換え前の提案がある", () => {
   assert.ok(manual.includes("/archived-pages"));
   assert.ok(manual.includes("ページ単位でも書庫に入れられます"));

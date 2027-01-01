@@ -1176,6 +1176,7 @@
       </div>
       <div class="meter" style="margin-top:14px"><div id="pageMeter" style="width:0%"></div></div>
       <div id="siteList" style="margin-top:8px"></div>
+      <div class="muted" id="archiveSiteStatus" style="margin-top:8px"></div>
       <p class="muted" id="noSites">まだサイトがありません。「サイトを作る」から始めましょう。作り方は、あなたのAIに話すだけです。</p>
     </div>
 
@@ -3180,7 +3181,19 @@ $("resetPasswordBtn").onclick = async () => {
 // 決済なしで使えてしまうため、ログイン画面に登録機能は置かない。
 $("logoutBtn").onclick = () => signOut(auth);
 
+// 一覧の読み込みが重なると、両方が同じ配列へサイトを足してしまい、
+// 同じサイトが2つ並んで見える（2027-01-01 testoが2つに見えた報告）。
+// 読み込み中にもう一度呼ばれたら、今の読み込みの後に1回だけ読み直す形にする。
+let loadSitesRunning = null, loadSitesQueued = false;
 async function loadSites(){
+  if(loadSitesRunning){ loadSitesQueued = true; return loadSitesRunning; }
+  loadSitesRunning = (async () => {
+    do{ loadSitesQueued = false; await loadSitesOnce(); }while(loadSitesQueued);
+  })();
+  try{ await loadSitesRunning; }finally{ loadSitesRunning = null; }
+}
+
+async function loadSitesOnce(){
   const snap = await getDocs(query(collection(db, "sites"), where("ownerId", "==", user.uid)));
   sites = [];
   let totalPages = 0;
@@ -3299,7 +3312,16 @@ function formatStoredDate(value){
   return value?.toDate ? value.toDate().toLocaleString("ja-JP") : "";
 }
 
+let loadStorageRunning = null, loadStorageQueued = false;
 async function loadStorage(){
+  if(loadStorageRunning){ loadStorageQueued = true; return loadStorageRunning; }
+  loadStorageRunning = (async () => {
+    do{ loadStorageQueued = false; await loadStorageOnce(); }while(loadStorageQueued);
+  })();
+  try{ await loadStorageRunning; }finally{ loadStorageRunning = null; }
+}
+
+async function loadStorageOnce(){
   $("archiveErr").textContent = "";
   try{
     const [archiveSnap, archivedPagesSnap, partsSnap, foldersSnap] = await Promise.all([
@@ -3541,48 +3563,88 @@ function renderStorage(){
   if(previewPartId && !parts.some(p => p.id === previewPartId)) closePartPreview();
 }
 
+// 書庫へのコピーと削除は、1件ずつ書き込みを待つとページと公開履歴が多い
+// サイトでは何十秒もかかり、入っていないように見えて二重に押されてしまう
+// （2027-01-01 motteco: 同じサイトが書庫に2件入った）。まとめて書き込む。
+// ただし大きいHTMLのドキュメントを詰め込みすぎると1回の送信上限に当たる
+// ので、件数と概算サイズの両方で区切って送る。
+function makeBatchWriter(){
+  let batch = writeBatch(db), count = 0, chars = 0;
+  const flush = async () => {
+    if(!count) return;
+    const sending = batch;
+    batch = writeBatch(db); count = 0; chars = 0;
+    await sending.commit();
+  };
+  return {
+    async set(ref, data){
+      const size = JSON.stringify(data || {}).length;
+      if(count && (count >= 400 || chars + size > 2000000)) await flush();
+      batch.set(ref, data); count++; chars += size;
+    },
+    async delete(ref){
+      if(count >= 400) await flush();
+      batch.delete(ref); count++;
+    },
+    flush,
+  };
+}
+
 async function copySubcollection(fromSegments, toSegments, preserveIds = false){
   const snap = await getDocs(collection(db, ...fromSegments));
+  const writer = makeBatchWriter();
   for(const d of snap.docs){
-    if(preserveIds) await setDoc(doc(db, ...toSegments, d.id), d.data());
-    else await addDoc(collection(db, ...toSegments), d.data());
+    const ref = preserveIds ? doc(db, ...toSegments, d.id) : doc(collection(db, ...toSegments));
+    await writer.set(ref, d.data());
   }
+  await writer.flush();
   return snap.size;
 }
 
 async function deleteSubcollection(segments){
   const snap = await getDocs(collection(db, ...segments));
-  for(const d of snap.docs) await deleteDoc(d.ref);
+  const writer = makeBatchWriter();
+  for(const d of snap.docs) await writer.delete(d.ref);
+  await writer.flush();
 }
 
 // 公開履歴（format 2）は versions/{id}/pages/{pageId}/chunks/{n} まで
 // ぶら下がっているので、書庫へのコピーと削除は再帰で行う。
+// 読み取りはページごとに並べて取り、書き込みはまとめて送る。
 async function copyVersions(fromSegments, toSegments){
   const snap = await getDocs(collection(db, ...fromSegments));
+  const writer = makeBatchWriter();
   for(const v of snap.docs){
-    await setDoc(doc(db, ...toSegments, v.id), v.data());
+    await writer.set(doc(db, ...toSegments, v.id), v.data());
     const pages = await getDocs(collection(db, ...fromSegments, v.id, "pages"));
-    for(const pg of pages.docs){
-      await setDoc(doc(db, ...toSegments, v.id, "pages", pg.id), pg.data());
-      const chunks = await getDocs(collection(db, ...fromSegments, v.id, "pages", pg.id, "chunks"));
-      for(const c of chunks.docs){
-        await setDoc(doc(db, ...toSegments, v.id, "pages", pg.id, "chunks", c.id), c.data());
+    const chunksByPage = await Promise.all(pages.docs.map(pg =>
+      getDocs(collection(db, ...fromSegments, v.id, "pages", pg.id, "chunks"))));
+    for(let i = 0; i < pages.docs.length; i++){
+      const pg = pages.docs[i];
+      await writer.set(doc(db, ...toSegments, v.id, "pages", pg.id), pg.data());
+      for(const c of chunksByPage[i].docs){
+        await writer.set(doc(db, ...toSegments, v.id, "pages", pg.id, "chunks", c.id), c.data());
       }
     }
   }
+  await writer.flush();
   return snap.size;
 }
 
 async function deleteVersions(segments){
   const snap = await getDocs(collection(db, ...segments));
+  const writer = makeBatchWriter();
   for(const v of snap.docs){
     const pages = await getDocs(collection(db, ...segments, v.id, "pages"));
-    for(const pg of pages.docs){
-      await deleteSubcollection([...segments, v.id, "pages", pg.id, "chunks"]);
-      await deleteDoc(pg.ref);
+    const chunksByPage = await Promise.all(pages.docs.map(pg =>
+      getDocs(collection(db, ...segments, v.id, "pages", pg.id, "chunks"))));
+    for(let i = 0; i < pages.docs.length; i++){
+      for(const c of chunksByPage[i].docs) await writer.delete(c.ref);
+      await writer.delete(pages.docs[i].ref);
     }
-    await deleteDoc(v.ref);
+    await writer.delete(v.ref);
   }
+  await writer.flush();
 }
 
 async function deleteSiteTree(collectionName, siteId){
@@ -3593,7 +3655,20 @@ async function deleteSiteTree(collectionName, siteId){
   await deleteDoc(doc(db, collectionName, siteId));
 }
 
+// 書庫への出し入れは、ページと公開履歴が多いサイトでは時間がかかる。
+// 処理中は同じ対象を二重に押せないようにし、進み具合を画面に出す。
+// 表示が無いと「入らない」と見えて、同じサイトが書庫に2件入ってしまう。
+const archiveMoveInProgress = new Set();
+function setArchiveMoveStatus(text){
+  const el = $("archiveSiteStatus");
+  if(el) el.textContent = text;
+}
+
 async function archiveSite(siteId){
+  if(archiveMoveInProgress.has(siteId)){
+    alert("このサイトは今、書庫へ保管しています。終わるまでお待ちください。");
+    return;
+  }
   const site = sites.find(s => s.id === siteId);
   if(!site) return;
   // 新しい版が出ている古い画面では進めない（変更前の名前で確認が出る等の食い違いを防ぐ）
@@ -3610,6 +3685,10 @@ async function archiveSite(siteId){
   if(!confirm(message)) return;
 
   $("archiveErr").textContent = "";
+  archiveMoveInProgress.add(siteId);
+  const archiveBtn = document.querySelector(`[data-archive-site="${siteId}"]`);
+  if(archiveBtn){ archiveBtn.disabled = true; archiveBtn.textContent = "書庫へ保管中…"; }
+  setArchiveMoveStatus(`「${archiveName}」を書庫へ保管しています。ページと公開履歴を移しているので、終わるまでこの画面のままお待ちください。`);
   let archiveRef = null;
   let copied = false;
   try{
@@ -3637,7 +3716,9 @@ async function archiveSite(siteId){
     // previewState はプレビューの一時的な指定なので、書庫には持ち込まない。
     await deleteSiteTree("sites", site.id);
     await loadSites();
+    setArchiveMoveStatus(`「${archiveName}」をMY書庫へ保管しました。`);
   }catch(e){
+    setArchiveMoveStatus("");
     if(archiveRef && !copied){
       try{ await deleteSiteTree("archivedSites", archiveRef.id); }catch(_){ /* 元のエラーを優先して表示する */ }
     }
@@ -3650,10 +3731,20 @@ async function archiveSite(siteId){
       ? "書庫への保管はできましたが、元サイトの削除が途中で止まりました。サイト一覧とMY書庫を確認してください: " + e.message
       : "書庫に入れられませんでした: " + e.message;
     try{ await loadSites(); }catch(_){ /* 表示中のエラーを残す */ }
+  }finally{
+    archiveMoveInProgress.delete(siteId);
+    if(archiveBtn && archiveBtn.isConnected){
+      archiveBtn.disabled = false;
+      archiveBtn.textContent = "書庫に入れる";
+    }
   }
 }
 
 async function restoreArchivedSite(archiveId){
+  if(archiveMoveInProgress.has(archiveId)){
+    alert("この保管サイトは今、取り出しています。終わるまでお待ちください。");
+    return;
+  }
   const archived = archivedSites.find(s => s.id === archiveId);
   if(!archived) return;
   if(billingRestricted){
@@ -3682,6 +3773,10 @@ async function restoreArchivedSite(archiveId){
   if(!confirm(message)) return;
 
   $("archiveErr").textContent = "";
+  archiveMoveInProgress.add(archiveId);
+  const restoreBtn = document.querySelector(`[data-restore-archive="${archiveId}"]`);
+  if(restoreBtn){ restoreBtn.disabled = true; restoreBtn.textContent = "取り出し中…"; }
+  setArchiveMoveStatus(`「${archived.name}」を書庫から取り出しています。ページと公開履歴を移しているので、終わるまでこの画面のままお待ちください。`);
   let siteRef = null;
   let copied = false;
   try{
@@ -3715,8 +3810,10 @@ async function restoreArchivedSite(archiveId){
     copied = true;
     await deleteSiteTree("archivedSites", archived.id);
     await loadSites();
+    setArchiveMoveStatus(`「${archived.name}」を書庫から取り出しました。`);
     await openSite(siteRef.id);
   }catch(e){
+    setArchiveMoveStatus("");
     if(siteRef && !copied){
       try{ await deleteSiteTree("sites", siteRef.id); }catch(_){ /* 元のエラーを優先して表示する */ }
     }
@@ -3729,19 +3826,41 @@ async function restoreArchivedSite(archiveId){
       ? "新規サイトは作れましたが、書庫側の削除が途中で止まりました。サイト一覧とMY書庫を確認してください: " + e.message
       : "書庫から取り出せませんでした: " + e.message;
     try{ await loadSites(); }catch(_){ /* 表示中のエラーを残す */ }
+  }finally{
+    archiveMoveInProgress.delete(archiveId);
+    if(restoreBtn && restoreBtn.isConnected){
+      restoreBtn.disabled = false;
+      restoreBtn.textContent = "取り出して新規サイトを作る";
+    }
   }
 }
 
 async function deleteArchivedSite(archiveId){
+  if(archiveMoveInProgress.has(archiveId)){
+    alert("この保管サイトは今、処理しています。終わるまでお待ちください。");
+    return;
+  }
   const archived = archivedSites.find(s => s.id === archiveId);
   if(!archived) return;
   if(!confirm(`保管中のサイト「${archived.name}」を削除しますか？\nページと公開履歴もすべて消えます。元に戻せません。`)) return;
   if(!confirm("本当に削除しますか？")) return;
+  archiveMoveInProgress.add(archiveId);
+  const deleteBtn = document.querySelector(`[data-delete-archive="${archiveId}"]`);
+  if(deleteBtn){ deleteBtn.disabled = true; deleteBtn.textContent = "削除中…"; }
+  setArchiveMoveStatus(`保管中の「${archived.name}」を削除しています。ページと公開履歴を消しているので、終わるまでこの画面のままお待ちください。`);
   try{
     await deleteSiteTree("archivedSites", archiveId);
     await loadStorage();
+    setArchiveMoveStatus(`保管中の「${archived.name}」を削除しました。`);
   }catch(e){
+    setArchiveMoveStatus("");
     $("archiveErr").textContent = "保管中のサイトを削除できませんでした: " + e.message;
+  }finally{
+    archiveMoveInProgress.delete(archiveId);
+    if(deleteBtn && deleteBtn.isConnected){
+      deleteBtn.disabled = false;
+      deleteBtn.textContent = "削除";
+    }
   }
 }
 
