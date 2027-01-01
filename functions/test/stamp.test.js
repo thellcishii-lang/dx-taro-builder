@@ -852,7 +852,7 @@ test("クーポン11: ルール検証（11種類＋予約配信＋ガチャ）�
   assert.equal(stamp.validateCouponRules([{ kind: "stepup", every: 0 }]).ok, false);
   assert.equal(stamp.validateCouponRules([{ kind: "reservation", timing: "later" }]).ok, false);
   assert.equal(shop.validateSettings({ couponRules: [{ kind: "welcome" }] }).ok, true);
-  assert.equal(shop.validateSettings({ weatherLat: 35.68, weatherLng: 139.77, weatherPlaceLabel: "東京都" }).ok, true);
+  assert.equal(shop.validateSettings({ weatherLat: 35.68, weatherLng: 139.77, weatherPlaceLabel: "東京都千代田区" }).ok, true);
   assert.equal(shop.validateSettings({ weatherLat: 999 }).ok, false);
   // 特別達成はルール未設定でも従来どおり。明示オフで止まる。
   const def = stamp.achievementCouponRule(SETTINGS);
