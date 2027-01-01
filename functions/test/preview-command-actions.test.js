@@ -135,5 +135,5 @@ test("指定解除: つまんで動かす破線と丸も一緒に消える", () 
     /dx-taro-preview-clear-selection"\)\{ clearPicked\(\);/);
   assert.match(consoleHtml, /stopDraggable\(\); removeSelUi\(\);/);
   // 指定が外れた事を preview-state で確かめられる
-  assert.match(consoleHtml, /dragResult,\s*confirmedSelection,\s*dragTarget,/);
+  assert.match(consoleHtml, /dragResult,\s*shapeEdit,\s*shapeTarget,\s*confirmedSelection,\s*dragTarget,/);
 });

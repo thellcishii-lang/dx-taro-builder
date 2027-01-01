@@ -2121,7 +2121,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, confirmedSelection: null, updatedAt: null, cursor: null, sketch: null });
+          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, shapeEdit: null, confirmedSelection: null, updatedAt: null, cursor: null, sketch: null });
         }
         const cursorSnap = await db.doc(`sites/${r[1]}/previewState/cursor`).get();
         const cursorRaw = cursorSnap.exists ? cursorSnap.data() : null;
@@ -2137,9 +2137,16 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         const sketchSnap = await db.collection(`sites/${r[1]}/previewState`).get();
         let sketchClearedAt = 0;
         const sketchDocs = [];
+        let shapeDoc = null;
         sketchSnap.forEach((docSnap) => {
           if (docSnap.id === "sketchClear") sketchClearedAt = Math.max(sketchClearedAt, Number(docSnap.data().clearedAt) || 0);
           else if (docSnap.id.startsWith("sketch-")) sketchDocs.push(docSnap.data());
+          else if (docSnap.id.startsWith("shape-")) {
+            const data = docSnap.data();
+            // 図形変形: 10分以内の最新のものを返す（古い変形を今の形と誤読しない）
+            if (data.shape && Date.now() - (data.sentAt || 0) < 10 * 60 * 1000
+              && (!shapeDoc || (data.sentAt || 0) > (shapeDoc.sentAt || 0))) shapeDoc = data;
+          }
         });
         const sketchStrokes = [];
         for (const docData of sketchDocs) {
@@ -2218,6 +2225,15 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           lastMessage: d.lastMessage ?? null,
           // 確定で伝わった移動結果（dx/dy/scale/transform・before/after。ページHTMLへ保存済み）
           dragResult: d.dragResult ?? null,
+          // 図形変形の最終形（幅・高さpxとページ全体に対する％・丸み％・回転角・
+          // before/delta/css。試し表示でページHTMLへは未保存。AIが実際の形に反映する）
+          shapeEdit: (() => {
+            const cur = d.shapeEdit ?? null;
+            const docShape = shapeDoc ? { ...shapeDoc.shape, pageId: shapeDoc.pageId ?? null } : null;
+            if (!docShape) return cur;
+            if (!cur) return docShape;
+            return Date.parse(docShape.sentAt || 0) > Date.parse(cur.sentAt || 0) ? docShape : cur;
+          })(),
           // 確定ボタンで伝えた場所（elements と、移動した場合は drag に大きさ・移動先）
           confirmedSelection: d.confirmedSelection ?? null,
           updatedAt: updatedAtIso,
@@ -2279,13 +2295,15 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           "close-archive-preview": {},
           "set-media-list": { list: ["site-images", "site-pdfs", "site-videos", "shop-images", "shop-pdfs", "shop-videos"], state: ["open", "closed"] },
           "set-shop-sections": { state: ["open", "closed"] },
-          "set-preview-tool": { tool: ["pick", "range", "color", "none"] },
+          "set-preview-tool": { tool: ["pick", "range", "sketch", "shape", "color", "none"] },
           "set-page-tree": { state: ["open", "closed"] },
           "set-trial-color": { mode: ["whole", "part"] },
           "reset-trial-color": {},
           "clear-selection": {},
           "make-draggable": {},
           "stop-draggable": {},
+          "make-shape-editable": {},
+          "stop-shape-editable": {},
           "focus-field": { field: ["site-name", "page-title", "domain-desired", "domain-candidate", "contact-email", "ga-id", "gsc-code", "chat-reply"] },
           "close-all-overlays": {},
           "reload-console": {},
@@ -2349,11 +2367,11 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
         const itemId = strField("itemId");
         // make-draggable: 対象要素は selector（CSS）か path（elementsのpath）で指定
         let selector = null, dragPath = null;
-        if (action === "make-draggable") {
+        if (action === "make-draggable" || action === "make-shape-editable") {
           selector = body.selector == null ? null : String(body.selector).trim().slice(0, 300) || null;
           dragPath = body.path == null ? null : String(body.path).trim().slice(0, 500) || null;
           if (!selector && !dragPath) {
-            return send(422, { error: "validation", messages: ["make-draggable には selector（例: h1、.hero-title）か path（preview-state の elements[].path）が必要です。"] });
+            return send(422, { error: "validation", messages: [`${action} には selector（例: h1、.hero-title）か path（preview-state の elements[].path）が必要です。`] });
           }
         }
         const customerId = strField("customerId");

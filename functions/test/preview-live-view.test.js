@@ -175,3 +175,30 @@ test("スケッチ（まる・線）を書いて共有し、AIも範囲を読め
   assert.ok(functionsIndex.includes("sketch,"));
   assert.ok(manual.includes("<code>sketch</code>"));
 });
+
+test("図形変形の印を引っぱって形を変え、AIも最終形を読める", () => {
+  assert.ok(index.includes('id="shapeModeBtn"'));
+  assert.ok(index.includes("function setShapeMode(on){"));
+  // 印の種類: 角・辺・丸み・回転
+  for (const name of ['"nw"', '"ne"', '"sw"', '"se"', '"radius"', '"rotate"']) {
+    assert.ok(index.includes(name), name);
+  }
+  assert.ok(index.includes("data-dx-shape-handle"));
+  assert.ok(index.includes("function shapeHandleDown(e, name){"));
+  // スケッチ・場所指定・自由範囲指定とは排他
+  assert.ok(index.includes("if(on && shapeMode) setShapeMode(false);"));
+  assert.ok(index.includes("if(shapeMode) setShapeMode(false);"));
+  // 座標はページ全体に対する％、送る回数は絞る
+  assert.ok(index.includes("widthPagePercent"));
+  assert.ok(index.includes("heightPagePercent"));
+  assert.ok(index.includes('"shape-" + previewSessionId'));
+  assert.ok(index.includes("Date.now() - shapeWriteTimer >= 150"));
+  // AIが印を出せる／止められる
+  assert.ok(index.includes("dx-taro-preview-make-shape-editable"));
+  assert.ok(functionsIndex.includes('"make-shape-editable": {}'));
+  assert.ok(functionsIndex.includes('"stop-shape-editable": {}'));
+  // AI側: preview-state が shapeEdit（丸み・回転角つき）を返す
+  assert.ok(functionsIndex.includes("shapeEdit:"));
+  assert.ok(manual.includes("<code>shapeEdit</code>"));
+  assert.ok(manual.includes("make-shape-editable"));
+});

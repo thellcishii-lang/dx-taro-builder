@@ -2644,6 +2644,7 @@
         <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
         <button class="ghost small" id="sketchModeBtn" aria-pressed="false">スケッチ</button>
         <button class="ghost small hidden" id="sketchClearBtn">スケッチを消す</button>
+        <button class="ghost small" id="shapeModeBtn" aria-pressed="false">図形変形</button>
         <button class="ghost small" id="colorModeBtn" aria-pressed="false" title="ダブルクリックで元の場所に戻ります">カラー</button>
         <button type="button" class="ghost small" id="reloadLargePreviewBtn" title="最新の内容でプレビューを読み込み直します">↻ 再読み込み</button>
         <button class="small" id="closeLargePreviewBtn">閉じる</button>
@@ -2846,6 +2847,8 @@ const previewSessionId = Math.random().toString(36).slice(2, 10);
 let cursorWriteTimer = 0, cursorUnsub = null, cursorSiteId = null;
 let sketchMode = false, sketchOwnStrokes = [], sketchRemoteStrokes = [], sketchClearedAt = 0;
 let sketchDrawing = null, sketchWriteTimer = 0, sketchUnsub = null, sketchSiteId = null;
+let shapeMode = false, shapeTarget = null, shapeEdit = null, shapeRemote = null;
+let shapeWriteTimer = 0, shapeUnsub = null, shapeSiteId = null, shapeRemoteKey = "";
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
 let previewCommandUnsub = null, lastPreviewCommandNonce = null;
@@ -9559,6 +9562,7 @@ function previewHtml(html){
       picked.forEach(function(el){ highlight(el, false); });
       picked = []; moveMode = false; dragBefore = null; lastDragInfo = null;
       stopDraggable(); removeSelUi();
+      if(!shapeMode) stopShape();
     }
     function sendPicked(cleared){
       window.parent.postMessage({ type: "dx-taro-preview-elements", elements: picked.map(describe), cleared: !!cleared }, "*");
@@ -9955,6 +9959,268 @@ function previewHtml(html){
       }
       dragHandle.addEventListener("pointerdown", function(e){ down(e, "resize"); }, true);
     }
+    // ---- 図形変形（円・楕円・四角の周りに視点の印を出して引っぱる） ----
+    // 角の印=大きさ（幅と高さ）、辺の印=幅だけ／高さだけ（楕円のつぶれ方）、
+    // 上の丸い印=回転、左上の小さい印=丸み（border-radius）。
+    // 引っぱると要素そのものの形がその場で変わって見える（試し表示。
+    // ページHTMLへは保存せず、最終形を親へ送ってAIが実際の形に反映する）。
+    // 座標はページ全体に対する％でも送るので、スクロールしても図形に付き、
+    // 画面の大きさが違っても同じ場所に出る。
+    var shapeMode = false, shapeEl = null, shapeHandles = [], shapeBox = null;
+    var shapeState = null, shapeBefore = null, shapeBaseTransform = "";
+    var shapeRemote = false, shapeSendTimer = 0, shapeLoopRunning = false;
+    function shapeRound1(v){ return Math.round(v * 10) / 10; }
+    function shapeParseRadius(el, w, h){
+      var cs = getComputedStyle(el);
+      var first = String(cs.borderTopLeftRadius || "0").split(" ")[0];
+      var n = parseFloat(first) || 0;
+      if(first.indexOf("%") >= 0) return Math.min(50, Math.max(0, n));
+      var base = Math.max(1, Math.min(w, h) / 2);
+      return Math.min(50, Math.max(0, n / base * 50));
+    }
+    function shapeParseRotation(el){
+      var t = getComputedStyle(el).transform;
+      if(!t || t === "none") return 0;
+      var m = t.match(/matrix\\(([^)]+)\\)/);
+      if(!m) return 0;
+      var p = m[1].split(",").map(function(x){ return parseFloat(x); });
+      if(p.length < 2 || isNaN(p[0]) || isNaN(p[1])) return 0;
+      return Math.atan2(p[1], p[0]) * 180 / Math.PI;
+    }
+    function shapeCenter(){
+      var r = shapeEl.getBoundingClientRect();
+      return { x: r.left + window.scrollX + r.width / 2,
+        y: r.top + window.scrollY + r.height / 2, rect: r };
+    }
+    function shapeApply(){
+      if(!shapeEl || !shapeState) return;
+      if(getComputedStyle(shapeEl).display === "inline") shapeEl.style.display = "inline-block";
+      shapeEl.style.width = Math.round(shapeState.widthPx) + "px";
+      shapeEl.style.height = Math.round(shapeState.heightPx) + "px";
+      shapeEl.style.borderRadius = shapeRound1(shapeState.radiusPercent) + "%";
+      shapeEl.style.transformOrigin = "center";
+      var rot = "rotate(" + shapeRound1(shapeState.rotationDeg) + "deg)";
+      shapeEl.style.transform = shapeBaseTransform ? shapeBaseTransform + " " + rot : rot;
+      layoutShapeHandles();
+    }
+    function shapeInfo(phase){
+      var doc = docSize();
+      var info = describe(shapeEl, 60);
+      info.phase = phase;
+      info.shape = {
+        widthPx: Math.round(shapeState.widthPx),
+        heightPx: Math.round(shapeState.heightPx),
+        widthPagePercent: pagePct(shapeState.widthPx, doc.w),
+        heightPagePercent: pagePct(shapeState.heightPx, doc.h),
+        radiusPercent: shapeRound1(shapeState.radiusPercent),
+        rotationDeg: shapeRound1(shapeState.rotationDeg),
+        before: shapeBefore,
+        delta: shapeBefore ? {
+          widthPx: Math.round(shapeState.widthPx - shapeBefore.widthPx),
+          heightPx: Math.round(shapeState.heightPx - shapeBefore.heightPx),
+          radiusPercent: shapeRound1(shapeState.radiusPercent - shapeBefore.radiusPercent),
+          rotationDeg: shapeRound1(shapeState.rotationDeg - shapeBefore.rotationDeg)
+        } : null,
+        css: {
+          width: Math.round(shapeState.widthPx) + "px",
+          height: Math.round(shapeState.heightPx) + "px",
+          borderRadius: shapeRound1(shapeState.radiusPercent) + "%",
+          transform: "rotate(" + shapeRound1(shapeState.rotationDeg) + "deg)"
+        }
+      };
+      return info;
+    }
+    function sendShape(phase){
+      if(!shapeEl || !shapeState || shapeRemote) return;
+      var now = Date.now();
+      if(phase === "move" && now - shapeSendTimer < 80) return;
+      shapeSendTimer = now;
+      window.parent.postMessage({ type: "dx-taro-preview-shape",
+        phase: phase, result: shapeInfo(phase) }, "*");
+    }
+    function shapeHandleDefs(){
+      // name, ローカル座標（中心から、回転前）, カーソル, 説明
+      var w = shapeState.widthPx, h = shapeState.heightPx;
+      var rx = shapeState.radiusPercent / 100 * w;
+      return [
+        ["nw", -w / 2, -h / 2, "nwse-resize", "角: 大きさ"],
+        ["ne", w / 2, -h / 2, "nesw-resize", "角: 大きさ"],
+        ["sw", -w / 2, h / 2, "nesw-resize", "角: 大きさ"],
+        ["se", w / 2, h / 2, "nwse-resize", "角: 大きさ"],
+        ["n", 0, -h / 2, "ns-resize", "辺: 高さ"],
+        ["s", 0, h / 2, "ns-resize", "辺: 高さ"],
+        ["w", -w / 2, 0, "ew-resize", "辺: 幅"],
+        ["e", w / 2, 0, "ew-resize", "辺: 幅"],
+        ["radius", -w / 2 + rx, -h / 2, "ew-resize", "丸み"],
+        ["rotate", 0, -h / 2 - 36, "grab", "回転"]
+      ];
+    }
+    function layoutShapeHandles(){
+      if(!shapeEl || !shapeState || !document.body) return;
+      var c = shapeCenter();
+      var rad = shapeState.rotationDeg * Math.PI / 180;
+      var cos = Math.cos(rad), sin = Math.sin(rad);
+      var color = shapeRemote ? "#2563eb" : "#ff7a1a";
+      if(!shapeBox){
+        shapeBox = document.createElement("div");
+        shapeBox.setAttribute("data-dx-shape-box", "1");
+        shapeBox.style.cssText = "position:absolute;z-index:2147483645;pointer-events:none;border:2px dashed " + color + ";box-sizing:border-box";
+        document.body.appendChild(shapeBox);
+      }
+      shapeBox.style.borderColor = color;
+      shapeBox.style.left = (c.x - shapeState.widthPx / 2) + "px";
+      shapeBox.style.top = (c.y - shapeState.heightPx / 2) + "px";
+      shapeBox.style.width = shapeState.widthPx + "px";
+      shapeBox.style.height = shapeState.heightPx + "px";
+      shapeBox.style.transform = "rotate(" + shapeState.rotationDeg + "deg)";
+      var defs = shapeHandleDefs();
+      while(shapeHandles.length < defs.length){
+        var hd = document.createElement("div");
+        hd.setAttribute("data-dx-shape-handle", "1");
+        document.body.appendChild(hd);
+        shapeHandles.push(hd);
+      }
+      defs.forEach(function(def, i){
+        var el = shapeHandles[i];
+        var px = c.x + def[1] * cos - def[2] * sin;
+        var py = c.y + def[1] * sin + def[2] * cos;
+        var isRotate = def[0] === "rotate";
+        var isRadius = def[0] === "radius";
+        var size = isRotate ? 26 : (isRadius ? 16 : 18);
+        el.title = def[4];
+        el.dataset.shapeHandle = def[0];
+        el.style.cssText = "position:absolute;z-index:2147483647;width:" + size + "px;height:" + size
+          + "px;border-radius:50%;background:" + (isRadius ? "#fff" : color)
+          + ";border:3px solid " + (isRadius ? color : "#fff")
+          + ";box-shadow:0 2px 8px rgba(0,0,0,.35);box-sizing:border-box;touch-action:none;"
+          + "display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;"
+          + "cursor:" + def[3] + ";pointer-events:" + (shapeRemote ? "none" : "auto");
+        el.textContent = isRotate ? "↻" : "";
+        el.style.left = (px - size / 2) + "px";
+        el.style.top = (py - size / 2) + "px";
+        if(!el.__dxShapeBound){
+          el.__dxShapeBound = true;
+          el.addEventListener("pointerdown", function(e){ shapeHandleDown(e, el.dataset.shapeHandle); }, true);
+        }
+      });
+    }
+    function shapeLoop(){
+      if(!shapeEl){ shapeLoopRunning = false; return; }
+      layoutShapeHandles();
+      requestAnimationFrame(shapeLoop);
+    }
+    function startShapeLoop(){
+      if(!shapeLoopRunning){ shapeLoopRunning = true; requestAnimationFrame(shapeLoop); }
+    }
+    function removeShapeHandles(){
+      shapeHandles.forEach(function(h){ h.remove(); }); shapeHandles = [];
+      if(shapeBox){ shapeBox.remove(); shapeBox = null; }
+    }
+    function stopShape(){
+      removeShapeHandles();
+      shapeEl = null; shapeState = null; shapeBefore = null; shapeRemote = false;
+    }
+    function setShapeTarget(el, remote, given){
+      if(!el) return false;
+      var same = shapeEl === el && shapeState;
+      shapeEl = el;
+      shapeRemote = !!remote;
+      if(given && given.widthPx){
+        shapeState = {
+          widthPx: Math.max(12, Number(given.widthPx) || 12),
+          heightPx: Math.max(12, Number(given.heightPx) || 12),
+          radiusPercent: Math.min(50, Math.max(0, Number(given.radiusPercent) || 0)),
+          rotationDeg: Number(given.rotationDeg) || 0
+        };
+        if(!same) shapeBefore = given.before || null;
+      }else if(!same){
+        var r = el.getBoundingClientRect();
+        shapeState = {
+          widthPx: Math.max(12, r.width),
+          heightPx: Math.max(12, r.height),
+          radiusPercent: shapeParseRadius(el, r.width, r.height),
+          rotationDeg: shapeParseRotation(el)
+        };
+        shapeBefore = {
+          widthPx: Math.round(shapeState.widthPx),
+          heightPx: Math.round(shapeState.heightPx),
+          radiusPercent: shapeRound1(shapeState.radiusPercent),
+          rotationDeg: shapeRound1(shapeState.rotationDeg)
+        };
+        var inlineT = el.style.transform || "";
+        shapeBaseTransform = inlineT.replace(/rotate\\([^)]*\\)/g, "").trim();
+      }
+      if(given && given.widthPx) shapeApply(); else layoutShapeHandles();
+      startShapeLoop();
+      return true;
+    }
+    function shapeHandleDown(e, name){
+      if(!shapeMode || shapeRemote || !shapeEl || !shapeState) return;
+      e.preventDefault(); e.stopPropagation();
+      var startState = {
+        widthPx: shapeState.widthPx, heightPx: shapeState.heightPx,
+        radiusPercent: shapeState.radiusPercent, rotationDeg: shapeState.rotationDeg
+      };
+      sendShape("start");
+      var move = function(ev){
+        var c = shapeCenter();
+        var dx = ev.clientX + window.scrollX - c.x;
+        var dy = ev.clientY + window.scrollY - c.y;
+        if(name === "rotate"){
+          var deg = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+          while(deg > 180) deg -= 360;
+          while(deg < -180) deg += 360;
+          // 0・45・90度などの近くでは吸い付く
+          var snapped = Math.round(deg / 45) * 45;
+          if(Math.abs(deg - snapped) < 3) deg = snapped;
+          shapeState.rotationDeg = deg;
+        }else{
+          var rad = -shapeState.rotationDeg * Math.PI / 180;
+          var lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+          var ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+          if(name === "radius"){
+            shapeState.radiusPercent = Math.min(50, Math.max(0,
+              (lx + shapeState.widthPx / 2) / shapeState.widthPx * 100));
+          }else{
+            if(name.indexOf("e") >= 0 || name.indexOf("w") >= 0)
+              shapeState.widthPx = Math.min(4000, Math.max(12, Math.abs(lx) * 2));
+            if(name.indexOf("n") >= 0 || name.indexOf("s") >= 0)
+              shapeState.heightPx = Math.min(4000, Math.max(12, Math.abs(ly) * 2));
+          }
+        }
+        shapeApply();
+        sendShape("move");
+      };
+      var up = function(){
+        document.removeEventListener("pointermove", move, true);
+        document.removeEventListener("pointerup", up, true);
+        document.removeEventListener("pointercancel", up, true);
+        suppressClickUntil = Date.now() + 700;
+        var changed = shapeState.widthPx !== startState.widthPx
+          || shapeState.heightPx !== startState.heightPx
+          || shapeState.radiusPercent !== startState.radiusPercent
+          || shapeState.rotationDeg !== startState.rotationDeg;
+        if(changed) sendShape("end");
+      };
+      document.addEventListener("pointermove", move, true);
+      document.addEventListener("pointerup", up, true);
+      document.addEventListener("pointercancel", up, true);
+    }
+    function makeShapeEditable(selector, path, scrollToEl){
+      var el = null;
+      try{ el = document.querySelector(path || selector); }catch(_){}
+      if(!el && selector){ try{ el = document.querySelector(selector); }catch(_){} }
+      if(!el){
+        stopShape();
+        window.parent.postMessage({ type: "dx-taro-preview-shape", phase: "error",
+          result: null, error: "not_found", selector: selector || "", path: path || "" }, "*");
+        return;
+      }
+      shapeMode = true;
+      setShapeTarget(el, false, null);
+      if(scrollToEl !== false) el.scrollIntoView({ block: "center" });
+      sendShape("start");
+    }
     window.addEventListener("message", function(e){
       var d = e.data || {};
       if(d.type === "dx-taro-preview-pick-mode"){
@@ -9965,6 +10231,26 @@ function previewHtml(html){
         if(pickMode) syncSelectionUi();
       }
       if(d.type === "dx-taro-preview-make-draggable") makeDraggable(d.selector || "", d.path || "");
+      if(d.type === "dx-taro-preview-shape-mode"){
+        shapeMode = !!d.enabled;
+        if(shapeMode){
+          if(d.selector || d.path) makeShapeEditable(d.selector || "", d.path || "", !!d.scrollToEl);
+          else if(picked.length) setShapeTarget(picked[picked.length - 1], false, null);
+          if(shapeEl) sendShape("start");
+        }else if(!shapeRemote) stopShape();
+      }
+      if(d.type === "dx-taro-preview-make-shape-editable"){
+        makeShapeEditable(d.selector || "", d.path || "", true);
+      }
+      if(d.type === "dx-taro-preview-stop-shape"){ shapeMode = false; stopShape(); }
+      if(d.type === "dx-taro-preview-shape-apply"){
+        // 相手画面の印と変形をそのまま見せる（自分の操作ではないので送り返さない）
+        if(d.shape && d.shape.path && !shapeMode){
+          var rel = null;
+          try{ rel = document.querySelector(d.shape.path); }catch(_){}
+          if(rel) setShapeTarget(rel, true, d.shape.shape || d.shape);
+        }else if(!d.shape && shapeRemote) stopShape();
+      }
       if(d.type === "dx-taro-preview-stop-draggable"){ moveMode = false; stopDraggable(); layoutSelUi(); }
       if(d.type === "dx-taro-preview-range-query" && d.range){
         window.parent.postMessage({ type: "dx-taro-preview-range-info",
@@ -10027,14 +10313,14 @@ function previewHtml(html){
     // スクロールした指は pointercancel／移動量で外れるので、スクロールは邪魔しない。
     var tapStart = null;
     document.addEventListener("pointerdown", function(e){
-      if(!pickMode || e.pointerType === "mouse") return;
+      if((!pickMode && !shapeMode) || e.pointerType === "mouse") return;
       if(dragHandle && e.target === dragHandle){ tapStart = null; return; }
       if(selToolbar && selToolbar.contains(e.target)){ tapStart = null; return; }
       tapStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() };
     }, true);
     document.addEventListener("pointercancel", function(){ tapStart = null; }, true);
     document.addEventListener("pointerup", function(e){
-      if(!pickMode || !tapStart || e.pointerId !== tapStart.id) return;
+      if((!pickMode && !shapeMode) || !tapStart || e.pointerId !== tapStart.id) return;
       var st = tapStart; tapStart = null;
       // 引っぱって動かした直後（drag側が先に処理済み）は選ばない
       if(Date.now() < suppressClickUntil) return;
@@ -10044,6 +10330,15 @@ function previewHtml(html){
       e.preventDefault(); e.stopPropagation();
       // 後から届く click で二重に選んだり解除されたりしないようにする
       suppressClickUntil = Date.now() + 700;
+      if(shapeMode){
+        if(e.target && e.target.nodeType === 1
+          && e.target !== document.body && e.target !== document.documentElement
+          && !(e.target.dataset && e.target.dataset.shapeHandle)){
+          setShapeTarget(e.target, false, null);
+          sendShape("start");
+        }
+        return;
+      }
       pickAt(e.target, false);
     }, false);
     function onClick(e){
@@ -10057,6 +10352,16 @@ function previewHtml(html){
       // 移動中に動かしている所を素クリックしても選択は外れない
       if(moveMode && dragEl && (e.target === dragEl || dragEl.contains(e.target))){
         e.preventDefault(); e.stopPropagation();
+        return;
+      }
+      if(shapeMode){
+        if(e.target && e.target.dataset && e.target.dataset.shapeHandle) return;
+        e.preventDefault(); e.stopPropagation();
+        if(e.target && e.target.nodeType === 1
+          && e.target !== document.body && e.target !== document.documentElement){
+          setShapeTarget(e.target, false, null);
+          sendShape("start");
+        }
         return;
       }
       if(pickMode){
@@ -10418,6 +10723,21 @@ window.addEventListener("message", e => {
     schedulePreviewStateWrite();
     return;
   }
+  if(e.data.type === "dx-taro-preview-shape" && fromLarge){
+    if(e.data.result){
+      shapeEdit = { ...e.data.result, pageId: currentPreviewPageId,
+        sentAt: new Date().toISOString() };
+      if(e.data.phase === "end"){
+        writeShapeNow();
+        const sh = shapeEdit.shape || {};
+        setPreviewMsgNote(`図形を変形しました（幅${sh.widthPx}px・高さ${sh.heightPx}px・丸み${sh.radiusPercent}%・回転${sh.rotationDeg}度）。チャットでAIに伝えてください`);
+        schedulePreviewStateWrite();
+      }else writeShapeThrottled();
+    }else if(e.data.error === "not_found"){
+      setPreviewMsgNote("図形が見つかりませんでした。変えたい図形を押してください");
+    }
+    return;
+  }
   if(e.data.type === "dx-taro-preview-confirmed" && (fromLarge || fromLibrary)){
     const elements = Array.isArray(e.data.elements) ? e.data.elements : [];
     if(!elements.length) return;
@@ -10502,6 +10822,11 @@ function loadFrame(frame, page, opts = {}){
       if(id === "largePreviewFrame" && dragTarget){
         $("largePreviewFrame").contentWindow?.postMessage(
           { type: "dx-taro-preview-make-draggable", ...dragTarget }, "*");
+      }
+      if(id === "largePreviewFrame" && shapeMode) sendShapeMode();
+      if(id === "largePreviewFrame" && !shapeMode && shapeRemote){
+        $("largePreviewFrame").contentWindow?.postMessage(
+          { type: "dx-taro-preview-shape-apply", shape: shapeRemote }, "*");
       }
       sendAppearance(); // 試しの色・テーマ色は自動更新後も付け直す
       const restore = pendingFrameRestore[id];
@@ -10796,6 +11121,7 @@ function setSketchMode(on){
   if(on){
     if(pickMode) setPickMode(false);
     if(rangeMode) setRangeMode(false);
+    if(shapeMode) setShapeMode(false);
     ensureSketchSubscription();
   }
   $("sketchModeBtn").className = (on ? "orange" : "ghost") + " small";
@@ -10854,6 +11180,86 @@ function clearSketch(){
   window.addEventListener("resize", renderSketch);
 })();
 
+// ---- 図形変形（印を引っぱって円・楕円・四角の形を変える） ----
+// 印はプレビュー内の要素の周りに出る。引っぱった量と最終形（幅・高さ・
+// ページ全体に対する％・丸み％・回転角）は preview-state の shapeEdit に入り、
+// AIが読んで実際のページの形に反映する。相手画面へはセッションごとの
+// previewState/shape-<sessionId> で送り、印と変形がリアルタイムで見える。
+// 書いている間は150ミリ秒に1回だけ送る（コストを抑える）。
+const SHAPE_TTL_MS = 10 * 60 * 1000;
+function sendShapeMode(){
+  const sel = elementSelection.length ? elementSelection[elementSelection.length - 1] : null;
+  $("largePreviewFrame").contentWindow?.postMessage({
+    type: "dx-taro-preview-shape-mode", enabled: shapeMode,
+    selector: shapeTarget ? shapeTarget.selector : "",
+    path: shapeTarget ? shapeTarget.path : (sel ? sel.path || "" : ""),
+    scrollToEl: false,
+  }, "*");
+}
+function writeShapeNow(){
+  if(!user || !currentSite || !shapeEdit) return;
+  shapeWriteTimer = Date.now();
+  setDoc(doc(db, "sites", currentSite.id, "previewState", "shape-" + previewSessionId), {
+    sessionId: previewSessionId,
+    pageId: currentPreviewPageId || null,
+    shape: shapeEdit,
+    sentAt: Date.now(),
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+}
+function writeShapeThrottled(){
+  if(Date.now() - shapeWriteTimer >= 150) writeShapeNow();
+}
+function ensureShapeSubscription(){
+  if(!user || !currentSite) return;
+  if(shapeSiteId === currentSite.id && shapeUnsub) return;
+  if(shapeUnsub) shapeUnsub();
+  shapeSiteId = currentSite.id;
+  shapeUnsub = onSnapshot(collection(db, "sites", currentSite.id, "previewState"), snap => {
+    let latest = null;
+    snap.forEach(d => {
+      if(!d.id.startsWith("shape-") || d.id === "shape-" + previewSessionId) return;
+      const data = d.data();
+      if(!data.shape || Date.now() - (data.sentAt || 0) >= SHAPE_TTL_MS) return;
+      if(data.pageId && data.pageId !== currentPreviewPageId) return;
+      if(!latest || (data.sentAt || 0) > (latest.sentAt || 0)) latest = data;
+    });
+    const remote = latest ? latest.shape : null;
+    const key = remote ? JSON.stringify([remote.path, remote.shape]) : "";
+    if(key === shapeRemoteKey) return;
+    shapeRemoteKey = key;
+    shapeRemote = remote;
+    // 自分が変形中は相手の形で上書きしない
+    if(!shapeMode){
+      $("largePreviewFrame").contentWindow?.postMessage(
+        { type: "dx-taro-preview-shape-apply", shape: remote }, "*");
+    }
+  }, () => {});
+}
+function setShapeMode(on){
+  shapeMode = on;
+  if(on){
+    if(pickMode) setPickMode(false);
+    if(rangeMode) setRangeMode(false);
+    if(sketchMode) setSketchMode(false);
+    ensureShapeSubscription();
+    if(!largePreviewOpen) openLargePreview();
+  }
+  $("shapeModeBtn").className = (on ? "orange" : "ghost") + " small";
+  $("shapeModeBtn").setAttribute("aria-pressed", String(on));
+  sendShapeMode();
+  if(on) setPreviewMsgNote(shapeTarget || elementSelection.length
+    ? "図形変形中です。角・辺・丸み・回転の印を引っぱって形を変えられます。終わったら図形変形を押して戻ります"
+    : "図形変形中です。変えたい図形を押すと周りに印が出ます。角・辺・丸み・回転の印を引っぱってください");
+  schedulePreviewStateWrite();
+}
+function stopShapeTarget(){
+  shapeTarget = null;
+  if(shapeMode) setShapeMode(false);
+  else $("largePreviewFrame").contentWindow?.postMessage(
+    { type: "dx-taro-preview-stop-shape" }, "*");
+}
+
 async function writePreviewState(){
   if(!user || !currentSite) return;
   const page = currentPages.find(p => p.id === currentPreviewPageId);
@@ -10903,7 +11309,7 @@ async function writePreviewState(){
         mode: colorMode,
         currentColor,
       },
-      tools: { pickMode, rangeMode, sketchMode, toolTarget },
+      tools: { pickMode, rangeMode, sketchMode, shapeMode, toolTarget },
     },
     pageId: currentPreviewPageId || null,
     pageTitle: page ? (page.title || "") : null,
@@ -10920,6 +11326,8 @@ async function writePreviewState(){
     messages: previewMessages,
     lastMessage: previewMessages.length ? previewMessages[previewMessages.length - 1] : null,
     dragResult,
+    shapeEdit,
+    shapeTarget,
     confirmedSelection,
     dragTarget,
     imageEdit: imageEditSelectionShare,
@@ -10936,6 +11344,7 @@ async function writePreviewState(){
   try{
     ensureCursorSubscription();
     ensureSketchSubscription();
+    ensureShapeSubscription();
     await setDoc(doc(db, "sites", currentSite.id, "previewState", "current"), stripUndefined(state));
   }catch(e){ console.error("preview state write failed", e); }
 }
@@ -11059,6 +11468,7 @@ async function saveDragResultToPage(result){
 function setPickMode(on){
   pickMode = on;
   if(on && sketchMode) setSketchMode(false);
+  if(on && shapeMode) setShapeMode(false);
   if(on && rangeMode){
     rangeMode = false;
     $("rangeLayer").classList.remove("active");
@@ -11074,6 +11484,7 @@ function setPickMode(on){
 function setRangeMode(on){
   rangeMode = on;
   if(on && sketchMode) setSketchMode(false);
+  if(on && shapeMode) setShapeMode(false);
   if(on && pickMode){
     pickMode = false;
     $("pickModeBtn").className = "ghost small";
@@ -11095,6 +11506,7 @@ $("pickModeBtn").onclick = () => setPickMode(!pickMode);
 $("rangeModeBtn").onclick = () => setRangeMode(!rangeMode);
 $("sketchModeBtn").onclick = () => setSketchMode(!sketchMode);
 $("sketchClearBtn").onclick = () => clearSketch();
+$("shapeModeBtn").onclick = () => setShapeMode(!shapeMode);
 
 // 端末プレビュー切り替え（PC／タブレット／スマホ）と向き切り替え（縦向き／横向き）。
 // 小さいプレビューと大きいプレビューで同じ切り替えを共有し、
@@ -11532,6 +11944,8 @@ async function executePreviewCommand(d){
       if(!largePreviewOpen) openLargePreview();
       if(d.tool === "pick"){ setRangeMode(false); setPickMode(true); }
       else if(d.tool === "range"){ setPickMode(false); setRangeMode(true); }
+      else if(d.tool === "sketch"){ setSketchMode(true); }
+      else if(d.tool === "shape"){ setShapeMode(true); }
       else if(d.tool === "color"){
         $("colorPopup").classList.add("show");
         $("colorModeBtn").className = "orange small";
@@ -11577,6 +11991,20 @@ async function executePreviewCommand(d){
       break;
     case "stop-draggable":
       stopDraggableTarget();
+      break;
+    case "make-shape-editable":
+      // AIが図形を指定すると、周りに視点の印が出て引っぱって変形できる。
+      if(d.pageId) setPreview(d.pageId);
+      if(!largePreviewOpen) openLargePreview();
+      shapeTarget = { selector: d.selector || "", path: d.path || "" };
+      setShapeMode(true);
+      setTimeout(() => {
+        $("largePreviewFrame").contentWindow?.postMessage(
+          { type: "dx-taro-preview-make-shape-editable", ...shapeTarget }, "*");
+      }, largePreviewOpen ? 60 : 600);
+      break;
+    case "stop-shape-editable":
+      stopShapeTarget();
       break;
     case "focus-field": {
       const target = AI_FOCUS_FIELDS[d.field];
@@ -11721,6 +12149,7 @@ function clearSelectionState(side){
     confirmedSelection = null;
     pendingDragResult = null;
     stopDraggableTarget();
+    stopShapeTarget();
     $("rangeRect").style.display = "none";
     $("largePreviewFrame").contentWindow?.postMessage({ type: "dx-taro-preview-clear-selection" }, "*");
     updateSelectionChip();

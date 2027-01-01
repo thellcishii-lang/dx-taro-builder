@@ -86,7 +86,7 @@ test("functions は messages / lastMessage / dragResult を返し、make-draggab
   assert.ok(functionsIndex.includes("confirmedSelection: d.confirmedSelection ?? null,"));
   assert.ok(functionsIndex.includes('"make-draggable": {},'));
   assert.ok(functionsIndex.includes('"stop-draggable": {},'));
-  assert.ok(functionsIndex.includes("make-draggable には selector"));
+  assert.ok(functionsIndex.includes("${action} には selector"));
 });
 
 test("ai-manual が書き込み欄とつまんで動かす手順を説明している", () => {
@@ -101,7 +101,8 @@ test("スマホのタップでも場所指定できる（iPhoneでclickが飛ば
   // タップ自体（pointerdown→ほぼ動かずpointerup）でも選べる
   assert.ok(index.includes("function pickAt(el, multi){"));
   assert.ok(index.includes('document.addEventListener("pointerdown", function(e){'));
-  assert.ok(index.includes('if(!pickMode || e.pointerType === "mouse") return;'));
+  // 図形変形中もタップで対象を選べるよう、条件は pickMode / shapeMode の両方を見る
+  assert.ok(index.includes('if((!pickMode && !shapeMode) || e.pointerType === "mouse") return;'));
   assert.ok(index.includes('document.addEventListener("pointerup", function(e){'));
   assert.ok(index.includes("pickAt(e.target, false);"));
   // スクロールした指では選ばない（移動量とpointercancel）
