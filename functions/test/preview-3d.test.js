@@ -54,6 +54,55 @@ test("対象を押すと橙の枠と印が出る（回転角度の読み取り�
   assert.equal(parse("", "X"), 0);
 });
 
+test("立方体の面を押すと入れ物が対象になり、全面画像へ抜けない", () => {
+  // preserve-3d の入れ物（面が複数あるもの）を対象にする判定
+  assert.ok(index.includes("function shapeIs3dContainer(el){"));
+  assert.ok(index.includes('getComputedStyle(el).transformStyle !== "preserve-3d"'));
+  assert.ok(index.includes("function shape3dContainerOf(el){"));
+  assert.ok(index.includes("function shapeResolvePick(el, clientX, clientY){"));
+  // 面が pointer-events:none で押しが下の全面画像へ抜けても、座標が
+  // 立体の見えている範囲に入っていれば手前の立体を優先する
+  assert.ok(index.includes("面が pointer-events:none の立体では、面を押しても押しが下の全面画像へ"));
+  assert.ok(index.includes("if(area >= elArea) continue;"));
+  // 押しの入口全部（座標指定・ドラッグ開始・タップ・クリック・移動）で同じ判定
+  assert.ok(index.includes("var pel = shapeResolvePick(document.elementFromPoint(pxPx, pyPx), pxPx, pyPx);"));
+  assert.ok(index.includes("var del = shapeResolvePick(document.elementFromPoint(dxPx, dyPx), dxPx, dyPx);"));
+  assert.ok(index.includes("var tapEl = shapeResolvePick(e.target, e.clientX, e.clientY);"));
+  assert.ok(index.includes("var clickEl = shapeResolvePick(e.target, e.clientX, e.clientY);"));
+  assert.ok(index.includes("if(shapeResolvePick(e.target, e.clientX, e.clientY) !== shapeEl) return;"));
+  // AIが外箱や面を指定しても入れ物を対象にする
+  assert.ok(index.includes("if(is3d) el = shape3dContainerOf(el) || el;"));
+  // CSS側に書かれた初期角度も matrix3d から読み、向きが跳ねない
+  assert.ok(index.includes('ct.indexOf("matrix3d(") !== 0'));
+  assert.ok(index.includes("Math.atan2(v[6], v[5])"));
+  assert.ok(index.includes("Math.atan2(v[8], v[0])"));
+});
+
+test("3D変形の枠は立体の辺に沿い、印も投影後の頂点に付く", () => {
+  // 平らな四角ではなく、立方体なら12本の辺を投影して描く
+  assert.ok(index.includes("function layoutShapeEdges(c, color){"));
+  assert.ok(index.includes("[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]"));
+  assert.ok(index.includes('shapeEdges.setAttribute("data-dx-shape-edges", "1")'));
+  // 3Dでは平らな枠を隠し、図形変形では平らな枠のまま
+  assert.ok(index.includes('shapeBox.style.display = "none";'));
+  assert.ok(index.includes("if(shapeEdges) shapeEdges.style.display = \"none\";"));
+  // 投影は rotateZ→rotateY→rotateX と perspective、親の perspective も含める
+  assert.ok(index.includes("function shapeProject(x, y, z, c){"));
+  assert.ok(index.includes("親の perspective は親の中心を原点に効く"));
+  // 奥行きは面の translateZ 等から読む
+  assert.ok(index.includes("function shapeDepth(){"));
+  assert.ok(index.includes("var depth = faces >= 2 ? maxT * 2 : 0;"));
+  // 印は手前の面の頂点・辺の真ん中（投影後の位置）
+  assert.ok(index.includes("印は手前の面の頂点・辺の真ん中に付く"));
+  assert.ok(index.includes("var pp = shapeProject(def[1], def[2], def[5] || 0, c);"));
+  // 引っぱりは開始位置からの差分を投影軸へ戻す（跳ねない）
+  assert.ok(index.includes("shapeHandleDrag.axisX"));
+  assert.ok(index.includes("shapeHandleDrag.diag"));
+  // 相手画面は同じ辺の形で青（color は remote で切り替わる）
+  assert.ok(index.includes('var color = shapeRemote ? "#2563eb" : "#ff7a1a";'));
+  assert.ok(index.includes("layoutShapeEdges(c, color);"));
+});
+
 test("AIが読む threeDEdit と 3d-finished イベント", () => {
   assert.ok(index.includes('e.data.type === "dx-taro-preview-3d"'));
   assert.ok(index.includes('recordPreviewEvent("3d-finished", "3d"'));

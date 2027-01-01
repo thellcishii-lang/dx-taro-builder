@@ -10103,6 +10103,7 @@ function previewHtml(html){
     // transform に入れるので平らな要素でも立体らしく見え、立方体の面など
     // 子要素の立体は transform-style: preserve-3d で保つ。試し表示で保存しない。
     var shapeMode = false, threeDMode = false, shapeEl = null, shapeHandles = [], shapeBox = null;
+    var shapeEdges = null, shapeDepthCache = null;
     var shapeState = null, shapeBefore = null, shapeBaseTransform = "";
     var shapeMoveDrag = null, shapeHandleDrag = null;
     var shapeRemote = false, shapeSendTimer = 0, shapeLoopRunning = false;
@@ -10203,7 +10204,91 @@ function previewHtml(html){
       var m = t.match(axis === "X"
         ? /rotateX\\(\\s*(-?[\\d.]+)deg/
         : /rotateY\\(\\s*(-?[\\d.]+)deg/);
-      return m ? (parseFloat(m[1]) || 0) : 0;
+      if(m) return parseFloat(m[1]) || 0;
+      // 立方体の入れ物のように、角度がCSS側に書かれている場合は
+      // 計算済みの matrix3d から読む（読めないと対象にした瞬間に
+      // 向きが0度へ跳ねてしまう）。rotateX→rotateY の順の形で解く。
+      var ct = getComputedStyle(el).transform || "";
+      if(ct.indexOf("matrix3d(") !== 0) return 0;
+      var v = ct.slice(9, -1).split(",").map(function(x){ return parseFloat(x); });
+      if(v.length < 16 || v.some(function(x){ return isNaN(x); })) return 0;
+      var deg = axis === "X"
+        ? Math.atan2(v[6], v[5]) * 180 / Math.PI
+        : Math.atan2(v[8], v[0]) * 180 / Math.PI;
+      return shapeRound1(deg);
+    }
+    // 立方体など preserve-3d の入れ物かどうか。面（3Dの変換を持つ子）が
+    // 複数あるものだけを立体とみなす（画面全体の場面の入れ物を拾わないため）。
+    function shapeIs3dContainer(el){
+      if(!el || el.nodeType !== 1 || el === document.body
+        || el === document.documentElement) return false;
+      if(!el.children || el.children.length < 2) return false;
+      if(getComputedStyle(el).transformStyle !== "preserve-3d") return false;
+      var faces = 0;
+      for(var i = 0; i < el.children.length; i++){
+        var ct = getComputedStyle(el.children[i]).transform || "";
+        if(ct.indexOf("matrix3d(") === 0) faces++;
+      }
+      return faces >= 2;
+    }
+    // 押した要素が立体の面・その中身なら、入れ物そのものを対象にする。
+    // 入れ物を1つだけ包む外箱（perspective の親）を押した場合も同じ。
+    function shape3dContainerOf(el){
+      var node = el;
+      while(node && node.nodeType === 1 && node !== document.body
+        && node !== document.documentElement){
+        if(shapeIs3dContainer(node)) return node;
+        node = node.parentElement;
+      }
+      if(el && el.nodeType === 1 && el.children && el.children.length === 1
+        && shapeIs3dContainer(el.children[0])) return el.children[0];
+      return null;
+    }
+    function shape3dUnionRect(el){
+      var r = el.getBoundingClientRect();
+      var left = r.left, top = r.top, right = r.right, bottom = r.bottom;
+      for(var i = 0; i < el.children.length; i++){
+        var cr = el.children[i].getBoundingClientRect();
+        if(!cr.width && !cr.height) continue;
+        left = Math.min(left, cr.left); top = Math.min(top, cr.top);
+        right = Math.max(right, cr.right); bottom = Math.max(bottom, cr.bottom);
+      }
+      return { left: left, top: top, right: right, bottom: bottom,
+        width: right - left, height: bottom - top };
+    }
+    // 図形変形／3D変形で押した所の対象を決める。
+    // 面が pointer-events:none の立体では、面を押しても押しが下の全面画像へ
+    // 抜けて外の枠が付いてしまう。その場合は座標が立体の見えている範囲
+    // （入れ物と面の外接矩形）に入っていれば、手前の立体を優先する。
+    // 手前の小さい要素（ボタン等）を押した時はそちらを優先し、立体に奪わせない。
+    function shapeResolvePick(el, clientX, clientY){
+      if(!el || el.nodeType !== 1) return el;
+      if(el.dataset && el.dataset.shapeHandle) return el;
+      var container = shape3dContainerOf(el);
+      if(container) return container;
+      if(typeof clientX !== "number" || typeof clientY !== "number") return el;
+      var er = el.getBoundingClientRect();
+      var elArea = Math.max(1, er.width * er.height);
+      var best = null, bestArea = Infinity;
+      var nodes = document.querySelectorAll("body *");
+      for(var i = 0; i < nodes.length; i++){
+        var cand = nodes[i];
+        if(cand === el || cand.contains(el)) continue;
+        if(cand.dataset && (cand.dataset.shapeHandle || cand.dataset.dxShapeBox)) continue;
+        if(!shapeIs3dContainer(cand)) continue;
+        var cs = getComputedStyle(cand);
+        if(cs.display === "none" || cs.visibility === "hidden"
+          || Number(cs.opacity) === 0) continue;
+        var u = shape3dUnionRect(cand);
+        if(!u.width || !u.height) continue;
+        if(clientX < u.left || clientX > u.right
+          || clientY < u.top || clientY > u.bottom) continue;
+        var area = u.width * u.height;
+        // 下の大きい背景より小さい立体だけを優先する
+        if(area >= elArea) continue;
+        if(area <= bestArea){ best = cand; bestArea = area; }
+      }
+      return best || el;
     }
     // 元の transform のうち、こちらで付け直す分（移動・回転・遠近）だけ外し、
     // scale など他の指定は壊さず残す。
@@ -10226,8 +10311,23 @@ function previewHtml(html){
     }
     function shapeCenter(){
       var r = shapeEl.getBoundingClientRect();
-      return { x: r.left + window.scrollX + r.width / 2,
+      var c = { x: r.left + window.scrollX + r.width / 2,
         y: r.top + window.scrollY + r.height / 2, rect: r };
+      if(!threeDMode || !shapeState) return c;
+      // 投影後の外接矩形の中心は、遠近で手前が大きくなる分だけ真の中心から
+      // ずれる。投影した4隅が外接矩形に合うよう真の中心を逆算し、辺と印を合わせる。
+      shapeDepth();
+      var hw = shapeState.widthPx / 2, hh = shapeState.heightPx / 2;
+      for(var i = 0; i < 3; i++){
+        var pts = [[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh]].map(function(p){
+          return shapeProject(p[0], p[1], 0, c);
+        });
+        c.x += (r.left + window.scrollX)
+          - Math.min.apply(null, pts.map(function(p){ return p.x; }));
+        c.y += (r.top + window.scrollY)
+          - Math.min.apply(null, pts.map(function(p){ return p.y; }));
+      }
+      return c;
     }
     function shapeApply(){
       if(!shapeEl || !shapeState) return;
@@ -10318,20 +10418,122 @@ function previewHtml(html){
         type: threeDMode ? "dx-taro-preview-3d" : "dx-taro-preview-shape",
         phase: phase, result: shapeInfo(phase) }, "*");
     }
+    // 立体の奥行き。面の translateZ 等（子の matrix3d の移動量）から読む。
+    // 立方体なら面が前後左右上下へ半分ずつ出ているので、最大移動量の2倍。
+    function shapeDepth(){
+      if(!shapeEl) return 0;
+      if(shapeDepthCache && shapeDepthCache.el === shapeEl) return shapeDepthCache.depth;
+      var maxT = 0, faces = 0;
+      for(var i = 0; i < shapeEl.children.length; i++){
+        var ct = getComputedStyle(shapeEl.children[i]).transform || "";
+        if(ct.indexOf("matrix3d(") !== 0) continue;
+        var v = ct.slice(9, -1).split(",").map(function(x){ return parseFloat(x); });
+        if(v.length < 16) continue;
+        faces++;
+        maxT = Math.max(maxT, Math.abs(v[12] || 0), Math.abs(v[13] || 0),
+          Math.abs(v[14] || 0));
+      }
+      var depth = faces >= 2 ? maxT * 2 : 0;
+      var parentP = 0;
+      if(shapeEl.parentElement){
+        var pp = getComputedStyle(shapeEl.parentElement).perspective || "";
+        if(pp && pp !== "none") parentP = parseFloat(pp) || 0;
+      }
+      shapeDepthCache = { el: shapeEl, depth: depth, parentPerspective: parentP };
+      return depth;
+    }
+    // ローカル座標（中心から、x右・y下・z手前）を、rotateZ→rotateY→rotateX と
+    // perspective を通した画面上の位置（ページ座標）へ投影する。
+    // transform の書き順（perspective rotateX rotateY rotate）と同じ順で解く。
+    function shapeProject(x, y, z, c){
+      var cz = (shapeState.rotationDeg || 0) * Math.PI / 180;
+      var cy = (shapeState.rotateYDeg || 0) * Math.PI / 180;
+      var cx = (shapeState.rotateXDeg || 0) * Math.PI / 180;
+      var x1 = x * Math.cos(cz) - y * Math.sin(cz);
+      var y1 = x * Math.sin(cz) + y * Math.cos(cz);
+      var x2 = x1 * Math.cos(cy) + z * Math.sin(cy);
+      var z2 = -x1 * Math.sin(cy) + z * Math.cos(cy);
+      var y3 = y1 * Math.cos(cx) - z2 * Math.sin(cx);
+      var z3 = y1 * Math.sin(cx) + z2 * Math.cos(cx);
+      var p = shapeState.perspectivePx || 900;
+      var scale = p / Math.max(1, p - z3);
+      var qx = c.x + x2 * scale, qy = c.y + y3 * scale, qz = z3 * scale;
+      var parentP = shapeDepthCache && shapeDepthCache.el === shapeEl
+        ? shapeDepthCache.parentPerspective : 0;
+      if(parentP > 0 && shapeEl.parentElement){
+        // 親の perspective は親の中心を原点に効くので、その分も投影する
+        var pr = shapeEl.parentElement.getBoundingClientRect();
+        var ox = pr.left + window.scrollX + pr.width / 2;
+        var oy = pr.top + window.scrollY + pr.height / 2;
+        var s2 = parentP / Math.max(1, parentP - qz);
+        return { x: ox + (qx - ox) * s2, y: oy + (qy - oy) * s2 };
+      }
+      return { x: qx, y: qy };
+    }
+    // 3D変形の枠は平らな四角ではなく、立体の辺に沿って描く。
+    // 立方体なら12本の辺（手前の面・奥の面・つなぐ4本）、平らな要素なら
+    // 投影後の4隅を結ぶ。回すと辺も一緒に回る。相手画面では青。
+    function layoutShapeEdges(c, color){
+      var w = shapeState.widthPx, h = shapeState.heightPx, d = shapeDepth();
+      var hw = w / 2, hh = h / 2, hd = d / 2;
+      var corners = [
+        [-hw, -hh, hd], [hw, -hh, hd], [hw, hh, hd], [-hw, hh, hd],
+        [-hw, -hh, -hd], [hw, -hh, -hd], [hw, hh, -hd], [-hw, hh, -hd]
+      ].map(function(p){ return shapeProject(p[0], p[1], p[2], c); });
+      var pairs = d > 0
+        ? [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]
+        : [[0,1],[1,2],[2,3],[3,0]];
+      if(!shapeEdges){
+        shapeEdges = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        shapeEdges.setAttribute("data-dx-shape-edges", "1");
+        shapeEdges.style.cssText = "position:absolute;z-index:2147483645;pointer-events:none;overflow:visible";
+        document.body.appendChild(shapeEdges);
+      }
+      var pad = 4;
+      var minX = Math.min.apply(null, corners.map(function(p){ return p.x; })) - pad;
+      var minY = Math.min.apply(null, corners.map(function(p){ return p.y; })) - pad;
+      var maxX = Math.max.apply(null, corners.map(function(p){ return p.x; })) + pad;
+      var maxY = Math.max.apply(null, corners.map(function(p){ return p.y; })) + pad;
+      shapeEdges.style.left = minX + "px";
+      shapeEdges.style.top = minY + "px";
+      shapeEdges.style.width = (maxX - minX) + "px";
+      shapeEdges.style.height = (maxY - minY) + "px";
+      shapeEdges.setAttribute("viewBox",
+        "0 0 " + (maxX - minX) + " " + (maxY - minY));
+      while(shapeEdges.children.length < pairs.length){
+        var line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("stroke-width", "2");
+        line.setAttribute("stroke-dasharray", "6 4");
+        shapeEdges.appendChild(line);
+      }
+      for(var i = 0; i < shapeEdges.children.length; i++){
+        var ln = shapeEdges.children[i];
+        if(i >= pairs.length){ ln.style.display = "none"; continue; }
+        ln.style.display = "";
+        ln.setAttribute("stroke", color);
+        ln.setAttribute("x1", corners[pairs[i][0]].x - minX);
+        ln.setAttribute("y1", corners[pairs[i][0]].y - minY);
+        ln.setAttribute("x2", corners[pairs[i][1]].x - minX);
+        ln.setAttribute("y2", corners[pairs[i][1]].y - minY);
+      }
+      shapeEdges.style.display = "";
+    }
     function shapeHandleDefs(){
-      // name, ローカル座標（中心から、回転前）, カーソル, 説明
+      // name, ローカル座標（中心から、回転前）, カーソル, 説明, 奥行き位置
       var w = shapeState.widthPx, h = shapeState.heightPx;
       if(threeDMode){
+        // 印は手前の面の頂点・辺の真ん中に付く（投影後の位置へ置く）
+        var hd = shapeDepth() / 2;
         return [
-          ["nw", -w / 2, -h / 2, "nwse-resize", "角: 大きさ（縦横比維持）"],
-          ["ne", w / 2, -h / 2, "nesw-resize", "角: 大きさ（縦横比維持）"],
-          ["sw", -w / 2, h / 2, "nesw-resize", "角: 大きさ（縦横比維持）"],
-          ["se", w / 2, h / 2, "nwse-resize", "角: 大きさ（縦横比維持）"],
-          ["n", 0, -h / 2, "ns-resize", "辺: 高さだけ"],
-          ["s", 0, h / 2, "ns-resize", "辺: 高さだけ"],
-          ["w", -w / 2, 0, "ew-resize", "辺: 幅だけ"],
-          ["e", w / 2, 0, "ew-resize", "辺: 幅だけ"],
-          ["rotate", 0, -h / 2 - 36, "grab", "3D回転: 横=左右回転、縦=上下回転"]
+          ["nw", -w / 2, -h / 2, "nwse-resize", "角: 大きさ（縦横比維持）", hd],
+          ["ne", w / 2, -h / 2, "nesw-resize", "角: 大きさ（縦横比維持）", hd],
+          ["sw", -w / 2, h / 2, "nesw-resize", "角: 大きさ（縦横比維持）", hd],
+          ["se", w / 2, h / 2, "nwse-resize", "角: 大きさ（縦横比維持）", hd],
+          ["n", 0, -h / 2, "ns-resize", "辺: 高さだけ", hd],
+          ["s", 0, h / 2, "ns-resize", "辺: 高さだけ", hd],
+          ["w", -w / 2, 0, "ew-resize", "辺: 幅だけ", hd],
+          ["e", w / 2, 0, "ew-resize", "辺: 幅だけ", hd],
+          ["rotate", 0, -h / 2 - 36, "grab", "3D回転: 横=左右回転、縦=上下回転", hd]
         ];
       }
       var o = shapeOffsets(shapeState);
@@ -10361,12 +10563,20 @@ function previewHtml(html){
         shapeBox.style.cssText = "position:absolute;z-index:2147483645;pointer-events:none;border:2px dashed " + color + ";box-sizing:border-box";
         document.body.appendChild(shapeBox);
       }
-      shapeBox.style.borderColor = color;
-      shapeBox.style.left = (c.x - shapeState.widthPx / 2) + "px";
-      shapeBox.style.top = (c.y - shapeState.heightPx / 2) + "px";
-      shapeBox.style.width = shapeState.widthPx + "px";
-      shapeBox.style.height = shapeState.heightPx + "px";
-      shapeBox.style.transform = "rotate(" + shapeState.rotationDeg + "deg)";
+      if(threeDMode){
+        // 3D変形では平らな四角の枠は出さず、立体の辺を描く
+        shapeBox.style.display = "none";
+        layoutShapeEdges(c, color);
+      }else{
+        if(shapeEdges) shapeEdges.style.display = "none";
+        shapeBox.style.display = "";
+        shapeBox.style.borderColor = color;
+        shapeBox.style.left = (c.x - shapeState.widthPx / 2) + "px";
+        shapeBox.style.top = (c.y - shapeState.heightPx / 2) + "px";
+        shapeBox.style.width = shapeState.widthPx + "px";
+        shapeBox.style.height = shapeState.heightPx + "px";
+        shapeBox.style.transform = "rotate(" + shapeState.rotationDeg + "deg)";
+      }
       var defs = shapeHandleDefs();
       while(shapeHandles.length < defs.length){
         var hd = document.createElement("div");
@@ -10377,8 +10587,14 @@ function previewHtml(html){
       shapeHandles.forEach(function(hd, i){ if(i >= defs.length) hd.style.display = "none"; });
       defs.forEach(function(def, i){
         var el = shapeHandles[i];
-        var px = c.x + def[1] * cos - def[2] * sin;
-        var py = c.y + def[1] * sin + def[2] * cos;
+        var px, py;
+        if(threeDMode){
+          var pp = shapeProject(def[1], def[2], def[5] || 0, c);
+          px = pp.x; py = pp.y;
+        }else{
+          px = c.x + def[1] * cos - def[2] * sin;
+          py = c.y + def[1] * sin + def[2] * cos;
+        }
         var isRotate = def[0] === "rotate";
         var isRadius = def[0] === "radius";
         var size = isRotate ? 26 : (isRadius ? 16 : 18);
@@ -10410,6 +10626,7 @@ function previewHtml(html){
     function removeShapeHandles(){
       shapeHandles.forEach(function(h){ h.remove(); }); shapeHandles = [];
       if(shapeBox){ shapeBox.remove(); shapeBox = null; }
+      if(shapeEdges){ shapeEdges.remove(); shapeEdges = null; }
     }
     function stopShape(){
       removeShapeHandles();
@@ -10469,7 +10686,9 @@ function previewHtml(html){
           position: shapePosition()
         };
       }
-      if(given && given.widthPx) shapeApply(); else layoutShapeHandles();
+      // 3Dでは選んだ時点で投影を効かせ、辺の枠と実物の投影を一致させる
+      if((given && given.widthPx) || threeDMode) shapeApply();
+      else layoutShapeHandles();
       startShapeLoop();
       return true;
     }
@@ -10486,6 +10705,20 @@ function previewHtml(html){
           moveX: shapeState.moveX || 0, moveY: shapeState.moveY || 0
         }
       };
+      if(threeDMode && name !== "rotate"){
+        // 印は投影後の頂点・辺に付くので、引っぱりは開始位置からの差分を
+        // 投影された軸へ戻して計算する（絶対位置で計算すると跳ねる）。
+        var c0 = shapeCenter();
+        var origin = shapeProject(0, 0, 0, c0);
+        var ax = shapeProject(1, 0, 0, c0), ay = shapeProject(0, 1, 0, c0);
+        shapeHandleDrag.axisX = { x: ax.x - origin.x, y: ax.y - origin.y };
+        shapeHandleDrag.axisY = { x: ay.x - origin.x, y: ay.y - origin.y };
+        var sx = name.indexOf("e") >= 0 ? 1 : -1;
+        var sy = name.indexOf("s") >= 0 ? 1 : -1;
+        var diag = shapeProject(sx * shapeState.widthPx / 2,
+          sy * shapeState.heightPx / 2, shapeDepth() / 2, c0);
+        shapeHandleDrag.diag = { x: diag.x - origin.x, y: diag.y - origin.y };
+      }
       sendShape("start");
       return true;
     }
@@ -10529,10 +10762,23 @@ function previewHtml(html){
             - shapeOffsets(shapeState).top));
         }else if(name.length === 1 && threeDMode){
           // 3Dの辺の印: 幅だけ／高さだけ（X/Y比率の歪み）。接点は動かさない。
-          if(name === "n" || name === "s")
-            shapeState.heightPx = Math.min(4000, Math.max(12, Math.abs(ly) * 2));
-          else
-            shapeState.widthPx = Math.min(4000, Math.max(12, Math.abs(lx) * 2));
+          // 投影された軸に沿う差分を、元の長さへ戻して増減にする。
+          var stE = shapeHandleDrag.startState;
+          var ddx = clientX - shapeHandleDrag.startClientX;
+          var ddy = clientY - shapeHandleDrag.startClientY;
+          function localDelta(axis){
+            var len2 = axis.x * axis.x + axis.y * axis.y;
+            return len2 > 0.0001 ? (ddx * axis.x + ddy * axis.y) / len2 : 0;
+          }
+          if(name === "n" || name === "s"){
+            var dly = localDelta(shapeHandleDrag.axisY || { x: 0, y: 1 });
+            shapeState.heightPx = Math.min(4000, Math.max(12,
+              stE.heightPx + (name === "s" ? 2 * dly : -2 * dly)));
+          }else{
+            var dlx = localDelta(shapeHandleDrag.axisX || { x: 1, y: 0 });
+            shapeState.widthPx = Math.min(4000, Math.max(12,
+              stE.widthPx + (name === "e" ? 2 * dlx : -2 * dlx)));
+          }
         }else if(name.length === 1){
           // 辺の印: 垂直方向は幅／高さ、辺に沿う方向は接点のずれ。
           // 中心近くでは接点が中心へ吸い付く（均等な形に戻しやすい）。
@@ -10552,9 +10798,14 @@ function previewHtml(html){
           }
         }else if(threeDMode){
           // 3Dの角の印: 縦横比を維持して大きさだけ変える。
+          // 投影された対角線に沿う差分の割合で拡大・縮小する。
           var ss = shapeHandleDrag.startState;
-          var baseR = Math.hypot(ss.widthPx / 2, ss.heightPx / 2) || 1;
-          var scale = Math.hypot(lx, ly) / baseR;
+          var diag = shapeHandleDrag.diag || { x: ss.widthPx / 2, y: ss.heightPx / 2 };
+          var diagLen2 = diag.x * diag.x + diag.y * diag.y;
+          var frac = diagLen2 > 0.0001
+            ? ((clientX - shapeHandleDrag.startClientX) * diag.x
+              + (clientY - shapeHandleDrag.startClientY) * diag.y) / diagLen2 : 0;
+          var scale = Math.max(0.05, 1 + frac);
           shapeState.widthPx = Math.min(4000, Math.max(12, ss.widthPx * scale));
           shapeState.heightPx = Math.min(4000, Math.max(12, ss.heightPx * scale));
         }else{
@@ -10638,7 +10889,8 @@ function previewHtml(html){
     document.addEventListener("pointerdown", function(e){
       if(!shapeMode || shapeRemote || !shapeEl || !shapeState) return;
       if(e.target && e.target.dataset && e.target.dataset.shapeHandle) return;
-      if(e.target !== shapeEl && !shapeEl.contains(e.target)) return;
+      // 面が押せない立体では押しが下の画像へ抜けるので、座標でも対象か見る
+      if(shapeResolvePick(e.target, e.clientX, e.clientY) !== shapeEl) return;
       e.preventDefault(); e.stopPropagation();
       if(!shapeMoveStart(e.clientX, e.clientY)) return;
       var move = function(ev){ shapeMoveTo(ev.clientX, ev.clientY); };
@@ -10664,6 +10916,8 @@ function previewHtml(html){
         return;
       }
       shapeMode = true; threeDMode = !!is3d;
+      // 立体の外箱や面を指定されたら、入れ物そのものを対象にする
+      if(is3d) el = shape3dContainerOf(el) || el;
       setShapeTarget(el, false, null);
       if(scrollToEl !== false) el.scrollIntoView({ block: "center" });
       sendShape("start");
@@ -10712,9 +10966,9 @@ function previewHtml(html){
       if(d.type === "dx-taro-preview-shape-pick-at"){
         // 親のスケッチ層で線に当たらなかった押し。座標の要素を図形変形の対象にする
         shapeMode = true;
-        var pel = document.elementFromPoint(
-          Number(d.xPercent || 0) / 100 * window.innerWidth,
-          Number(d.yPercent || 0) / 100 * window.innerHeight);
+        var pxPx = Number(d.xPercent || 0) / 100 * window.innerWidth;
+        var pyPx = Number(d.yPercent || 0) / 100 * window.innerHeight;
+        var pel = shapeResolvePick(document.elementFromPoint(pxPx, pyPx), pxPx, pyPx);
         if(pel && pel.nodeType === 1 && pel !== document.body && pel !== document.documentElement
           && !(pel.dataset && pel.dataset.shapeHandle)){
           setShapeTarget(pel, false, null);
@@ -10727,7 +10981,7 @@ function previewHtml(html){
         shapeMode = true;
         var dxPx = Number(d.xPercent || 0) / 100 * window.innerWidth;
         var dyPx = Number(d.yPercent || 0) / 100 * window.innerHeight;
-        var del = document.elementFromPoint(dxPx, dyPx);
+        var del = shapeResolvePick(document.elementFromPoint(dxPx, dyPx), dxPx, dyPx);
         if(del && del.dataset && del.dataset.shapeHandle){
           // スケッチ層越しの印の引っぱり（辺の接点ずらし・角・丸み・回転）
           shapeHandleStart(del.dataset.shapeHandle, dxPx, dyPx);
@@ -10844,10 +11098,11 @@ function previewHtml(html){
       // 後から届く click で二重に選んだり解除されたりしないようにする
       suppressClickUntil = Date.now() + 700;
       if(shapeMode){
-        if(e.target && e.target.nodeType === 1
-          && e.target !== document.body && e.target !== document.documentElement
-          && !(e.target.dataset && e.target.dataset.shapeHandle)){
-          setShapeTarget(e.target, false, null);
+        var tapEl = shapeResolvePick(e.target, e.clientX, e.clientY);
+        if(tapEl && tapEl.nodeType === 1
+          && tapEl !== document.body && tapEl !== document.documentElement
+          && !(tapEl.dataset && tapEl.dataset.shapeHandle)){
+          setShapeTarget(tapEl, false, null);
           sendShape("start");
         }
         return;
@@ -10870,9 +11125,10 @@ function previewHtml(html){
       if(shapeMode){
         if(e.target && e.target.dataset && e.target.dataset.shapeHandle) return;
         e.preventDefault(); e.stopPropagation();
-        if(e.target && e.target.nodeType === 1
-          && e.target !== document.body && e.target !== document.documentElement){
-          setShapeTarget(e.target, false, null);
+        var clickEl = shapeResolvePick(e.target, e.clientX, e.clientY);
+        if(clickEl && clickEl.nodeType === 1
+          && clickEl !== document.body && clickEl !== document.documentElement){
+          setShapeTarget(clickEl, false, null);
           sendShape("start");
         }
         return;
