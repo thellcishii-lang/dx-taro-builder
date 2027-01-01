@@ -58,6 +58,47 @@ async function referencedMedia(db, siteId, pageHtml) {
   return { images: [...byId.images.values()], videos: [...byId.videos.values()] };
 }
 
+// こっちの配信素材（dx-taro.comのパーツ・Base画像等）の実サイズ。
+// HEADで測って Firestore mediaUrlSizes/{hash} にキャッシュする（30日）。
+// 測れない分は近似（estimatedUrlBytes）で数える。1回の表示で測るのは
+// 未キャッシュ最大40件まで（表示を遅くしないため。残りは近似で計上し、
+// 次回以降キャッシュが効く）。
+const urlSizeMemory = new Map();
+async function ourHostedBytes(db, urls, fetchImpl) {
+  const doFetch = fetchImpl || (typeof fetch === "function" ? fetch : null);
+  let total = 0;
+  let measured = 0;
+  await Promise.all((urls || []).map(async (url) => {
+    const cached = urlSizeMemory.get(url);
+    if (cached && Date.now() - cached.at < 30 * 24 * 3600 * 1000) { total += cached.bytes; return; }
+    const hash = crypto.createHash("sha256").update(url).digest("hex");
+    const ref = db.doc(`mediaUrlSizes/${hash}`);
+    const snap = await ref.get().catch(() => null);
+    if (snap && snap.exists && Number(snap.data().bytes) > 0) {
+      const bytes = Number(snap.data().bytes);
+      urlSizeMemory.set(url, { bytes, at: Date.now() });
+      total += bytes;
+      return;
+    }
+    let bytes = 0;
+    if (doFetch && measured < 40) {
+      measured += 1;
+      try {
+        const res = await doFetch(url, { method: "HEAD", signal: AbortSignal.timeout(2000) });
+        const len = Number(res && res.headers && res.headers.get("content-length"));
+        if (res && res.ok && len > 0) bytes = len;
+      } catch { /* 近似に落とす */ }
+    }
+    if (!(bytes > 0)) bytes = media.estimatedUrlBytes(url);
+    else {
+      urlSizeMemory.set(url, { bytes, at: Date.now() });
+      await ref.set({ url: url.slice(0, 500), bytes, checkedAt: Date.now() }).catch(() => {});
+    }
+    total += bytes;
+  }));
+  return total;
+}
+
 // 公開ページ表示1回分の転送を近似計上する。同じ訪問者（IPハッシュ）・同じページは
 // 10分に1回まで（ブラウザキャッシュで再読み込みしても転送はほぼ無いため）。
 // 戻り値は計上後の使用量で、stopped なら view.html が画像・動画を外して出す。
@@ -73,7 +114,12 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
     if (updated) siteImages = siteImages.map((i) => (i.id === img.id ? { ...i, ...updated } : i));
   }
   const siteMedia = [...siteImages, ...referenced0.videos];
-  const bytes = media.referencedBytes(pageHtml, siteMedia);
+  // こっちから届けた分を全部数える: 自サイト素材（配信版）＋ページHTML＋
+  // dx-taro.comのパーツ・Base画像等こっちの配信素材。他社サーバーは数えない。
+  const ownBytes = media.referencedBytes(pageHtml, siteMedia);
+  const htmlBytes = Buffer.byteLength(typeof pageHtml === "string" ? pageHtml : "", "utf8");
+  const hostedBytes = await ourHostedBytes(db, media.ourHostedUrls(pageHtml, siteId));
+  const bytes = ownBytes + htmlBytes + hostedBytes;
   const month = media.monthKeyJst(now);
   const usageRef = db.doc(`sites/${siteId}/mediaUsage/${month}`);
   if (bytes > 0) {
@@ -106,9 +152,10 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
     siteAllowance: ctx.siteAllowance, extraTransferBytes,
     level: media.levelOf(total, cap), stopped: total > cap,
     countedBytes: bytes,
+    countedBreakdown: { ownMediaBytes: ownBytes, htmlBytes, ourHostedBytes: hostedBytes },
     // 原画URL→配信版URL。view.html が描画前に差し替える。
     replacements: media.deliveryReplacements(pageHtml, siteImages),
   };
 }
 
-module.exports = { transferBytesThisMonth, getUsage, recordPublicView, referencedMediaUrls };
+module.exports = { transferBytesThisMonth, getUsage, recordPublicView, referencedMediaUrls, ourHostedBytes };

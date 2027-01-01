@@ -39,9 +39,10 @@ test("使用量: サイト用＋店舗用＋動画をアカウント全体で合
   assert.equal(usage.media.level, "ok");
 });
 
-test("転送量: 80%でwarn、超えると停止、追加30/100GBで合算", () => {
-  assert.equal(media.levelOf(23 * GB, 30 * GB), "ok");
-  assert.equal(media.levelOf(24 * GB, 30 * GB), "warn"); // 80%
+test("転送量: 50%超でwarn（黄色）、75%超でdanger（赤）、超えると停止、追加30/100GBで合算", () => {
+  assert.equal(media.levelOf(15 * GB, 30 * GB), "ok");
+  assert.equal(media.levelOf(16 * GB, 30 * GB), "warn"); // 50%超
+  assert.equal(media.levelOf(23 * GB, 30 * GB), "danger"); // 75%超
   assert.equal(media.levelOf(30 * GB + 1, 30 * GB), "over");
   const stopped = media.usageShape({ images: [], videos: [], transferBytes: 31 * GB });
   assert.equal(stopped.transfer.stopped, true);
@@ -55,15 +56,17 @@ test("転送量: 80%でwarn、超えると停止、追加30/100GBで合算", () 
   assert.equal(media.extraTransferBytesOf({}, { options: { transfer50: { status: "active" } } }), 50 * GB);
 });
 
-test("転送量追加オプション: 30GB 1,800円／100GB 4,500円・準備中・セットに含めない", () => {
+test("転送量追加オプション: 30GB 1,800円／100GB 4,500円・販売中・セットに含めない", () => {
   const a = stamp.STAMP_OPTIONS.transfer30;
   assert.equal(a.priceYenExTax, 1800);
   assert.equal(a.priceYenInTax, 1980);
-  assert.equal(a.comingSoon, true);
+  assert.equal(a.comingSoon, false);
+  assert.ok(stamp.stampOptionPriceId("transfer30"));
   const b = stamp.STAMP_OPTIONS.transfer100;
   assert.equal(b.priceYenExTax, 4500);
   assert.equal(b.priceYenInTax, 4950);
-  assert.equal(b.comingSoon, true);
+  assert.equal(b.comingSoon, false);
+  assert.ok(stamp.stampOptionPriceId("transfer100"));
   assert.equal(stamp.STAMP_OPTIONS.transfer50, undefined);
   assert.ok(!stamp.STAMP_OPTIONS.full.features.includes("transfer"));
   assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 7000); // バラ合計には入れない
@@ -77,15 +80,31 @@ test("月キー（JST）と参照バイト数の近似", () => {
   assert.equal(media.referencedBytes(html, list), 1100); // 同じ素材は1回だけ
 });
 
-test("転送停止時はこのサイトの画像・動画URLだけ外す", () => {
-  const mine = "https://firebasestorage.googleapis.com/v0/b/b/o/sites%2Fsite1%2Fimages%2Fa.jpg?alt=media&token=t";
+test("転送停止時はこっちの配信の画像・動画URLを外し、他社サーバーは残す", () => {
+  const mine = "https://firebasestorage.googleapis.com/v0/b/dx-taro.firebasestorage.app/o/sites%2Fsite1%2Fimages%2Fa.jpg?alt=media&token=t";
+  const parts = "https://dx-taro.com/parts/img/hero.webp";
   const other = "https://example.com/x.jpg";
-  const html = `<img src="${mine}"><img src="${other}"><video src="${mine.replace("images", "videos")}"></video>`
-    + `<div style="background-image:url(${mine})"></div>`;
+  const html = `<img src="${mine}"><img src="${parts}"><img src="${other}"><video src="${mine.replace("images", "videos")}"></video>`
+    + `<div style="background-image:url(${parts})"></div>`;
   const out = media.stripSiteMedia(html, "site1");
   assert.ok(!out.includes("sites%2Fsite1%2F"));
+  assert.ok(!out.includes("dx-taro.com/parts"));
   assert.ok(out.includes(other));
   assert.ok(out.includes("data:image/gif"));
+});
+
+test("こっちの配信URLの判定と抽出（他社サーバーは数えない）", () => {
+  assert.equal(media.isOurHostedUrl("https://dx-taro.com/parts/img/a.webp"), true);
+  assert.equal(media.isOurHostedUrl("https://www.dx-taro.com/base/x.jpg"), true);
+  assert.equal(media.isOurHostedUrl("https://dx-taro.web.app/s/abc/img.png"), true);
+  assert.equal(media.isOurHostedUrl("https://firebasestorage.googleapis.com/v0/b/dx-taro.firebasestorage.app/o/sites%2Fother%2Fimages%2Fa.jpg?alt=media"), true);
+  assert.equal(media.isOurHostedUrl("https://images.unsplash.com/photo-1"), false);
+  assert.equal(media.isOurHostedUrl("https://example.com/dx-taro.com/a.jpg"), false);
+  const html = `<img src="https://dx-taro.com/parts/a.webp"><img src="https://dx-taro.com/parts/a.webp">`
+    + `<img src="https://images.unsplash.com/p.jpg">`
+    + `<img src="https://firebasestorage.googleapis.com/v0/b/dx-taro.firebasestorage.app/o/sites%2Fsite1%2Fimages%2Fa.jpg?alt=media">`;
+  // 自サイト素材は配信版サイズで別に数えるので除く。同じURLは1回だけ
+  assert.deepEqual(media.ourHostedUrls(html, "site1"), ["https://dx-taro.com/parts/a.webp"]);
 });
 
 test("画面・公開ページ・説明書・窓口に容量と転送量がある", () => {
@@ -94,7 +113,8 @@ test("画面・公開ページ・説明書・窓口に容量と転送量があ�
   assert.ok(index.includes('id="mediaUsageCard"'));
   assert.ok(index.includes("画像・動画の容量と転送量"));
   assert.ok(index.includes("media-usage"));
-  assert.ok(index.includes("転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）"));
+  assert.ok(index.includes("転送量追加30GB 月額1,800円（税別）で申し込む"));
+  assert.ok(index.includes('id="mediaTransferCard"')); // サイト設定側のゲージ
   assert.ok(index.includes("使われている場所"));
   assert.ok(index.includes("✏️ 画像を編集"));
   const view = fs.readFileSync(path.join(root, "public", "view.html"), "utf8");
@@ -159,11 +179,19 @@ test("転送計上: ページで使われている素材だけ読み、全一覧
     serverTimestamp: () => ({ _serverTimestamp: true }),
     increment: (n) => ({ _increment: n }),
   } } };
-  const html = `<img src="${url(3)}"><img src="${url(7)}">`;
+  const html = `<img src="${url(3)}"><img src="${url(7)}">`
+    + `<img src="https://dx-taro.com/parts/hero.webp">`
+    + `<img src="https://images.unsplash.com/photo-1.jpg">`;
+  docs.set("mediaUrlSizes/" + require("node:crypto").createHash("sha256")
+    .update("https://dx-taro.com/parts/hero.webp").digest("hex"),
+    { url: "https://dx-taro.com/parts/hero.webp", bytes: 300000 });
   const r = await store.recordPublicView(admin, db, "site1", {}, html, "/", "1.2.3.4",
     new Date("2026-12-28T03:00:00Z"));
-  // 使われている2枚の配信版サイズだけ計上（全50枚ではない）
-  assert.equal(r.countedBytes, 200);
+  // 自サイト素材2枚の配信版＋ページHTML＋こっちの配信素材（パーツ画像）。
+  // 他社サーバー（unsplash）は数えない。全50枚でもない
+  assert.equal(r.countedBreakdown.ownMediaBytes, 200);
+  assert.equal(r.countedBreakdown.ourHostedBytes, 300000);
+  assert.equal(r.countedBytes, 200 + Buffer.byteLength(html, "utf8") + 300000);
   assert.equal(r.replacements[url(3)], url(3) + "&d=1");
   assert.deepEqual(fullReads, []); // images/videos の全件読みなし
   assert.equal(r.stopped, false);

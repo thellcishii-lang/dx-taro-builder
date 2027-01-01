@@ -849,9 +849,11 @@
   .media-usage-head{ display:flex; justify-content:space-between; gap:12px; font-size:13px; font-weight:800; margin-bottom:5px; }
   .media-usage-bar{ height:14px; border-radius:999px; background:#e2e8f0; overflow:hidden; }
   .media-usage-fill{ height:100%; border-radius:999px; background:#ff5a00; min-width:0; }
-  .media-usage-fill.warn, .media-usage-fill.over{ background:#c0392b; }
+  .media-usage-fill.warn{ background:#eab308; }
+  .media-usage-fill.danger, .media-usage-fill.over{ background:#c0392b; }
   .media-usage-note{ font-size:12.5px; margin-top:4px; }
-  .media-usage-note.warn, .media-usage-note.over{ color:#c0392b; font-weight:800; }
+  .media-usage-note.warn{ color:#a16207; font-weight:800; }
+  .media-usage-note.danger, .media-usage-note.over{ color:#c0392b; font-weight:800; }
   /* 読み込みはドラッグ＆ドロップでも。ドロップ中は枠と案内がはっきり出る */
   .file-drop-zone{ position:relative; border-radius:14px; transition:background .12s ease, box-shadow .12s ease; }
   .file-drop-zone.drag-over{ background:#fff7ed; box-shadow:inset 0 0 0 3px #ff5a00; }
@@ -1413,10 +1415,11 @@
 
     <div class="card" id="mediaUsageCard">
       <h2>画像・動画の容量と転送量</h2>
-      <p class="muted">画像・動画は合計300MBまでです（1サイト分。サイト用＋店舗用/POS＋動画の合計で、上位プランはサイト数分をアカウント全体で合算します）。各画像カードの「✏️ 画像を編集」から、切り抜き・回転・明るさなどを編集できます。画像は自動でフォルダに入り、カードに「使われている場所」が出ます。画像は保存は元のまま、公開ページやモバイルオーダーで出す時に長辺1600px・目安200〜300KBに縮めた版が使われ、最初に見える1枚以外は遅延読み込みで、下まで見ない人の分は転送されません。転送量は1サイト30GB/月まで（サイト数分を合算）で、近づくと赤くなり、超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。転送量追加30GB（月額1,800円・税別）／100GB（月額4,500円・税別）は準備中です。買うと枠が合算されます。</p>
+      <p class="muted">画像・動画は合計300MBまでです（1サイト分。サイト用＋店舗用/POS＋動画の合計で、上位プランはサイト数分をアカウント全体で合算します）。各画像カードの「✏️ 画像を編集」から、切り抜き・回転・明るさなどを編集できます。画像は自動でフォルダに入り、カードに「使われている場所」が出ます。画像は保存は元のまま、公開ページやモバイルオーダーで出す時に長辺1600px・目安200〜300KBに縮めた版が使われ、最初に見える1枚以外は遅延読み込みで、下まで見ない人の分は転送されません。転送量は1サイト30GB/月まで（サイト数分を合算）で、こっちから届けた分を全部数えます（このサイトの画像・動画、ページ自体、パーツ・Baseの画像など。外部サーバーの画像は数えません）。ゲージは50%を超えると黄色、75%を超えると赤くなり、超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。足りなければ転送量追加30GB（月額1,800円・税別）／100GB（月額4,500円・税別）を買うと枠が合算されます。</p>
       <div id="mediaUsageBody"><p class="muted">使用量を読み込んでいます…</p></div>
       <div class="row" style="margin-top:12px">
-        <button type="button" class="ghost" disabled id="transferPackBtn">転送量追加30GB 月額1,800円／100GB 月額4,500円（税別・準備中）</button>
+        <button type="button" class="orange" data-transfer-pack="transfer30">転送量追加30GB 月額1,800円（税別）で申し込む</button>
+        <button type="button" class="orange" data-transfer-pack="transfer100">転送量追加100GB 月額4,500円（税別）で申し込む</button>
         <span class="muted" id="mediaUsageMsg"></span>
       </div>
     </div>
@@ -1655,6 +1658,16 @@
         <div id="shopAnalyticsBody"><p class="muted">集計を読み込んでいます…</p></div>
         <div id="shopAnalyticsResult" class="shop-analytics-result hidden"></div>
       </div>
+      <div class="card" id="mediaTransferCard">
+      <h2>画像・動画の容量と転送量</h2>
+      <p class="muted">保存容量は1サイト300MB（サイト数分をアカウント全体で合算、原本だけ数えます）。転送量は1サイト30GB/月（サイト数分を合算）で、こっちから届けた分を全部数えます（このサイトの画像・動画、ページ自体、パーツ・Baseの画像など。外部サーバーの画像は数えません）。ゲージは50%を超えると黄色、75%を超えると赤くなり、枠を超えると公開ページで画像・動画が出なくなります（翌月1日に戻ります）。</p>
+      <div id="mediaTransferBody"><p class="muted">使用量を読み込んでいます…</p></div>
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="orange" data-transfer-pack="transfer30">転送量追加30GB 月額1,800円（税別）で申し込む</button>
+        <button type="button" class="orange" data-transfer-pack="transfer100">転送量追加100GB 月額4,500円（税別）で申し込む</button>
+        <span class="muted" id="mediaTransferMsg"></span>
+      </div>
+    </div>
       <div class="card" id="siteKindCard">
       <h2>本番・試作</h2>
       <p class="muted" id="siteKindText"></p>
@@ -5908,18 +5921,32 @@ function renderMediaUsage(){
   const d = mediaUsageData, t = d.transfer;
   const allowance = d.siteAllowance || 1;
   const transferNote = t.stopped
-    ? "転送量の上限を超えたため、公開ページで画像・動画が出なくなっています。翌月1日に戻ります。"
-    : t.level === "warn"
-      ? "転送量の上限に近づいています。超えると公開ページで画像・動画が出なくなります。"
-      : `今月（${t.month || ""}）のアカウント全体の転送量です。1サイト30GB×${allowance}サイト分${t.extraBytes ? `＋追加${mediaBytesText(t.extraBytes)}` : ""}まで使えます。`;
-  host.innerHTML =
+    ? "転送量の上限を超えたため、公開ページで画像・動画が出なくなっています。翌月1日に戻るか、転送量追加を申し込むとすぐ枠が増えます。"
+    : t.level === "danger"
+      ? "転送量が75%を超えています。超えると公開ページで画像・動画が出なくなります。転送量追加の申し込みを検討してください。"
+      : t.level === "warn"
+        ? "転送量が50%を超えています。超えると公開ページで画像・動画が出なくなります。"
+        : `今月（${t.month || ""}）のアカウント全体の転送量です。1サイト30GB×${allowance}サイト分${t.extraBytes ? `＋追加${mediaBytesText(t.extraBytes)}` : ""}まで使えます。`;
+  const rows =
     mediaUsageRow(`画像・動画 合計（アカウント全体・画像${d.images.count}枚／動画${d.videos.count}本）`, d.media,
-      d.media.full ? "画像・動画フォルダがいっぱいです。不要な画像・動画を削除してください。" : `1サイト300MB×${allowance}サイト分を合算しています（サイト用＋店舗用/POS＋動画）。`)
+      d.media.full ? "画像・動画フォルダがいっぱいです。不要な画像・動画を削除してください。" : `1サイト300MB×${allowance}サイト分を合算しています（サイト用＋店舗用/POS＋動画、原本だけ数えます）。`)
     + mediaUsageRow("転送量（今月）", t, transferNote);
-  const packBtn = $("transferPackBtn");
-  if(packBtn && t.extraBytes > 0){
-    packBtn.textContent = `転送量追加 契約中（追加${mediaBytesText(t.extraBytes)}・合算${mediaBytesText(t.capBytes)}）`;
-  }
+  host.innerHTML = rows;
+  const settingsHost = $("mediaTransferBody");
+  if(settingsHost) settingsHost.innerHTML = rows;
+  document.querySelectorAll("[data-transfer-pack]").forEach(btn => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try{
+        const data = await shopApi("stamp/option-checkout", { method: "POST", body: { option: btn.dataset.transferPack } });
+        if(data.url) location.href = data.url;
+      }catch(e){
+        const msg = $("mediaTransferMsg") || $("mediaUsageMsg");
+        if(msg) msg.textContent = e.message;
+        btn.disabled = false;
+      }
+    };
+  });
 }
 async function loadMediaUsageCard(){
   if(!currentSite) return;
@@ -8563,6 +8590,7 @@ function setSiteTab(tab){
     $(btnId).classList.toggle("selected", tab === name);
     $(btnId).setAttribute("aria-selected", String(tab === name));
   }
+  if(tab === "settings" && typeof loadMediaUsageCard === "function") void loadMediaUsageCard();
 }
 $("siteEditTabBtn").onclick = () => setSiteTab("edit");
 $("siteSettingsTabBtn").onclick = () => setSiteTab("settings");
@@ -8668,7 +8696,7 @@ const TILE_SUBS = {
   analyticsCard: "GA4・Search Console", shopToggleCard: "予約・POSのON/OFF",
   industryCard: "必要な機能だけ出す", shopReserveSection: "枠・営業日・コース",
   shopStaffSection: "指名の担当", shopAnalyticsSection: "売上・注文・予約",
-  siteKindCard: "公開できるかどうか", deleteSiteCard: "元に戻せません",
+  mediaTransferCard: "容量・転送量ゲージ・追加購入", siteKindCard: "公開できるかどうか", deleteSiteCard: "元に戻せません",
   shopScreenEditSection: "注文・レジの見た目", shopQrSection: "レジ・キッチン等",
   shopSeatSection: "席QR・呼び出し", shopItemsSection: "登録・当たり・ガチャ",
   shopConnectSection: "Stripe・Square・端末",
@@ -8678,7 +8706,7 @@ const TILE_SUBS = {
 };
 const TILE_PANELS = {
   siteSettingsView: ["domainCard", "contactCard", "analyticsCard", "shopToggleCard", "industryCard",
-    "shopReserveSection", "shopStaffSection", "shopAnalyticsSection", "siteKindCard", "deleteSiteCard"],
+    "shopReserveSection", "shopStaffSection", "shopAnalyticsSection", "mediaTransferCard", "siteKindCard", "deleteSiteCard"],
   shopPanePos: null, shopPaneOptions: null,
 };
 for(const paneId of ["siteSettingsView", "shopPanePos", "shopPaneOptions"]){

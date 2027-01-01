@@ -22,11 +22,11 @@ test("オプション料金: スタンプ700円・プッシュ1,800円・クー�
   assert.equal(stamp.STAMP_OPTIONS.chat.priceYenInTax, 1650);
   assert.equal(stamp.STAMP_OPTIONS.full.priceYenInTax, 5500);
   assert.deepEqual(stamp.STAMP_OPTIONS.full.features, ["stamp", "coupon", "push", "chat"]);
-  // スタンプ・プッシュ・クーポン11・チャット・セットは開始。メニュー・転送量追加は準備中
-  for (const id of ["stamp", "push", "coupon", "chat", "full"]) {
+  // スタンプ・プッシュ・クーポン11・チャット・セット・転送量追加は開始。メニューは準備中
+  for (const id of ["stamp", "push", "coupon", "chat", "full", "transfer30", "transfer100"]) {
     assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, false, id);
   }
-  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon", "chat", "full"].includes(x))) {
+  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon", "chat", "full", "transfer30", "transfer100"].includes(x))) {
     assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, true, id);
   }
   // price ID は env 参照（未設定なら申し込めない形＝画面では準備中）
@@ -34,11 +34,11 @@ test("オプション料金: スタンプ700円・プッシュ1,800円・クー�
     "STRIPE_PRICE_ID_CHAT", "STRIPE_PRICE_ID_FULL", "STRIPE_PRICE_ID_STAMP_FULL"]) {
     delete process.env[env];
   }
-  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon", "chat", "full"].includes(x))) {
+  for (const id of stamp.OPTION_IDS.filter(x => !["stamp", "push", "coupon", "chat", "full", "transfer30", "transfer100"].includes(x))) {
     assert.equal(stamp.stampOptionPriceId(id), null, id);
   }
-  // 開始した5つはStripe本番価格を作成済みで既定値を持つ（env無しでも申し込める）
-  for (const id of ["stamp", "push", "coupon", "chat", "full"]) {
+  // 開始した7つはStripe本番価格を作成済みで既定値を持つ（env無しでも申し込める）
+  for (const id of ["stamp", "push", "coupon", "chat", "full", "transfer30", "transfer100"]) {
     assert.match(stamp.stampOptionPriceId(id), /^price_/, id);
     assert.equal(stamp.stampTierForPrice(stamp.stampOptionPriceId(id)), id);
   }

@@ -61,16 +61,19 @@ const STAMP_OPTIONS = {
     priceLabel: "価格未定", priceEnv: "STRIPE_PRICE_ID_MENU", defaultPriceId: null,
   },
   // 転送量追加: 転送枠（1サイト30GB/月×サイト数、アカウント合算）に足す。
-  // セットには含めない（menu と同じ）。準備中。旧transfer50は置き換え。
+  // セットには含めない（menu と同じ）。旧transfer50は置き換え。
+  // 2027-01-01にStripe本番で価格を作成し販売開始（税込1,980円／4,950円）。
   transfer30: {
-    id: "transfer30", name: "転送量追加30GB", features: ["transfer"], comingSoon: true,
+    id: "transfer30", name: "転送量追加30GB", features: ["transfer"], comingSoon: false,
     priceYenExTax: 1800, priceYenInTax: 1980,
-    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER30", defaultPriceId: null,
+    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER30",
+    defaultPriceId: "price_1Ut51XFyfbGzxpuyxxMmPQa8",
   },
   transfer100: {
-    id: "transfer100", name: "転送量追加100GB", features: ["transfer"], comingSoon: true,
+    id: "transfer100", name: "転送量追加100GB", features: ["transfer"], comingSoon: false,
     priceYenExTax: 4500, priceYenInTax: 4950,
-    priceLabel: "月額 4,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER100", defaultPriceId: null,
+    priceLabel: "月額 4,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER100",
+    defaultPriceId: "price_1Ut51YFyfbGzxpuyvXCxDKHn",
   },
   full: {
     id: "full", name: "セット（スタンプ＋クーポン＋プッシュ通知＋チャット）", comingSoon: false,

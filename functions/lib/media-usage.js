@@ -2,8 +2,10 @@
 // 1サイトあたり 画像・動画合計300MB（サイト用＋店舗用/POS合計、動画も枠内）
 // ／転送30GB/月。上位プランはプランのサイト数分をアカウント全体で合算する
 // （例: スタンダード3サイトなら900MB・90GB/月）。転送が足りなければ追加購入
-// （transfer30: 30GB 月1,800円税別／transfer100: 100GB 月4,500円税別、どちらも
-// 準備中・セットに含めない）。旧「画像100MB＋動画200MB、動画オフで300MB」
+// （transfer30: 30GB 月1,800円税別／transfer100: 100GB 月4,500円税別、セットに含めない）。
+// 保存容量は原本だけ数える（保存料は1GB数円）。転送量はこっちから届けた分を全部数える:
+// 自サイト素材（配信版サイズ）＋ページHTML＋dx-taro.comのパーツ・Base画像等こっちの
+// 配信で届ける素材（実サイズをHEADで測ってキャッシュ）。他社サーバーのURLは数えない。旧「画像100MB＋動画200MB、動画オフで300MB」
 // と旧transfer50（50GB・2,500円）は置き換え。既にtransfer50がactiveな契約は
 // 互換で50GB分を数える。動画のオン/オフ（videoEnabled）は枠に影響しない。
 const MB = 1024 * 1024;
@@ -14,7 +16,8 @@ const TRANSFER_PACKS = [
   { id: "transfer30", bytes: 30 * GB, priceYenExTax: 1800 },
   { id: "transfer100", bytes: 100 * GB, priceYenExTax: 4500 },
 ];
-const TRANSFER_WARN_RATIO = 0.8;
+const TRANSFER_WARN_RATIO = 0.5; // 50%超で黄色
+const TRANSFER_DANGER_RATIO = 0.75; // 75%超で赤
 // 旧定数の互換（他コード・テストが読む場合用）。枠判定には使わない。
 const IMAGE_CAP_VIDEO_ON_BYTES = MEDIA_CAP_PER_SITE_BYTES;
 const IMAGE_CAP_VIDEO_OFF_BYTES = MEDIA_CAP_PER_SITE_BYTES;
@@ -70,8 +73,44 @@ function siteVideosOf(list) {
 }
 function levelOf(bytes, capBytes) {
   if (bytes > capBytes) return "over";
-  if (capBytes > 0 && bytes / capBytes >= TRANSFER_WARN_RATIO) return "warn";
+  if (capBytes > 0 && bytes / capBytes > TRANSFER_DANGER_RATIO) return "danger";
+  if (capBytes > 0 && bytes / capBytes > TRANSFER_WARN_RATIO) return "warn";
   return "ok";
+}
+// こっちの配信で届けているURLか（原価がこっちに掛かる分）。
+// dx-taro.com（パーツ・Base・全国ページ画像等）／dx-taro.web.app／
+// Firebase Storage（自プロジェクトのバケット）。他社サーバーは数えない。
+const OUR_HOSTS = new Set(["dx-taro.com", "www.dx-taro.com", "dx-taro.web.app", "api.dx-taro.com"]);
+function isOurHostedUrl(url) {
+  let u;
+  try { u = new URL(String(url || "")); } catch { return false; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  if (OUR_HOSTS.has(u.hostname)) return true;
+  if (u.hostname === "firebasestorage.googleapis.com"
+      && /^\/v0\/b\/dx-taro[./]/.test(u.pathname)) return true;
+  if (u.hostname === "storage.googleapis.com"
+      && /^\/dx-taro[./]/.test(u.pathname)) return true;
+  return false;
+}
+// ページHTMLに出てくる、こっちの配信素材URL（自サイト素材は配信版サイズで
+// 別に数えるので除く）。同じURLは1回だけ。
+function ourHostedUrls(html, siteId) {
+  const text = typeof html === "string" ? html : "";
+  const marker = siteId ? `sites%2F${siteId}%2F` : null;
+  const urls = new Set();
+  for (const m of text.matchAll(/https?:\/\/[^\s"'<>()\\]+/g)) {
+    const url = m[0].replace(/&amp;/g, "&").replace(/[,.]+$/, "");
+    if (marker && url.includes(marker)) continue;
+    if (isOurHostedUrl(url)) urls.add(url);
+  }
+  return [...urls];
+}
+// HEADで測れない時の近似（配信版の目安。動画は大きめに見る）。
+function estimatedUrlBytes(url) {
+  const path = String(url || "").split(/[?#]/)[0].toLowerCase();
+  if (/\.(mp4|webm|mov|m4v)$/.test(path)) return 5 * MB;
+  if (/\.(png|jpe?g|webp|gif|avif|svg)$/.test(path)) return 250 * 1024;
+  return 50 * 1024;
 }
 function usageShape({ images, videos, transferBytes, extraTransferBytes, extraPacks, siteAllowance, month }) {
   const allowance = allowanceOf(siteAllowance);
@@ -146,22 +185,24 @@ function deliveryReplacements(html, mediaList) {
   }
   return out;
 }
-// 転送停止時、公開ページHTMLからこのサイトの画像・動画URLを外す（view.html の
-// インライン実装と同じ規則。保存HTMLは変えない）。
+// 転送停止時、公開ページHTMLからこっちの配信の画像・動画URLを外す
+// （自サイト素材＋dx-taro.com等の素材。他社サーバーのURLは残す。
+// view.html のインライン実装と同じ規則。保存HTMLは変えない）。
 function stripSiteMedia(html, siteId) {
   const text = typeof html === "string" ? html : "";
   const marker = `sites%2F${siteId}%2F`;
+  const ours = (url) => url.includes(marker) || isOurHostedUrl(url.replace(/^['"]|['"]$/g, ""));
   const placeholder = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
   return text
     .replace(/(<img\b[^>]*?\bsrc\s*=\s*")([^"]*)(")/gi, (m, a, url, c) =>
-      url.includes(marker) ? a + placeholder + c : m)
+      ours(url) ? a + placeholder + c : m)
     .replace(/(<img\b[^>]*?\bsrc\s*=\s*')([^']*)(')/gi, (m, a, url, c) =>
-      url.includes(marker) ? a + placeholder + c : m)
+      ours(url) ? a + placeholder + c : m)
     .replace(/(<(?:video|source)\b[^>]*?\bsrc\s*=\s*")([^"]*)(")/gi, (m, a, url, c) =>
-      url.includes(marker) ? a + c : m)
+      ours(url) ? a + c : m)
     .replace(/(<(?:video|source)\b[^>]*?\bsrc\s*=\s*')([^']*)(')/gi, (m, a, url, c) =>
-      url.includes(marker) ? a + c : m)
-    .replace(/url\(([^)]*)\)/gi, (m, url) => (url.includes(marker) ? "none" : m));
+      ours(url) ? a + c : m)
+    .replace(/url\(([^)]*)\)/gi, (m, url) => (ours(url.trim()) ? "none" : m));
 }
 function formatBytes(bytes) {
   const n = Number(bytes) || 0;
@@ -176,9 +217,10 @@ module.exports = {
   MEDIA_CAP_PER_SITE_BYTES, TRANSFER_PER_SITE_BYTES, TRANSFER_PACKS,
   IMAGE_CAP_VIDEO_ON_BYTES, IMAGE_CAP_VIDEO_OFF_BYTES, VIDEO_CAP_BYTES,
   TRANSFER_BASE_BYTES, TRANSFER_PACK_BYTES, TRANSFER_PACK_PRICE_YEN_EX_TAX,
-  TRANSFER_WARN_RATIO,
+  TRANSFER_WARN_RATIO, TRANSFER_DANGER_RATIO,
   videoEnabledOf, imageCapBytes, mediaCapBytes, transferBaseBytes,
   transferCapBytes, extraPacksOf, extraTransferBytesOf, allowanceOf,
   bytesOf, siteImagesOf, siteVideosOf, levelOf, usageShape, fits,
   monthKeyJst, referencedBytes, deliveryReplacements, stripSiteMedia, formatBytes,
+  isOurHostedUrl, ourHostedUrls, estimatedUrlBytes,
 };

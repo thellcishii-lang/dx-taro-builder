@@ -107,14 +107,20 @@ else {
               }
             }
             if (td && td.stopped) {
+              // こっちの配信の画像・動画を外す（自サイト素材＋dx-taro.com等の素材。
+              // 外部サーバーの画像は残す）
               const marker = `sites%2F${siteId}%2F`;
+              const ours = (url) => url.includes(marker)
+                || /^https?:\/\/(dx-taro\.com|www\.dx-taro\.com|dx-taro\.web\.app|api\.dx-taro\.com)\//.test(url)
+                || /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/dx-taro[./]/.test(url)
+                || /^https:\/\/storage\.googleapis\.com\/dx-taro[./]/.test(url);
               const placeholder = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
               pageHtml = pageHtml
-                .replace(/(<img\b[^>]*?\bsrc\s*=\s*")([^"]*)(")/gi, (m, a, url, c) => url.includes(marker) ? a + placeholder + c : m)
-                .replace(/(<img\b[^>]*?\bsrc\s*=\s*')([^']*)(')/gi, (m, a, url, c) => url.includes(marker) ? a + placeholder + c : m)
-                .replace(/(<(?:video|source)\b[^>]*?\bsrc\s*=\s*")([^"]*)(")/gi, (m, a, url, c) => url.includes(marker) ? a + c : m)
-                .replace(/(<(?:video|source)\b[^>]*?\bsrc\s*=\s*')([^']*)(')/gi, (m, a, url, c) => url.includes(marker) ? a + c : m)
-                .replace(/url\(([^)]*)\)/gi, (m, url) => url.includes(marker) ? "none" : m);
+                .replace(/(<img\b[^>]*?\bsrc\s*=\s*")([^"]*)(")/gi, (m, a, url, c) => ours(url) ? a + placeholder + c : m)
+                .replace(/(<img\b[^>]*?\bsrc\s*=\s*')([^']*)(')/gi, (m, a, url, c) => ours(url) ? a + placeholder + c : m)
+                .replace(/(<(?:video|source)\b[^>]*?\bsrc\s*=\s*")([^"]*)(")/gi, (m, a, url, c) => ours(url) ? a + c : m)
+                .replace(/(<(?:video|source)\b[^>]*?\bsrc\s*=\s*')([^']*)(')/gi, (m, a, url, c) => ours(url) ? a + c : m)
+                .replace(/url\(([^)]*)\)/gi, (m, url) => ours(url.trim().replace(/^['"]|['"]$/g, "")) ? "none" : m);
             }
           } catch (e) { /* 計上失敗時は通常表示 */ }
           // 画像の遅延読み込み: 最初に見える1枚以外は loading="lazy"（保存HTMLは変えない）。
