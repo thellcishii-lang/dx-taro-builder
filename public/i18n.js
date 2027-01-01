@@ -135,6 +135,14 @@
     ["言語", "Language", "Sprache", "Langue", "Lingua", "언어", "语言"],
   ];
   ENTRIES.push(
+    ["オプションの内容・価格・転送クレジットの仕組みと目安は", "Option details, prices and how transfer credits work are on the", "Details, Preise und Funktionsweise der Transfer-Credits stehen auf der", "Les détails, prix et le fonctionnement des crédits de transfert sont sur la", "Dettagli, prezzi e funzionamento dei crediti di trasferimento sono nella", "옵션 내용·가격·전송 크레딧의 구조와 기준은", "选项内容、价格与传输积分的机制和参考见"],
+    ["オプション紹介ページ", "options page", "Optionsseite", "page des options", "pagina delle opzioni", "옵션 소개 페이지", "选项介绍页"],
+    ["で確認できます。申し込み・解約・設定はこの画面から行えます。", ". Subscribe, cancel and configure from this screen.", ". Buchung, Kündigung und Einstellungen erfolgen hier.", ". Abonnement, résiliation et réglages se font ici.", ". Iscrizione, disdetta e impostazioni si fanno qui.", "에서 확인할 수 있습니다. 신청·해지·설정은 이 화면에서 합니다.", "。订阅、解约和设置在此画面进行。"],
+    ["サイト毎の別料金オプションです。セット（スタンプ＋クーポン＋プッシュ通知＋チャット）月額5,000円（税別）／スタンプ700円／クーポン11 3,000円／プッシュ通知1,800円／チャット1,500円（料金は見直し中）。詳しくは", "Per-site paid options. Set (stamps + coupons + push + chat) ¥5,000/mo excl. tax / Stamps ¥700 / Coupon 11 ¥3,000 / Push ¥1,800 / Chat ¥1,500 (price under review). See the", "Kostenpflichtige Optionen pro Website. Set (Stempel + Coupons + Push + Chat) 5.000 ¥/Monat zzgl. Steuer / Stempel 700 ¥ / Coupon 11 3.000 ¥ / Push 1.800 ¥ / Chat 1.500 ¥ (Preis in Prüfung). Siehe", "Options payantes par site. Pack (tampons + coupons + push + chat) 5 000 ¥/mois HT / Tampons 700 ¥ / Coupon 11 3 000 ¥ / Push 1 800 ¥ / Chat 1 500 ¥ (prix en révision). Voir la", "Opzioni a pagamento per sito. Set (timbri + coupon + push + chat) 5.000 ¥/mese IVA esclusa / Timbri 700 ¥ / Coupon 11 3.000 ¥ / Push 1.800 ¥ / Chat 1.500 ¥ (prezzo in revisione). Vedi la", "사이트별 유료 옵션입니다. 세트(스탬프+쿠폰+푸시+채팅) 월 5,000엔(세별)／스탬프 700엔／쿠폰11 3,000엔／푸시 1,800엔／채팅 1,500엔(요금 검토 중). 자세한 내용은", "按网站收费的选项。套装（印章+优惠券+推送+聊天）每月5,000日元（不含税）／印章700日元／优惠券11 3,000日元／推送1,800日元／聊天1,500日元（价格调整中）。详情见"],
+    ["へ。登録者・配信は無制限で、利用量は転送クレジットで測ります。メニューページ 価格未定（準備中）。", ". Registrants and sends are unlimited; usage is measured in transfer credits. Menu pages: price TBD (coming soon).", ". Registrierte und Versand unbegrenzt; Nutzung wird in Transfer-Credits gemessen. Menüseiten: Preis offen (bald).", ". Inscrits et envois illimités ; l'usage est mesuré en crédits de transfert. Pages de menu : prix à définir (bientôt).", ". Registrati e invii illimitati; l'uso è misurato in crediti di trasferimento. Pagine menu: prezzo da definire (presto).", "를 보세요. 등록자·발송은 무제한이며 이용량은 전송 크레딧으로 측정합니다. 메뉴 페이지 가격 미정(준비 중).", "。注册人数与发送无限制，使用量以传输积分计算。菜单页价格未定（准备中）。"],
+  );
+
+  ENTRIES.push(
     // 申込み（signup.html / signup-complete.html）
     ["新規お申し込み", "Sign up", "Anmeldung", "Inscription", "Iscrizione", "신규 신청", "新申请"],
     ["DX-taro じぶんでサイト作成のご利用申し込みです。内容をご入力のうえ、お申し込みください。お申し込み後、お支払いのご案内メールをお送りします。お支払い完了後、すぐにご利用を開始できます。",

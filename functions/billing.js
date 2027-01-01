@@ -34,6 +34,8 @@ const signupRetry = require("./lib/signup-retry");
 const reconcileLib = require("./lib/billing-reconcile");
 const accountGate = require("./lib/account-gate");
 const freeAccount = require("./lib/free-account");
+const tcLib = require("./lib/transfer-credit");
+const tcStore = require("./lib/transfer-credit-store");
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
@@ -317,6 +319,20 @@ async function handleCheckoutCompleted(session) {
     console.log(`[billing] stamp option activated: site=${siteId} option=${option}`);
     return;
   }
+  // 転送クレジット単発追加。決済完了で100万クレジットを足す。
+  if (session.metadata && session.metadata.kind === "credit_pack") {
+    if (session.metadata.siteId && session.payment_status === "paid") {
+      await tcStore.addPurchased(db(), session.metadata.siteId, tcLib.CREDIT_PACK.credits);
+    }
+    return;
+  }
+  // 転送クレジット継続追加。加入月は日割り請求＋満額、翌月から月額。
+  if (session.metadata && session.metadata.kind === "credit_monthly") {
+    if (session.metadata.siteId) {
+      await tcStore.setMonthlyExtra(db(), session.metadata.siteId, "active", session.subscription || null);
+    }
+    return;
+  }
   // SMS認証デポジットの入金（お店機能）。決済完了で残高へ入れる（再送に対して冪等）。
   if (session.metadata && session.metadata.kind === "sms_deposit") {
     const siteId = session.metadata.siteId;
@@ -549,6 +565,14 @@ function billingStatusForSubscription(status) {
 }
 
 async function handleSubscriptionUpdated(subscription) {
+  if (subscription.metadata && subscription.metadata.kind === "credit_monthly") {
+    if (subscription.metadata.siteId) {
+      const active = subscription.status === "active" || subscription.status === "trialing";
+      await tcStore.setMonthlyExtra(db(), subscription.metadata.siteId,
+        active ? "active" : "cancelled", subscription.id);
+    }
+    return;
+  }
   // オプション契約は本体契約（users）を上書きしない。該当オプションだけ同期する。
   if (subscription.metadata && subscription.metadata.kind === "stamp_option") {
     const siteId = subscription.metadata.siteId;
@@ -586,6 +610,12 @@ async function handleSubscriptionUpdated(subscription) {
 }
 
 async function handleSubscriptionDeleted(subscription) {
+  if (subscription.metadata && subscription.metadata.kind === "credit_monthly") {
+    if (subscription.metadata.siteId) {
+      await tcStore.setMonthlyExtra(db(), subscription.metadata.siteId, "cancelled", subscription.id);
+    }
+    return;
+  }
   if (subscription.metadata && subscription.metadata.kind === "stamp_option") {
     const option = subscription.metadata.option || subscription.metadata.tier;
     if (subscription.metadata.siteId && stampLib.stampOption(option)) {

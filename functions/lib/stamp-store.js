@@ -289,7 +289,7 @@ async function playGacha(db, siteId, settings, features, customerId, ruleId,
   today = shop.todayJst(), rand = Math.random) {
   if (!stamp.normalizeFeatures(features).coupon) {
     return { status: 403, body: { error: "coupon_option_required",
-      message: "ガチャはクーポン11（月額1,800円・税別）の機能です。" } };
+      message: "ガチャはクーポン11（月額3,000円・税別）の機能です。" } };
   }
   const rule = stamp.couponRulesFor(settings, "gacha").find(r => r.id === ruleId);
   if (!rule) {
@@ -336,7 +336,7 @@ function couponScheduleShape(id, d) {
 async function createCouponSchedule(db, siteId, settings, features, body) {
   if (!stamp.normalizeFeatures(features).coupon) {
     return { status: 403, body: { error: "coupon_option_required",
-      message: "クーポン予約配信はクーポン11（月額1,800円・税別）の機能です。" } };
+      message: "クーポン予約配信はクーポン11（月額3,000円・税別）の機能です。" } };
   }
   if (!stamp.couponKindEnabled(settings, "scheduled")) {
     return { status: 409, body: { error: "coupon_kind_off",
@@ -889,10 +889,9 @@ async function redeemCoupon(db, siteId, rawCode, today = shop.todayJst()) {
   return result;
 }
 async function listCoupons(db, siteId, today = shop.todayJst(), limit = 100) {
-  const snap = await db.collection(`sites/${siteId}/stampCoupons`).get();
-  return snap.docs.map(d => couponShape(d.id, d.data(), today))
-    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
-    .slice(0, limit);
+  const snap = await db.collection(`sites/${siteId}/stampCoupons`)
+    .orderBy("createdAt", "desc").limit(limit).get();
+  return snap.docs.map(d => couponShape(d.id, d.data(), today));
 }
 
 // ---- プッシュ購読 ----
@@ -958,7 +957,8 @@ async function sendPushToAll(db, siteId, message, sentBy, sender = push.sendPush
   return { id: ref.id, ...record, createdAt: new Date().toISOString() };
 }
 async function listPushMessages(db, siteId, limit = 50) {
-  const snap = await db.collection(`sites/${siteId}/pushMessages`).get();
+  const snap = await db.collection(`sites/${siteId}/pushMessages`)
+    .orderBy("createdAt", "desc").limit(limit).get();
   return snap.docs.map(d => {
     const v = d.data();
     return {
@@ -972,24 +972,28 @@ async function listPushMessages(db, siteId, limit = 50) {
 
 // ---- 店側の概況（人数だけ。個人は出さない） ----
 async function ownerSummary(db, siteId, today = shop.todayJst()) {
-  const [customers, stamps, subs, coupons] = await Promise.all([
-    db.collection(`sites/${siteId}/stampCustomers`).get(),
-    db.collection(`sites/${siteId}/stamps`).get(),
-    db.collection(`sites/${siteId}/pushSubscriptions`).get(),
-    db.collection(`sites/${siteId}/stampCoupons`).get(),
+  const count = async (col, build) => {
+    let q = db.collection(`sites/${siteId}/${col}`);
+    if (build) q = build(q);
+    const snap = await q.count().get();
+    return snap.data().count || 0;
+  };
+  const [customerCount, stampTotal, stampProvisional, stampToday, subscriberCount,
+    couponIssued, couponUsed, couponProvisional, couponExpired] = await Promise.all([
+    count("stampCustomers"),
+    count("stamps", q => q.where("status", "==", "confirmed")),
+    count("stamps", q => q.where("status", "==", "provisional")),
+    count("stamps", q => q.where("date", "==", today)),
+    count("pushSubscriptions"),
+    count("stampCoupons"),
+    count("stampCoupons", q => q.where("status", "==", "used")),
+    count("stampCoupons", q => q.where("status", "==", "provisional")),
+    count("stampCoupons", q => q.where("validUntil", "<", today)),
   ]);
-  const couponDocs = coupons.docs.map(d => d.data());
   return {
-    customerCount: customers.size,
-    stampTotal: stamps.docs.filter(d => (d.data().status || "confirmed") === "confirmed").length,
-    stampProvisional: stamps.docs.filter(d => d.data().status === "provisional"
-      && (d.data().expiresDate || d.data().date) >= today).length,
-    stampToday: stamps.docs.filter(d => d.data().date === today
-      && (d.data().status || "confirmed") !== "expired").length,
-    subscriberCount: subs.size,
-    couponIssued: couponDocs.length,
-    couponUsed: couponDocs.filter(d => d.status === "used").length,
-    couponOpen: couponDocs.filter(d => stamp.couponState(d, today) === "issued").length,
+    customerCount, stampTotal, stampProvisional, stampToday, subscriberCount,
+    couponIssued, couponUsed,
+    couponOpen: Math.max(0, couponIssued - couponUsed - couponProvisional - couponExpired),
   };
 }
 
@@ -1029,7 +1033,7 @@ async function issueCouponsByRequest(db, siteId, settings, features, body, today
   const b = body || {};
   if (!stamp.normalizeFeatures(features).coupon) {
     return { status: 403, body: { error: "coupon_option_required",
-      message: "クーポンの発行はクーポン11（月額1,800円・税別／フルセット月額3,800円・税別）の機能です。" } };
+      message: "クーポンの発行はクーポン11（月額3,000円・税別／セット月額5,000円・税別）の機能です。" } };
   }
   if (b.kind !== "normal" && b.kind !== "dormant") {
     return { status: 422, body: { error: "validation",
@@ -1189,7 +1193,8 @@ async function markChatRead(db, siteId, customerId, reader) {
 // （一斉送信の履歴と混ぜない。件数は戻り値だけ）。
 async function sendPushToCustomer(db, siteId, customerId, message, sender = push.sendPush) {
   await ensureVapid(db).catch(() => null);
-  const subs = (await listSubscriptions(db, siteId)).filter(s => s.customerId === customerId);
+  const subsSnap = await db.collection(`sites/${siteId}/pushSubscriptions`).where("customerId", "==", customerId).get();
+  const subs = subsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
   const payload = {
     title: message.title, body: message.body,
     url: message.url || `/stamp.html?site=${siteId}`,

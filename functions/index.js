@@ -33,6 +33,8 @@ const previewEventsLib = require("./lib/preview-events");
 const imapTest = require("./lib/imap-test");
 const stampLib = require("./lib/stamp");
 const stampStore = require("./lib/stamp-store");
+const posApi = require("./lib/pos-api");
+const tcStore = require("./lib/transfer-credit-store");
 const { ensureVapid } = require("./lib/vapid-store");
 const mediaLib = require("./lib/media-usage");
 const mediaUsageStore = require("./lib/media-usage-store");
@@ -1856,6 +1858,80 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       // GET/POST /api/v1/sites/:id/shop/items, PATCH/DELETE .../shop/items/:itemId
       // GET .../shop/reservations?date=YYYY-MM-DD, GET .../shop/orders?date=&status=,
       // PATCH .../shop/orders/:orderId（提供状態）, GET .../shop/summary?date=
+      // POS連携API: 既存POS側から叩く口（認証はAI連携と同じ接続キー dxk_）。
+      // POST pos/member { customerId } / pos/purchase { customerId, amountYen, receiptId, items? }
+      // POST pos/stamp { customerId, count, eventId } / pos/coupon/redeem { code }
+      // POST pos/coupon/issue { customerId, text?, validDays? }
+      if (r[2] === "pos" && r.length >= 4 && req.method === "POST") {
+        const siteId = r[1];
+        const settings = await shopStore.getSettings(db, siteId);
+        const userSnap = await db.doc(`users/${uid}`).get();
+        const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
+        const creditGate = async (action) => {
+          const g = await tcStore.consume(db, siteId, settings, null, action).catch(() => ({ ok: true }));
+          return g.ok ? null : { error: "credit_exhausted", message: "ただいま混み合ってます。時間をおいてもう一度お試しください。" };
+        };
+        if (r[3] === "member" && r.length === 4) {
+          const v = posApi.validateMember(body);
+          if (!v.ok) return send(422, { error: "validation", messages: v.messages });
+          const custSnap = await db.doc(`sites/${siteId}/stampCustomers/${v.value.customerId}`).get();
+          if (!custSnap.exists) return send(404, { error: "member_not_found", message: "その会員コードのお客さんは見つかりません。" });
+          const state = await stampStore.customerState(db, siteId, settings, v.value.customerId);
+          return send(200, { ok: true, customerId: v.value.customerId, features,
+            stampCount: state.total, provisionalCount: state.provisionalCount,
+            coupons: (state.coupons || []).filter(c => c.status === "issued")
+              .map(c => ({ code: c.code, text: c.text, validUntil: c.validUntil })) });
+        }
+        if (r[3] === "purchase" && r.length === 4) {
+          const v = posApi.validatePurchase(body);
+          if (!v.ok) return send(422, { error: "validation", messages: v.messages });
+          const gate = await creditGate("stampClaim");
+          if (gate) return send(503, gate);
+          const purchaseRef = db.doc(`sites/${siteId}/posPurchases/${v.value.receiptId}`);
+          const existing = await purchaseRef.get();
+          if (existing.exists) return send(200, { ok: true, already: true, receiptId: v.value.receiptId });
+          const custSnap = await db.doc(`sites/${siteId}/stampCustomers/${v.value.customerId}`).get();
+          if (!custSnap.exists) return send(404, { error: "member_not_found", message: "その会員コードのお客さんは見つかりません。" });
+          await purchaseRef.set({ customerId: v.value.customerId, amountYen: v.value.amountYen,
+            items: v.value.items, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+          let awarded = null;
+          const count = features.stamp ? posApi.stampsForAmount(settings, v.value.amountYen) : 0;
+          if (count > 0) {
+            awarded = await stampStore.awardStamps(db, siteId, settings, features, {
+              customerId: v.value.customerId, trigger: "pos", eventId: v.value.receiptId, count });
+          }
+          return send(200, { ok: true, receiptId: v.value.receiptId, amountYen: v.value.amountYen,
+            stampsAwarded: awarded ? awarded.awarded : 0,
+            issuedCoupons: awarded ? awarded.issuedCoupons : [] });
+        }
+        if (r[3] === "stamp" && r.length === 4) {
+          if (!features.stamp) return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額700円・税別／セット月額5,000円・税別）です。" });
+          const v = posApi.validateStampAward(body);
+          if (!v.ok) return send(422, { error: "validation", messages: v.messages });
+          const gate = await creditGate("stampClaim");
+          if (gate) return send(503, gate);
+          const result = await stampStore.awardStamps(db, siteId, settings, features, {
+            customerId: v.value.customerId, trigger: "pos", eventId: v.value.eventId, count: v.value.count });
+          return send(200, { ok: true, ...result });
+        }
+        if (r[3] === "coupon" && r.length === 5 && r[4] === "redeem") {
+          if (!features.coupon) return send(403, { error: "coupon_option_required", message: "クーポンの消し込みはクーポン11（月額3,000円・税別）かセット（月額5,000円・税別）の機能です。" });
+          const gate = await creditGate("couponRedeem");
+          if (gate) return send(503, gate);
+          const result = await stampStore.redeemCoupon(db, siteId, body && body.code);
+          return send(result.status, result.body);
+        }
+        if (r[3] === "coupon" && r.length === 5 && r[4] === "issue") {
+          const v = posApi.validateMember(body);
+          if (!v.ok) return send(422, { error: "validation", messages: v.messages });
+          const gate = await creditGate("couponIssue");
+          if (gate) return send(503, gate);
+          const result = await stampStore.issueCouponsByRequest(db, siteId, settings, features,
+            { kind: "normal", customerId: v.value.customerId, text: body.text, validDays: body.validDays });
+          return send(result.status, result.body);
+        }
+        return send(404, { error: "not_found" });
+      }
       if (r[2] === "shop" && r.length >= 4) {
         const siteId = r[1];
         if (r[3] === "items" && r.length === 4) {
@@ -1902,16 +1978,16 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
               const userSnap = await db.doc(`users/${uid}`).get();
               const features = stampLib.entitledFeatures(current, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
               if (v.value.stampEnabled === true && !features.stamp) {
-                return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
+                return send(403, { error: "stamp_option_required", message: "スタンプは別料金オプション（月額700円・税別／セット月額5,000円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
               }
               if ((v.value.chatEnabled === true || v.value.chatSiteWidgetEnabled === true) && !features.chat) {
-                return send(403, { error: "chat_option_required", message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
+                return send(403, { error: "chat_option_required", message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別・料金は見直し中）です。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
               }
               if ((v.value.menuPages !== undefined || v.value.menuPagesEnabled === true) && !features.menu) {
                 return send(403, { error: "menu_option_required", message: "メニューページは別料金オプションです（現在準備中・価格未定）。開始後に申し込めるようになります。" });
               }
             if (v.value.pushDesign !== undefined && !features.push) {
-              return send(403, { error: "push_option_required", message: "通知画面の編集はプッシュ通知オプション（月額5,000円・税別）の機能です。管理画面からお申し込みください。" });
+              return send(403, { error: "push_option_required", message: "通知画面の編集はプッシュ通知オプション（月額1,800円・税別）の機能です。管理画面からお申し込みください。" });
             }
             }
             return send(200, { settings: await shopStore.updateSettings(db, siteId, v.value) });
@@ -1981,7 +2057,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           });
         }
         // チャットの確認とAI連携の返信。チャットオプション（月額1,500円・税別／
-        // フルセット）契約時のみ使える。未契約では読めない・付けられない・返せない。
+        // チャット）契約時のみ使える。未契約では読めない・付けられない・返せない。
         // お客さんは匿名で個人情報は持っていない。本文に書かれた連絡先らしいものは
         // AIへ渡す前に伏せる（店の画面では原文）。AIが読んでも店側の既読にはしない
         // （店の人がPOS／コンソールで開いて初めて既読。AIが auto で送信した分は
@@ -1994,7 +2070,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           if (!features.chat) {
             return send(200, { entitled: false, chatEnabled: settings.chatEnabled === true,
               chatSiteWidget: false, chatAiMode: resolved.chatAiMode, unreadCount: 0, threads: [],
-              message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。未契約のため使えません。" });
+              message: "チャット（問い合わせチャット・AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別・料金は見直し中）です。未契約のため使えません。" });
           }
           if (r.length === 5) {
             if (!stampLib.isCustomerId(r[4])) return send(404, { error: "thread_not_found", message: "スレッドが見つかりません。" });
@@ -2024,7 +2100,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           const userSnap = await db.doc(`users/${uid}`).get();
           const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
           if (!features.chat) {
-            return send(403, { error: "chat_option_required", message: "チャット（AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別／フルセット月額3,800円・税別）です。未契約のため返信できません。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
+            return send(403, { error: "chat_option_required", message: "チャット（AI連携のチャット対応を含む）は別料金オプション（月額1,500円・税別・料金は見直し中）です。未契約のため返信できません。管理画面のサイト設定「お店機能」→「スタンプ・通知・クーポン・チャット」からお申し込みください。" });
           }
           if (settings.chatEnabled !== true) {
             return send(409, { error: "chat_not_active", message: "このサイトではチャットがオフです。先に chatEnabled をオンにしてください。" });
@@ -2071,7 +2147,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           const settings = await shopStore.getSettings(db, siteId);
           const userSnap = await db.doc(`users/${uid}`).get();
           const features = stampLib.entitledFeatures(settings, userSnap.exists ? userSnap.data() : { billingStatus: "pending" });
-          if (!features.push) return send(403, { error: "push_option_required", message: "プッシュ通知は別料金オプション（月額5,000円・税別）です。管理画面からお申し込みください。" });
+          if (!features.push) return send(403, { error: "push_option_required", message: "プッシュ通知は別料金オプション（月額1,800円・税別）です。管理画面からお申し込みください。" });
           await ensureVapid(db).catch(() => null);
           if (!stampLib.vapidConfig().configured) {
             return send(503, { error: "push_not_configured", message: "プッシュ通知の鍵（VAPID）がまだ設定されていません。運営側の設定後に使えます。" });

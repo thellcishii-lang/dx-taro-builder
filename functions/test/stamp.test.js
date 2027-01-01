@@ -7,22 +7,22 @@ const industries = require("../lib/industries");
 const fs = require("node:fs");
 const path = require("node:path");
 
-test("オプション料金: スタンプ500円・プッシュ5,000円・クーポン11 1,800円で開始／フル3,800円はプッシュ含まず（税別・サイト毎）", () => {
-  assert.equal(stamp.STAMP_OPTIONS.stamp.priceYenExTax, 500);
-  assert.equal(stamp.STAMP_OPTIONS.push.priceYenExTax, 5000);
-  assert.equal(stamp.STAMP_OPTIONS.coupon.priceYenExTax, 1800);
+test("オプション料金: スタンプ700円・プッシュ1,800円・クーポン11 3,000円・セット5,000円は4機能全部（税別・サイト毎）", () => {
+  assert.equal(stamp.STAMP_OPTIONS.stamp.priceYenExTax, 700);
+  assert.equal(stamp.STAMP_OPTIONS.push.priceYenExTax, 1800);
+  assert.equal(stamp.STAMP_OPTIONS.coupon.priceYenExTax, 3000);
   assert.equal(stamp.STAMP_OPTIONS.coupon.name, "クーポン11");
   assert.equal(stamp.STAMP_OPTIONS.chat.priceYenExTax, 1500);
-  assert.equal(stamp.STAMP_OPTIONS.full.priceYenExTax, 3800);
-  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 3800); // フル内3機能のバラ合計。プッシュは入れない
+  assert.equal(stamp.STAMP_OPTIONS.full.priceYenExTax, 5000);
+  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 7000); // セット内4機能のバラ合計
   // 税込額（Stripe価格はこの額で作る）
-  assert.equal(stamp.STAMP_OPTIONS.stamp.priceYenInTax, 550);
-  assert.equal(stamp.STAMP_OPTIONS.push.priceYenInTax, 5500);
-  assert.equal(stamp.STAMP_OPTIONS.coupon.priceYenInTax, 1980);
+  assert.equal(stamp.STAMP_OPTIONS.stamp.priceYenInTax, 770);
+  assert.equal(stamp.STAMP_OPTIONS.push.priceYenInTax, 1980);
+  assert.equal(stamp.STAMP_OPTIONS.coupon.priceYenInTax, 3300);
   assert.equal(stamp.STAMP_OPTIONS.chat.priceYenInTax, 1650);
-  assert.equal(stamp.STAMP_OPTIONS.full.priceYenInTax, 4180);
-  assert.deepEqual(stamp.STAMP_OPTIONS.full.features, ["stamp", "coupon", "chat"]);
-  // スタンプ・プッシュ・クーポン11・チャット・フルセットは開始。メニュー・転送量追加は準備中
+  assert.equal(stamp.STAMP_OPTIONS.full.priceYenInTax, 5500);
+  assert.deepEqual(stamp.STAMP_OPTIONS.full.features, ["stamp", "coupon", "push", "chat"]);
+  // スタンプ・プッシュ・クーポン11・チャット・セットは開始。メニュー・転送量追加は準備中
   for (const id of ["stamp", "push", "coupon", "chat", "full"]) {
     assert.equal(stamp.STAMP_OPTIONS[id].comingSoon, false, id);
   }
@@ -57,14 +57,14 @@ test("オプション料金: スタンプ500円・プッシュ5,000円・クー�
     "STRIPE_PRICE_ID_FULL", "STRIPE_PRICE_ID_STAMP_FULL"]) delete process.env[env];
 });
 
-test("使える機能: 単体契約はその機能だけ効く。フルは全部。運営はフル相当", () => {
+test("使える機能: 単体契約はその機能だけ効く。セットは全部。運営は全機能相当", () => {
   const owner = { billingStatus: "active" };
   const only = (id) => stamp.entitledFeatures({ options: { [id]: { status: "active" } } }, owner);
   assert.deepEqual(only("stamp"), { stamp: true, push: false, coupon: false, chat: false, menu: false, transfer: false });
   assert.deepEqual(only("push"), { stamp: false, push: true, coupon: false, chat: false, menu: false, transfer: false });
   assert.deepEqual(only("coupon"), { stamp: false, push: false, coupon: true, chat: false, menu: false, transfer: false });
   assert.deepEqual(only("chat"), { stamp: false, push: false, coupon: false, chat: true, menu: false, transfer: false });
-  assert.deepEqual(only("full"), { stamp: true, push: false, coupon: true, chat: true, menu: false, transfer: false });
+  assert.deepEqual(only("full"), { stamp: true, push: true, coupon: true, chat: true, menu: false, transfer: false });
   // 複数バラ契約の組み合わせ
   const combo = stamp.entitledFeatures(
     { options: { stamp: { status: "active" }, chat: { status: "active" } } }, owner);
@@ -75,7 +75,7 @@ test("使える機能: 単体契約はその機能だけ効く。フルは全部
     { stamp: false, push: false, coupon: false, chat: false, menu: false, transfer: false });
   assert.deepEqual(stamp.entitledFeatures({}, owner),
     { stamp: false, push: false, coupon: false, chat: false, menu: false, transfer: false });
-  // 課金ゲート対象外（運営者自身）はフル相当＋メニューページも使える（ドッグフード）
+  // 課金ゲート対象外（運営者自身）は全機能相当＋メニューページも使える（ドッグフード）
   assert.deepEqual(stamp.entitledFeatures({}, {}),
     { stamp: true, push: true, coupon: true, chat: true, menu: true, transfer: true });
   assert.deepEqual(stamp.entitledFeatures({}, null),
@@ -89,7 +89,7 @@ test("旧形式の移行読み: 旧stamp=stamp+push、旧full=full。新形式�
     { stamp: true, push: true, coupon: false, chat: false, menu: false, transfer: false });
   assert.deepEqual(
     stamp.entitledFeatures({ stampPlan: "full", stampPlanStatus: "active" }, owner),
-    { stamp: true, push: false, coupon: true, chat: true, menu: false, transfer: false });
+    { stamp: true, push: true, coupon: true, chat: true, menu: false, transfer: false });
   assert.deepEqual(
     stamp.entitledFeatures({ stampPlan: "full", stampPlanStatus: "cancelled" }, owner),
     { stamp: false, push: false, coupon: false, chat: false, menu: false, transfer: false });
@@ -231,6 +231,7 @@ function fakeDb() {
       return { docs: found.map(k => ({ id: k.split("/").pop(), ref: docRef(k), data: () => docs.get(k) })), size: found.length, empty: !found.length };
     },
     where: (field, op, value) => queryOf(path, [[field, op, value]], null, null),
+    count: () => ({ get: async () => { const prefix = `${path}/`; const n = [...docs.keys()].filter(k => k.startsWith(prefix) && !k.slice(prefix.length).includes("/")).length; return { data: () => ({ count: n }) }; } }),
     orderBy: (field, dir) => queryOf(path, [], [field, dir], null),
   });
   // where / orderBy / limit / aggregate（sum）の最小再現。orderBy は
@@ -243,7 +244,7 @@ function fakeDb() {
     const run = async () => {
       const all = await collection(path).get();
       let found = all.docs.filter(d => filters.every(([f, o, v]) =>
-        o === "<=" ? val(d, f) <= v : o === ">" ? val(d, f) > v
+        o === "<=" ? val(d, f) <= v : o === "<" ? val(d, f) < v : o === ">" ? val(d, f) > v
           : o === "in" ? v.includes(val(d, f)) : val(d, f) === v));
       if (order) {
         found = found.filter(d => d.data()[order[0]] !== undefined)
@@ -256,6 +257,7 @@ function fakeDb() {
       where: (f, o, v) => queryOf(path, [...filters, [f, o, v]], order, lim),
       orderBy: (f, dir) => queryOf(path, filters, [f, dir], lim),
       limit: (n) => queryOf(path, filters, order, n),
+      count: () => ({ get: async () => { const found = await run(); return { data: () => ({ count: found.length }) }; } }),
       aggregate: (spec) => ({
         get: async () => {
           const found = await run();
@@ -314,7 +316,7 @@ const SETTINGS = {
     kinds: [{ id: "nepal", label: "ネパール モモ" }, { id: "mongolia", label: "モンゴル ボーズ" }] },
 };
 
-test("スタンプを押す: 1日1個、種類が付く、目標でクーポン発行（フルセット）", async () => {
+test("スタンプを押す: 1日1個、種類が付く、目標でクーポン発行（セット）", async () => {
   const db = fakeDb();
   const codes = await stampStore.stampCodes(db, "site1", "2026-12-15");
   const first = await stampStore.claimStamp(db, "site1", SETTINGS, "full",
@@ -398,12 +400,12 @@ test("画面と説明書にスタンプ・通知・クーポン・チャット�
   const root = path.join(__dirname, "..", "..");
   const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
   assert.match(consoleHtml, /shopStampSection/);
-  assert.match(consoleHtml, /スタンプ 月額500円（税別）/);
-  assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）/);
-  assert.match(consoleHtml, /クーポン11 月額1,800円（税別）/);
-  assert.match(consoleHtml, /チャット 月額1,500円（税別）/);
-  assert.match(consoleHtml, /フルセット（スタンプ＋クーポン＋チャット）月額3,800円（税別・プッシュ通知は含まれません）/);
-  assert.doesNotMatch(consoleHtml, /チャットとフルセットは準備中/);
+  assert.match(consoleHtml, /スタンプ700円/);
+  assert.match(consoleHtml, /プッシュ通知1,800円/);
+  assert.match(consoleHtml, /クーポン11 3,000円/);
+  assert.match(consoleHtml, /チャット1,500円（料金は見直し中）/);
+  assert.match(consoleHtml, /セット（スタンプ＋クーポン＋プッシュ通知＋チャット）月額5,000円（税別）/);
+  assert.doesNotMatch(consoleHtml, /チャットとセットは準備中/);
   assert.doesNotMatch(consoleHtml, /バラ合計5,300円/);
   assert.match(consoleHtml, /pushDesignSaveBtn/);
   assert.match(consoleHtml, /data-stamp-option-cancel/);
@@ -413,7 +415,7 @@ test("画面と説明書にスタンプ・通知・クーポン・チャット�
   assert.match(stampHtml, /stamp-sw\.js/);
   const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
   assert.match(manual, /スタンプ・通知・クーポン・チャット（サイト毎の別料金オプション）/);
-  assert.match(manual, /プッシュ通知 月額5,000円（申し込めます）/);
+  assert.match(manual, /プッシュ通知 月額1,800円（申し込めます）/);
   assert.match(manual, /shop\/chat/);
   assert.match(manual, /shop\/push/);
   assert.match(manual, /stampTriggers/);
@@ -1004,16 +1006,16 @@ test("クーポン11: 通常・休眠復活の発行（店側・AI共通の入�
 test("画面と説明書にクーポン11と予約配信・ガチャ・種類オン/オフが入っている", () => {
   const root = path.join(__dirname, "..", "..");
   const consoleHtml = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
-  assert.match(consoleHtml, /クーポン11は11種類/);
-  assert.match(consoleHtml, /プッシュ通知 月額5,000円（税別）/);
+  assert.match(consoleHtml, /オプション紹介ページ/);
+  assert.match(consoleHtml, /プッシュ通知1,800円/);
   assert.match(consoleHtml, /couponRulesList/);
   const manual = fs.readFileSync(path.join(root, "public/ai-manual.html"), "utf8");
-  assert.match(manual, /クーポン11（11種類のクーポン＋クーポン予約配信＋ランダム登場ガチャ。月額1,800円・税別。申し込めます）/);
+  assert.match(manual, /クーポン11（11種類のクーポン＋クーポン予約配信＋ランダム登場ガチャ。月額3,000円・税別。申し込めます）/);
   assert.match(manual, /couponKinds/);
   assert.match(manual, /coupon-schedule/);
   assert.match(consoleHtml, /couponKindToggles/);
   assert.match(consoleHtml, /couponSchedulesList/);
-  assert.match(manual, /プッシュ通知は割引セットに入れず単体だけ/);
+  assert.match(manual, /転送クレジット/);
   assert.match(manual, /couponRules/);
   assert.match(manual, /weatherLat/);
   assert.match(manual, /coupon-issue/);

@@ -1,5 +1,5 @@
 // 問い合わせチャット入口＋AI連携チャット対応のテスト。
-// どちらもチャットオプション（月額1,500円・税別／フルセット）契約時のみ。
+// どちらもチャットオプション（月額1,500円・税別／セット）契約時のみ。
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");

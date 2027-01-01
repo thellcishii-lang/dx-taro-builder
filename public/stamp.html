@@ -260,6 +260,9 @@ function render(shopData, state, offers) {
       `いま ${progress} / ${goal} 個（通算 ${state.total} 個${state.achievedCount ? `・達成 ${state.achievedCount} 回` : ""}）`
       + (state.provisionalCount ? `　仮押印 ${state.provisionalCount}個（お会計で確定します）` : "");
   }
+  if (cred && cred.customerId) {
+    $("progress").textContent += `　会員コード: ${cred.customerId}（レジで見せてください）`;
+  }
   const coupons = state ? state.coupons : [];
   if (state && state.achievedCount && !(shop.features || {}).coupon) {
     $("progress").textContent += "　達成しています。特典はお店で声をかけてください。";
@@ -275,7 +278,7 @@ function render(shopData, state, offers) {
     </div>`).join("");
   if (stamps.length) {
     $("historyCard").classList.remove("hidden");
-    const trigLabel = { qr: "店頭QR", order: "注文", orderItem: "対象商品", reservation: "予約・来店", checkout: "お会計", amount: "金額条件" };
+    const trigLabel = { qr: "店頭QR", order: "注文", orderItem: "対象商品", reservation: "予約・来店", checkout: "お会計", amount: "金額条件", pos: "レジ" };
     $("dates").innerHTML = stamps.map(s => `${esc(s.date)}　${esc(trigLabel[s.trigger] || "")}${s.kindLabel ? `　${esc(s.kindLabel)}` : ""}${s.status === "provisional" ? "　仮押印（会計で確定）" : s.status === "expired" ? "　確定しませんでした" : ""}`).join("<br>");
   }
 }

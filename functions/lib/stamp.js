@@ -1,12 +1,8 @@
-// サイト毎オプション（スタンプ／プッシュ通知／クーポン／チャット／メニューページ／フルセット）の純粋ロジック。
-// 料金（税別月額・サイト毎）: スタンプ500円、プッシュ通知5,000円（2026-12-26決定。
-// サイト一体型で客向け画面までお店の世界観に編集できる版。単体push-taro 3,800円より高い）、
-// クーポン11 1,800円、チャット1,500円、フルセット3,800円（スタンプ＋クーポン＋チャット。
-// プッシュ通知は割引セットに入れず単体だけ）。
-// スタンプ・プッシュ通知・クーポン11・チャット・フルセットは販売中（2026-12-28開始）。
-// メニューページ・転送量追加は準備中。
-// 旧2段（スタンプ＋通知1,000円／フル3,800円、2026-12-15）は置き換え。
-// ライトプラン等への別料金オプション。今はpush-taroと離して売る。
+// サイト毎オプション（スタンプ／プッシュ通知／クーポン／チャット／メニューページ／セット）の純粋ロジック。
+// 料金（税別月額・サイト毎、元の決定形）: スタンプ700円、プッシュ通知1,800円、
+// クーポン11 3,000円、セット（スタンプ＋クーポン＋プッシュ＋チャット）5,000円。
+// チャットは店とお客さんだけの形で料金未定（表示は1,500円・見直し中）。
+// 転送クレジット（登録者・配信無制限、読み取り量で測る）は lib/transfer-credit.js。
 // 将来push-taroの上にくっつけられるよう、お客さん・購読・送信履歴・チャットの形は
 // サイト単位で独立に持つ（push-taro側へ移せる形）。
 //
@@ -21,43 +17,43 @@ const crypto = require("node:crypto");
 
 // ---- オプション料金（サイト毎・税別月額）----
 // 機能は4つ（stamp / push / coupon / chat）。バラ契約は機能ごとに単体で効き、
-// フルセット（full）はスタンプ・クーポン・チャットの3機能（プッシュは含めない）。
-// 価格IDは env（税込額でStripeに作る: スタンプ550円／通知5,500円／チャット1,650円／
-// クーポン11 1,980円／フル4,180円）。
+// セット（full）はスタンプ・クーポン・プッシュ・チャットの4機能。push-taro（3,800円）より高いが、お客さん画面を編集できる分この価格。
+// 価格IDは env（税込額でStripeに作る: スタンプ770円／通知1,980円／チャット1,650円／
+// クーポン11 3,300円／セット5,500円）。
 // 価格IDは秘密情報ではないので defaultPriceId にコード既定値を持てる。
 // 環境変数があれば上書きが勝つ。プッシュ通知の料金は2026-12-28にStripe本番で
 // 作成し defaultPriceId に書いた（.env 依存で静かに準備中に戻らないため）。
-// スタンプ・クーポン11・チャット・フルセットも2026-12-28にStripe本番で価格を作り defaultPriceId に書いた。
+// スタンプ・クーポン11・チャット・セットも2026-12-28にStripe本番で価格を作り defaultPriceId に書いた。
 // 既定値も env も無いオプションは申し込めない（画面では「準備中」）。
-// 開始するものから comingSoon を外す（2026-12-28: プッシュ通知・スタンプ・クーポン11・チャット・フルセットを開始）。
+// 開始するものから comingSoon を外す（2026-12-28: プッシュ通知・スタンプ・クーポン11・チャット・セットを開始）。
 // 実装・ゲート・送信コードは残し、運営自社（課金対象外）のドッグフードは可。
 const OPTION_FEATURES = ["stamp", "push", "coupon", "chat"];
 const STAMP_OPTIONS = {
   stamp: {
     id: "stamp", name: "スタンプ", features: ["stamp"], comingSoon: false,
-    priceYenExTax: 500, priceYenInTax: 550,
-    priceLabel: "月額 500円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP",
-    defaultPriceId: "price_1UrSJIFyfbGzxpuy7gUIL7cJ",
+    priceYenExTax: 700, priceYenInTax: 770,
+    priceLabel: "月額 700円（税別）", priceEnv: "STRIPE_PRICE_ID_STAMP",
+    defaultPriceId: "price_1Ut4ZgFyfbGzxpuyBCDzGXXr",
   },
   push: {
     id: "push", name: "プッシュ通知", features: ["push"], comingSoon: false,
-    priceYenExTax: 5000, priceYenInTax: 5500,
-    priceLabel: "月額 5,000円（税別）", priceEnv: "STRIPE_PRICE_ID_PUSH",
-    defaultPriceId: "price_1UrQmDFyfbGzxpuytSc8wFZc",
+    priceYenExTax: 1800, priceYenInTax: 1980,
+    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_PUSH",
+    defaultPriceId: "price_1Ut4ZkFyfbGzxpuyO0tOkcVO",
   },
   coupon: {
     id: "coupon", name: "クーポン11", features: ["coupon"], comingSoon: false,
-    priceYenExTax: 1800, priceYenInTax: 1980,
-    priceLabel: "月額 1,800円（税別）", priceEnv: "STRIPE_PRICE_ID_COUPON",
-    defaultPriceId: "price_1UrSJJFyfbGzxpuyQCTqXWlo",
+    priceYenExTax: 3000, priceYenInTax: 3300,
+    priceLabel: "月額 3,000円（税別）", priceEnv: "STRIPE_PRICE_ID_COUPON",
+    defaultPriceId: "price_1Ut4ZlFyfbGzxpuyGl1269Yq",
   },
   chat: {
     id: "chat", name: "チャット", features: ["chat"], comingSoon: false,
     priceYenExTax: 1500, priceYenInTax: 1650,
-    priceLabel: "月額 1,500円（税別）", priceEnv: "STRIPE_PRICE_ID_CHAT",
+    priceLabel: "月額 1,500円（税別・料金は見直し中）", priceEnv: "STRIPE_PRICE_ID_CHAT", priceUndecided: true,
     defaultPriceId: "price_1UrTGJFyfbGzxpuypfqoB6JH",
   },
-  // メニューページ: 価格未決定・準備中。フルセットには含めない（バラ合計にも入れない）。
+  // メニューページ: 価格未決定・準備中。セットには含めない（バラ合計にも入れない）。
   // 価格が決まったら priceYenExTax/InTax と priceLabel を入れて comingSoon を外す。
   menu: {
     id: "menu", name: "メニューページ", features: ["menu"], comingSoon: true,
@@ -65,7 +61,7 @@ const STAMP_OPTIONS = {
     priceLabel: "価格未定", priceEnv: "STRIPE_PRICE_ID_MENU", defaultPriceId: null,
   },
   // 転送量追加: 転送枠（1サイト30GB/月×サイト数、アカウント合算）に足す。
-  // フルセットには含めない（menu と同じ）。準備中。旧transfer50は置き換え。
+  // セットには含めない（menu と同じ）。準備中。旧transfer50は置き換え。
   transfer30: {
     id: "transfer30", name: "転送量追加30GB", features: ["transfer"], comingSoon: true,
     priceYenExTax: 1800, priceYenInTax: 1980,
@@ -77,18 +73,17 @@ const STAMP_OPTIONS = {
     priceLabel: "月額 4,500円（税別）", priceEnv: "STRIPE_PRICE_ID_TRANSFER100", defaultPriceId: null,
   },
   full: {
-    id: "full", name: "フルセット（スタンプ＋クーポン＋チャット）", comingSoon: false,
-    features: ["stamp", "coupon", "chat"],
-    priceYenExTax: 3800, priceYenInTax: 4180,
-    priceLabel: "月額 3,800円（税別）", priceEnv: "STRIPE_PRICE_ID_FULL",
-    defaultPriceId: "price_1UrTGPFyfbGzxpuyexpexkzm",
+    id: "full", name: "セット（スタンプ＋クーポン＋プッシュ通知＋チャット）", comingSoon: false,
+    features: ["stamp", "coupon", "push", "chat"],
+    priceYenExTax: 5000, priceYenInTax: 5500,
+    priceLabel: "月額 5,000円（税別）", priceEnv: "STRIPE_PRICE_ID_FULL",
+    defaultPriceId: "price_1Ut4ZnFyfbGzxpuymZvmvjLW",
     // 旧env名（STRIPE_PRICE_ID_STAMP_FULL）は互換で読むだけ。表示・新規設定はFULLに統一。
     legacyPriceEnv: "STRIPE_PRICE_ID_STAMP_FULL",
   },
 };
 const OPTION_IDS = Object.keys(STAMP_OPTIONS);
-// フルセットに含まれる3機能のバラ合計（500+1,800+1,500=3,800円）。表示文の根拠。
-// プッシュ通知（5,000円）はフルセットに含めず、この合計にも入れない。
+// セットに含まれる4機能のバラ合計（700+3,000+1,800+1,500=7,000円）。セットは5,000円。
 const OPTIONS_SUM_YEN_EX_TAX = STAMP_OPTIONS.full.features
   .reduce((a, f) => a + STAMP_OPTIONS[f].priceYenExTax, 0);
 function stampOption(id) { return STAMP_OPTIONS[id] || null; }
@@ -140,7 +135,7 @@ function resolveOptions(settings) {
 }
 // 使える機能 { stamp, push, coupon, chat }（真偽）。active のオプションだけ効く。
 // 運営者自身など課金ゲート対象外（billingStatus が無い）アカウントは
-// ドッグフード用にフルセット相当（他のお店機能と同じ扱い）。
+// ドッグフード用にセット相当（他のお店機能と同じ扱い）。
 function entitledFeatures(settings, ownerUser) {
   const features = { stamp: false, push: false, coupon: false, chat: false, menu: false, transfer: false };
   const options = resolveOptions(settings);
@@ -170,7 +165,7 @@ function normalizeFeatures(features) {
   return out;
 }
 
-// ---- クーポン11種類（クーポンオプション契約時のみ発行。フルセット含む）----
+// ---- クーポン11種類（クーポンオプション契約時のみ発行。セット含む）----
 // 組み合わせは couponRules（ルール配列）で持つ。AIに言葉で言えば組める形で、
 // コンソールは確認・微調整用。既存のスタンプ達成クーポンは achievement
 // （特別達成）に寄せ、ルール未設定でも従来どおり発行される（壊さない）。
@@ -427,8 +422,8 @@ const DEFAULT_STAMP_SETTINGS = {
   stampGoalMode: "count",
   stampKindUnit: "種類", // 種類の数え方（例: 餃子パスポートなら「か国」→「あと3か国」）
   stampRewardText: "好きな餃子1皿無料", // 特典（店が書き換える）
-  stampCouponValidDays: 60, // 達成クーポンの有効日数（クーポン／フルセット契約時）
-  chatEnabled: false, // チャットのオン/オフ（チャット／フルセット契約時のみオンにできる）
+  stampCouponValidDays: 60, // 達成クーポンの有効日数（クーポン／セット契約時）
+  chatEnabled: false, // チャットのオン/オフ（チャット／セット契約時のみオンにできる）
   chatSiteWidgetEnabled: false, // 公開サイトに「問い合わせチャット」入口を出すか（チャット契約＋オンの時だけ出る）
   chatWidgetLabel: "チャットで問い合わせ", // 入口ボタンの文言
   // AI連携の返信モード: off=AIは読むだけ / draft=AIは下書きまで（店が確認して送る）/

@@ -26,13 +26,13 @@ test("メニューページ: Base一覧とページ検証（表紙から順に�
   assert.deepEqual(shop.resolveMenuPages(null), []);
 });
 
-test("メニューページはオプション: 準備中・価格未定・フルセットに含めない・売れない", () => {
+test("メニューページはオプション: 準備中・価格未定・セットに含めない・売れない", () => {
   const menu = stamp.stampOption("menu");
   assert.equal(menu.comingSoon, true);
   assert.equal(menu.priceYenExTax, null);
   assert.equal(menu.priceLabel, "価格未定");
-  assert.ok(!stamp.stampOption("full").features.includes("menu"), "フルセットに含めない");
-  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 3800, "フル内3機能の合計。プッシュは入れない");
+  assert.ok(!stamp.stampOption("full").features.includes("menu"), "セットに含めない");
+  assert.equal(stamp.OPTIONS_SUM_YEN_EX_TAX, 7000, "セット内4機能の合計");
   // 未契約は使えない。運営ドッグフード（課金対象外）は使える
   assert.equal(stamp.entitledFeatures({}, { billingStatus: "active" }).menu, false);
   assert.equal(stamp.entitledFeatures({}, {}).menu, true);
@@ -41,7 +41,7 @@ test("メニューページはオプション: 準備中・価格未定・フル
     { billingStatus: "active" }).menu, true);
   assert.equal(stamp.entitledFeatures(
     { options: { full: { status: "active", subscriptionId: "sub_2" } } },
-    { billingStatus: "active" }).menu, false, "フルセットだけでは使えない");
+    { billingStatus: "active" }).menu, false, "セットだけでは使えない");
 });
 
 test("メニューページ: 未契約・オフではお客さん画面に出さない", () => {
@@ -83,7 +83,7 @@ test("客席画面: 表紙からタップでめくり、右上切替、商品は
   assert.ok(shopHtml.includes('data-book-view="order">注文ページ</button>'));
   assert.ok(shopHtml.includes("menuPageItems"), "カテゴリーで商品一覧から出す");
   assert.ok(manual.includes("menuPages"));
-  assert.ok(manual.includes("現在は準備中・価格未定です（フルセットには含まれません）"));
+  assert.ok(manual.includes("現在は準備中・価格未定です（セットには含まれません）"));
 });
 
 test("画像・動画容量はアカウント全体で合算表示", () => {

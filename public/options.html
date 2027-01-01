@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>オプション紹介｜DX-taro じぶんでサイト作成</title>
+<style>
+  :root{--ink:#1c1917;--muted:#57534e;--line:#e7e5e4;--accent:#f97316;--bg:#fff7ed}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;color:var(--ink);line-height:1.75}
+  header{padding:20px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .logo{font-weight:900;font-size:22px}.logo i{color:var(--accent);font-style:normal}
+  main{max-width:880px;margin:0 auto;padding:32px 24px 80px}
+  h1{font-size:30px;line-height:1.4;margin:8px 0 12px} h2{font-size:22px;margin:44px 0 12px}
+  .lead{color:var(--muted)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:20px}
+  .card{border:1px solid var(--line);border-radius:16px;padding:20px;background:#fff}
+  .card.set{border:2px solid var(--accent);background:var(--bg)}
+  .card h3{margin:0 0 6px;font-size:18px}.price{font-size:26px;font-weight:900}
+  .price small{font-size:13px;font-weight:400;color:var(--muted)}
+  .card p{color:var(--muted);font-size:14px;margin:8px 0 0}
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:15px}
+  th,td{border-bottom:1px solid var(--line);padding:10px 8px;text-align:left}
+  td.num,th.num{text-align:right;white-space:nowrap}
+  .gauge{height:18px;border-radius:999px;background:#f5f5f4;overflow:hidden;margin:10px 0}
+  .gauge i{display:block;height:100%}
+  .note{background:#fafaf9;border:1px solid var(--line);border-radius:12px;padding:16px 18px;font-size:14px;color:var(--muted)}
+  a.btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;font-weight:700;border-radius:999px;padding:12px 26px;margin-top:24px}
+  footer{border-top:1px solid var(--line);padding:24px;color:var(--muted);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<header><div class="logo">DX-taro<i>.</i></div><div>じぶんでサイト作成</div></header>
+<main>
+  <p class="lead">会員向けオプション紹介</p>
+  <h1>サイトに、お客さんを呼ぶ仕組みを足す。</h1>
+  <p class="lead">オプションはサイト毎の月額です。登録者数・配信回数に上限はありません。利用量は「転送クレジット」で測り、基本料金の中に毎月の枠が含まれています。</p>
+
+  <div class="cards">
+    <div class="card set">
+      <h3>セット（スタンプ＋クーポン＋プッシュ通知＋チャット）</h3>
+      <div class="price">月額 5,000円<small>（税別）／サイト</small></div>
+      <p>バラで買うと7,000円。4つまとめて2,000円安くなります。お客さん画面（スタンプ帳・クーポン・通知・チャットの画面）を店の世界観に編集できます。転送クレジットは毎月250万クレジット付き。</p>
+    </div>
+    <div class="card">
+      <h3>スタンプ</h3>
+      <div class="price">月額 700円<small>（税別）／サイト</small></div>
+      <p>QRコードで押すデジタルスタンプ帳。貯まると特典クーポン。転送クレジット毎月50万付き。</p>
+    </div>
+    <div class="card">
+      <h3>クーポン11</h3>
+      <div class="price">月額 3,000円<small>（税別）／サイト</small></div>
+      <p>11種類のクーポン（来店・誕生日・雨の日・毎日ログイン・確率ガチャ・予約配信など、種類毎にオン／オフ）。転送クレジット毎月100万付き。</p>
+    </div>
+    <div class="card">
+      <h3>プッシュ通知</h3>
+      <div class="price">月額 1,800円<small>（税別）／サイト</small></div>
+      <p>ホーム画面に追加したお客さんのスマホへ、アプリなしでお知らせ。配信回数・登録者数無制限。転送クレジット毎月50万付き。</p>
+    </div>
+    <div class="card">
+      <h3>チャット</h3>
+      <div class="price">月額 1,500円<small>（税別・料金は見直し中）／サイト</small></div>
+      <p>お店とお客さんの1対1チャット。料金は確定前の表示です。転送クレジット毎月50万付き。</p>
+    </div>
+  </div>
+
+  <h2>転送クレジットの仕組み</h2>
+  <p>登録者・配信は無制限です。代わりに、お客さんが画面を開く・スタンプを押すといった読み取り量を「転送クレジット」で数えます。基本料金に含まれる毎月の枠を超えそうになったら、100万クレジット＝2,500円（税別）単位で追加できます。追加は単発でも継続でもよく、継続の加入月は日割り料金で満額のクレジットが付きます。単発で買った分は繰り越せます。</p>
+  <p>枠がいっぱいになるとお客さん画面は止まり、「ただいま混み合ってます」と表示されます。お店側の管理画面・POS・追加購入は止まりません。プッシュ送信とクーポン発行は枠の200%まで続けられます。</p>
+
+  <h2>使い方の目安</h2>
+  <table>
+    <tr><th>使い方</th><th class="num">クレジット</th></tr>
+    <tr><td>1,000人がクーポン・スタンプ帳を開いたとき</td><td class="num">約4,000</td></tr>
+    <tr><td>スタンプ押印1,000回</td><td class="num">約5,000</td></tr>
+    <tr><td>クーポン使用1,000枚</td><td class="num">約2,000</td></tr>
+    <tr><td>クーポン発行1,000人分</td><td class="num">約300</td></tr>
+    <tr><td>新規登録1,000人</td><td class="num">約2,000</td></tr>
+    <tr><td>プッシュ登録1,000人</td><td class="num">約2,000</td></tr>
+    <tr><td>プッシュ配信50,000人</td><td class="num">約5,000</td></tr>
+    <tr><td>チャット1,000往復</td><td class="num">約16,000</td></tr>
+    <tr><td>ガチャ1,000回</td><td class="num">約4,000</td></tr>
+  </table>
+  <p class="lead">たとえば登録者50,000人のお店で、月にクーポンを20万回開かれて5万枚使われても約90万クレジット。クーポン11の毎月100万クレジットの枠に収まります。</p>
+
+  <h2>ゲージの見方</h2>
+  <p>管理画面のオプション欄に、今月の使用量ゲージが出ます。</p>
+  <div class="gauge"><i style="width:40%;background:#22c55e"></i></div>
+  <p>50%まで：通常（緑）</p>
+  <div class="gauge"><i style="width:65%;background:#eab308"></i></div>
+  <p>50%を超えると黄色。追加購入を検討する目安です。</p>
+  <div class="gauge"><i style="width:85%;background:#ef4444"></i></div>
+  <p>75%を超えると赤。100%でお客さん画面が止まります。ゲージの横から単発・継続の追加購入ができます。</p>
+
+  <h2>既存POSとの連携は、APIを渡す形です</h2>
+  <p>こちらから各POSへ繋ぎに行くのではなく、POS側から叩けるAPI（口）を渡します。認証はAI連携と同じ接続キーです。レジで使える操作は、会員確認（お客さん画面の会員コード）、購入金額の連携（金額条件でスタンプ付与、レシート番号で二重付与防止）、スタンプ付与、クーポン消し込み、クーポン発行です。POS側は、会員コードの読み取りとこのAPIへの送信を用意するだけです。</p>
+
+  <div class="note">解約はいつでもできます。オプションを解約すると、次回支払日で止まります。価格はすべて税別表示で、請求は消費税込みの金額です。</div>
+  <a class="btn" href="/">管理画面で申し込む</a>
+</main>
+<footer>DX-taro じぶんでサイト作成</footer>
+</body>
+</html>

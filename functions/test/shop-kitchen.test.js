@@ -180,7 +180,7 @@ test("バイブ: 配膳・キッチンディスプレイで新着と提供可を
   assert.ok(manual.includes("バイブをONにする"));
   assert.ok(manual.includes("iPhoneのSafariはWebの振動（navigator.vibrate）に対応していない"));
   assert.ok(manual.includes("Androidの携帯なら効きます"));
-  assert.ok(manual.includes("プッシュ通知オプション（月額5,000円・税別）はお客さんへのお知らせ用で、注文が入った事を店員へ知らせる用途には使えません"));
+  assert.ok(manual.includes("プッシュ通知オプション（月額1,800円・税別）はお客さんへのお知らせ用で、注文が入った事を店員へ知らせる用途には使えません"));
   assert.ok(!manual.includes("通知は準備中"));
 });
 
