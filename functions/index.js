@@ -2121,7 +2121,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
       if (r[2] === "preview-state" && r.length === 3 && req.method === "GET") {
         const snap = await db.doc(`sites/${r[1]}/previewState/current`).get();
         if (!snap.exists) {
-          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, confirmedSelection: null, updatedAt: null });
+          return send(200, { siteId: r[1], siteName: null, pageId: null, pageTitle: null, pagePath: null, view: null, windows: null, capturedAt: null, ageSec: null, elements: [], range: null, trialColors: [], rangeTrialColor: null, themeColor: null, colorMode: null, device: null, orientation: null, selectedPart: null, reference: null, imageEdit: null, messages: [], lastMessage: null, dragResult: null, confirmedSelection: null, updatedAt: null, cursor: null, sketch: null });
         }
         const cursorSnap = await db.doc(`sites/${r[1]}/previewState/cursor`).get();
         const cursorRaw = cursorSnap.exists ? cursorSnap.data() : null;
@@ -2131,6 +2131,51 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           pageXPercent: cursorRaw.pageXPercent ?? null, pageYPercent: cursorRaw.pageYPercent ?? null,
           pointerType: cursorRaw.pointerType ?? null,
           ageSec: Math.max(0, Math.round((Date.now() - cursorRaw.sentAt) / 1000)),
+        } : null;
+        // スケッチ（まる・線）: セッションごとの previewState/sketch-* を集める。
+        // 「スケッチを消す」より前と、10分より古い線は返さない。
+        const sketchSnap = await db.collection(`sites/${r[1]}/previewState`).get();
+        let sketchClearedAt = 0;
+        const sketchDocs = [];
+        sketchSnap.forEach((docSnap) => {
+          if (docSnap.id === "sketchClear") sketchClearedAt = Math.max(sketchClearedAt, Number(docSnap.data().clearedAt) || 0);
+          else if (docSnap.id.startsWith("sketch-")) sketchDocs.push(docSnap.data());
+        });
+        const sketchStrokes = [];
+        for (const docData of sketchDocs) {
+          for (const st of Array.isArray(docData.strokes) ? docData.strokes : []) {
+            if (!st || !Array.isArray(st.points) || !st.points.length) continue;
+            if ((st.createdAt || 0) <= sketchClearedAt) continue;
+            if (Date.now() - (st.createdAt || 0) >= 10 * 60 * 1000) continue;
+            const xs = st.points.map((pt) => Number(pt[0]) || 0);
+            const ys = st.points.map((pt) => Number(pt[1]) || 0);
+            const pxs = st.points.map((pt) => Number(pt[2]) || 0);
+            const pys = st.points.map((pt) => Number(pt[3]) || 0);
+            const bounds = (a, b) => ({ minX: Math.min(...a), maxX: Math.max(...a), minY: Math.min(...b), maxY: Math.max(...b) });
+            sketchStrokes.push({
+              pageId: st.pageId ?? null,
+              pointCount: st.points.length,
+              boundsViewPercent: bounds(xs, ys),
+              boundsPagePercent: bounds(pxs, pys),
+              ageSec: Math.max(0, Math.round((Date.now() - (st.createdAt || Date.now())) / 1000)),
+            });
+          }
+        }
+        const sketch = sketchStrokes.length ? {
+          strokeCount: sketchStrokes.length,
+          boundsPagePercent: {
+            minX: Math.min(...sketchStrokes.map((st) => st.boundsPagePercent.minX)),
+            maxX: Math.max(...sketchStrokes.map((st) => st.boundsPagePercent.maxX)),
+            minY: Math.min(...sketchStrokes.map((st) => st.boundsPagePercent.minY)),
+            maxY: Math.max(...sketchStrokes.map((st) => st.boundsPagePercent.maxY)),
+          },
+          boundsViewPercent: {
+            minX: Math.min(...sketchStrokes.map((st) => st.boundsViewPercent.minX)),
+            maxX: Math.max(...sketchStrokes.map((st) => st.boundsViewPercent.maxX)),
+            minY: Math.min(...sketchStrokes.map((st) => st.boundsViewPercent.minY)),
+            maxY: Math.max(...sketchStrokes.map((st) => st.boundsViewPercent.maxY)),
+          },
+          strokes: sketchStrokes,
         } : null;
         const d = snap.data();
         const updatedAtIso = d.updatedAt && d.updatedAt.toDate ? d.updatedAt.toDate().toISOString() : null;
@@ -2145,6 +2190,7 @@ exports.api = onRequest({ region: "asia-northeast1", memory: "512MiB", secrets: 
           // windows.color.open、windows.largePreview.open、windows.tools
           windows: d.windows ?? null,
           cursor,
+          sketch,
           capturedAt: d.capturedAt ?? null,
           ageSec: updatedAtIso ? Math.max(0, Math.round((Date.now() - Date.parse(updatedAtIso)) / 1000)) : null,
           pageId: d.pageId ?? null,

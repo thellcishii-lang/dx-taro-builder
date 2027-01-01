@@ -114,6 +114,10 @@
     left:50%; top:50%; right:auto; bottom:auto;
     width:var(--frame-w); height:var(--frame-h);
     transform:translate(-50%,-50%) scale(var(--device-scale,1)); }
+  .large-stage.device-phone .sketch-layer, .large-stage.device-tablet .sketch-layer{
+    left:50%; top:50%; right:auto; bottom:auto;
+    width:var(--frame-w); height:var(--frame-h);
+    transform:translate(-50%,-50%) scale(var(--device-scale,1)); }
   .large-stage.device-phone iframe.large-frame{ border:10px solid #0b0d10; border-radius:40px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
   .large-stage.device-phone.orient-landscape iframe.large-frame{ border-radius:32px; }
   .large-stage.device-tablet iframe.large-frame{ border:12px solid #0b0d10; border-radius:26px; box-shadow:0 14px 34px rgba(5,12,22,.35); }
@@ -164,6 +168,8 @@
 .shared-cursor .tag{margin-left:14px;background:#2563eb;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
 .large-stage{ position:relative; flex:1; min-height:0; container-type:size; }
   iframe.large-frame{ position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; display:block; }
+  .sketch-layer{ position:absolute; inset:0; z-index:7; pointer-events:none; }
+  .sketch-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }
   .range-layer{ position:absolute; inset:0; z-index:5; pointer-events:none; background:transparent; display:none; }
   .range-layer.active{ display:block; pointer-events:auto; cursor:crosshair; touch-action:none; }
   .range-rect{ position:absolute; border:2px solid var(--orange); background:transparent; box-shadow:0 0 0 1px #fff inset; display:none; }
@@ -1332,6 +1338,7 @@
       <div class="preview-wrap" id="previewWrap">
         <iframe class="preview" id="previewFrame" title="プレビュー" sandbox="allow-scripts allow-modals"></iframe>
         <div class="shared-cursor" id="sharedCursorSmall"><div class="dot"></div><span class="tag">共有中</span></div>
+        <canvas class="sketch-layer" id="sketchLayerSmall" aria-hidden="true"></canvas>
         <div class="library-bar" aria-label="書庫を開く">
           <button type="button" data-open-library="base" title="ダブルクリックで元の場所・大きさに戻ります">Base書庫</button>
           <button type="button" data-open-library="parts" title="ダブルクリックで元の場所・大きさに戻ります">部品カタログ</button>
@@ -2635,6 +2642,8 @@
         </span>
         <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
         <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
+        <button class="ghost small" id="sketchModeBtn" aria-pressed="false">スケッチ</button>
+        <button class="ghost small hidden" id="sketchClearBtn">スケッチを消す</button>
         <button class="ghost small" id="colorModeBtn" aria-pressed="false" title="ダブルクリックで元の場所に戻ります">カラー</button>
         <button type="button" class="ghost small" id="reloadLargePreviewBtn" title="最新の内容でプレビューを読み込み直します">↻ 再読み込み</button>
         <button class="small" id="closeLargePreviewBtn">閉じる</button>
@@ -2648,6 +2657,7 @@
     <div class="range-layer" id="rangeLayer">
       <div class="range-rect" id="rangeRect"></div>
     </div>
+    <canvas class="sketch-layer" id="sketchLayerLarge" aria-label="スケッチ"></canvas>
     <div class="range-chip" id="selectionChip">
       <span id="selectionText"></span>
       <button class="small ghost" id="clearSelectionBtn">解除</button>
@@ -2834,6 +2844,8 @@ let refTrialColors = {}, refRangeTrialColor = null, refThemeColor = null;
 let previewStateTimer = null;
 const previewSessionId = Math.random().toString(36).slice(2, 10);
 let cursorWriteTimer = 0, cursorUnsub = null, cursorSiteId = null;
+let sketchMode = false, sketchOwnStrokes = [], sketchRemoteStrokes = [], sketchClearedAt = 0;
+let sketchDrawing = null, sketchWriteTimer = 0, sketchUnsub = null, sketchSiteId = null;
 // AIがページを変えたらプレビューへ自動反映する（pages購読）
 let pagesUnsub = null, pagesApplyTimer = null, pendingRemotePages = null;
 let previewCommandUnsub = null, lastPreviewCommandNonce = null;
@@ -10243,6 +10255,7 @@ window.addEventListener("message", e => {
       }
     }else if(fromLarge || (fromSmall && !largePreviewOpen)){
       previewView = { ...view, capturedAt: new Date().toISOString() };
+      renderSketch();
       schedulePreviewStateWrite();
     }
     return;
@@ -10671,6 +10684,176 @@ function ensureCursorSubscription(){
     }
   }, () => {});
 }
+
+// ---- スケッチ（プレビューにまる・線を書いて伝える） ----
+// 線は表示範囲の％とページ全体の％の両方で持つ。描き直しはページ全体の％から
+// 今のスクロール位置へ戻すので、スクロールしても線はページの同じ場所に付く。
+// 共有はセッションごとのドキュメント previewState/sketch-<sessionId>。
+// 書いている間は150ミリ秒に1回だけ送り、点は間引く（コストを抑える）。
+// 線は「スケッチを消す」まで残るが、古い線が残り続けないよう10分で消える。
+const SKETCH_TTL_MS = 10 * 60 * 1000;
+function sketchFreshStrokes(strokes){
+  const now = Date.now();
+  return (Array.isArray(strokes) ? strokes : []).filter(st =>
+    st && Array.isArray(st.points) && st.points.length
+    && (st.createdAt || 0) > sketchClearedAt
+    && now - (st.createdAt || 0) < SKETCH_TTL_MS
+    && (!st.pageId || st.pageId === currentPreviewPageId));
+}
+function sketchPointFromEvent(e, canvas){
+  const r = canvas.getBoundingClientRect();
+  if(!r.width || !r.height) return null;
+  const x = Math.round((e.clientX - r.left) / r.width * 1000) / 10;
+  const y = Math.round((e.clientY - r.top) / r.height * 1000) / 10;
+  const v = previewView || {};
+  const pageX = v.pageWidth && v.viewportWidth
+    ? Math.round(((v.scrollX || 0) + x / 100 * v.viewportWidth) / v.pageWidth * 1000) / 10 : x;
+  const pageY = v.pageHeight && v.viewportHeight
+    ? Math.round(((v.scrollY || 0) + y / 100 * v.viewportHeight) / v.pageHeight * 1000) / 10 : y;
+  return [x, y, pageX, pageY];
+}
+function sketchViewPoint(pt){
+  const v = previewView || {};
+  if(v.pageWidth && v.viewportWidth && v.pageHeight && v.viewportHeight){
+    return [
+      (pt[2] / 100 * v.pageWidth - (v.scrollX || 0)) / v.viewportWidth * 100,
+      (pt[3] / 100 * v.pageHeight - (v.scrollY || 0)) / v.viewportHeight * 100,
+    ];
+  }
+  return [pt[0], pt[1]];
+}
+function renderSketch(){
+  const own = sketchFreshStrokes(sketchOwnStrokes);
+  const remote = sketchFreshStrokes(sketchRemoteStrokes);
+  const clearBtn = $("sketchClearBtn");
+  if(clearBtn) clearBtn.classList.toggle("hidden", !(own.length || remote.length));
+  for(const id of ["sketchLayerSmall", "sketchLayerLarge"]){
+    const canvas = $(id);
+    if(!canvas) continue;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if(!w || !h) continue;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if(canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)){
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = 3;
+    for(const [strokes, color] of [[remote, "#2563eb"], [own, "#e11d48"]]){
+      ctx.strokeStyle = color;
+      for(const st of strokes){
+        ctx.beginPath();
+        st.points.forEach((pt, i) => {
+          const [vx, vy] = sketchViewPoint(pt);
+          const px = vx / 100 * w, py = vy / 100 * h;
+          if(i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        if(st.points.length === 1){
+          const [vx, vy] = sketchViewPoint(st.points[0]);
+          ctx.moveTo(vx / 100 * w, vy / 100 * h);
+          ctx.lineTo(vx / 100 * w + 0.1, vy / 100 * h + 0.1);
+        }
+        ctx.stroke();
+      }
+    }
+  }
+}
+function writeSketchNow(){
+  if(!user || !currentSite) return;
+  sketchWriteTimer = Date.now();
+  setDoc(doc(db, "sites", currentSite.id, "previewState", "sketch-" + previewSessionId), {
+    sessionId: previewSessionId,
+    pageId: currentPreviewPageId || null,
+    strokes: sketchFreshStrokes(sketchOwnStrokes).slice(-50),
+    sentAt: Date.now(),
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+}
+function writeSketchThrottled(){
+  if(Date.now() - sketchWriteTimer >= 150) writeSketchNow();
+}
+function ensureSketchSubscription(){
+  if(!user || !currentSite) return;
+  if(sketchSiteId === currentSite.id && sketchUnsub) return;
+  if(sketchUnsub) sketchUnsub();
+  sketchSiteId = currentSite.id;
+  sketchUnsub = onSnapshot(collection(db, "sites", currentSite.id, "previewState"), snap => {
+    const remote = [];
+    snap.forEach(d => {
+      if(d.id === "sketchClear"){
+        sketchClearedAt = Math.max(sketchClearedAt, Number(d.data().clearedAt) || 0);
+      }else if(d.id.startsWith("sketch-") && d.id !== "sketch-" + previewSessionId){
+        remote.push(...(Array.isArray(d.data().strokes) ? d.data().strokes : []));
+      }
+    });
+    sketchRemoteStrokes = remote;
+    renderSketch();
+  }, () => {});
+}
+function setSketchMode(on){
+  sketchMode = on;
+  if(on){
+    if(pickMode) setPickMode(false);
+    if(rangeMode) setRangeMode(false);
+    ensureSketchSubscription();
+  }
+  $("sketchModeBtn").className = (on ? "orange" : "ghost") + " small";
+  $("sketchModeBtn").setAttribute("aria-pressed", String(on));
+  $("sketchLayerLarge").classList.toggle("active", on);
+  if(on) setPreviewMsgNote("スケッチ中です。まるや線を書いて伝えられます。終わったらスケッチを押して戻ります");
+  renderSketch();
+}
+function clearSketch(){
+  sketchOwnStrokes = [];
+  sketchRemoteStrokes = [];
+  sketchClearedAt = Date.now();
+  renderSketch();
+  if(user && currentSite){
+    setDoc(doc(db, "sites", currentSite.id, "previewState", "sketchClear"), {
+      sessionId: previewSessionId, clearedAt: sketchClearedAt, updatedAt: serverTimestamp(),
+    }).catch(() => {});
+    writeSketchNow();
+  }
+  schedulePreviewStateWrite();
+}
+(function initSketch(){
+  const canvas = $("sketchLayerLarge");
+  if(!canvas) return;
+  canvas.addEventListener("pointerdown", e => {
+    if(!sketchMode) return;
+    e.preventDefault();
+    const pt = sketchPointFromEvent(e, canvas);
+    if(!pt) return;
+    sketchDrawing = { id: Date.now().toString(36), pageId: currentPreviewPageId || null,
+      createdAt: Date.now(), points: [pt] };
+    sketchOwnStrokes = [...sketchFreshStrokes(sketchOwnStrokes), sketchDrawing].slice(-50);
+    try{ canvas.setPointerCapture(e.pointerId); }catch(_){}
+    renderSketch(); writeSketchThrottled();
+  });
+  canvas.addEventListener("pointermove", e => {
+    if(!sketchMode || !sketchDrawing) return;
+    e.preventDefault();
+    const pt = sketchPointFromEvent(e, canvas);
+    if(!pt) return;
+    const last = sketchDrawing.points[sketchDrawing.points.length - 1];
+    // 点を間引く: 表示範囲で0.25％以上動いた時だけ足す（送る量を抑える）
+    if(Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 0.25) return;
+    if(sketchDrawing.points.length < 300) sketchDrawing.points.push(pt);
+    renderSketch(); writeSketchThrottled();
+  });
+  const finish = () => {
+    if(!sketchDrawing) return;
+    sketchDrawing = null;
+    renderSketch(); writeSketchNow();
+    schedulePreviewStateWrite();
+  };
+  canvas.addEventListener("pointerup", finish);
+  canvas.addEventListener("pointercancel", finish);
+  setInterval(renderSketch, 30000);
+  window.addEventListener("resize", renderSketch);
+})();
+
 async function writePreviewState(){
   if(!user || !currentSite) return;
   const page = currentPages.find(p => p.id === currentPreviewPageId);
@@ -10720,7 +10903,7 @@ async function writePreviewState(){
         mode: colorMode,
         currentColor,
       },
-      tools: { pickMode, rangeMode, toolTarget },
+      tools: { pickMode, rangeMode, sketchMode, toolTarget },
     },
     pageId: currentPreviewPageId || null,
     pageTitle: page ? (page.title || "") : null,
@@ -10752,6 +10935,7 @@ async function writePreviewState(){
   };
   try{
     ensureCursorSubscription();
+    ensureSketchSubscription();
     await setDoc(doc(db, "sites", currentSite.id, "previewState", "current"), stripUndefined(state));
   }catch(e){ console.error("preview state write failed", e); }
 }
@@ -10874,6 +11058,7 @@ async function saveDragResultToPage(result){
 
 function setPickMode(on){
   pickMode = on;
+  if(on && sketchMode) setSketchMode(false);
   if(on && rangeMode){
     rangeMode = false;
     $("rangeLayer").classList.remove("active");
@@ -10888,6 +11073,7 @@ function setPickMode(on){
 
 function setRangeMode(on){
   rangeMode = on;
+  if(on && sketchMode) setSketchMode(false);
   if(on && pickMode){
     pickMode = false;
     $("pickModeBtn").className = "ghost small";
@@ -10907,6 +11093,8 @@ function updateRangeLayers(){
 }
 $("pickModeBtn").onclick = () => setPickMode(!pickMode);
 $("rangeModeBtn").onclick = () => setRangeMode(!rangeMode);
+$("sketchModeBtn").onclick = () => setSketchMode(!sketchMode);
+$("sketchClearBtn").onclick = () => clearSketch();
 
 // 端末プレビュー切り替え（PC／タブレット／スマホ）と向き切り替え（縦向き／横向き）。
 // 小さいプレビューと大きいプレビューで同じ切り替えを共有し、

@@ -796,6 +796,8 @@
     ["はがき（100×148mm）", "Postcard (100×148mm)", "Postkarte (100×148mm)", "Carte postale (100×148mm)", "Cartolina (100×148mm)", "엽서(100×148mm)", "明信片（100×148mm）"],
     ["ページ ▾", "Page ▾", "Seite ▾", "Page ▾", "Pagina ▾", "페이지 ▾", "页面 ▾"],
     ["自由範囲指定", "Free area selection", "Freie Bereichsauswahl", "Sélection libre de zone", "Selezione libera dell'area", "자유 범위 지정", "自由范围指定"],
+    ["スケッチ", "Sketch", "Skizze", "Croquis", "Schizzo", "스케치", "涂鸦"],
+    ["スケッチを消す", "Clear sketch", "Skizze löschen", "Effacer le croquis", "Cancella schizzo", "스케치 지우기", "清除涂鸦"],
     ["サイト編集とサイト設定とPOSの切替", "Switch between site editing, site settings and POS", "Zwischen Website-Bearbeitung, Website-Einstellungen und POS wechseln", "Basculer entre l'édition du site, les paramètres du site et le POS", "Passa tra editing del sito, impostazioni del sito e POS", "사이트 편집과 사이트 설정과 POS 전환", "切换站点编辑、站点设置和 POS"],
     ["最新の内容でプレビューを読み込み直します", "Reload the preview with the latest content", "Vorschau mit den neuesten Inhalten neu laden", "Recharger l'aperçu avec le contenu le plus récent", "Ricarica l'anteprima con i contenuti più recenti", "최신 내용으로 미리보기 다시 불러오기", "以最新内容重新加载预览"],
     ["例: <meta name=\"google-site-verification\" content=\"...\" />", "Example: <meta name=\"google-site-verification\" content=\"...\" />", "Beispiel: <meta name=\"google-site-verification\" content=\"...\" />", "Exemple : <meta name=\"google-site-verification\" content=\"...\" />", "Esempio: <meta name=\"google-site-verification\" content=\"...\" />", "예: <meta name=\"google-site-verification\" content=\"...\" />", "例：<meta name=\"google-site-verification\" content=\"...\" />"],

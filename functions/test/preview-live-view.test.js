@@ -151,3 +151,27 @@ test("マウス・タッチ位置をリアルタイム共有する", () => {
   assert.ok(index.includes("touchmove"));
   assert.ok(functionsIndex.includes("cursor,"));
 });
+
+test("スケッチ（まる・線）を書いて共有し、AIも範囲を読める", () => {
+  assert.ok(index.includes('id="sketchModeBtn"'));
+  assert.ok(index.includes('id="sketchClearBtn"'));
+  assert.ok(index.includes('id="sketchLayerLarge"'));
+  assert.ok(index.includes("function setSketchMode(on){"));
+  assert.ok(index.includes("function clearSketch(){"));
+  // スケッチ中は通常操作とぶつからない（レイヤーが受け止め、場所指定・範囲指定とは排他）
+  assert.ok(index.includes(".sketch-layer.active{ pointer-events:auto; cursor:crosshair; touch-action:none; }"));
+  assert.ok(index.includes("if(on && sketchMode) setSketchMode(false);"));
+  // 座標は表示範囲％とページ全体％の両方、送る回数と点は絞る
+  assert.ok(index.includes("pageXPercent") || index.includes("sketchPointFromEvent"));
+  assert.ok(index.includes('"sketch-" + previewSessionId'));
+  assert.ok(index.includes("Date.now() - sketchWriteTimer >= 150"));
+  assert.ok(index.includes("Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 0.25"));
+  // 消す操作と10分で消える形
+  assert.ok(index.includes('"sketchClear"'));
+  assert.ok(index.includes("SKETCH_TTL_MS = 10 * 60 * 1000"));
+  // AI側: preview-state が sketch の範囲を返す
+  assert.ok(functionsIndex.includes("boundsPagePercent"));
+  assert.ok(functionsIndex.includes("boundsViewPercent"));
+  assert.ok(functionsIndex.includes("sketch,"));
+  assert.ok(manual.includes("<code>sketch</code>"));
+});
