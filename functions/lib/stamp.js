@@ -436,7 +436,7 @@ const DEFAULT_STAMP_SETTINGS = {
   couponKinds: {}, // 種類ごとのオン/オフ { welcome: false, ... }（未設定はオン。予約配信・ガチャ含む）
   weatherLat: null, // 雨の日判定の所在地（緯度。AIに言葉で設定できる）
   weatherLng: null, // 雨の日判定の所在地（経度）
-  weatherPlaceLabel: "", // 所在地の表示名（例: 飯能市）
+  weatherPlaceLabel: "", // 所在地の表示名（例: 東京都）
   stampDailyLimit: 1, // 1日に押せる上限（トリガーを組み合わせてもここまで）
   // 押印トリガー。店が選んで組み合わせられる（作り込みは自在）。
   stampTriggers: {
@@ -957,7 +957,7 @@ function validateStampSettingsPatch(body, currentSettings) {
   }
   if (b.weatherPlaceLabel !== undefined) {
     if (typeof b.weatherPlaceLabel !== "string" || b.weatherPlaceLabel.trim().length > 50) {
-      errors.push("雨の日判定の所在地名（weatherPlaceLabel）は50字までで送ってください（例: 飯能市）。");
+      errors.push("雨の日判定の所在地名（weatherPlaceLabel）は50字までで送ってください（例: 東京都）。");
     } else out.weatherPlaceLabel = b.weatherPlaceLabel.trim();
   }
   return { ok: !errors.length, value: out, errors };

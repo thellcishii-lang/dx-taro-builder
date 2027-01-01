@@ -852,7 +852,7 @@ test("クーポン11: ルール検証（11種類＋予約配信＋ガチャ）�
   assert.equal(stamp.validateCouponRules([{ kind: "stepup", every: 0 }]).ok, false);
   assert.equal(stamp.validateCouponRules([{ kind: "reservation", timing: "later" }]).ok, false);
   assert.equal(shop.validateSettings({ couponRules: [{ kind: "welcome" }] }).ok, true);
-  assert.equal(shop.validateSettings({ weatherLat: 35.85, weatherLng: 139.32, weatherPlaceLabel: "飯能市" }).ok, true);
+  assert.equal(shop.validateSettings({ weatherLat: 35.68, weatherLng: 139.77, weatherPlaceLabel: "東京都" }).ok, true);
   assert.equal(shop.validateSettings({ weatherLat: 999 }).ok, false);
   // 特別達成はルール未設定でも従来どおり。明示オフで止まる。
   const def = stamp.achievementCouponRule(SETTINGS);
@@ -924,7 +924,7 @@ test("クーポン11: ウェルカム・ステップアップ・連続・毎日�
 
 test("クーポン11: 紹介（両方に発行）・予約（仮発行→来店確定）・雨の日（キャッシュ）", async () => {
   const db = fakeDb();
-  const settings = { ...SETTINGS, weatherLat: 35.85, weatherLng: 139.32,
+  const settings = { ...SETTINGS, weatherLat: 35.68, weatherLng: 139.77,
     couponRules: [
       { id: "ref1", kind: "referral", text: "紹介特典" },
       { id: "res1", kind: "reservation", timing: "booked", text: "予約特典", validDays: 30 },

@@ -8046,9 +8046,9 @@ function renderStampSection(){
       + numField(kind, "maxGapDays", "長く出ない時、何ログイン日目に必ず登場するか", rule.maxGapDays || 15, 1, 365)
       + numField(kind, "winChance", "当選確率（%）", rule.winChance || 50, 1, 100);
     if(kind === "rainy") extra =
-      `<div><label>店の所在地（市区町村名）</label><input type="text" value="${escapeHtml(st.weatherPlaceLabel || "")}" data-coupon-field="${kind}:weatherPlaceLabel" style="width:100%" placeholder="例: 飯能市"></div>`
-      + `<div><label>緯度</label><input type="number" step="0.0001" value="${st.weatherLat ?? ""}" data-coupon-field="${kind}:weatherLat" style="width:100%" placeholder="例: 35.85"></div>`
-      + `<div><label>経度</label><input type="number" step="0.0001" value="${st.weatherLng ?? ""}" data-coupon-field="${kind}:weatherLng" style="width:100%" placeholder="例: 139.32"></div>`;
+      `<div><label>店の所在地（市区町村名）</label><input type="text" value="${escapeHtml(st.weatherPlaceLabel || "")}" data-coupon-field="${kind}:weatherPlaceLabel" style="width:100%" placeholder="例: 東京都"></div>`
+      + `<div><label>緯度</label><input type="number" step="0.0001" value="${st.weatherLat ?? ""}" data-coupon-field="${kind}:weatherLat" style="width:100%" placeholder="例: 35.68"></div>`
+      + `<div><label>経度</label><input type="number" step="0.0001" value="${st.weatherLng ?? ""}" data-coupon-field="${kind}:weatherLng" style="width:100%" placeholder="例: 139.77"></div>`;
     let action = "";
     if(kind === "normal") action = `<button type="button" id="couponIssueNormalBtn">通常クーポンを全員に発行</button>`;
     if(kind === "dormant") action = `<button type="button" id="couponIssueDormantBtn">休眠復活クーポンを送る</button>`;
