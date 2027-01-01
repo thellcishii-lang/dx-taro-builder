@@ -251,12 +251,16 @@ test("自動返信: 設定の検証と、送信者へ返す文面（置き換え
   }
 });
 
-test("3タブの構成: サイト設定はドメイン→お問い合わせ→解析→お店機能ボタン→業種選択→予約・分析・削除、POSは2分類", () => {
+test("3タブの構成: サイト設定タイルはお問い合わせメール→予約→分析→アクセス解析→業種選択＋お店の機能→独自ドメイン→容量・転送量→本番・試作→削除、POSは2分類", () => {
   const consoleHtml = read("public/index.html");
   const at = id => consoleHtml.indexOf(`id="${id}"`);
-  // 上からの順番
-  const order = ["domainCard", "contactCard", "analyticsCard", "shopToggleCard", "industryCard", "shopReserveSection", "sitePosView", "shopPaneTabs"];
-  for (let i = 1; i < order.length; i++) assert.ok(at(order[i]) > at(order[i - 1]), order[i]);
+  // タイルの並び（TILE_GROUPSの定義順）
+  const groups = consoleHtml.slice(consoleHtml.indexOf("const TILE_GROUPS"), consoleHtml.indexOf("shopPanePos: null"));
+  const order = ["contactCard", "shopReserveSection", "shopAnalyticsSection", "analyticsCard",
+    "industryShopCard", "domainCard", "mediaTransferCard", "siteKindCard", "deleteSiteCard"];
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(groups.indexOf(`"${order[i]}"`) > groups.indexOf(`"${order[i - 1]}"`), order[i]);
+  }
   // お店機能はチェックでなく目立つボタン
   assert.match(consoleHtml, /id="shopEnabledBtn" class="shop-toggle-btn"/);
   assert.doesNotMatch(consoleHtml, /お店機能をONにする<\/label>/);

@@ -38,21 +38,26 @@ test("サイト編集ビューはページ・プレビュー・公開まわり�
   assert.doesNotMatch(edit, /id="siteIndustry"/);
 });
 
-test("サイト設定ビュー: ドメイン→お問い合わせ→解析→お店機能ボタン→業種選択→予約・担当・分析・削除", () => {
+test("サイト設定ビュー: タイル並びはお問い合わせメール→予約→分析→アクセス解析→業種選択＋お店の機能→独自ドメイン→容量・転送量→本番・試作→削除", () => {
   const settings = between('id="siteSettingsView"', 'id="sitePosView"');
   for (const id of ["domainCard", "contactCard", "analyticsCard", "shopToggleCard", "shopEnabledBtn", "industryCard", "siteIndustry",
-      "shopReserveSection", "shopStaffSection", "shopAnalyticsSection", "siteKindCard", "deleteSiteCard", "deleteSiteBtn"]) {
+      "shopReserveSection", "shopStaffSection", "shopAnalyticsSection", "mediaTransferCard", "siteKindCard", "deleteSiteCard", "deleteSiteBtn"]) {
     assert.match(settings, new RegExp(`id="${id}"`), id);
   }
+  // タイルの並び（TILE_GROUPSの定義順）
+  const groups = html.slice(html.indexOf("const TILE_GROUPS"), html.indexOf("shopPanePos: null"));
+  const order = ["contactCard", "shopReserveSection", "shopAnalyticsSection", "analyticsCard",
+    "industryShopCard", "domainCard", "mediaTransferCard", "siteKindCard", "deleteSiteCard"];
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(groups.indexOf(`"${order[i]}"`) > groups.indexOf(`"${order[i - 1]}"`), order[i]);
+  }
+  // 業種選択とお店の機能は1タイルで両パネルが一緒に出る
+  assert.match(groups, /industryShopCard", label: "業種選択・お店の機能", panels: \["industryCard", "shopToggleCard"\]/);
+  // 担当スタッフは単独タイルでなく予約セクションの中
+  assert.doesNotMatch(groups, /shopStaffSection/);
   const at = id => settings.indexOf(`id="${id}"`);
-  assert.ok(at("domainCard") < at("contactCard"));
-  assert.ok(at("contactCard") < at("analyticsCard"));
-  assert.ok(at("analyticsCard") < at("shopToggleCard"));
-  assert.ok(at("shopToggleCard") < at("industryCard"));
-  assert.ok(at("industryCard") < at("shopReserveSection"));
   assert.ok(at("shopReserveSection") < at("shopStaffSection"));
   assert.ok(at("shopStaffSection") < at("shopAnalyticsSection"));
-  assert.ok(at("shopAnalyticsSection") < at("deleteSiteCard"));
   // POSまわりはサイト設定に置かない
   for (const id of ["shopCard", "shopItemsSection", "shopSeatSection", "shopQrSection", "shopScreenEditSection", "shopConnectSection", "shopStampSection"]) {
     assert.doesNotMatch(settings, new RegExp(`id="${id}"`), id);

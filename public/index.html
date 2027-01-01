@@ -1502,14 +1502,6 @@
       </div>
     </div>
 
-    <div class="card" id="shopToggleCard">
-      <h2>お店の機能</h2>
-      <p class="muted">予約・POSレジ・モバイルオーダーなどのお店の機能を、このサイトに入れるかどうかです。入れる場合は下のボタンを押してください。ONにすると、下に予約・分析などの設定が出て、上の「POS」にもレジ・モバイルオーダーまわりが出ます。</p>
-      <input type="checkbox" id="shopEnabled" class="hidden" aria-hidden="true" tabindex="-1">
-      <button type="button" id="shopEnabledBtn" class="shop-toggle-btn" aria-pressed="false" disabled>お店機能を読み込んでいます…</button>
-      <p class="muted" id="shopEnabledState" role="status"></p>
-    </div>
-
     <div class="card" id="industryCard">
       <h2>業種選択</h2>
       <div class="row">
@@ -1517,6 +1509,14 @@
       </div>
       <p class="muted" style="margin-top:8px">業種タイプに合わせて、必要な機能だけが出ます（要らない設定は出ません）。</p>
       <p class="muted" id="shopPreset"></p>
+    </div>
+
+    <div class="card" id="shopToggleCard">
+      <h2>お店の機能</h2>
+      <p class="muted">予約・POSレジ・モバイルオーダーなどのお店の機能を、このサイトに入れるかどうかです。入れる場合は下のボタンを押してください。ONにすると、下に予約・分析などの設定が出て、上の「POS」にもレジ・モバイルオーダーまわりが出ます。</p>
+      <input type="checkbox" id="shopEnabled" class="hidden" aria-hidden="true" tabindex="-1">
+      <button type="button" id="shopEnabledBtn" class="shop-toggle-btn" aria-pressed="false" disabled>お店機能を読み込んでいます…</button>
+      <p class="muted" id="shopEnabledState" role="status"></p>
     </div>
 
     <div id="shopPaneBasic">
@@ -1583,9 +1583,8 @@
             <button class="orange shop-save-btn">設定を保存</button>
           </div>
         </div>
-      </div>
-      <div class="shop-section" id="shopStaffSection">
-        <h3>担当スタッフ（指名）</h3>
+      <div id="shopStaffSection" style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+        <h3 style="margin:0 0 4px;font-size:15px">担当スタッフ（指名）</h3>
         <p class="muted">指名を受け付ける担当を登録してください。登録すると予約フォームに「担当の指名」が出て、お客さんが担当を選べます（指名なしも選べます。指名なしの1名予約は、空いている担当に自動で割り当てられます）。担当1人は同じ予約枠で1組までで、埋まっている担当はその枠では選べなくなります。名前を変えても指名の履歴は繋がります。担当を消すと、その担当への新しい指名はできなくなります（入っている予約は残ります）。</p>
         <div id="shopStaffRows"></div>
         <div class="row" style="margin-top:8px">
@@ -1593,6 +1592,7 @@
           <span class="grow"></span>
           <button class="orange shop-save-btn">設定を保存</button>
         </div>
+      </div>
       </div>
       <div class="shop-section" id="shopAnalyticsSection">
         <h3>分析（売上・注文・予約）</h3>
@@ -8581,7 +8581,7 @@ function renderSiteIndustry(){
 }
 
 // サイト詳細の切替: サイト編集／サイト設定／POSの3つに分ける。
-// サイト編集=ページ・プレビュー・公開。サイト設定=ドメイン・問い合わせ・解析・お店機能ON/OFF・業種・予約・担当・分析・本番/試作・削除。
+// サイト編集=ページ・プレビュー・公開。サイト設定=お問い合わせメール・予約（担当スタッフ含む）・分析・アクセス解析・業種選択＋お店機能・ドメイン・容量/転送量・本番/試作・削除。
 // POS=商品・席・QR・画面編集・カード決済・オプション。お店機能と業種は、予約の出し分けも決めるのでサイト設定に置く。
 function setSiteTab(tab){
   for(const [name, viewId, btnId] of [["edit", "siteEditView", "siteEditTabBtn"],
@@ -8596,9 +8596,9 @@ $("siteEditTabBtn").onclick = () => setSiteTab("edit");
 $("siteSettingsTabBtn").onclick = () => setSiteTab("settings");
 $("sitePosTabBtn").onclick = () => setSiteTab("pos");
 
-// サイト設定の構成: 上から独自ドメイン申し込み→お問い合わせ設定→
-// アクセス解析・検索の設定→お店の機能を入れるかどうか（目立つボタン）→業種選択→
-// 予約・担当スタッフ・分析・本番/試作・削除。POSタブはPOS・モバイルオーダー／オプションの2分類。
+// サイト設定の構成: タイルの並びで、お問い合わせメール→予約（担当スタッフはこの中）→分析→
+// アクセス解析→業種選択＋お店の機能（1タイル）→独自ドメイン→容量・転送量→本番/試作→削除。
+// POSタブはPOS・モバイルオーダー／オプションの2分類。
 // 他業種も同じ骨格で、要らないものは出さない（サイトだけ型はPOSタブ自体を出さない）。
 let currentShopPane = "pos";
 function shopPaneAvailable(pane){
@@ -8672,14 +8672,16 @@ $("shopEnabledBtn").onclick = async () => {
 function selectTilePanel(section){
   const pane = section.closest("#siteSettingsView, #shopPanePos, #shopPaneOptions");
   if(!pane) return;
+  // 1タイルに複数パネル（業種選択＋お店の機能）があるので、グループ単位で開く
+  const groupId = section.dataset.tileGroup || section.id;
   pane.querySelectorAll(".tile-panel").forEach(sec =>
-    sec.classList.toggle("open", sec === section));
+    sec.classList.toggle("open", (sec.dataset.tileGroup || sec.id) === groupId));
   pane.querySelectorAll(".tile-btn").forEach(btn => {
-    const on = btn.dataset.tileTarget === section.id;
+    const on = btn.dataset.tileTarget === groupId;
     btn.classList.toggle("selected", on);
     btn.setAttribute("aria-selected", String(on));
   });
-  try{ localStorage.setItem("dx-tile-" + pane.id, section.id); }catch(_){}
+  try{ localStorage.setItem("dx-tile-" + pane.id, groupId); }catch(_){}
 }
 function setShopSectionOpen(section, open){
   if(section.classList.contains("tile-panel")){
@@ -8693,9 +8695,10 @@ function setShopSectionOpen(section, open){
 }
 const TILE_SUBS = {
   domainCard: "1つ無料でついてくる", contactCard: "受信先・IMAP・自動返信",
-  analyticsCard: "GA4・Search Console", shopToggleCard: "予約・POSのON/OFF",
-  industryCard: "必要な機能だけ出す", shopReserveSection: "枠・営業日・コース",
-  shopStaffSection: "指名の担当", shopAnalyticsSection: "売上・注文・予約",
+  analyticsCard: "GA4・Search Console",
+  industryShopCard: "必要な機能だけ出す・予約・POSのON/OFF",
+  shopReserveSection: "枠・営業日・コース・担当スタッフ",
+  shopAnalyticsSection: "売上・注文・予約",
   mediaTransferCard: "容量・転送量ゲージ・追加購入", siteKindCard: "公開できるかどうか", deleteSiteCard: "元に戻せません",
   shopScreenEditSection: "注文・レジの見た目", shopQrSection: "レジ・キッチン等",
   shopSeatSection: "席QR・呼び出し", shopItemsSection: "登録・当たり・ガチャ",
@@ -8704,42 +8707,61 @@ const TILE_SUBS = {
   shopStampSettingsSection: "集める数・特典・QR", shopPushSection: "画面・送信",
   shopCouponSection: "消し込み・ルール", shopChatSection: "お客さんと1対1",
 };
-const TILE_PANELS = {
-  siteSettingsView: ["domainCard", "contactCard", "analyticsCard", "shopToggleCard", "industryCard",
-    "shopReserveSection", "shopStaffSection", "shopAnalyticsSection", "mediaTransferCard", "siteKindCard", "deleteSiteCard"],
+// サイト設定タイルの並び: お問い合わせメール→予約（担当スタッフはこの中）→分析→
+// アクセス解析→業種選択＋お店の機能（1タイル）→独自ドメイン→容量・転送量→本番・試作→削除
+const TILE_GROUPS = {
+  siteSettingsView: [
+    { id: "contactCard" },
+    { id: "shopReserveSection" },
+    { id: "shopAnalyticsSection" },
+    { id: "analyticsCard" },
+    { id: "industryShopCard", label: "業種選択・お店の機能", panels: ["industryCard", "shopToggleCard"] },
+    { id: "domainCard" },
+    { id: "mediaTransferCard" },
+    { id: "siteKindCard" },
+    { id: "deleteSiteCard" },
+  ],
   shopPanePos: null, shopPaneOptions: null,
 };
 for(const paneId of ["siteSettingsView", "shopPanePos", "shopPaneOptions"]){
   const pane = $(paneId);
   if(!pane) continue;
-  const sections = TILE_PANELS[paneId]
-    ? TILE_PANELS[paneId].map(id => $(id)).filter(Boolean)
-    : [...pane.querySelectorAll(":scope .shop-section")];
-  if(!sections.length) continue;
+  const groups = (TILE_GROUPS[paneId]
+    ? TILE_GROUPS[paneId].map(g => ({ ...g, panels: (g.panels || [g.id]).map(id => $(id)).filter(Boolean) }))
+    : [...pane.querySelectorAll(":scope .shop-section")].map(sec => ({ id: sec.id, panels: [sec] }))
+  ).filter(g => g.panels.length);
+  if(!groups.length) continue;
   const nav = document.createElement("div");
   nav.className = "tile-nav";
   nav.setAttribute("role", "tablist");
-  sections.forEach(section => {
-    section.classList.add("tile-panel");
-    const head = section.querySelector(":scope > h3, :scope > h2");
-    const label = head ? head.childNodes[0].textContent.trim() : section.id;
+  groups.forEach(group => {
+    group.panels.forEach(section => {
+      section.classList.add("tile-panel");
+      section.dataset.tileGroup = group.id;
+    });
+    const head = group.panels[0].querySelector(":scope > h3, :scope > h2");
+    const label = group.label || (head ? head.childNodes[0].textContent.trim() : group.id);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "tile-btn";
-    btn.dataset.tileTarget = section.id;
+    btn.dataset.tileTarget = group.id;
     btn.setAttribute("role", "tab");
-    btn.innerHTML = `${escapeHtml(label)}${TILE_SUBS[section.id] ? `<small>${escapeHtml(TILE_SUBS[section.id])}</small>` : ""}`;
-    btn.onclick = () => selectTilePanel(section);
+    btn.innerHTML = `${escapeHtml(label)}${TILE_SUBS[group.id] ? `<small>${escapeHtml(TILE_SUBS[group.id])}</small>` : ""}`;
+    btn.onclick = () => selectTilePanel(group.panels[0]);
     nav.appendChild(btn);
   });
-  sections[0].before(nav);
-  let initial = sections[0];
+  // タイルは案内文の直下に置く（パネルのDOM順とタイルの並びが違うため）
+  const intro = pane.querySelector(":scope > p.muted");
+  if(intro) intro.after(nav); else groups[0].panels[0].before(nav);
+  let initial = groups[0];
   try{
     const saved = localStorage.getItem("dx-tile-" + paneId);
-    const found = sections.find(sec => sec.id === saved);
+    // 旧タイルID（業種選択・お店の機能・担当スタッフ単独）で覚えていた分も読み替える
+    const found = groups.find(g => g.id === saved || g.panels.some(sec => sec.id === saved))
+      || (saved === "shopStaffSection" ? groups.find(g => g.id === "shopReserveSection") : null);
     if(found) initial = found;
   }catch(_){}
-  selectTilePanel(initial);
+  selectTilePanel(initial.panels[0]);
 }
 // 業種・お店機能ON/OFFで出ない設定は、タイルも出さない。選んでいたものが消えたら先頭へ
 function syncTileVisibility(){
@@ -8748,11 +8770,12 @@ function syncTileVisibility(){
     if(!pane) continue;
     let openVisible = false, firstVisible = null;
     pane.querySelectorAll(".tile-btn").forEach(btn => {
-      const panel = $(btn.dataset.tileTarget);
-      const available = panel && !panel.classList.contains("hidden");
+      const panels = [...pane.querySelectorAll(`.tile-panel[data-tile-group="${btn.dataset.tileTarget}"]`)];
+      // グループ内のどれか1つでも出る形ならタイルを出す（サイトだけ型は業種選択だけ出る）
+      const available = panels.some(panel => !panel.classList.contains("hidden"));
       btn.classList.toggle("hidden", !available);
-      if(available && !firstVisible) firstVisible = panel;
-      if(available && panel.classList.contains("open")) openVisible = true;
+      if(available && !firstVisible) firstVisible = panels.find(panel => !panel.classList.contains("hidden"));
+      if(available && panels.some(panel => panel.classList.contains("open"))) openVisible = true;
     });
     if(!openVisible && firstVisible) selectTilePanel(firstVisible);
   }
@@ -13333,6 +13356,7 @@ const AI_COMMAND_SECTIONS = {
   "reservation": ["settings", null, "shopReserveSection"],
   "staff": ["settings", null, "shopStaffSection"],
   "analytics": ["settings", null, "shopAnalyticsSection"],
+  "media-transfer": ["settings", null, "mediaTransferCard"],
   "site-kind": ["settings", null, "siteKindCard"],
   "delete-site": ["settings", null, "deleteSiteCard"],
   "screen-edit": ["pos", "pos", "shopScreenEditSection"],
