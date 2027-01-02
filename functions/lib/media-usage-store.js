@@ -68,12 +68,25 @@ async function ourHostedBytes(db, urls, fetchImpl) {
   const doFetch = fetchImpl || (typeof fetch === "function" ? fetch : null);
   let total = 0;
   let measured = 0;
-  await Promise.all((urls || []).map(async (url) => {
+  const list = urls || [];
+  // サイズキャッシュは URL ごとに1件ずつ読まず、まとめて読む。
+  // 画像が多いページほど表示前の待ちが伸びていた。
+  const uncached = [];
+  for (const url of list) {
     const cached = urlSizeMemory.get(url);
-    if (cached && Date.now() - cached.at < 30 * 24 * 3600 * 1000) { total += cached.bytes; return; }
-    const hash = crypto.createHash("sha256").update(url).digest("hex");
-    const ref = db.doc(`mediaUrlSizes/${hash}`);
-    const snap = await ref.get().catch(() => null);
+    if (cached && Date.now() - cached.at < 30 * 24 * 3600 * 1000) total += cached.bytes;
+    else uncached.push(url);
+  }
+  const refs = uncached.map((url) => db.doc(
+    `mediaUrlSizes/${crypto.createHash("sha256").update(url).digest("hex")}`));
+  let snaps = [];
+  if (refs.length) {
+    snaps = typeof db.getAll === "function"
+      ? await db.getAll(...refs).catch(() => [])
+      : await Promise.all(refs.map((ref) => ref.get().catch(() => null)));
+  }
+  await Promise.all(uncached.map(async (url, i) => {
+    const snap = snaps[i];
     if (snap && snap.exists && Number(snap.data().bytes) > 0) {
       const bytes = Number(snap.data().bytes);
       urlSizeMemory.set(url, { bytes, at: Date.now() });
@@ -92,7 +105,7 @@ async function ourHostedBytes(db, urls, fetchImpl) {
     if (!(bytes > 0)) bytes = media.estimatedUrlBytes(url);
     else {
       urlSizeMemory.set(url, { bytes, at: Date.now() });
-      await ref.set({ url: url.slice(0, 500), bytes, checkedAt: Date.now() }).catch(() => {});
+      await refs[i].set({ url: url.slice(0, 500), bytes, checkedAt: Date.now() }).catch(() => {});
     }
     total += bytes;
   }));
@@ -103,6 +116,9 @@ async function ourHostedBytes(db, urls, fetchImpl) {
 // 10分に1回まで（ブラウザキャッシュで再読み込みしても転送はほぼ無いため）。
 // 戻り値は計上後の使用量で、stopped なら view.html が画像・動画を外して出す。
 async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath, ip, now = new Date()) {
+  // 互いに依存しない読みは先に走らせる（表示前待ちの直列を減らす）。
+  const ctxPromise = mediaAccount.accountContext(db, siteId, siteData);
+  const hostedPromise = ourHostedBytes(db, media.ourHostedUrls(pageHtml, siteId));
   const referenced0 = await referencedMedia(db, siteId, pageHtml);
   let siteImages = referenced0.images;
   // このページで使われている既存画像に配信版が無ければ後付け生成する
@@ -118,7 +134,7 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
   // dx-taro.comのパーツ・Base画像等こっちの配信素材。他社サーバーは数えない。
   const ownBytes = media.referencedBytes(pageHtml, siteMedia);
   const htmlBytes = Buffer.byteLength(typeof pageHtml === "string" ? pageHtml : "", "utf8");
-  const hostedBytes = await ourHostedBytes(db, media.ourHostedUrls(pageHtml, siteId));
+  const hostedBytes = await hostedPromise;
   const bytes = ownBytes + htmlBytes + hostedBytes;
   const month = media.monthKeyJst(now);
   const usageRef = db.doc(`sites/${siteId}/mediaUsage/${month}`);
@@ -140,7 +156,7 @@ async function recordPublicView(admin, db, siteId, siteData, pageHtml, pagePath,
     }
   }
   // 停止判定はアカウント全体の合算（枠は1サイト30GB/月×サイト数＋追加分）。
-  const ctx = await mediaAccount.accountContext(db, siteId, siteData);
+  const ctx = await ctxPromise;
   const [extraTransferBytes, transfers] = await Promise.all([
     mediaAccount.accountExtraTransferBytes(db, ctx),
     Promise.all(ctx.siteIds.map((sid) => transferBytesThisMonth(db, sid, now))),

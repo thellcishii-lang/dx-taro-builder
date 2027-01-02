@@ -121,6 +121,10 @@ test("画面・公開ページ・説明書・窓口に容量と転送量があ�
   const view = fs.readFileSync(path.join(root, "public", "view.html"), "utf8");
   assert.ok(view.includes("media-transfer"));
   assert.ok(view.includes("td.stopped"));
+  // 表示前の直列待ちを増やさない: 計上はページ取得と並行、サイトと版も並行。
+  assert.ok(view.includes("const mediaTransferPromise = fetch("));
+  assert.ok(view.includes("await mediaTransferPromise"));
+  assert.ok(view.includes("const [siteSnap, vSnap] = await Promise.all(["));
   const manual = fs.readFileSync(path.join(root, "public", "ai-manual.html"), "utf8");
   assert.ok(manual.includes("GET    /sites/{siteId}/media-usage"));
   assert.ok(manual.includes("転送30GB/月"));

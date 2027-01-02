@@ -10153,7 +10153,8 @@ async function loadPages(){
     $("previewFrame").srcdoc = "";
     $("largePreviewFrame").srcdoc = "";
   }
-  await loadVersions();
+  // バージョン履歴はプレビュー表示を待たせない（開いた時に出ればよい）。
+  loadVersions().catch(err => console.error("versions load failed", err));
 }
 
 
@@ -10163,7 +10164,14 @@ async function loadPages(){
 // 自分の保存（hasPendingWrites）は loadPages 側で反映済みなので除き、
 // 内容が今と同じスナップショットでは何もしない（再読み込みループ防止）。
 function pagesSignature(pages){
-  return JSON.stringify(pages.map(p => [p.id, p.title || "", p.path || "", p.html || "", typeof p.sortOrder === "number" ? p.sortOrder : null]));
+  // 全ページHTMLを文字列化して比べると、ページが多いサイトほど重い。
+  // 長さ＋簡易ハッシュで比べる。
+  return pages.map(p => {
+    const html = p.html || "";
+    let h = 5381;
+    for(let i = 0; i < html.length; i++) h = ((h << 5) + h + html.charCodeAt(i)) | 0;
+    return [p.id, p.title || "", p.path || "", html.length, h, typeof p.sortOrder === "number" ? p.sortOrder : null].join(":");
+  }).join("|");
 }
 function showPreviewUpdated(){
   for(const id of ["previewUpdated", "largePreviewUpdated"]) $(id).classList.add("show");

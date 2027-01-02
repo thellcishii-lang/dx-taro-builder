@@ -8,6 +8,8 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
 </head>
 <body>
 <p id="msg">読み込み中…</p>
@@ -34,12 +36,20 @@ else {
   const siteId = m[1];
   let pagePath = (m[2] || "/");
   if(pagePath.length > 1 && pagePath.endsWith("/")) pagePath = pagePath.slice(0, -1);
+  // 転送量計上は siteId と path だけで始められるので、ページ取得と並行に走らせる。
+  // 以前はページ取得後に直列で待っていて、その分だけ表示が遅れていた。
+  const mediaTransferPromise = fetch(`/api/v1/public/sites/${siteId}/media-transfer`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: pagePath }),
+  }).then(tr => tr.json().catch(() => ({}))).catch(() => ({}));
   try {
-    const siteSnap = await getDoc(doc(db, "sites", siteId));
+    const [siteSnap, vSnap] = await Promise.all([
+      getDoc(doc(db, "sites", siteId)),
+      getDocs(query(collection(db, "sites", siteId, "versions"), orderBy("publishedAt", "desc"), limit(1))),
+    ]);
     if(!siteSnap.exists() || siteSnap.data().status !== "published"){
       msg.textContent = "このサイトはまだ公開されていません。";
     } else {
-      const vSnap = await getDocs(query(collection(db, "sites", siteId, "versions"), orderBy("publishedAt", "desc"), limit(1)));
       if(vSnap.empty){ msg.textContent = "公開されたページがありません。"; }
       else {
         // format 2: ページは versions/{versionId}/pages/{pageId} に1ページずつ。
@@ -95,11 +105,7 @@ else {
           // 計上に失敗したら通常表示（サイトを止めない）。
           let pageHtml = page.html || "";
           try {
-            const tr = await fetch(`/api/v1/public/sites/${siteId}/media-transfer`, {
-              method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ path: pagePath }),
-            });
-            const td = await tr.json().catch(() => ({}));
+            const td = await mediaTransferPromise;
             // 画像は配信版（長辺1600px・目安200〜300KB）に差し替えて出す
             if (td && td.replacements) {
               for (const [from, to] of Object.entries(td.replacements)) {
