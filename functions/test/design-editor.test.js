@@ -62,32 +62,36 @@ test("デザイン編集の共通部品: 選ぶと見本がその場で変わる
   }
 });
 
-test("スタンプカード編集: 左に見本・色見本・画像選び・チップ選択で、プルダウンとURL入力が無い", () => {
+test("スタンプカード編集: 左に見本・デザイン見本タイル・きっかけ3つ・確認用表示で、プルダウンとURL入力が無い", () => {
   const s = section("shopStampSettingsSection", "shopQrCodeSection");
-  for (const needle of ["stampPreview", "phone-frame",
-    "data-number-chips-for=\"stampGoal\"", "data-choice-for=\"stampGoalMode\"",
+  for (const needle of ["stampPreview", "phone-frame", "stampSummaryBox",
+    "data-number-chips-for=\"stampGoal\"", "data-choice-for=\"stampStyle\"", "stampStyleTiles",
     "data-swatches-for=\"stampColor\"", "data-image-picker=\"stampImageUrl\"",
-    "data-choice-for=\"stampTrigReservationTiming\"",
     "data-choice-for=\"stampTrigAmountMode\"", "data-choice-for=\"stampTrigAmountSource\"",
     "data-number-chips-for=\"stampCouponValidDays\"", "trigger-card",
-    "AIに頼んで作らせる", "スタンプカードをうちの店らしく作って"]) {
+    "来店で押す（お会計時）", "対象商品で押す", "金額条件で押す",
+    "AIに頼んで作らせる", "デザイン見本から近いものを選ぶので"]) {
     assert.ok(s.includes(needle), needle);
   }
   assert.ok(!s.includes("<select"), "プルダウンが残っていない");
   assert.ok(!s.includes("画像URL"), "URL入力が残っていない");
   assert.ok(!s.includes("https://…"), "URL入力欄が残っていない");
-  // 保存形式の置き場所（既存ID）は維持する
-  for (const id of ["stampToggle", "stampGoal", "stampGoalMode", "stampKindUnit",
+  // 種類複数・制覇の形は無い
+  for (const gone of ["stampGoalMode", "stampKinds", "stampTrigKinds", "stampTrigReservation",
+    "stampTrigQr", "stampTrigOrder\"", "stampTrigCheckout", "制覇"]) {
+    assert.ok(!s.includes(gone), gone);
+  }
+  for (const id of ["stampToggle", "stampGoal", "stampStyle",
     "stampRewardText", "stampColor", "stampText", "stampTitle", "stampImageUrl",
-    "stampCouponValidDays", "stampTrigQr", "stampTrigOrder", "stampTrigOrderItem",
-    "stampTrigReservation", "stampTrigReservationTiming", "stampTrigCheckout",
+    "stampCouponValidDays", "stampTrigVisit", "stampTrigOrderItem",
     "stampTrigAmount", "stampTrigAmountYen", "stampTrigAmountMode",
     "stampTrigAmountCount", "stampTrigAmountSource", "stampDailyLimit",
-    "stampKinds", "stampTrigKinds", "stampSaveBtn", "stampMsg"]) {
+    "stampLimitVisit", "stampLimitOrderItem", "stampLimitAmount",
+    "stampSaveBtn", "stampMsg"]) {
     assert.ok(s.includes(`id="${id}"`), id);
   }
   for (const needle of ["renderStampPreview", "syncStampEditor", "stampGuideFromInputs",
-    "data-stamp-trig-kind-choice", "syncStampEditor();"]) {
+    "renderStampStyleTiles", "renderStampSummary", "今の設定（確認用）", "syncStampEditor();"]) {
     assert.ok(html.includes(needle), needle);
   }
 });

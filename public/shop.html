@@ -801,6 +801,114 @@ function bindCouponRedeem(prefix) {
   });
   return { stopCamera };
 }
+// スタンプを押す（店用タブレットのカメラでお客さん画面のQRを読む）。
+// お会計時の基本形。読み取りはクーポン消し込みと同じカメラ＋jsQRで、
+// 押印は stamp/award-visit（来店のきっかけ・1日の限度つき）に繋ぐ。
+// カメラが使えない端末では、会員コード入力とQRリーダーでも押せる。
+function stampAwardHtml(prefix) {
+  return `<p class="muted">お客さん画面のスタンプカードを下にスクロールするとQRが出ます。お会計の時にそのQRを読み込むと、スタンプが押されます。</p>
+    <div class="row">
+      <button type="button" class="orange" id="${prefix}StampCameraBtn">カメラでお客さんのQRを読み込む</button>
+      <button type="button" class="ghost hidden" id="${prefix}StampCameraStopBtn">カメラを止める</button>
+    </div>
+    <div id="${prefix}StampCameraWrap" class="hidden" style="margin-top:12px">
+      <video id="${prefix}StampCameraVideo" playsinline muted style="width:100%;max-width:520px;border-radius:14px;background:#000;display:block"></video>
+      <p class="muted">お客さん画面のQRを枠の中に入れてください。画面が暗いと読み取りにくいので、お客さんに画面を明るくしてもらうと確実です。</p>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <input id="${prefix}StampCode" type="text" placeholder="会員コード" style="width:240px" autocomplete="off">
+      <button type="button" id="${prefix}StampBtn">コードで押す</button>
+    </div>
+    <p class="muted" id="${prefix}StampMsg" role="status"></p>`;
+}
+function bindStampAward(prefix) {
+  const msg = (text) => { const el = $(prefix + "StampMsg"); if (el) el.textContent = text; };
+  let stream = null, raf = 0, busy = false, lastCode = "", lastAt = 0;
+  const stopCamera = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    const wrap = $(prefix + "StampCameraWrap"), stopBtn = $(prefix + "StampCameraStopBtn"), btn = $(prefix + "StampCameraBtn");
+    if (wrap) wrap.classList.add("hidden");
+    if (stopBtn) stopBtn.classList.add("hidden");
+    if (btn) btn.disabled = false;
+  };
+  const award = async (rawCode) => {
+    const customerId = String(rawCode || "").trim();
+    if (!customerId || busy) return;
+    busy = true;
+    try {
+      const data = await ownerApi("stamp/award-visit", { method: "POST", body: { customerId } });
+      msg(data.message || (data.awarded ? "スタンプを押しました。" : "今日の来店スタンプは、もう押してあります。"));
+      const input = $(prefix + "StampCode");
+      if (input) input.value = "";
+      stopCamera();
+    } catch (e) {
+      msg(e.message);
+    }
+    busy = false;
+  };
+  const startCamera = async () => {
+    const btn = $(prefix + "StampCameraBtn");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      msg("この端末・ブラウザではカメラが使えません。会員コード入力かQRリーダーで押してください。");
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const jsQR = await loadJsQr();
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" }, audio: false,
+      });
+      const video = $(prefix + "StampCameraVideo");
+      video.srcObject = stream;
+      await video.play();
+      $(prefix + "StampCameraWrap").classList.remove("hidden");
+      $(prefix + "StampCameraStopBtn").classList.remove("hidden");
+      msg("カメラでお客さんのQRを読み取っています…");
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const tick = () => {
+        if (!stream) return;
+        if (video.readyState >= 2 && video.videoWidth) {
+          const scale = Math.min(1, 720 / video.videoWidth);
+          canvas.width = Math.round(video.videoWidth * scale);
+          canvas.height = Math.round(video.videoHeight * scale);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const found = jsQR(image.data, image.width, image.height);
+          if (found && found.data) {
+            const code = found.data.trim();
+            const now = Date.now();
+            if (/^c_[A-Za-z0-9_-]{10,40}$/.test(code) && !(code === lastCode && now - lastAt < 4000)) {
+              lastCode = code; lastAt = now;
+              void award(code);
+            }
+          }
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch (e) {
+      stopCamera();
+      msg(e && e.name === "NotAllowedError"
+        ? "カメラの許可がありません。ブラウザの設定でカメラを許可するか、会員コード入力で押してください。"
+        : (e.message || "カメラを開けませんでした。会員コード入力で押してください。"));
+    }
+  };
+  const cameraBtn = $(prefix + "StampCameraBtn");
+  if (cameraBtn) cameraBtn.onclick = startCamera;
+  const stopBtn = $(prefix + "StampCameraStopBtn");
+  if (stopBtn) stopBtn.onclick = () => { stopCamera(); msg(""); };
+  const stampBtn = $(prefix + "StampBtn");
+  if (stampBtn) stampBtn.onclick = () => award($(prefix + "StampCode").value);
+  const codeInput = $(prefix + "StampCode");
+  if (codeInput) codeInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") award(codeInput.value);
+  });
+  return { stopCamera };
+}
 function showErr(e) {
   const el = $("appErr");
   el.textContent = e.message || String(e);
@@ -834,12 +942,11 @@ function periodSuffix(setting) {
   return "";
 }
 // お楽しみ機能のオン/オフ（コンソールのボタン／AI窓口で切替）。オフの間はバッジを出さない。
-let funFeatures = { atari: false, gacha: false, coupon: false, stampOrderItem: false, stampOrder: false, stampKinds: [] };
+let funFeatures = { atari: false, gacha: false, coupon: false, stampOrderItem: false };
 function setFunFeatures(src) {
   const f = src || {};
   funFeatures = { atari: f.atariEnabled === true, gacha: f.gachaEnabled === true, coupon: f.couponEnabled === true,
-    stampOrderItem: f.stampOrderItem === true, stampOrder: f.stampOrder === true,
-    stampKinds: Array.isArray(f.stampKinds) ? f.stampKinds : [] };
+    stampOrderItem: f.stampOrderItem === true };
 }
 // スタンプ帳の控え（店頭QRを読み取った時にこのスマホへ保存される）。
 // 注文・予約に付けて送ると、店の設定次第でスタンプが押される。
@@ -852,17 +959,11 @@ function stampCreds() {
 }
 function stampAwardedHtml(stamp) {
   if (!stamp || !stamp.awarded) return "";
-  const labels = [...new Set((stamp.details || []).filter(d => d.awarded && d.kindLabel).map(d => d.kindLabel))];
-  const kindText = labels.length ? `（${labels.map(esc).join("・")}）` : "";
-  const conquered = stamp.conquered ? "🎉 制覇！全種類そろいました！" : "";
-  const remaining = !stamp.conquered && (stamp.goalMode === "kinds" || stamp.goalMode === "both")
-    && typeof stamp.kindRemaining === "number" && stamp.kindRemaining > 0
-    ? `あと${stamp.kindRemaining}${esc(stamp.kindUnit || "種類")}で制覇です。` : "";
   const coupon = (stamp.issuedCoupons || []).length ? "達成クーポンが出ました！スタンプ帳を見てください。" : "";
   if (stamp.provisional && stamp.provisional >= stamp.awarded) {
-    return `<div class="coupon-win" style="opacity:.75">🥟 スタンプ仮押印 ${stamp.provisional}個${kindText}（お会計が済むと確定します）</div>`;
+    return `<div class="coupon-win" style="opacity:.75">🥟 スタンプ仮押印 ${stamp.provisional}個（お会計が済むと確定します）</div>`;
   }
-  return `<div class="coupon-win">🥟 スタンプが${stamp.awarded}個押されました！${kindText}${conquered}${remaining}${coupon}</div>`;
+  return `<div class="coupon-win">🥟 スタンプが${stamp.awarded}個押されました！${coupon}</div>`;
 }
 // ホーム画面のスタンプ帳と連携されていることが分かる表示（席QRで開いた時）
 async function loadStampStatus() {
@@ -875,18 +976,10 @@ async function loadStampStatus() {
       body: { customerId: creds.stampCustomerId, token: creds.stampToken } });
     if (!data.state || !data.shop || !data.shop.enabled) { host.innerHTML = ""; return; }
     const st = data.state;
-    const unit = esc(st.kindUnit || data.shop.kindUnit || "種類");
     let progress = `通算 ${st.total} 個`;
-    if ((st.goalMode === "kinds" || st.goalMode === "both") && st.kindTotal) {
-      progress = st.kindRemaining > 0
-        ? `${st.kindCollected.length} / ${st.kindTotal} ${unit}（あと${st.kindRemaining}${unit}で制覇！${st.kindMissing && st.kindMissing.length ? `残り: ${st.kindMissing.map(k => esc(k.label)).join("・")}` : ""}）`
-        : `全${st.kindTotal}${unit} 制覇！`;
-      if (st.kindCompleteCount) progress += `・制覇 ${st.kindCompleteCount} 回`;
-    } else if (st.goal) {
-      progress += `（${st.progress} / ${st.goal} 個）`;
-    }
+    if (st.goal) progress += `（${st.progress} / ${st.goal} 個）`;
     if (st.provisionalCount) {
-      progress += `　<span style="opacity:.65">仮押印 ${st.provisionalCount}個${st.provisionalKinds && st.provisionalKinds.length ? `（${st.provisionalKinds.map(esc).join("・")}）` : ""}・お会計で確定</span>`;
+      progress += `　<span style="opacity:.65">仮押印 ${st.provisionalCount}個・お会計で確定</span>`;
     }
     host.innerHTML = `<div class="card" style="padding:12px 16px">🥟 <strong>スタンプ帳と連携中</strong>　${progress}
       <a href="/stamp.html?site=${encodeURIComponent(siteId)}" style="margin-left:8px">スタンプ帳を見る</a></div>`;
@@ -913,11 +1006,7 @@ function couponBadge(item) {
 }
 function stampBadge(item) {
   if (!funFeatures.stampOrderItem || !item.stampTarget) return "";
-  const kind = item.stampKindId
-    ? (funFeatures.stampKinds || []).find(k => k.id === item.stampKindId) : null;
-  return kind
-    ? `<div><span class="coupon-badge">🥟 頼むと「${esc(kind.label)}」スタンプ</span></div>`
-    : `<div><span class="coupon-badge">🥟 頼むとスタンプが押されます</span></div>`;
+  return `<div><span class="coupon-badge">🥟 頼むとスタンプが押されます</span></div>`;
 }
 function funBadges(item, items) { return lotteryBadge(item, items) + couponBadge(item) + stampBadge(item); }
 // 発行済みクーポンの表示。お客さん画面は店に見せられる大きなカード、POSは発行が分かる行。
@@ -2034,7 +2123,7 @@ async function renderReserve() {
           + (r.stamp && r.stamp.awarded
             ? (r.stamp.provisional
               ? `スタンプ仮押印 ${r.stamp.provisional}個（来店すると確定します）。`
-              : `スタンプが${r.stamp.awarded}個押されました！${r.stamp.conquered ? "制覇！全種類そろいました！" : ""}`)
+              : `スタンプが${r.stamp.awarded}個押されました！`)
             : "");
         reloadStaffAvailability();
       } catch (e) { showErr(e); }
@@ -2083,6 +2172,7 @@ async function renderStaffOrder() {
           <p class="muted" style="margin:6px 0 0">提供可になると、バイブONの携帯が振動して知らせます。${VIBRATE_NOTE}</p>
           <div id="staffReadyList" style="margin-top:10px"><p class="muted">提供可の品はありません。</p></div>
         </div>
+        ${!serveOnly && features && features.stamp ? `<div class="card"><h2>スタンプを押す</h2>${stampAwardHtml("staff")}</div>` : ""}
         ${!serveOnly && features && features.coupon ? `<div class="card"><h2>クーポン消し込み</h2>${couponRedeemHtml("staff")}</div>` : ""}
         <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount" id="staffSeatTotalAmount">¥0</span>
@@ -2114,6 +2204,7 @@ async function renderStaffOrder() {
           <div id="staffSeatStatus" style="margin-top:10px"><p class="muted">席を選ぶと、その席の現在の金額と頼んだものが出ます。</p></div>
         </div>
       </div>`;
+    if (!serveOnly && features && features.stamp) bindStampAward("staff");
     if (!serveOnly && features && features.coupon) bindCouponRedeem("staff");
     vibrator = makeVibrator("staffVibrateBtn");
     makeWakeLocker("staffWakeLockBtn");
@@ -2322,6 +2413,7 @@ async function renderPos() {
       <button type="button" class="tile-btn" data-pos-tile="posRegisterCard" role="tab" aria-selected="false">レジ会計<small>商品を選んで会計</small></button>
       <button type="button" class="tile-btn" data-pos-tile="inquiryCard" role="tab" aria-selected="false">お問い合わせ<span class="tile-badge hidden" id="tileInquiryBadge"></span><small>フォームの受信一覧</small></button>
       <button type="button" class="tile-btn hidden" id="tileChatBtn" data-pos-tile="chatCard" role="tab" aria-selected="false">チャット<span class="tile-badge hidden" id="tileChatBadge"></span><small>お客さんと1対1</small></button>
+      <button type="button" class="tile-btn${features && features.stamp ? "" : " hidden"}" id="tileStampBtn" data-pos-tile="stampAwardCard" role="tab" aria-selected="false">スタンプを押す<small>お客さんのQRを読む</small></button>
       <button type="button" class="tile-btn${features && features.coupon ? "" : " hidden"}" id="tileCouponBtn" data-pos-tile="couponRedeemCard" role="tab" aria-selected="false">クーポン消し込み<small>カメラでQRを読む</small></button>
     </div>
     ${staffCallCardHtml()}
@@ -2336,6 +2428,7 @@ async function renderPos() {
       <button class="small ghost" id="inquiryReloadBtn">更新</button></div>
       <p class="muted">サイトのお問い合わせフォームから届いた分です。押すと本文が開きます。返信はメールからどうぞ。</p>
       <div id="inquiryList" style="margin-top:12px"><p class="muted">読み込んでいます…</p></div></div>
+    <div class="card tile-panel" id="stampAwardCard"><h2>スタンプを押す</h2>${stampAwardHtml("pos")}</div>
     <div class="card tile-panel" id="couponRedeemCard"><h2>クーポン消し込み</h2>${couponRedeemHtml("pos")}</div>
     <div class="card tile-panel" id="chatCard"><div class="row"><h2 class="grow" style="margin:0">チャット <span class="badge hot hidden" id="chatUnreadBadge"></span></h2>
       <button class="small ghost" id="chatReloadBtn">更新</button></div>
@@ -2403,13 +2496,14 @@ async function renderPos() {
       btn.classList.toggle("selected", on);
       btn.setAttribute("aria-selected", String(on));
     });
-    ["posOrdersCard", "posRegisterCard", "inquiryCard", "chatCard", "couponRedeemCard"].forEach(id => {
+    ["posOrdersCard", "posRegisterCard", "inquiryCard", "chatCard", "stampAwardCard", "couponRedeemCard"].forEach(id => {
       const el = $(id);
       if(el) el.classList.toggle("open", id === panelId);
     });
   };
   document.querySelectorAll("[data-pos-tile]").forEach(btn =>
     btn.onclick = () => selectPosTile(btn.dataset.posTile));
+  bindStampAward("pos");
   bindCouponRedeem("pos");
   $("posReceipt").onchange = () => $("posReceiptFields").classList.toggle("show", $("posReceipt").checked);
   $("soundBtn").onclick = () => {
@@ -2940,7 +3034,7 @@ async function renderPos() {
           } });
           // 現金でも同じ流れ: レジで印刷して渡せるし、お客さん画面にもレシートが出る
           if (result.receiptData) showReceipt(result.receiptData);
-          if (result.stamp && (result.stamp.awarded || result.stamp.confirmed)) alert(`🥟 スタンプ${result.stamp.confirmed ? `仮押印 ${result.stamp.confirmed}個が確定しました。` : ""}${result.stamp.awarded ? ` ${result.stamp.awarded}個押されました。` : ""}${result.stamp.conquered ? "制覇！全種類そろいました！" : ""}${(result.stamp.issuedCoupons || []).length ? "達成クーポンが出ています。" : ""}`);
+          if (result.stamp && (result.stamp.awarded || result.stamp.confirmed)) alert(`🥟 スタンプ${result.stamp.confirmed ? `仮押印 ${result.stamp.confirmed}個が確定しました。` : ""}${result.stamp.awarded ? ` ${result.stamp.awarded}個押されました。` : ""}${(result.stamp.issuedCoupons || []).length ? "達成クーポンが出ています。" : ""}`);
           loadOrders();
         } catch (e) { showErr(e); }
       });

@@ -164,16 +164,10 @@ async function issueCouponsFor(tx, db, siteId, settings, features, customerId, t
   };
   const achievement = stamp.achievementCouponRule(settings);
   if (achievement) {
-    if (s.stampGoalMode === "count" || s.stampGoalMode === "both") {
-      for (let total = before + 1; total <= before + awardedCount; total++) {
-        if (total % s.stampGoal === 0) {
-          await put(`${customerId}_${achievement.id}_count_${total / s.stampGoal}`, achievement);
-        }
-      }
-    }
-    if ((s.stampGoalMode === "kinds" || s.stampGoalMode === "both") && conquered) {
-      for (let k = completeAfter - conquered + 1; k <= completeAfter; k++) {
-        await put(`${customerId}_${achievement.id}_kinds_${k}`, achievement);
+    // 種類はひとつ。個数目標に届いた分だけ発行する
+    for (let total = before + 1; total <= before + awardedCount; total++) {
+      if (total % s.stampGoal === 0) {
+        await put(`${customerId}_${achievement.id}_count_${total / s.stampGoal}`, achievement);
       }
     }
   }
@@ -717,13 +711,8 @@ async function awardStamps(db, siteId, settings, features, { customerId, trigger
   const s = stamp.resolveStampSettings(settings);
   const wanted = Math.max(0, Math.floor(count) || 0);
   if (!customerId || !wanted) return { awarded: 0, provisional: 0, already: false, capped: false, issuedCoupons: [], conquered: 0 };
-  // 押す種類: 商品ごとの指定（kindId）が最優先。次にトリガー指定、無ければ日替わり。
-  let kind = null;
-  if (kindId) {
-    kind = (s.stampDesign.kinds || []).find(k => k.id === kindId) || { id: kindId, label: kindId };
-  } else {
-    kind = stamp.kindForTrigger(s.stampDesign, s.stampTriggers, trigger, today);
-  }
+  // スタンプの種類はひとつ（kindId は旧データ互換で受け取るだけ）
+  const kind = null;
   const eventRef = db.doc(`sites/${siteId}/stampEvents/${eventDocId(trigger, eventId)}`);
   const customerRef = db.doc(`sites/${siteId}/stampCustomers/${customerId}`);
   let awarded = 0; let already = false; let conquered = 0; const issuedCoupons = [];
@@ -737,9 +726,14 @@ async function awardStamps(db, siteId, settings, features, { customerId, trigger
     // 旧形式（{customerId}_{日付}）で今日もうQR押印済みなら二重に押さない
     if (trigger === "qr" && todaySnap.docs.some(d => d.id === `${customerId}_${today}`)) { already = true; return; }
     if (!custSnap.exists) { already = true; return; }
-    // 1日上限は仮押印＋確定の合計で見る（キャンセルで消えた分は数えない）
-    const todayCount = todaySnap.docs.filter(d => (d.data().status || "confirmed") !== "expired").length;
-    const room = Math.max(0, s.stampDailyLimit - todayCount);
+    // 1日上限は仮押印＋確定の合計で見る（キャンセルで消えた分は数えない）。
+    // きっかけごとの限度（limits）も同じ数え方で効かせる。
+    const todayDocs = todaySnap.docs.filter(d => (d.data().status || "confirmed") !== "expired");
+    const group = stamp.stampTriggerGroup(trigger);
+    const groupCount = todayDocs.filter(d => stamp.stampTriggerGroup(d.data().trigger) === group).length;
+    const room = Math.max(0, Math.min(
+      s.stampDailyLimit - todayDocs.length,
+      (s.stampTriggers.limits[group] || s.stampDailyLimit) - groupCount));
     awarded = Math.min(wanted, room);
     const cust = custSnap.data();
     const before = Number.isInteger(cust.stampCount) ? cust.stampCount : 0;
@@ -767,9 +761,8 @@ async function awardStamps(db, siteId, settings, features, { customerId, trigger
       });
     }
     if (awarded && !provisional) {
-      if (kind) kindCounts[kind.id] = (kindCounts[kind.id] || 0) + awarded;
-      const completeAfter = stamp.kindProgress(s.stampDesign, kindCounts).completeCount;
-      conquered = Math.max(0, completeAfter - completeBefore);
+      const completeAfter = 0;
+      conquered = 0;
       const visitStreak = stamp.nextStreak(cust.visitStreak, today, shop.shiftDateStr(today, -1));
       tx.set(customerRef, {
         stampCount: before + awarded, kindCounts, lastStampDate: today, lastSeenDate: today,
@@ -825,8 +818,8 @@ async function confirmProvisional(db, siteId, settings, features, { customerId, 
       details.push({ trigger: v.trigger, kindId: v.kindId || null, kindLabel: v.kindLabel || null });
     }
     if (!confirmed) return;
-    const completeAfter = stamp.kindProgress(s.stampDesign, kindCounts).completeCount;
-    conquered = Math.max(0, completeAfter - completeBefore);
+    const completeAfter = 0;
+    conquered = 0;
     const visitStreak = stamp.nextStreak(cust.visitStreak, today, shop.shiftDateStr(today, -1));
     tx.set(customerRef, {
       stampCount: before + confirmed, kindCounts, lastStampDate: today, lastSeenDate: today,
@@ -898,12 +891,12 @@ async function awardForEvents(db, siteId, settings, customerId, events, today = 
     kindUnit: s.stampKindUnit, goalMode: s.stampGoalMode };
 }
 
-// 店頭QRでスタンプを押す。QRトリガーがオフの店では押せない。
-// QRは1日1回まで（写真の使い回しで上限まで一気に押せないように）。
+// 店頭QRでスタンプを押す（来店のきっかけ）。来店がオフの店では押せない。
+// 店頭QRは1日1回まで（写真の使い回しで上限まで一気に押せないように）。
 async function claimStamp(db, siteId, settings, features, input, today = shop.todayJst()) {
   const s = stamp.resolveStampSettings(settings);
-  if (!s.stampTriggers.qr) {
-    return { status: 409, body: { error: "stamp_qr_off", message: "このお店ではQRコードではスタンプを押していません。下の案内を見てください。" } };
+  if (!s.stampTriggers.visit) {
+    return { status: 409, body: { error: "stamp_qr_off", message: "このお店では来店ではスタンプを押していません。下の案内を見てください。" } };
   }
   const secret = await getOrCreateSecret(db, siteId);
   const yesterday = shop.shiftDateStr(today, -1);
@@ -931,6 +924,44 @@ async function claimStamp(db, siteId, settings, features, input, today = shop.to
       issuedCoupons: [...welcomeCoupons, ...referralCoupons, ...result.issuedCoupons],
       ...(issued ? { customerId: issued.customerId, token: issued.token } : { customerId: customer.id }),
       state,
+    },
+  };
+}
+
+// お店がお客さん画面のQR（会員コード）を読み取って、来店スタンプを押す。
+// お会計時の基本形。きっかけ「来店」の1日の限度と全体の上限で止まる。
+async function awardVisitByShop(db, siteId, settings, features, input, today = shop.todayJst()) {
+  const s = stamp.resolveStampSettings(settings);
+  if (!stamp.normalizeFeatures(features).stamp) {
+    return { status: 403, body: { error: "stamp_option_required", message: "スタンプは別料金オプション（月額700円・税別）です。先にオプションをお申し込みください。" } };
+  }
+  if (!s.stampEnabled) {
+    return { status: 409, body: { error: "stamp_off", message: "スタンプ機能がオフです。管理画面のスタンプカードでオンにしてください。" } };
+  }
+  if (!s.stampTriggers.visit) {
+    return { status: 409, body: { error: "stamp_visit_off", message: "押されるきっかけ「来店で押す（お会計時）」がオフです。管理画面のスタンプ設定でオンにしてください。" } };
+  }
+  const customerId = input && typeof input.customerId === "string" ? input.customerId.trim() : "";
+  if (!stamp.isCustomerId(customerId)) {
+    return { status: 422, body: { error: "validation", message: "お客さん画面のQRコードを読み取ってください（会員コードが読めませんでした）。" } };
+  }
+  const custSnap = await db.doc(`sites/${siteId}/stampCustomers/${customerId}`).get();
+  if (!custSnap.exists) {
+    return { status: 404, body: { error: "member_not_found", message: "その会員コードのお客さんは見つかりません。お客さん画面のQRを読み取り直してください。" } };
+  }
+  const result = await awardStamps(db, siteId, settings, features, {
+    customerId, trigger: "visit", eventId: `${today}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, count: 1, today,
+  });
+  const state = await customerState(db, siteId, settings, customerId, today);
+  return {
+    status: 200,
+    body: {
+      ok: true, awarded: result.awarded, already: result.awarded === 0,
+      issuedCoupons: result.issuedCoupons,
+      progress: state.progress, goal: state.goal, total: state.total,
+      message: result.awarded
+        ? `スタンプを押しました。いま ${state.progress} / ${state.goal} 個です。`
+        : "今日の来店スタンプは、もう押してあります（1日の限度に達しています）。",
     },
   };
 }
@@ -1280,7 +1311,7 @@ async function sendPushToCustomer(db, siteId, customerId, message, sender = push
 
 module.exports = {
   getOrCreateSecret, rotateSecret, stampCodes,
-  findCustomer, ensureCustomer, customerState, claimStamp,
+  findCustomer, ensureCustomer, customerState, claimStamp, awardVisitByShop,
   awardStamps, awardForEvents, confirmProvisional, expireProvisional, featuresFor, customerIdFromCreds, eventDocId,
   redeemCoupon, listCoupons,
   saveSubscription, removeSubscription, listSubscriptions,

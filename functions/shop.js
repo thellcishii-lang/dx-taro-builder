@@ -459,13 +459,21 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           gachaOffers: activity.gachaOffers });
       }
       if (r.length === 4 && r[3] === "state" && req.method === "POST") {
-        const gate = await creditGate(siteId, settings, "customerOpen");
-        if (gate) return send(503, gate);
+        // poll はスタンプカードを開いている間の読み直し（店がQRを押したら
+        // その場で増える形）。画面を開く分は最初の1回で数えているので、
+        // 読み直しでは転送クレジットも開いた記録も数えない。
+        const isPoll = body.poll === true;
+        if (!isPoll) {
+          const gate = await creditGate(siteId, settings, "customerOpen");
+          if (gate) return send(503, gate);
+        }
         const customer = await stampStore.findCustomer(db(), siteId, body.customerId, body.token);
         if (!customer) return send(200, { shop: shape(), state: null });
         // スタンプ帳を開いた記録（毎日ログイン達成クーポン・休眠判定用）
-        const activity = await stampStore.touchCustomerActivity(db(), siteId, settings, features, customer.id)
-          .catch(() => ({ issuedCoupons: [], loginStreakDays: 0, loginCount: 0, gachaOffers: [] }));
+        const activity = isPoll
+          ? { issuedCoupons: [], loginStreakDays: 0, loginCount: 0, gachaOffers: [] }
+          : await stampStore.touchCustomerActivity(db(), siteId, settings, features, customer.id)
+            .catch(() => ({ issuedCoupons: [], loginStreakDays: 0, loginCount: 0, gachaOffers: [] }));
         const state = await stampStore.customerState(db(), siteId, settings, customer.id);
         return send(200, { shop: shape(), state,
           birthMonth: Number.isInteger(customer.birthMonth) ? customer.birthMonth : null,
@@ -639,10 +647,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           menuPages: shop.publicMenuPages(settings, features.menu),
           staffCall: shop.publicStaffCall(settings),
           funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon,
-            stampOrderItem: !!(stampOn && stampTrg.orderItem), stampOrder: !!(stampOn && stampTrg.order),
-            // 商品バッジ用: 押される種類の名前（id→label）
-            stampKinds: stampOn ? stampLib.resolveStampSettings(settings).stampDesign.kinds
-              .map(k => ({ id: k.id, label: k.label })) : [] },
+            stampOrderItem: !!(stampOn && stampTrg.orderItem) },
           theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, orderPhoneTheme: settings.orderPhoneTheme, orderPhoneLayout: settings.orderPhoneLayout, orderTabletTheme: settings.orderTabletTheme, orderTabletLayout: settings.orderTabletLayout, kitchenTheme: settings.kitchenTheme, kitchenLayout: settings.kitchenLayout, customCss: settings.customCss } });
       }
       if (req.method === "GET" && r[2] === "reserve-info") {
@@ -1373,6 +1378,7 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
       // POST stamp/rotate-code 店頭QRコードを作り直す（古い印刷QRは使えなくなる）
       // POST stamp/push       プッシュ通知を送る { title, body, url? }（通知契約時）
       // POST stamp/redeem     クーポン消し込み { code }（クーポン契約時）
+      // POST stamp/award-visit お客さん画面のQRを読んで来店スタンプを押す { customerId }
       // POST stamp/coupon-issue 通常／休眠復活クーポンの発行 { kind, ruleId?, text?, days?, notify? }
       // POST stamp/option-checkout オプション申込 { option: "stamp"|"push"|"coupon"|"chat"|"full" }
       if (rest[0] === "stamp" && rest.length <= 2) {
@@ -1445,6 +1451,10 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
             return send(403, { error: "coupon_option_required", message: "クーポンの消し込みはクーポン11（月額3,000円・税別）かセット（月額5,000円・税別）の機能です。" });
           }
           const result = await stampStore.redeemCoupon(db(), siteId, body.code);
+          return send(result.status, result.body);
+        }
+        if (rest.length === 2 && rest[1] === "award-visit" && req.method === "POST") {
+          const result = await stampStore.awardVisitByShop(db(), siteId, settings, features, body);
           return send(result.status, result.body);
         }
         if (rest.length === 2 && rest[1] === "coupon-issue" && req.method === "POST") {

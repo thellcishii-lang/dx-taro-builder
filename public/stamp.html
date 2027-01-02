@@ -78,6 +78,33 @@
   .coupon .code{font-size:24px;font-weight:900;letter-spacing:2px}
   .coupon.used,.coupon.expired{opacity:.45;border-color:#bbb}
   .dates{font-size:12px;color:var(--muted);line-height:1.9}
+  /* スタンプカードのデザイン見本（style）。近いものを選んでAIと相談して変える形 */
+  #stampCard{overflow:hidden}
+  #stampCard .cardPhoto{display:none;width:calc(100% + 36px);margin:-18px -18px 14px;height:170px;object-fit:cover}
+  #stampCard.style-cafe{background:#f7efe3;color:#4a3826}
+  #stampCard.style-cafe .slot{background:#fffaf1;border-color:#e3d3ba}
+  #stampCard.style-night{background:#1d1f26;color:#f2ead8;border:1px solid rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 18px 34px rgba(0,0,0,.5)}
+  #stampCard.style-night .slot{background:#262933;border-color:#454a59;color:#8b90a0}
+  #stampCard.style-night .muted,#stampCard.style-night .dates{color:#b9b3a4}
+  #stampCard.style-fresh{background:#eef7ee;color:#274435}
+  #stampCard.style-fresh .slot{background:#ffffff;border-color:#cfe5d2}
+  #stampCard.style-minimal{background:#ffffff;color:#222;box-shadow:none;border:1px solid #e8e8e8}
+  #stampCard.style-minimal .slot{border-width:1px;background:#fff}
+  #stampCard.style-minimal .slot.on{transform:none}
+  #stampCard.style-pop{background:#fff0f4;color:#5b2a3a}
+  #stampCard.style-pop .grid{grid-template-columns:repeat(3,1fr);gap:16px}
+  #stampCard.style-pop .slot{background:#fff;border-color:#f3c6d4;font-size:16px}
+  #stampCard.style-pop .slot.on{font-size:26px}
+  #stampCard.style-indigo{background:#22365e;color:#f4f1e8}
+  #stampCard.style-indigo .slot{background:#2b4470;border-color:#5a74a3;color:#aebdd6}
+  #stampCard.style-indigo .muted,#stampCard.style-indigo .dates{color:#c3cede}
+  #stampCard.style-photo{padding-top:0}
+  #stampCard.style-photo .cardPhoto{display:block}
+  /* 下にスクロールすると出るQR（お店が読み取ると押される） */
+  #memberQr{margin:22px -18px -18px;padding:22px 18px 26px;background:#fff;color:#222;border-top:2px dashed var(--line);text-align:center}
+  #memberQr .qrTitle{font-size:17px;font-weight:900;margin:0 0 4px}
+  #memberQr img{width:min(72vw,280px);height:auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 14px 30px rgba(90,70,50,.16)}
+  #stampCard.style-night #memberQr,#stampCard.style-indigo #memberQr{background:#fff}
   .hidden{display:none!important}
   select,input[type=text]{padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit;background:var(--card);color:inherit}
   /* サイトを画面の中で開く */
@@ -138,17 +165,19 @@
 
   <!-- スタンプ -->
   <div class="card panel hidden" id="stampCard">
+    <img class="cardPhoto" id="cardPhoto" alt="">
     <p class="reward" id="title">スタンプカード</p>
-    <p class="today hidden" id="todayKind"></p>
     <div class="grid" id="grid"></div>
     <p class="reward" id="reward"></p>
     <p class="muted" id="progress"></p>
-    <div id="memberQr" class="hidden" style="text-align:center;margin:12px 0">
-      <img id="memberQrImg" alt="会員コードQR" width="160" height="160" style="background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px">
-      <p class="muted" style="margin:6px 0 0">レジでこのQRを見せてください</p>
-    </div>
     <div class="dates" id="guide"></div>
     <div class="dates" id="dates" style="margin-top:8px"></div>
+    <div id="memberQr" class="hidden">
+      <p class="qrTitle">お会計の時に、このQRをお店に見せてください</p>
+      <p class="muted" style="margin:0 0 12px">お店が読み取ると、スタンプが押されます。押されると上のカードにその場で増えます。</p>
+      <img id="memberQrImg" alt="会員コードQR">
+      <p class="muted" id="memberQrMsg" style="margin:10px 0 0"></p>
+    </div>
   </div>
 
   <!-- クーポン -->
@@ -299,8 +328,30 @@ function selectPanel(id) {
   if (inPanel) $("panelTitle").textContent = PANEL_TITLES[id] || "";
   window.scrollTo(0, 0);
   if (id === "chatCard") loadChat();
+  syncStampPolling();
 }
 $("backBtn").onclick = () => selectPanel(null);
+// スタンプカードを開いている間は少しずつ読み直す。お店がQRを読み取って押すと、
+// その場でカードに増えて見える。読み直しは poll として送り、転送クレジットは
+// 画面を開く最初の1回だけ数える。開きっぱなしでも5分で止める。
+let stampPollTimer = null;
+function syncStampPolling() {
+  if (stampPollTimer) { clearInterval(stampPollTimer); stampPollTimer = null; }
+  if (selectedPanel !== "stampCard" || !cred) return;
+  let polls = 0;
+  stampPollTimer = setInterval(async () => {
+    if (document.hidden || selectedPanel !== "stampCard") return;
+    if (++polls > 60) { clearInterval(stampPollTimer); stampPollTimer = null; return; }
+    try {
+      const before = lastState ? lastState.total : null;
+      await loadState(true);
+      if (before !== null && lastState && lastState.total > before) {
+        $("memberQrMsg").textContent = "スタンプが押されました！";
+        if (navigator.vibrate) navigator.vibrate(120);
+      }
+    } catch (_) {}
+  }, 5000);
+}
 const ICON_DEFS = [
   { id: "stamp", panel: "stampCard", label: "スタンプ", face: "🎟️", color: "#f6ddd3", show: f => f.stamp },
   { id: "coupon", panel: "couponPanel", label: "クーポン", face: "🎫", color: "#fbe8c8", show: f => f.coupon,
@@ -378,79 +429,37 @@ function render(shopData, state, offers) {
       : "下のボタン、またはブラウザのメニュー（⋮）→「ホーム画面に追加」で登録できます。";
   $("pushBtn").classList.toggle("hidden", !features.push);
   if (pd.buttonLabel) $("pushBtn").textContent = pd.buttonLabel;
-  // スタンプ
+  // スタンプ（種類はひとつ。アイコンを開くとカード、下にスクロールでQR）
   $("title").textContent = shop.design.title;
-  if (shop.todayKind) {
-    $("todayKind").textContent = `今日のスタンプ: ${shop.todayKind.label}`;
-    $("todayKind").classList.remove("hidden");
-  }
+  const cardStyle = shop.design.style || "classic";
+  $("stampCard").className = "card panel" + (selectedPanel === "stampCard" ? "" : " hidden")
+    + " style-" + cardStyle;
+  const photoUrl = shop.design.imageUrl || cd.splashImageUrl || cd.homeIconUrl || "";
+  if (cardStyle === "photo" && photoUrl) $("cardPhoto").src = photoUrl;
   const goal = shop.goal;
-  const goalMode = shop.goalMode || (state && state.goalMode) || "count";
-  const unit = shop.kindUnit || (state && state.kindUnit) || "種類";
   const progress = state ? state.progress : 0;
   const stamps = state ? state.stamps : [];
-  const kinds = shop.design.kinds || [];
-  const kindsMode = (goalMode === "kinds" || goalMode === "both") && kinds.length;
+  const confirmedStamps = stamps.filter(x => x.status === "confirmed");
+  const provisionalStamps = stamps.filter(x => x.status === "provisional");
+  const cycleStamps = progress === 0 && confirmedStamps.length ? []
+    : confirmedStamps.slice(-progress || undefined).slice(-goal);
   let html = "";
-  if (kindsMode) {
-    const collectedIds = new Set(state ? (state.kindCollected || []).map(k => k.id) : []);
-    const provisionalIds = new Set(state ? (state.provisionalKindIds || []) : []);
-    for (const kind of kinds) {
-      const color = kind.color || shop.design.color;
-      const img = kind.imageUrl || shop.design.imageUrl;
-      const text = kind.text || shop.design.text;
-      if (collectedIds.has(kind.id)) {
-        html += `<div class="slot on" style="border-color:${esc(color)};color:${esc(color)}">`
-          + (img ? `<img src="${esc(img)}" alt="">` : esc(text))
-          + `<span class="kind" style="color:${esc(color)}">${esc(kind.label)}</span></div>`;
-      } else if (provisionalIds.has(kind.id)) {
-        html += `<div class="slot on" style="border-color:${esc(color)};color:${esc(color)};opacity:.35">`
-          + (img ? `<img src="${esc(img)}" alt="">` : esc(text))
-          + `<span class="kind" style="color:${esc(color)}">${esc(kind.label)}・仮</span></div>`;
-      } else {
-        html += `<div class="slot"><span class="kind" style="color:#b9a">${esc(kind.label)}</span></div>`;
-      }
-    }
-  } else {
-    const confirmedStamps = stamps.filter(x => x.status === "confirmed");
-    const provisionalStamps = stamps.filter(x => x.status === "provisional");
-    const cycleStamps = progress === 0 && confirmedStamps.length ? []
-      : confirmedStamps.slice(-progress || undefined).slice(-goal);
-    for (let i = 0; i < goal; i++) {
-      const st = cycleStamps[i] || provisionalStamps[i - cycleStamps.length];
-      if (st) {
-        const kind = kinds.find(k => k.id === st.kindId) || {};
-        const color = kind.color || shop.design.color;
-        const img = kind.imageUrl || shop.design.imageUrl;
-        const text = kind.text || shop.design.text;
-        const thin = st.status === "provisional" ? ";opacity:.35" : "";
-        html += `<div class="slot on" style="border-color:${esc(color)};color:${esc(color)}${thin}">`
-          + (img ? `<img src="${esc(img)}" alt="">` : esc(text))
-          + (st.kindLabel ? `<span class="kind" style="color:${esc(color)}">${esc(st.kindLabel)}${st.status === "provisional" ? "・仮" : ""}</span>` : "")
-          + `</div>`;
-      } else html += `<div class="slot">${i + 1}</div>`;
-    }
+  for (let i = 0; i < goal; i++) {
+    const st = cycleStamps[i] || provisionalStamps[i - cycleStamps.length];
+    if (st) {
+      const thin = st.status === "provisional" ? ";opacity:.35" : "";
+      html += `<div class="slot on" style="border-color:${esc(shop.design.color)};color:${esc(shop.design.color)}${thin}">`
+        + (shop.design.imageUrl && cardStyle !== "photo"
+          ? `<img src="${esc(shop.design.imageUrl)}" alt="">` : esc(shop.design.text))
+        + (st.status === "provisional" ? `<span class="kind" style="color:${esc(shop.design.color)}">仮</span>` : "")
+        + `</div>`;
+    } else html += `<div class="slot">${i + 1}</div>`;
   }
   $("grid").innerHTML = html;
-  $("reward").textContent = kindsMode
-    ? (goalMode === "both"
-      ? `全${kinds.length}${unit}そろえると制覇！${goal}個でも達成。「${shop.rewardText}」`
-      : `全${kinds.length}${unit}そろえると制覇！「${shop.rewardText}」`)
-    : `${goal}個集めると「${shop.rewardText}」`;
+  $("reward").textContent = `${goal}個集めると「${shop.rewardText}」`;
   $("guide").innerHTML = (shop.guide || []).map(g => `・${esc(g)}`).join("<br>");
   if (!state) $("progress").textContent = "登録するとスタンプが貯まります。";
-  else if (kindsMode) {
-    const remaining = state.kindRemaining || 0;
-    const missing = (state.kindMissing || []).map(k => k.label).join("・");
-    $("progress").textContent =
-      (remaining > 0
-        ? `あと${remaining}${unit}で制覇！（${(state.kindCollected || []).length} / ${kinds.length} ${unit}${missing ? `・残り: ${missing}` : ""}）`
-        : `制覇！全${kinds.length}${unit}そろいました！`)
-      + (state.kindCompleteCount ? `　制覇 ${state.kindCompleteCount} 回` : "")
-      + (goalMode === "both" ? `　個数はいま ${progress} / ${goal} 個` : "")
-      + `（通算 ${state.total} 個）`
-      + (state.provisionalCount ? `　仮押印 ${state.provisionalCount}個（お会計で確定します）` : "");
-  } else {
+  else {
     $("progress").textContent =
       `いま ${progress} / ${goal} 個（通算 ${state.total} 個${state.achievedCount ? `・達成 ${state.achievedCount} 回` : ""}）`
       + (state.provisionalCount ? `　仮押印 ${state.provisionalCount}個（お会計で確定します）` : "");
@@ -459,6 +468,8 @@ function render(shopData, state, offers) {
     $("memberQrImg").src = `/shop-api/qr?text=${encodeURIComponent(cred.customerId)}`;
     $("memberQr").classList.remove("hidden");
     $("memberCodeText").textContent = `会員コード: ${cred.customerId}`;
+  } else {
+    $("memberQr").classList.add("hidden");
   }
   // クーポン
   const coupons = state ? state.coupons : [];
@@ -483,7 +494,7 @@ function render(shopData, state, offers) {
         : `お店でこのQRコードを見せてください（${esc(c.validUntil || "")}まで）`}</div>
     </div>`).join("");
   if (stamps.length) {
-    const trigLabel = { qr: "店頭QR", order: "注文", orderItem: "対象商品", reservation: "予約・来店", checkout: "お会計", amount: "金額条件", pos: "レジ" };
+    const trigLabel = { qr: "来店", visit: "来店", order: "注文", orderItem: "対象商品", reservation: "予約・来店", checkout: "お会計", amount: "金額条件", pos: "レジ" };
     $("dates").innerHTML = stamps.map(s => `${esc(s.date)}　${esc(trigLabel[s.trigger] || "")}${s.kindLabel ? `　${esc(s.kindLabel)}` : ""}${s.status === "provisional" ? "　仮押印（会計で確定）" : s.status === "expired" ? "　確定しませんでした" : ""}`).join("<br>");
   }
   // マイページ
@@ -509,9 +520,10 @@ async function ensureCred() {
   }
   return cred;
 }
-async function loadState() {
+async function loadState(poll) {
   let data = await api("stamp/state", {
     customerId: cred && cred.customerId, token: cred && cred.token,
+    poll: poll === true,
   });
   profile = data.profile || profile;
   loginInfo = { streak: data.loginStreakDays || 0, count: data.loginCount || 0 };
@@ -534,9 +546,7 @@ async function main() {
       render(data.shop, data.state, data.gachaOffers || []);
       $("msg").textContent = data.already
         ? "今日のQRスタンプは、もう押してあります（1日の上限に達している場合もあります）。"
-        : data.conquered
-          ? `スタンプが押されました。制覇！全種類そろいました！${data.issuedCoupon ? "クーポンが出ました。" : ""}`
-          : data.issuedCoupon ? "スタンプが押されました。達成です！クーポンが出ました。"
+        : data.issuedCoupon ? "スタンプが押されました。達成です！クーポンが出ました。"
           : "スタンプが押されました！";
       history.replaceState(null, "", `/stamp.html?site=${encodeURIComponent(siteId)}`);
       await loadState().catch(() => null);

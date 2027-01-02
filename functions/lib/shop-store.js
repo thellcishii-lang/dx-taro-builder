@@ -165,21 +165,14 @@ function orderStampEvents(settings, orderId, lines, itemsById, total, seatId = n
   const t = stampLib.resolveStampTriggers(settings && settings.stampTriggers);
   const events = [];
   const base = { provisional: true, orderId, seatId };
-  if (t.order) events.push({ ...base, trigger: "order", eventId: orderId, count: 1 });
   if (t.orderItem) {
-    // 商品ごとに押す種類が違うので、種類ごとに分けて押す
-    // （例: ボーズ→モンゴル、モモ→ネパール。種類指定なしは日替わり等に任せる）。
-    // 冪等キーは注文×種類。同じ注文の再処理で二重に押されない。
-    const byKind = new Map();
+    // 対象商品で押す（頼んだ数だけ）。種類はひとつ。冪等キーは注文。
+    let qty = 0;
     for (const l of lines) {
       const item = itemsById.get(l.itemId);
-      if (!item || !item.stampTarget || !(l.qty > 0)) continue;
-      const kindId = item.stampKindId || null;
-      byKind.set(kindId, (byKind.get(kindId) || 0) + l.qty);
+      if (item && item.stampTarget && l.qty > 0) qty += l.qty;
     }
-    for (const [kindId, qty] of byKind) {
-      events.push({ ...base, trigger: "orderItem", eventId: kindId ? `${orderId}_${kindId}` : orderId, count: qty, kindId });
-    }
+    if (qty) events.push({ ...base, trigger: "orderItem", eventId: orderId, count: qty });
   }
   if (t.amount && (t.amountSource === "order" || t.amountSource === "both")) {
     const count = stampLib.amountStampCount(t, total);
@@ -229,7 +222,7 @@ function mergeStampResults(a, b) {
 function checkoutStampEvents(settings, checkoutId, total) {
   const t = stampLib.resolveStampTriggers(settings && settings.stampTriggers);
   const events = [];
-  if (t.checkout) events.push({ trigger: "checkout", eventId: checkoutId, count: 1 });
+  if (t.visit) events.push({ trigger: "visit", eventId: checkoutId, count: 1 });
   if (t.amount && (t.amountSource === "checkout" || t.amountSource === "both")) {
     const count = stampLib.amountStampCount(t, total);
     if (count) events.push({ trigger: "amount", eventId: `checkout_${checkoutId}`, count });
@@ -778,16 +771,7 @@ async function createReservation(db, siteId, settings, body, { smsAuthRequired =
         if (issuedCoupons.length) result.body.issuedCoupons = issuedCoupons;
       } catch (e) { console.error("reservation coupon failed", e && e.message); }
     }
-    const t = stampLib.resolveStampTriggers(settings && settings.stampTriggers);
-    if (t.reservation && t.reservationTiming === "booked") {
-      if (stampCustomerId) {
-        // 予約時は仮押印。来店（arrived）で確定する。キャンセル・無断欠席は確定しない。
-        const stampResult = await awardStampTriggers(db, siteId, settings, stampCustomerId,
-          [{ trigger: "reservation", eventId: result.body.id, count: 1,
-            provisional: true, reservationId: result.body.id, expiresDate: result.body.date }]);
-        if (stampResult) result.body.stamp = stampResult;
-      }
-    }
+    // 押されるきっかけは来店・対象商品・金額条件の3つ。予約だけでは押さない。
   }
   return result;
 }
@@ -855,24 +839,16 @@ async function updateReservation(db, siteId, reservationId, body) {
     } catch (e) { console.error("reservation coupon failed", e && e.message); }
   }
   if (to === "arrived" && after.data().stampCustomerId) {
-    const settings = await getSettings(db, siteId);
-    const t = stampLib.resolveStampTriggers(settings.stampTriggers);
-    if (t.reservation && t.reservationTiming === "arrived") {
-      // 来店時に押して、その場で確定
-      const stampResult = await awardStampTriggers(db, siteId, settings, after.data().stampCustomerId,
-        [{ trigger: "reservation", eventId: reservationId, count: 1 }]);
-      if (stampResult) shaped.stamp = stampResult;
-    } else if (t.reservation && t.reservationTiming === "booked") {
-      // 予約時の仮押印を来店で確定する
-      try {
-        const features = await stampStore.featuresFor(db, siteId, settings);
-        if (features.stamp) {
-          const confirmed = await stampStore.confirmProvisional(db, siteId, settings, features,
-            { customerId: after.data().stampCustomerId, reservationId });
-          if (confirmed.confirmed) shaped.stamp = confirmed;
-        }
-      } catch (e) { console.error("stamp confirm failed", e && e.message); }
-    }
+    // 旧形式で予約時に仮押印された分があれば、来店で確定する（既存データの後始末）
+    try {
+      const settings = await getSettings(db, siteId);
+      const features = await stampStore.featuresFor(db, siteId, settings);
+      if (features.stamp) {
+        const confirmed = await stampStore.confirmProvisional(db, siteId, settings, features,
+          { customerId: after.data().stampCustomerId, reservationId });
+        if (confirmed.confirmed) shaped.stamp = confirmed;
+      }
+    } catch (e) { console.error("stamp confirm failed", e && e.message); }
   }
   return { status: 200, body: shaped };
 }

@@ -422,10 +422,9 @@ const STAMP_GOAL_MAX = 60;
 const STAMP_KIND_MAX = 60;
 const DEFAULT_STAMP_SETTINGS = {
   stampEnabled: false,
-  stampGoal: 12, // 集める数
-  // 目標の数え方: count=個数 / kinds=全種類そろえたら制覇 / both=両方
-  stampGoalMode: "count",
-  stampKindUnit: "種類", // 種類の数え方（例: 餃子パスポートなら「か国」→「あと3か国」）
+  stampGoal: 12, // 集める数（スタンプの種類はひとつ。個数で達成する形だけ）
+  stampGoalMode: "count", // 旧形式の互換用。解決時は常に count になる
+  stampKindUnit: "種類", // 旧形式の互換用（種類複数・制覇型は廃止）
   stampRewardText: "好きな餃子1皿無料", // 特典（店が書き換える）
   stampCouponValidDays: 60, // 達成クーポンの有効日数（クーポン／セット契約時）
   chatEnabled: false, // チャットのオン/オフ（チャット／セット契約時のみオンにできる）
@@ -439,28 +438,28 @@ const DEFAULT_STAMP_SETTINGS = {
   weatherLat: null, // 雨の日判定の所在地（緯度。AIに言葉で設定できる）
   weatherLng: null, // 雨の日判定の所在地（経度）
   weatherPlaceLabel: "", // 所在地の表示名（例: 東京都千代田区）
-  stampDailyLimit: 1, // 1日に押せる上限（トリガーを組み合わせてもここまで）
-  // 押印トリガー。店が選んで組み合わせられる（作り込みは自在）。
+  stampDailyLimit: 1, // 1日に押せる上限（きっかけを組み合わせてもここまで）
+  // 押されるきっかけは3つだけ（2027-01-02決定）。
+  // visit=来店で押す（お会計時。お客さん画面のQRをお店が読み取る／店頭QR／会計）
+  // orderItem=対象商品で押す / amount=金額条件で押す。
+  // limits はきっかけごとの1日の限度（1なら1日1回まで）。
   stampTriggers: {
-    qr: true, // 店頭QRを読み取る（1日1回まで）
-    order: false, // モバイルオーダーで注文する（商品指定なし・1注文で1個）
-    orderItem: false, // スタンプ対象の商品を頼む（頼んだ数だけ）
-    reservation: false, // 予約する／来店する（reservationTiming で選ぶ）
-    reservationTiming: "booked", // booked=予約が入った時 / arrived=来店した時
-    checkout: false, // 会計する（1会計で1個）
-    amount: false, // 金額条件（注文／会計の金額で押す）
-    amountMode: "threshold", // threshold=◯円以上で1個 / per=◯円ごとに1個
+    visit: true,
+    orderItem: false,
+    amount: false,
+    amountMode: "threshold", // threshold=◯円以上で◯個 / per=◯円ごとに1個
     amountYen: 1000,
     amountCount: 1, // threshold の時、条件を満たしたら押す数（例: 3,000円以上で2個）
-    amountSource: "both", // order=注文時 / checkout=会計時 / both=両方
-    kinds: {}, // トリガーごとに押す種類 { qr: kindId, order: kindId, ... }。空は日替わり
+    amountSource: "checkout", // order=注文時 / checkout=会計時 / both=両方
+    limits: { visit: 1, orderItem: 1, amount: 1 },
   },
   stampDesign: {
+    style: "classic", // デザイン見本の種類（STAMP_CARD_STYLES）
     color: "#c0392b", // スタンプの色
     text: "済", // スタンプの中の文字（短く）
     imageUrl: "", // スタンプ画像（任意。あれば文字より優先）
     title: "スタンプカード", // お客さん画面の見出し
-    kinds: [], // 種類 [{id,label,color?,text?,imageUrl?}]。複数あると日替わりで回る
+    kinds: [], // 旧形式の互換用。種類はひとつなので解決時は空になる（保存データは消さない）
   },
   // プッシュ通知の客向け画面（お店の世界観に編集できる。文言・色・画像）
   pushDesign: {
@@ -509,6 +508,19 @@ const DEFAULT_STAMP_SETTINGS = {
 };
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+// スタンプカードのデザイン見本。近いものを選んで、AIと相談して色・文字・写真を
+// 変えて決める形。testoの見本ページ（stamp-card-samples）と名前を合わせる。
+const STAMP_CARD_STYLES = [
+  { id: "classic", name: "定番", note: "白地に赤い丸スタンプ" },
+  { id: "cafe", name: "カフェ", note: "生成りベージュと茶色" },
+  { id: "night", name: "夜の店", note: "ダークに金色" },
+  { id: "fresh", name: "さわやか", note: "淡いグリーン" },
+  { id: "minimal", name: "すっきり", note: "白と細い線" },
+  { id: "pop", name: "ポップ", note: "淡いピンクで丸大きめ" },
+  { id: "indigo", name: "和風", note: "藍色と白" },
+  { id: "photo", name: "写真大きめ", note: "上に写真、下にスタンプ" },
+];
+const STAMP_CARD_STYLE_IDS = STAMP_CARD_STYLES.map(x => x.id);
 function isHttpUrlOrPath(v) {
   return typeof v === "string" && (/^https:\/\//.test(v) || /^\//.test(v)) && v.length <= 500;
 }
@@ -544,10 +556,15 @@ function validateStampKinds(input) {
 }
 function validateStampDesign(input, current) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { ok: false, errors: ["スタンプのデザイン（stampDesign）は { color?, text?, imageUrl?, title?, kinds? } の形で送ってください。"] };
+    return { ok: false, errors: ["スタンプのデザイン（stampDesign）は { style?, color?, text?, imageUrl?, title? } の形で送ってください。"] };
   }
   const base = resolveStampDesign(current);
   const out = { ...base }; const errors = [];
+  if (input.style !== undefined) {
+    if (!STAMP_CARD_STYLE_IDS.includes(input.style)) {
+      errors.push(`カードのデザイン（stampDesign.style）は ${STAMP_CARD_STYLES.map(x => `${x.id}（${x.name}）`).join(" / ")} のどれかで送ってください。`);
+    } else out.style = input.style;
+  }
   if (input.color !== undefined) {
     if (!COLOR_RE.test(input.color || "")) errors.push("スタンプの色（stampDesign.color）は #rrggbb 形式で送ってください。");
     else out.color = input.color.toLowerCase();
@@ -568,21 +585,24 @@ function validateStampDesign(input, current) {
     } else out.title = input.title.trim();
   }
   if (input.kinds !== undefined) {
+    // 種類はひとつに決まったので、種類の指定は受け付けない（旧データは消さずに無視する）
     const v = validateStampKinds(input.kinds);
-    if (!v.ok) errors.push(...v.errors); else out.kinds = v.value;
+    if (!v.ok) errors.push(...v.errors);
+    else if (v.value.length) errors.push("スタンプの種類はひとつです（stampDesign.kinds は使えません）。デザインは stampDesign.style の見本から選んで、色・文字・写真で変えてください。");
+    else out.kinds = [];
   }
   return { ok: !errors.length, value: out, errors };
 }
 function resolveStampDesign(design) {
   const d = design && typeof design === "object" ? design : {};
   const def = DEFAULT_STAMP_SETTINGS.stampDesign;
-  const kinds = validateStampKinds(Array.isArray(d.kinds) ? d.kinds : []);
   return {
+    style: STAMP_CARD_STYLE_IDS.includes(d.style) ? d.style : def.style,
     color: COLOR_RE.test(d.color || "") ? d.color.toLowerCase() : def.color,
     text: typeof d.text === "string" && d.text.trim() ? d.text.trim().slice(0, 6) : def.text,
     imageUrl: isHttpUrlOrPath(d.imageUrl) ? d.imageUrl : "",
     title: typeof d.title === "string" && d.title.trim() ? d.title.trim().slice(0, 40) : def.title,
-    kinds: kinds.ok ? kinds.value : [],
+    kinds: [], // 種類はひとつ。旧保存データの kinds は読まない（データ自体は残る）
   };
 }
 // プッシュ通知の客向け画面デザイン。文言・色・画像をお店の世界観に合わせられる。
@@ -767,37 +787,50 @@ function resolvePosterDesign(design) {
     imageUrl: isHttpUrlOrPath(d.imageUrl) ? d.imageUrl : "",
   };
 }
-const STAMP_TRIGGER_KEYS = ["qr", "order", "orderItem", "reservation", "checkout", "amount"];
-// 1日上限は大きく取れる（全種類そろえてその日に制覇、のような使い方のため）
+// 押されるきっかけは3つだけ: visit（来店・お会計時）/ orderItem（対象商品）/ amount（金額条件）。
+// 旧形式（qr / order / reservation / checkout）は visit に寄せて読む（既存の店を止めない）。
+const STAMP_TRIGGER_KEYS = ["visit", "orderItem", "amount"];
+const STAMP_TRIGGER_LEGACY_VISIT_KEYS = ["qr", "order", "reservation", "checkout"];
+// 押印記録の trigger 名を3つのきっかけに寄せる（1日の限度判定用）。
+function stampTriggerGroup(trigger) {
+  if (trigger === "orderItem") return "orderItem";
+  if (trigger === "amount") return "amount";
+  return "visit"; // visit / qr / order / reservation / checkout / pos など
+}
 const STAMP_DAILY_LIMIT_MAX = 999;
-const STAMP_GOAL_MODES = ["count", "kinds", "both"];
-function resolveStampTriggers(input) {
+const STAMP_GOAL_MODES = ["count"]; // 種類はひとつ。個数で達成する形だけ
+function resolveStampLimits(input, fallbackLimit) {
+  const raw = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const fb = Number.isInteger(fallbackLimit) && fallbackLimit >= 1
+    ? Math.min(STAMP_DAILY_LIMIT_MAX, fallbackLimit) : 1;
+  const out = {};
+  for (const k of STAMP_TRIGGER_KEYS) {
+    out[k] = Number.isInteger(raw[k]) && raw[k] >= 1 && raw[k] <= STAMP_DAILY_LIMIT_MAX ? raw[k] : fb;
+  }
+  return out;
+}
+function resolveStampTriggers(input, fallbackDailyLimit) {
   const t = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const def = DEFAULT_STAMP_SETTINGS.stampTriggers;
-  const kinds = {};
-  if (t.kinds && typeof t.kinds === "object" && !Array.isArray(t.kinds)) {
-    for (const k of STAMP_TRIGGER_KEYS) {
-      if (typeof t.kinds[k] === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(t.kinds[k])) kinds[k] = t.kinds[k];
-    }
-  }
+  const hasNew = STAMP_TRIGGER_KEYS.some(k => typeof t[k] === "boolean");
+  const hasLegacy = STAMP_TRIGGER_LEGACY_VISIT_KEYS.some(k => typeof t[k] === "boolean");
+  const legacyVisit = STAMP_TRIGGER_LEGACY_VISIT_KEYS.some(k => t[k] === true);
+  const visit = typeof t.visit === "boolean" ? t.visit
+    : hasNew || hasLegacy ? legacyVisit : true; // 未設定の旧店は来店（店頭QR）が既定
   return {
-    qr: t.qr !== false, // 既定オン（旧設定はQRだけだった）
-    order: t.order === true,
+    visit,
     orderItem: t.orderItem === true,
-    reservation: t.reservation === true,
-    reservationTiming: t.reservationTiming === "arrived" ? "arrived" : "booked",
-    checkout: t.checkout === true,
     amount: t.amount === true,
     amountMode: t.amountMode === "per" ? "per" : "threshold",
     amountYen: Number.isInteger(t.amountYen) && t.amountYen >= 1 && t.amountYen <= 1000000 ? t.amountYen : def.amountYen,
     amountCount: Number.isInteger(t.amountCount) && t.amountCount >= 1 && t.amountCount <= STAMP_DAILY_LIMIT_MAX ? t.amountCount : 1,
-    amountSource: ["order", "checkout", "both"].includes(t.amountSource) ? t.amountSource : "both",
-    kinds,
+    amountSource: ["order", "checkout", "both"].includes(t.amountSource) ? t.amountSource : def.amountSource,
+    limits: resolveStampLimits(t.limits, fallbackDailyLimit),
   };
 }
 function validateStampTriggers(input, current) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { ok: false, errors: ["押印トリガー（stampTriggers）は { qr?, order?, orderItem?, reservation?, reservationTiming?, checkout?, amount?, amountMode?, amountYen?, amountCount?, amountSource?, kinds? } の形で送ってください。"] };
+    return { ok: false, errors: ["押されるきっかけ（stampTriggers）は { visit?, orderItem?, amount?, amountMode?, amountYen?, amountCount?, amountSource?, limits? } の形で送ってください。きっかけは来店（お会計時）・対象商品・金額条件の3つです。"] };
   }
   const out = resolveStampTriggers(current); const errors = [];
   for (const k of STAMP_TRIGGER_KEYS) {
@@ -806,12 +839,15 @@ function validateStampTriggers(input, current) {
       else out[k] = input[k];
     }
   }
-  if (input.reservationTiming !== undefined) {
-    if (!["booked", "arrived"].includes(input.reservationTiming)) errors.push("stampTriggers.reservationTiming は booked（予約が入った時）/ arrived（来店した時）で送ってください。");
-    else out.reservationTiming = input.reservationTiming;
+  // 旧形式のキーは来店に寄せる（AIや旧画面が送っても壊れない）
+  for (const k of STAMP_TRIGGER_LEGACY_VISIT_KEYS) {
+    if (input[k] !== undefined) {
+      if (typeof input[k] !== "boolean") errors.push(`stampTriggers.${k} は true / false で送ってください（今は来店 visit に寄せます）。`);
+      else if (input.visit === undefined) out.visit = out.visit || input[k];
+    }
   }
   if (input.amountMode !== undefined) {
-    if (!["threshold", "per"].includes(input.amountMode)) errors.push("stampTriggers.amountMode は threshold（◯円以上で1個）/ per（◯円ごとに1個）で送ってください。");
+    if (!["threshold", "per"].includes(input.amountMode)) errors.push("stampTriggers.amountMode は threshold（◯円以上で◯個）/ per（◯円ごとに1個）で送ってください。");
     else out.amountMode = input.amountMode;
   }
   if (input.amountYen !== undefined) {
@@ -826,69 +862,51 @@ function validateStampTriggers(input, current) {
     if (!["order", "checkout", "both"].includes(input.amountSource)) errors.push("stampTriggers.amountSource は order（注文時）/ checkout（会計時）/ both（両方）で送ってください。");
     else out.amountSource = input.amountSource;
   }
-  if (input.kinds !== undefined) {
-    if (!input.kinds || typeof input.kinds !== "object" || Array.isArray(input.kinds)) {
-      errors.push("stampTriggers.kinds は { qr: 種類ID, order: 種類ID, ... } の形で送ってください（空文字・省略は日替わりの種類）。");
+  if (input.limits !== undefined) {
+    if (!input.limits || typeof input.limits !== "object" || Array.isArray(input.limits)) {
+      errors.push("きっかけごとの1日の限度（stampTriggers.limits）は { visit: 1, orderItem: 2, amount: 3 } の形で送ってください（1なら1日1回まで）。");
     } else {
-      const kinds = {};
-      for (const [k, v] of Object.entries(input.kinds)) {
-        if (!STAMP_TRIGGER_KEYS.includes(k)) { errors.push(`stampTriggers.kinds のキー「${k}」は使えません（${STAMP_TRIGGER_KEYS.join(" / ")}）。`); continue; }
-        if (v === null || v === "") continue;
-        if (typeof v !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(v)) { errors.push(`stampTriggers.kinds.${k} は種類ID（stampDesign.kinds の id）で送ってください。`); continue; }
-        kinds[k] = v;
+      for (const [k, v] of Object.entries(input.limits)) {
+        if (!STAMP_TRIGGER_KEYS.includes(k)) { errors.push(`stampTriggers.limits のキー「${k}」は使えません（visit / orderItem / amount）。`); continue; }
+        if (!Number.isInteger(v) || v < 1 || v > STAMP_DAILY_LIMIT_MAX) {
+          errors.push(`stampTriggers.limits.${k} は1〜${STAMP_DAILY_LIMIT_MAX}の整数で送ってください（1なら1日1回まで）。`); continue;
+        }
+        out.limits[k] = v;
       }
-      out.kinds = kinds;
     }
   }
   return { ok: !errors.length, value: out, errors };
 }
-// 金額条件で押す数。threshold: ◯円以上で1個。per: ◯円ごとに1個。
+// 金額条件で押す数。threshold: ◯円以上で◯個。per: ◯円ごとに1個。
 function amountStampCount(triggers, totalYen) {
   const t = resolveStampTriggers(triggers);
   const total = Number.isFinite(totalYen) ? Math.floor(totalYen) : 0;
   if (!t.amount || total <= 0) return 0;
   return t.amountMode === "per" ? Math.floor(total / t.amountYen) : (total >= t.amountYen ? t.amountCount : 0);
 }
-// トリガーで押す種類。指定があればその種類、無ければ日替わり（kindForDate）。
-function kindForTrigger(design, triggers, trigger, dateStr) {
-  const t = resolveStampTriggers(triggers);
-  const kinds = (design && design.kinds) || [];
-  const wanted = t.kinds[trigger];
-  if (wanted) {
-    const found = kinds.find(k => k.id === wanted);
-    if (found) return found;
-  }
-  return kindForDate(design, dateStr);
-}
+// 種類はひとつなので、押す種類は無い（旧呼び出し互換で null を返す）。
+function kindForTrigger() { return null; }
 // お客さん向け「どうすると押されるか」案内。targetItemNames はスタンプ対象商品名。
 function stampTriggerGuide(settings, targetItemNames = []) {
   const s = resolveStampSettings(settings);
   const t = s.stampTriggers; const guide = [];
-  if (t.qr) guide.push("店頭のQRコードをスマホで読み取る");
+  const limitNote = (key) => t.limits[key] === 1 ? "（1日1回まで）" : `（1日${t.limits[key]}個まで）`;
+  if (t.visit) guide.push(`お会計の時に、この画面のQRコードをお店に見せる${limitNote("visit")}`);
   if (t.orderItem) {
     const names = targetItemNames.filter(Boolean).slice(0, 5);
-    guide.push(names.length ? `「${names.join("」「")}」をモバイルオーダーで頼む（頼んだ数だけ押されます）`
-      : "スタンプ対象の商品をモバイルオーダーで頼む（頼んだ数だけ押されます）");
+    guide.push((names.length ? `「${names.join("」「")}」を頼む（頼んだ数だけ押されます）`
+      : "スタンプ対象の商品を頼む（頼んだ数だけ押されます）") + limitNote("orderItem"));
   }
-  if (t.order) guide.push("モバイルオーダーで注文する");
-  if (t.reservation) guide.push(t.reservationTiming === "arrived" ? "予約して来店する" : "予約する");
-  if (t.checkout) guide.push("お会計をする");
   if (t.amount) {
     const when = t.amountSource === "order" ? "注文" : t.amountSource === "checkout" ? "お会計" : "注文・お会計";
-    guide.push(t.amountMode === "per"
+    guide.push((t.amountMode === "per"
       ? `${when}が${t.amountYen.toLocaleString("ja-JP")}円ごとに1個`
-      : `${when}が${t.amountYen.toLocaleString("ja-JP")}円以上で${t.amountCount}個`);
+      : `${when}が${t.amountYen.toLocaleString("ja-JP")}円以上で${t.amountCount}個`) + limitNote("amount"));
   }
-  if (t.order || t.orderItem || (t.amount && t.amountSource !== "checkout")) {
+  if (t.orderItem || (t.amount && t.amountSource !== "checkout")) {
     guide.push("注文で押された分は仮押印です。お会計が済むと確定します");
   }
-  if (t.reservation && t.reservationTiming === "booked") {
-    guide.push("予約で押された分は仮押印です。来店すると確定します");
-  }
-  if ((s.stampGoalMode === "kinds" || s.stampGoalMode === "both") && s.stampDesign.kinds.length) {
-    guide.push(`全${s.stampDesign.kinds.length}${s.stampKindUnit}そろえると制覇です（同じ種類を重ねても数えません）`);
-  }
-  if (guide.length) guide.push(`1日に押せるのは${s.stampDailyLimit}個までです`);
+  if (guide.length) guide.push(`1日に押せるのは全部で${s.stampDailyLimit}個までです`);
   return guide;
 }
 // 種類コンプリート（制覇）の進み具合。kindCounts は { kindId: 通算個数 }。
@@ -920,7 +938,7 @@ function resolveStampSettings(settings) {
   return {
     stampEnabled: s.stampEnabled === true,
     stampGoal: Math.min(STAMP_GOAL_MAX, Math.max(STAMP_GOAL_MIN, goal)),
-    stampGoalMode: STAMP_GOAL_MODES.includes(s.stampGoalMode) ? s.stampGoalMode : "count",
+    stampGoalMode: "count", // 種類はひとつ。旧保存値（kinds / both）も個数で数える
     stampKindUnit: typeof s.stampKindUnit === "string" && s.stampKindUnit.trim()
       ? s.stampKindUnit.trim().slice(0, 10) : DEFAULT_STAMP_SETTINGS.stampKindUnit,
     stampRewardText: typeof s.stampRewardText === "string" && s.stampRewardText.trim()
@@ -932,7 +950,8 @@ function resolveStampSettings(settings) {
     posterDesign: resolvePosterDesign(s.posterDesign),
     stampDailyLimit: Number.isInteger(s.stampDailyLimit)
       ? Math.min(STAMP_DAILY_LIMIT_MAX, Math.max(1, s.stampDailyLimit)) : DEFAULT_STAMP_SETTINGS.stampDailyLimit,
-    stampTriggers: resolveStampTriggers(s.stampTriggers),
+    stampTriggers: resolveStampTriggers(s.stampTriggers,
+      Number.isInteger(s.stampDailyLimit) ? s.stampDailyLimit : DEFAULT_STAMP_SETTINGS.stampDailyLimit),
     chatEnabled: s.chatEnabled === true,
     chatSiteWidgetEnabled: s.chatSiteWidgetEnabled === true,
     chatWidgetLabel: typeof s.chatWidgetLabel === "string" && s.chatWidgetLabel.trim()
@@ -961,14 +980,15 @@ function validateStampSettingsPatch(body, currentSettings) {
     } else out.stampGoal = b.stampGoal;
   }
   if (b.stampGoalMode !== undefined) {
-    if (!STAMP_GOAL_MODES.includes(b.stampGoalMode)) {
-      errors.push("目標の数え方（stampGoalMode）は count（個数）/ kinds（全種類そろえたら制覇）/ both（両方）で送ってください。kinds / both には stampDesign.kinds（種類）が必要です。");
-    } else out.stampGoalMode = b.stampGoalMode;
+    // 種類はひとつ。旧形式（kinds / both）が来ても個数に寄せて受け付ける
+    if (!["count", "kinds", "both"].includes(b.stampGoalMode)) {
+      errors.push("目標の数え方（stampGoalMode）は count（個数）で送ってください。スタンプの種類はひとつです。");
+    } else out.stampGoalMode = "count";
   }
   if (b.stampKindUnit !== undefined) {
-    if (typeof b.stampKindUnit !== "string" || !b.stampKindUnit.trim() || b.stampKindUnit.trim().length > 10) {
-      errors.push("種類の数え方（stampKindUnit）は1〜10字で送ってください（例: か国、種類、店）。「あと3か国」のように出ます。");
-    } else out.stampKindUnit = b.stampKindUnit.trim();
+    if (typeof b.stampKindUnit !== "string" || b.stampKindUnit.trim().length > 10) {
+      errors.push("stampKindUnit は10字までで送ってください（今は使いません）。");
+    } else out.stampKindUnit = b.stampKindUnit.trim() || "種類";
   }
   if (b.stampRewardText !== undefined) {
     if (typeof b.stampRewardText !== "string" || !b.stampRewardText.trim() || b.stampRewardText.trim().length > 100) {
@@ -1046,14 +1066,8 @@ function validateStampSettingsPatch(body, currentSettings) {
   return { ok: !errors.length, value: out, errors };
 }
 
-// 今日のスタンプの種類。種類が複数あれば日付で回す（例: 12か国を日替わり）。
-// 種類が無ければ null（デザインの色・文字・画像そのまま）。
-function kindForDate(design, dateStr) {
-  const kinds = (design && design.kinds) || [];
-  if (!kinds.length) return null;
-  const days = Math.floor(Date.parse(`${dateStr}T00:00:00Z`) / 86400000);
-  return kinds[((days % kinds.length) + kinds.length) % kinds.length];
-}
+// 種類はひとつなので、今日の種類は無い（旧呼び出し互換で null）。
+function kindForDate() { return null; }
 
 // ---- コード（QRの中身）の署名 ----
 // secret は店ごとにサーバーだけが持つ（stampPrivate/current）。
@@ -1235,6 +1249,7 @@ module.exports = {
   resolveOptions, entitledFeatures, hasFeature, normalizeFeatures,
   DEFAULT_STAMP_SETTINGS, STAMP_GOAL_MIN, STAMP_GOAL_MAX,
   validateStampKinds, validateStampDesign, resolveStampDesign,
+  STAMP_CARD_STYLES, STAMP_CARD_STYLE_IDS, stampTriggerGroup,
   validatePushDesign, resolvePushDesign,
   validateCustomerDesign, resolveCustomerDesign, CUSTOMER_MAIN_TYPES,
   validatePosterDesign, resolvePosterDesign, POSTER_TARGETS, POSTER_SIZES, POSTER_LAYOUTS,
