@@ -1840,7 +1840,7 @@
         <p class="muted">売上や注文、予約の集計です。深い分析や改善の提案は、AIに「今月の売上を分析して」「人気メニューと弱い時間帯を教えて」と聞いてください。AIがこの集計を読んで答えます。</p>
         <div class="shop-analytics-preview" aria-label="分析イメージ（見本）">
           <div class="ana">
-            <div class="ana-bar"><b>AI分析</b><span class="sub">売上・予約・カード決済の集計（サンプル表示）</span></div>
+            <div class="ana-bar"><b>AI分析</b><span class="sub">売上・予約・カード決済の集計</span></div>
             <div class="ana-in">
               <div class="ana-tabs"><span>今日</span><span class="on">今週</span><span>今月</span><span>月次</span><span>年次</span></div>
               <div class="ana-kpis">
@@ -8824,7 +8824,7 @@ function renderStampPreview(){
       <p class="spv-title">${escapeHtml($("stampTitle").value.trim() || "スタンプカード")}</p>
       <div class="spv-grid">${slots}</div>
       <p class="spv-reward">${goal}個集めると「${escapeHtml(reward)}」</p>
-      <p class="spv-progress">いま ${filled} / ${goal} 個（見本の進み具合です）<br>特典クーポンは${validDays}日使えます。</p>
+      <p class="spv-progress">いま ${filled} / ${goal} 個<br>特典クーポンは${validDays}日使えます。</p>
       ${guide.length ? `<p class="spv-guide">${guide.map(g => `・${escapeHtml(g)}`).join("<br>")}</p>`
         : `<p class="spv-guide">押されるきっかけがまだ選ばれていません。</p>`}
       <div class="spv-qr"><b>お会計の時に、このQRをお店に見せてください</b>

@@ -42,7 +42,8 @@ test("店員用オーダー: ログイン必須の別モードで、色・配置
   assert.ok(fn.includes("未会計"));
   // プレビューでも見える（確定しない）
   assert.ok(shopHtml.includes('if (mode === "staff") {'));
-  assert.ok(shopHtml.includes("注文を入れる（プレビュー）"));
+  assert.ok(shopHtml.includes("注文を入れる"));
+  assert.ok(!shopHtml.includes("注文を入れる（プレビュー）"));
 });
 
 test("店員用オーダー: 注文はPOSに出て「店員」と分かる。会計済み即売上にはならない", () => {

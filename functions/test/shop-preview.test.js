@@ -13,15 +13,16 @@ test("コンソール: プレビューは preview=1 と今選んでいる色・�
   assert.ok(index.includes("下書きやお店機能OFFでも見られます"));
 });
 
-test("お店画面: preview=1 は所有者プレビュー（サンプル表示・確定しない）", () => {
+test("お店画面: preview=1 は所有者プレビュー（中には説明を入れず実物そのまま）", () => {
   assert.ok(shopHtml.includes('const isPreview = params.get("preview") === "1"'));
   assert.ok(shopHtml.includes("renderPreview()"));
-  assert.ok(shopHtml.includes("プレビュー表示です"));
-  assert.ok(shopHtml.includes("注文・予約・会計は確定しません"));
+  // プレビューの中には説明を入れない（帯・ボタン注記・確定しない旨・サンプル注記なし）
+  for (const note of ["プレビュー表示です", "注文・予約・会計は確定しません", "（プレビュー）",
+    "プレビューなので確定しません", "サンプルメニューを表示しています", "プレビューではサンプル注文"]) {
+    assert.ok(!shopHtml.includes(note), note);
+  }
   assert.ok(shopHtml.includes("PREVIEW_SAMPLE_ITEMS"));
-  assert.ok(shopHtml.includes("メニューが未登録のためサンプルメニューを表示しています"));
-  // 4画面すべてプレビュー表示がある
-  for (const label of ["注文する（プレビュー）", "予約する（プレビュー）", "予約一覧", "レジ会計"]) {
+  for (const label of ["注文する", "予約する", "予約一覧", "レジ会計"]) {
     assert.ok(shopHtml.includes(label), label);
   }
   // ログイン済みなら所有者エンドポイントから実際の設定・メニューを取る
@@ -217,5 +218,5 @@ test("注文プレビュー: 未定義変数で止まらず、商品が少なく
   assert.ok(shopHtml.includes("preview load timeout"));
   // 描画例外でも「読み込み中」で止めずサンプルメニューで成立させる
   assert.ok(shopHtml.includes("renderPreview().catch("));
-  assert.ok(shopHtml.includes("実際のメニューを読み込めなかったため、サンプルメニューを表示しています"));
+  assert.ok(shopHtml.includes("previewMenuGrid(PREVIEW_SAMPLE_ITEMS"));
 });
