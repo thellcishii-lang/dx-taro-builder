@@ -63,6 +63,17 @@ test("お客さん画面はタブ・注文一覧・2列×3段・矢印の形で�
   assert.ok(api.includes("orderStyle: shop.resolveOrderStyle(settings)"));
 });
 
+test("メインは全品目をめくれて、1ページだけの時は矢印が出ない（押せないボタンを残さない）", () => {
+  const html = read("../../public/shop.html");
+  // 季節画像のカテゴリーでメインを絞ると1ページに収まり矢印が死ぬ
+  assert.ok(html.includes('if (state.tab === "main") return items;'));
+  // ボタンのガードが hidden を上書きして、無効な矢印を見せ続けない
+  assert.ok(html.includes("[data-rich-prev].hidden, [data-rich-next].hidden{ display:none !important; }"));
+  assert.ok(html.includes(".rich-page-arrow:disabled{ opacity:.3 !important; }"));
+  // キッチン側ガードのセレクタに開き括弧がある（無いとルール全体が落ちる）
+  assert.ok(html.includes("#staffCallToast{"));
+});
+
 test("管理画面でスタイル選択と季節・期間設定ができ、ai-manualに自由変形の案内がある", () => {
   const index = read("../../public/index.html");
   assert.ok(index.includes("スタンダードスタイル") && index.includes("リッチスタイル"));

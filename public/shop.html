@@ -124,15 +124,15 @@
      ベースの形で、色・配置・customCss の自由変形はこの上に重なる。 */
   body[data-order-style="rich"] main{ max-width:1180px; }
   .rich-topbar{ position:sticky; top:52px; z-index:9; display:flex; gap:10px; align-items:stretch;
-    background:var(--bg); padding:10px 0; }
+    background:var(--bg); padding:6px 0; }
   .rich-tabs{ display:flex; gap:8px; overflow-x:auto; flex:1; min-width:0; padding-bottom:2px;
     scrollbar-width:none; }
   .rich-tabs::-webkit-scrollbar{ display:none; }
-  .rich-tab{ flex:none; min-height:52px; padding:10px 22px; border-radius:99px; font-size:17px;
+  .rich-tab{ flex:none; min-height:44px; padding:8px 20px; border-radius:99px; font-size:16px;
     background:var(--card); color:var(--text); border:2px solid var(--line); }
   .rich-tab.active{ background:var(--orange); border-color:var(--orange); color:#fff;
     box-shadow:0 6px 18px rgba(255,90,0,.35); }
-  .rich-cart-btn{ flex:none; min-height:52px; padding:10px 20px; border-radius:99px; font-size:16px;
+  .rich-cart-btn{ flex:none; min-height:44px; padding:8px 18px; border-radius:99px; font-size:15px;
     background:var(--navy); color:#fff; box-shadow:0 6px 18px rgba(0,0,0,.25); }
   .rich-cart-btn .rich-cart-count{ display:inline-block; min-width:24px; text-align:center;
     background:var(--orange); color:#fff; border-radius:99px; padding:1px 7px; margin-left:6px; font-weight:900; }
@@ -312,11 +312,15 @@
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
   [data-kitchen-line], [data-kitchen-act], #kitchenSoundBtn, #kitchenToast, #staffToast,
-  #kitchenVibrateBtn, #staffVibrateBtn, [data-staff-call], [data-staff-call-done], #staffCallToast,
+  #kitchenVibrateBtn, #staffVibrateBtn, [data-staff-call], [data-staff-call-done], #staffCallToast{
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
   .kitchen-line{ display:flex !important; }
-  [data-rich-tab], [data-rich-cart-open], [data-rich-cart-back], [data-rich-prev], [data-rich-next], [data-rich-hero-prev], [data-rich-hero-next], [data-rich-submit]{ display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important; }
+  [data-rich-tab], [data-rich-cart-open], [data-rich-cart-back], [data-rich-prev], [data-rich-next], [data-rich-hero-prev], [data-rich-hero-next], [data-rich-submit]{ display:inline-block !important; visibility:visible !important; pointer-events:auto !important; }
+  /* ページが1枚だけの時は矢印を出さない。ガードで無理に出すと、押しても
+     何も起きないボタンが残って「押せない・切り替わらない」になる */
+  [data-rich-prev].hidden, [data-rich-next].hidden{ display:none !important; }
+  .rich-page-arrow:disabled{ opacity:.3 !important; }
   #historyBtn, #historyBackBtn{ display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important; }
 
   /* 予約管理: 左カレンダー、右一覧。日にちを押す・ドラッグで期間・Shiftで足す */
@@ -1321,14 +1325,10 @@ function bindRich(root, { items, seasons, siteName, preview = false, cart, onQty
   const nextBtn = host.querySelector("[data-rich-next]");
   const seasonList = (seasons || []).filter(s => s && s.enabled !== false);
   function tabItems() {
-    if (state.tab === "main") {
-      const season = seasonList[state.slide];
-      if (season && season.category) {
-        const list = items.filter(i => (i.category || "") === season.category);
-        if (list.length) return list;
-      }
-      return items;
-    }
+    // メインは全品目を2列×3段でめくる。季節画像のカテゴリーで絞ると
+    // 1ページに収まって矢印が死に、切り替わらない画面になる（画像を押せば
+    // そのカテゴリーのタブへ飛ぶ形はそのまま）
+    if (state.tab === "main") return items;
     const cat = state.tab.slice(4);
     return items.filter(i => (i.category || "").trim() === cat);
   }
@@ -1351,8 +1351,7 @@ function bindRich(root, { items, seasons, siteName, preview = false, cart, onQty
       <div class="rich-hero-dots">${seasonList.map((_, n) => `<i class="${n === state.slide ? "on" : ""}"></i>`).join("")}</div>` : ""}`;
     const move = d => {
       state.slide = (state.slide + d + seasonList.length) % seasonList.length;
-      state.page = 0;
-      renderHero(); renderGrid();
+      renderHero();
     };
     const hp = heroEl.querySelector("[data-rich-hero-prev]");
     const hn = heroEl.querySelector("[data-rich-hero-next]");
@@ -1459,8 +1458,7 @@ function bindRich(root, { items, seasons, siteName, preview = false, cart, onQty
       if (!host.isConnected) { clearInterval(timer); return; }
       if (state.tab !== "main" || state.cartOpen || document.hidden) return;
       state.slide = (state.slide + 1) % seasonList.length;
-      state.page = 0;
-      renderHero(); renderGrid();
+      renderHero();
     }, 5000);
   }
   return { refresh: refreshQty, showCart, selectTab,
