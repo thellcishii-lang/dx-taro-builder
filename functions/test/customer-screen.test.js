@@ -14,6 +14,12 @@ test("お客さん画面デザイン: メイン9種類・アイコン形・案�
   assert.equal(ok.value.iconShape, "circle");
   assert.equal(stamp.validateCustomerDesign({ mainType: "x" }, null).ok, false);
   assert.equal(stamp.validateCustomerDesign({ iconShape: "square" }, null).ok, false);
+  // アイコンの色の付け方（既存データに無ければカラフル）
+  assert.equal(stamp.validateCustomerDesign({ iconColorMode: "unified" }, null).value.iconColorMode, "unified");
+  assert.equal(stamp.validateCustomerDesign({ iconColorMode: "mono" }, null).value.iconColorMode, "mono");
+  assert.equal(stamp.validateCustomerDesign({ iconColorMode: "rainbow" }, null).ok, false);
+  assert.equal(stamp.resolveCustomerDesign({}).iconColorMode, "colorful");
+  assert.equal(stamp.resolveCustomerDesign({ iconColorMode: "x" }).iconColorMode, "colorful");
   const def = stamp.resolveCustomerDesign(null);
   assert.equal(def.mainType, "simple-standard");
   assert.match(def.birthdayMessage, /お誕生日もしくは記念日/);

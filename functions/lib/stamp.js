@@ -480,6 +480,7 @@ const DEFAULT_STAMP_SETTINGS = {
     splashBackgroundColor: "#fffaf3",
     mainType: "simple-standard", // 色(simple/dark/colorful)×形(standard/photo/big)
     iconShape: "rounded", // rounded=角丸アイコン / circle=まるアイコン
+    iconColorMode: "colorful", // colorful=アイコンごとに淡い色 / unified=色を統一 / mono=白黒・モノトーン
     backgroundColor: "#fffaf3",
     textColor: "#222222",
     accentColor: "#c0392b",
@@ -655,7 +656,7 @@ const CUSTOMER_MAIN_TYPES = [
 ];
 function validateCustomerDesign(input, current) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { ok: false, errors: ["お客さん画面デザイン（customerDesign）は { homeIconUrl?, splashImageUrl?, splashText?, splashBackgroundColor?, mainType?, iconShape?, backgroundColor?, textColor?, accentColor?, birthdayMessage? } の形で送ってください。"] };
+    return { ok: false, errors: ["お客さん画面デザイン（customerDesign）は { homeIconUrl?, splashImageUrl?, splashText?, splashBackgroundColor?, mainType?, iconShape?, iconColorMode?, backgroundColor?, textColor?, accentColor?, birthdayMessage? } の形で送ってください。"] };
   }
   const out = { ...resolveCustomerDesign(current) }; const errors = [];
   for (const field of ["homeIconUrl", "splashImageUrl"]) {
@@ -684,6 +685,11 @@ function validateCustomerDesign(input, current) {
       errors.push("アイコンの形（customerDesign.iconShape）は rounded（角丸）/ circle（まる）で送ってください。");
     } else out.iconShape = input.iconShape;
   }
+  if (input.iconColorMode !== undefined) {
+    if (!["colorful", "unified", "mono"].includes(input.iconColorMode)) {
+      errors.push("アイコンの色の付け方（customerDesign.iconColorMode）は colorful（カラフル）/ unified（色を統一）/ mono（白黒・モノトーン）で送ってください。");
+    } else out.iconColorMode = input.iconColorMode;
+  }
   for (const [field, label] of [["splashBackgroundColor", "立ち上げ画面の背景色"], ["backgroundColor", "背景色"], ["textColor", "文字色"], ["accentColor", "差し色"]]) {
     if (input[field] === undefined) continue;
     if (!COLOR_RE.test(input[field] || "")) errors.push(`お客さん画面の${label}（customerDesign.${field}）は #rrggbb 形式で送ってください。`);
@@ -702,6 +708,7 @@ function resolveCustomerDesign(design) {
     splashBackgroundColor: color(d.splashBackgroundColor, def.splashBackgroundColor),
     mainType: CUSTOMER_MAIN_TYPES.includes(d.mainType) ? d.mainType : def.mainType,
     iconShape: d.iconShape === "circle" ? "circle" : "rounded",
+    iconColorMode: ["unified", "mono"].includes(d.iconColorMode) ? d.iconColorMode : "colorful",
     backgroundColor: color(d.backgroundColor, def.backgroundColor),
     textColor: color(d.textColor, def.textColor),
     accentColor: color(d.accentColor, def.accentColor),
