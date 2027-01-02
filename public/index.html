@@ -2945,6 +2945,11 @@
         </div>
         <p class="shop-preview-ctl-label">向き（縦・横）</p>
         <div class="shop-preview-btns" id="shopPreviewOrientBtns" role="group" aria-label="画面の向き"></div>
+        <div id="shopPreviewStyleRow">
+          <p class="shop-preview-ctl-label">スタイル</p>
+          <div class="shop-preview-btns" id="shopPreviewStyleBtns" role="group" aria-label="モバイルオーダーのスタイル"></div>
+          <p class="muted shop-preview-ctl-note">スタンダードは今の形。リッチは店のタブレット想定で、上にタブ、メインは季節・期間の画像が左右に動き、メニューは2列×3段を矢印でめくる形です。</p>
+        </div>
         <p class="shop-preview-ctl-label">色</p>
         <div class="shop-preview-btns" id="shopPreviewThemeBtns" role="group" aria-label="色テーマ"></div>
         <div id="shopPreviewLayoutRow">
@@ -2963,6 +2968,11 @@
           <p class="muted shop-preview-ctl-note" id="shopMenuEditNote">表紙からタップでめくるメニューブックです。商品・値段・売り切れは商品一覧が正で、ページは見せ方だけを持ちます。</p>
           <p class="muted shop-preview-ctl-note" id="shopMediaUsage">画像・動画の使用量はサイト側と合算で見ます。</p>
           <div id="shopMenuEditFields"></div>
+        </div>
+        <div id="shopRichSeasonSection" class="hidden">
+          <p class="shop-preview-ctl-label">季節・期間（リッチスタイルのメイン画像）</p>
+          <p class="muted shop-preview-ctl-note">季節毎・期間毎にメインの画像を切り替えられます。期間中のものが左右に動いて出ます。「今これを出す」を付けると期間に関係なくそれだけ出ます。</p>
+          <div id="shopRichSeasonFields"></div>
         </div>
       </aside>
       <section class="shop-preview-stage" id="shopPreviewFrameHost" aria-label="端末プレビュー"></section>
@@ -5051,6 +5061,7 @@ function shopPreviewSrc(url, theme, layout){
     const saved = shopLastSettings || {};
     u.searchParams.set("theme", theme || (posSide ? saved.posTheme : saved.orderTheme) || "simple");
     u.searchParams.set("layout", layout || (posSide ? saved.posLayout : saved.orderLayout) || (posSide ? "list" : "grid"));
+    if(m === "order" && shopPreviewState && shopPreviewState.orderStyle) u.searchParams.set("style", shopPreviewState.orderStyle);
     return u.toString();
   }catch(_){ return url; }
 }
@@ -5112,6 +5123,7 @@ function renderShopPreviewControls(){
   document.querySelectorAll("[data-preview-theme]").forEach(b => b.onclick = () => setShopPreviewCombo(b.dataset.previewTheme, st.layout));
   document.querySelectorAll("[data-preview-layout]").forEach(b => b.onclick = () => setShopPreviewCombo(st.theme, b.dataset.previewLayout));
   document.querySelectorAll("[data-matrix-theme]").forEach(b => b.onclick = () => setShopPreviewCombo(b.dataset.matrixTheme, b.dataset.matrixLayout));
+  renderRichStyleControls();
 }
 // 切替はiframeへ伝えてテーマ・配置だけ差し替える（再読込なしで即座に変わる）。
 function setShopPreviewCombo(theme, layout){
@@ -5198,6 +5210,11 @@ function openShopPreview(title, url, note){
     menuIndex: 0,
     menuFieldsIndex: -1,
     menuEntitled: null,
+    // モバイルオーダーのスタイルと季節・期間（リッチスタイル）
+    orderStyle: (shopLastSettings && shopLastSettings.orderStyle) === "rich" ? "rich" : "standard",
+    richMenu: JSON.parse(JSON.stringify((shopLastSettings && shopLastSettings.richMenu) || { activeSeasonId: "", seasons: [] })),
+    richIndex: 0,
+    richFieldsIndex: -1,
   };
   $("shopPreviewTitle").textContent = title;
   $("shopPreviewNote").textContent = note || "";
@@ -5266,6 +5283,168 @@ $("shopPosEditBtn").onclick = () => {
   openShopPreview("POSレジ画面編集", shopUrl("pos"), "POSレジの画面です");
 };
 
+
+
+// ---- モバイルオーダーのスタイル（スタンダード／リッチ）と季節・期間 ----
+// リッチスタイルはベース。店のタブレット想定で、上にタブ、メインは季節・期間の
+// 画像が左右に動き、メニューは2列×3段を矢印でめくる。そこから色・配置・
+// customCss で自由変形する形をAIが促す（ai-manualにも同じ案内）。
+function richMonthDayParts(v){
+  const m = /^(\d{2})-(\d{2})$/.exec(v || "");
+  return m ? [parseInt(m[1], 10), parseInt(m[2], 10)] : ["", ""];
+}
+function richMonthDayValue(month, day){
+  const m = parseInt(month, 10), d = parseInt(day, 10);
+  if(!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return "";
+  return String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+}
+function collectRichSeasonFields(){
+  const st = shopPreviewState;
+  if(!st || !st.richMenu) return;
+  const season = st.richMenu.seasons[st.richIndex];
+  if(!season || !$("richSeasonName") || st.richFieldsIndex !== st.richIndex) return;
+  season.name = $("richSeasonName").value.trim();
+  season.heading = $("richSeasonHeading").value.trim();
+  season.body = $("richSeasonBody").value;
+  season.category = $("richSeasonCategory").value.trim();
+  season.imageUrl = $("richSeasonImage").value.trim();
+  season.from = richMonthDayValue($("richSeasonFromMonth").value, $("richSeasonFromDay").value);
+  season.to = richMonthDayValue($("richSeasonToMonth").value, $("richSeasonToDay").value);
+  season.enabled = $("richSeasonEnabled").checked;
+}
+function renderRichStyleControls(){
+  const st = shopPreviewState;
+  const styleRow = $("shopPreviewStyleRow");
+  const seasonSection = $("shopRichSeasonSection");
+  if(!st || !styleRow) return;
+  const show = st.mode === "order";
+  styleRow.style.display = show ? "" : "none";
+  if(seasonSection) seasonSection.classList.toggle("hidden", !show || st.orderStyle !== "rich");
+  if(!show) return;
+  $("shopPreviewStyleBtns").innerHTML = [
+    ["standard", "スタンダードスタイル"],
+    ["rich", "リッチスタイル"],
+  ].map(([id, label]) =>
+    `<button type="button" data-preview-style="${id}" class="${id === st.orderStyle ? "active" : ""}" aria-pressed="${id === st.orderStyle}">${label}</button>`).join("");
+  document.querySelectorAll("[data-preview-style]").forEach(b => b.onclick = () => {
+    if(b.dataset.previewStyle === st.orderStyle) return;
+    collectRichSeasonFields();
+    st.orderStyle = b.dataset.previewStyle;
+    if(st.orderStyle === "rich") st.device = "tablet", st.target = "orderTablet", st.orientation = "landscape";
+    renderShopPreviewControls();
+    loadShopPreviewFrame();
+  });
+  if(st.orderStyle === "rich") renderRichSeasonFields();
+}
+function renderRichSeasonFields(){
+  const st = shopPreviewState;
+  const host = $("shopRichSeasonFields");
+  if(!st || !host) return;
+  const seasons = st.richMenu.seasons;
+  if(!seasons.length){
+    host.innerHTML = `<p class="muted shop-preview-ctl-note">季節・期間がまだありません。「季節・期間を追加」で、春・夏・期間限定などの画像を入れてください。入れなくてもリッチスタイルは使えます（メインはメニューだけになります）。</p>
+      <button type="button" class="shop-preview-save-btn" id="richSeasonAddBtn">季節・期間を追加</button>
+      <button type="button" class="shop-preview-save-btn" id="richStyleSaveBtn">このスタイルで保存</button>
+      <p class="shop-preview-save-note" id="richStyleSaveNote" role="status"></p>`;
+    $("richSeasonAddBtn").onclick = addRichSeason;
+    $("richStyleSaveBtn").onclick = saveRichStyle;
+    return;
+  }
+  st.richIndex = Math.max(0, Math.min(st.richIndex, seasons.length - 1));
+  const season = seasons[st.richIndex];
+  st.richFieldsIndex = st.richIndex;
+  const [fromM, fromD] = richMonthDayParts(season.from);
+  const [toM, toD] = richMonthDayParts(season.to);
+  const monthOptions = selected => `<option value="">月</option>` + Array.from({ length: 12 }, (_, i) =>
+    `<option value="${i + 1}" ${selected === i + 1 ? "selected" : ""}>${i + 1}月</option>`).join("");
+  host.innerHTML = `
+    <div class="shop-preview-btns" role="group" aria-label="季節・期間の選択">
+      ${seasons.map((s, i) => `<button type="button" data-rich-season-jump="${i}" class="${i === st.richIndex ? "active" : ""}">${escapeHtml(s.name || "季節" + (i + 1))}</button>`).join("")}
+    </div>
+    <div class="shop-menu-field"><label for="richSeasonName">名前（例: 春のおすすめ）</label>
+      <input id="richSeasonName" maxlength="40" value="${escapeHtml(season.name || "")}"></div>
+    <div class="shop-menu-field"><label for="richSeasonHeading">見出し（画像の上に大きく出ます）</label>
+      <input id="richSeasonHeading" maxlength="60" value="${escapeHtml(season.heading || "")}" placeholder="例: 春の新メニュー"></div>
+    <div class="shop-menu-field"><label for="richSeasonBody">説明</label>
+      <textarea id="richSeasonBody" rows="3" maxlength="300" placeholder="期間限定の説明など">${escapeHtml(season.body || "")}</textarea></div>
+    <div class="shop-menu-field"><label>写真</label>
+      <input type="hidden" id="richSeasonImage" value="${escapeHtml(season.imageUrl || "")}">
+      <div data-image-picker="richSeasonImage" data-empty-label="写真なし"></div></div>
+    <div class="shop-menu-field"><label for="richSeasonCategory">出すカテゴリー（商品一覧のカテゴリー名。画像を押すとそのタブへ飛びます）</label>
+      <input id="richSeasonCategory" maxlength="50" value="${escapeHtml(season.category || "")}" placeholder="例: ご飯もの（空で全部）"></div>
+    <div class="shop-menu-field"><label>期間（空で常時。年をまたぐ期間も入れられます）</label>
+      <div class="row" style="gap:6px;align-items:center">
+        <select id="richSeasonFromMonth" aria-label="開始月">${monthOptions(fromM)}</select>
+        <input id="richSeasonFromDay" type="number" min="1" max="31" value="${fromD}" placeholder="日" style="width:64px" aria-label="開始日">
+        <span>から</span>
+        <select id="richSeasonToMonth" aria-label="終了月">${monthOptions(toM)}</select>
+        <input id="richSeasonToDay" type="number" min="1" max="31" value="${toD}" placeholder="日" style="width:64px" aria-label="終了日">
+        <span>まで</span>
+      </div></div>
+    <div class="shop-menu-field"><label class="row" style="gap:6px;margin:0">
+      <input type="checkbox" id="richSeasonEnabled" ${season.enabled !== false ? "checked" : ""} style="width:auto"> この季節・期間を使う</label></div>
+    <div class="shop-menu-field"><label class="row" style="gap:6px;margin:0">
+      <input type="checkbox" id="richSeasonActiveNow" ${st.richMenu.activeSeasonId === season.id ? "checked" : ""} style="width:auto"> 期間に関係なく、今これを出す</label></div>
+    <div class="row" style="margin-top:12px">
+      <button type="button" class="small ghost" id="richSeasonAddBtn">季節・期間を追加</button>
+      <button type="button" class="small ghost" id="richSeasonDeleteBtn">この季節・期間を消す</button>
+    </div>
+    <button type="button" class="shop-preview-save-btn" id="richStyleSaveBtn">このスタイルと季節・期間で保存</button>
+    <p class="shop-preview-save-note" id="richStyleSaveNote" role="status"></p>
+    <p class="muted shop-preview-ctl-note">保存するとプレビューに反映されます。色・配置は上の選択、細かい自由変形はAIに「リッチスタイルをうちの店らしく変えて」と頼んでください。</p>`;
+  host.querySelectorAll("[data-rich-season-jump]").forEach(b => b.onclick = () => {
+    collectRichSeasonFields();
+    st.richIndex = parseInt(b.dataset.richSeasonJump, 10);
+    renderRichSeasonFields();
+  });
+  $("richSeasonActiveNow").onchange = e => {
+    st.richMenu.activeSeasonId = e.target.checked ? season.id : "";
+  };
+  $("richSeasonAddBtn").onclick = addRichSeason;
+  $("richSeasonDeleteBtn").onclick = () => {
+    if(!confirm(`「${season.name || "この季節・期間"}」を消しますか？`)) return;
+    collectRichSeasonFields();
+    if(st.richMenu.activeSeasonId === season.id) st.richMenu.activeSeasonId = "";
+    seasons.splice(st.richIndex, 1);
+    st.richIndex = Math.max(0, Math.min(st.richIndex, seasons.length - 1));
+    renderRichSeasonFields();
+  };
+  $("richStyleSaveBtn").onclick = saveRichStyle;
+  if(typeof renderDesignImagePicker === "function"){
+    host.querySelectorAll("[data-image-picker]").forEach(renderDesignImagePicker);
+  }
+}
+function addRichSeason(){
+  const st = shopPreviewState;
+  if(!st) return;
+  collectRichSeasonFields();
+  const names = ["春のおすすめ", "夏のおすすめ", "秋のおすすめ", "冬のおすすめ", "期間限定"];
+  const index = st.richMenu.seasons.length;
+  st.richMenu.seasons.push({
+    id: "season" + Date.now().toString(36) + index,
+    name: names[index] || "季節・期間" + (index + 1),
+    heading: "", body: "", imageUrl: "", category: "", from: "", to: "", enabled: true,
+  });
+  st.richIndex = index;
+  renderRichSeasonFields();
+}
+async function saveRichStyle(){
+  const st = shopPreviewState;
+  if(!st || !currentSite) return;
+  collectRichSeasonFields();
+  const btn = $("richStyleSaveBtn");
+  if(btn) btn.disabled = true;
+  try{
+    const { settings } = await shopApi("settings", { method: "PUT",
+      body: { orderStyle: st.orderStyle, richMenu: st.richMenu } });
+    shopLastSettings = settings;
+    st.richMenu = JSON.parse(JSON.stringify(settings.richMenu || st.richMenu));
+    if($("richStyleSaveNote")) $("richStyleSaveNote").textContent = "保存しました。";
+    loadShopPreviewFrame();
+  }catch(e){
+    if($("richStyleSaveNote")) $("richStyleSaveNote").textContent = e.message;
+  }finally{ if(btn) btn.disabled = false; }
+}
 
 // ---- メニューページ編集（オプション・準備中） ----
 // プレビューの下に「AI編集」「メニューページを追加」「お店のページ一覧」、右上に「メニューページ／注文ページ」切替。

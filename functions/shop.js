@@ -645,6 +645,9 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
         return send(200, { siteName: site.name || "", tables: settings.tables, seats: settings.seats, items,
           // メニューページはオプション。未契約（準備中）の間はお客さん画面に出さない
           menuPages: shop.publicMenuPages(settings, features.menu),
+          // モバイルオーダーのスタイルと、今メインに出す季節・期間（リッチスタイル）
+          orderStyle: shop.resolveOrderStyle(settings),
+          richMenu: shop.publicRichMenu(settings),
           staffCall: shop.publicStaffCall(settings),
           // モバイルオーダーの立ち上げ・トップの全画面スクラブ（お客さん画面と共用設定）
           customerDesign: (() => { const cd = stampLib.resolveCustomerDesign(settings.customerDesign);

@@ -53,6 +53,9 @@ function settingsShape(d) {
   // メニューページ（オプション・準備中。未設定・不正値は空）
   merged.menuPagesEnabled = merged.menuPagesEnabled !== false;
   merged.menuPages = shop.resolveMenuPages(merged);
+  // モバイルオーダーのスタイル（standard / rich）と季節・期間（不正値は既定に寄せる）
+  merged.orderStyle = shop.resolveOrderStyle(merged);
+  merged.richMenu = shop.resolveRichMenu(merged);
   merged.smsDepositBalance = smsAuth.smsBalance(merged);
   merged.customCss = typeof merged.customCss === "string" && shop.validateCustomCss(merged.customCss).ok ? merged.customCss : "";
   // サイト毎オプション（スタンプ・通知・クーポン・チャット。未設定・不正値は既定に寄せる）

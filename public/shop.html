@@ -118,6 +118,77 @@
     .tile-btn{ min-height:56px; font-size:15px; padding:10px 6px; }
   }
 
+  /* リッチスタイル（モバイルオーダー）: 店のタブレット想定のファミレスのメニュー表。
+     上にタブ（メイン・カテゴリー）と注文一覧、メインは季節・期間の画像が左右に動き、
+     メニューは2列×3段を左右の矢印でめくる。スクラブはさせない。
+     ベースの形で、色・配置・customCss の自由変形はこの上に重なる。 */
+  body[data-order-style="rich"] main{ max-width:1180px; }
+  .rich-topbar{ position:sticky; top:52px; z-index:9; display:flex; gap:10px; align-items:stretch;
+    background:var(--bg); padding:10px 0; }
+  .rich-tabs{ display:flex; gap:8px; overflow-x:auto; flex:1; min-width:0; padding-bottom:2px;
+    scrollbar-width:none; }
+  .rich-tabs::-webkit-scrollbar{ display:none; }
+  .rich-tab{ flex:none; min-height:52px; padding:10px 22px; border-radius:99px; font-size:17px;
+    background:var(--card); color:var(--text); border:2px solid var(--line); }
+  .rich-tab.active{ background:var(--orange); border-color:var(--orange); color:#fff;
+    box-shadow:0 6px 18px rgba(255,90,0,.35); }
+  .rich-cart-btn{ flex:none; min-height:52px; padding:10px 20px; border-radius:99px; font-size:16px;
+    background:var(--navy); color:#fff; box-shadow:0 6px 18px rgba(0,0,0,.25); }
+  .rich-cart-btn .rich-cart-count{ display:inline-block; min-width:24px; text-align:center;
+    background:var(--orange); color:#fff; border-radius:99px; padding:1px 7px; margin-left:6px; font-weight:900; }
+  .rich-hero{ position:relative; overflow:hidden; border-radius:calc(var(--radius) + 8px);
+    margin-bottom:14px; background:var(--card); border:1px solid var(--line); }
+  .rich-hero-track{ display:flex; transition:transform .65s cubic-bezier(.22,.8,.28,1); }
+  .rich-slide{ flex:0 0 100%; position:relative; min-height:300px; cursor:pointer; }
+  .rich-slide img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  .rich-slide .rich-slide-text{ position:absolute; left:0; right:0; bottom:0; padding:44px 26px 22px;
+    color:#fff; background:linear-gradient(transparent, rgba(0,0,0,.72)); }
+  .rich-slide.no-photo .rich-slide-text{ position:static; color:var(--text); background:none; padding:34px 26px; }
+  .rich-slide .rich-season-name{ display:inline-block; font-size:13px; font-weight:900; letter-spacing:.12em;
+    background:var(--orange); color:#fff; border-radius:99px; padding:3px 12px; margin-bottom:8px; }
+  .rich-slide h2{ margin:0 0 6px; font-size:34px; line-height:1.3; }
+  .rich-slide p{ margin:0; font-size:16px; line-height:1.7; white-space:pre-wrap; }
+  .rich-hero-arrow{ position:absolute; top:50%; transform:translateY(-50%); z-index:2;
+    width:52px; height:52px; border-radius:99px; padding:0; font-size:26px; line-height:1;
+    background:rgba(255,255,255,.92); color:#1c2733; box-shadow:0 6px 18px rgba(0,0,0,.3); }
+  .rich-hero-arrow.prev{ left:14px; } .rich-hero-arrow.next{ right:14px; }
+  .rich-hero-dots{ position:absolute; right:18px; bottom:16px; z-index:2; display:flex; gap:7px; }
+  .rich-hero-dots i{ width:10px; height:10px; border-radius:99px; background:rgba(255,255,255,.55); display:block; }
+  .rich-hero-dots i.on{ background:#fff; width:26px; }
+  .rich-page-wrap{ position:relative; }
+  .rich-grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+  .rich-item{ background:var(--card); border:1px solid var(--line); border-radius:calc(var(--radius) + 4px);
+    overflow:hidden; display:flex; flex-direction:column; box-shadow:0 4px 16px rgba(0,0,0,.06); }
+  .rich-item .menu-img{ width:100%; aspect-ratio:16/10; object-fit:cover; display:block; background:#f1f5f9; }
+  .rich-item .rich-item-body{ padding:14px 16px 16px; display:flex; flex-direction:column; gap:4px; flex:1; }
+  .rich-item .nm{ font-size:19px; font-weight:900; line-height:1.4; }
+  .rich-item .pr{ color:var(--orange); font-size:20px; font-weight:900; }
+  .rich-item .qty{ margin-top:auto; padding-top:8px; }
+  .rich-item .qty button{ width:46px; height:46px; font-size:20px; }
+  .rich-item .qty .n{ font-size:19px; min-width:30px; }
+  .rich-page-arrow{ position:absolute; top:50%; transform:translateY(-50%); z-index:2;
+    width:56px; height:56px; border-radius:99px; padding:0; font-size:28px; line-height:1;
+    background:var(--card); color:var(--text); border:2px solid var(--line);
+    box-shadow:0 8px 22px rgba(0,0,0,.22); }
+  .rich-page-arrow.prev{ left:-10px; } .rich-page-arrow.next{ right:-10px; }
+  .rich-page-arrow:disabled{ opacity:.3; }
+  .rich-page-no{ text-align:center; color:var(--muted); font-weight:800; margin:12px 0 4px; }
+  .rich-cart-line{ display:flex; gap:12px; align-items:center; padding:12px 0; border-top:1px solid var(--line); }
+  .rich-cart-line:first-child{ border-top:none; }
+  .rich-cart-line .nm{ flex:1; min-width:0; font-size:17px; font-weight:800; overflow-wrap:anywhere; }
+  .rich-cart-line .amt{ font-weight:900; white-space:nowrap; }
+  @media (max-width:640px){
+    .rich-topbar{ top:48px; }
+    .rich-tab{ min-height:46px; padding:8px 16px; font-size:15px; }
+    .rich-cart-btn{ min-height:46px; padding:8px 14px; font-size:14px; }
+    .rich-slide{ min-height:220px; }
+    .rich-slide h2{ font-size:25px; }
+    .rich-grid{ gap:10px; }
+    .rich-item .nm{ font-size:16px; } .rich-item .pr{ font-size:17px; }
+    .rich-item .qty button{ width:40px; height:40px; }
+    .rich-page-arrow{ width:46px; height:46px; }
+    .rich-page-arrow.prev{ left:-4px; } .rich-page-arrow.next{ right:-4px; }
+  }
   /* メニューページ（オプション）: 表紙→タップでめくる。右上にメニューページ／注文ページ切替 */
   .menu-book-switch{ display:flex; gap:8px; justify-content:flex-end; margin-bottom:12px; }
   .menu-book-switch button{ min-height:44px; padding:10px 18px; }
@@ -245,6 +316,7 @@
     display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important;
   }
   .kitchen-line{ display:flex !important; }
+  [data-rich-tab], [data-rich-cart-open], [data-rich-cart-back], [data-rich-prev], [data-rich-next], [data-rich-hero-prev], [data-rich-hero-next], [data-rich-submit]{ display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important; }
   #historyBtn, #historyBackBtn{ display:inline-block !important; visibility:visible !important; opacity:1 !important; pointer-events:auto !important; }
 
   /* 予約管理: 左カレンダー、右一覧。日にちを押す・ドラッグで期間・Shiftで足す */
@@ -1178,6 +1250,226 @@ else {
 }
 
 
+
+/* ---------- リッチスタイル（モバイルオーダー） ----------
+   店が用意するタブレット想定の、ファミレスのメニュー表の形。
+   上にタブ（メイン・ご飯もの・パスタ等カテゴリー）と注文一覧ボタン。
+   メインは季節・期間の画像が左右に動き（矢印・自動・横引き）、
+   メニューは2列×3段（1ページ6品）を左右の矢印でめくる。スクラブはさせない。
+   各ページで数量を入れて、上の注文一覧から一覧と注文するボタンへ。
+   ベースの形で、色・配置・customCss の自由変形はこの上に重なる。 */
+const RICH_PAGE_SIZE = 6; // 2列 × 3段
+function richTabs(items) {
+  const cats = [];
+  for (const i of items) {
+    const c = (i.category || "").trim();
+    if (c && c !== "メイン" && !cats.includes(c)) cats.push(c); // メインは先頭タブが兼ねる
+  }
+  const tabs = [{ id: "main", label: "メイン" }, ...cats.map(c => ({ id: "cat:" + c, label: c }))];
+  if (cats.length && items.some(i => !(i.category || "").trim())) tabs.push({ id: "cat:", label: "その他" });
+  return tabs;
+}
+function richItemHtml(i, items, preview) {
+  const btns = preview
+    ? `<div class="qty"><button class="ghost" data-pv-dec="${i.id}">−</button><span class="n" data-pvq-for="${i.id}">0</span><button data-pv-inc="${i.id}">＋</button></div>`
+    : `<div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" data-qty-for="${i.id}">0</span><button data-inc="${i.id}">＋</button></div>`;
+  return `<div class="rich-item">${menuItemImage(i, preview)}<div class="rich-item-body">
+    <div class="nm">${esc(i.name)}</div>${funBadges(i, items)}
+    <div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>${btns}</div></div>`;
+}
+function richHtml({ items, seasons, siteName, preview = false }) {
+  const tabs = richTabs(items);
+  return `<div class="rich" data-rich>
+    <div class="rich-topbar">
+      <div class="rich-tabs" role="tablist" aria-label="メニューの種類">
+        ${tabs.map((t, n) => `<button type="button" class="rich-tab${n === 0 ? " active" : ""}" data-rich-tab="${esc(t.id)}" role="tab" aria-selected="${n === 0}">${esc(t.label)}</button>`).join("")}
+      </div>
+      <button type="button" class="rich-cart-btn" data-rich-cart-open>注文一覧<span class="rich-cart-count" data-rich-cart-count>0</span></button>
+    </div>
+    <div data-rich-menu-view>
+      <div class="rich-hero" data-rich-hero></div>
+      <div class="rich-page-wrap">
+        <button type="button" class="rich-page-arrow prev" data-rich-prev aria-label="前のページ">‹</button>
+        <div class="rich-grid" data-rich-grid></div>
+        <button type="button" class="rich-page-arrow next" data-rich-next aria-label="次のページ">›</button>
+      </div>
+      <p class="rich-page-no" data-rich-page-no></p>
+    </div>
+    <div data-rich-cart-view class="hidden">
+      <div class="card">
+        <div class="row"><h2 class="grow" style="margin:0">注文一覧</h2>
+        <button type="button" class="ghost" data-rich-cart-back>← メニューに戻る</button></div>
+        <div data-rich-cart-lines style="margin-top:8px"></div>
+        <div class="row" style="margin-top:12px"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span>
+        <span class="total" data-rich-cart-total>¥0</span></div>
+        <label>備考（任意）</label><input data-rich-note maxlength="200" placeholder="例: 辛さ控えめで">
+        <div class="row" style="margin-top:14px"><button type="button" class="orange grow" data-rich-submit style="padding:16px;font-size:18px">注文する${preview ? "（プレビュー）" : ""}</button></div>
+        <p class="muted" data-rich-done></p>
+      </div>
+    </div>
+  </div>`;
+}
+// リッチの操作一式。数量ボタンは呼び出し側のカートに繋ぐ（注文の仕組みは従来どおり）。
+function bindRich(root, { items, seasons, siteName, preview = false, cart, onQtyChange }) {
+  const host = root.querySelector("[data-rich]");
+  if (!host) return null;
+  const tabs = richTabs(items);
+  const state = { tab: "main", page: 0, slide: 0, cartOpen: false };
+  const heroEl = host.querySelector("[data-rich-hero]");
+  const gridEl = host.querySelector("[data-rich-grid]");
+  const pageNoEl = host.querySelector("[data-rich-page-no]");
+  const prevBtn = host.querySelector("[data-rich-prev]");
+  const nextBtn = host.querySelector("[data-rich-next]");
+  const seasonList = (seasons || []).filter(s => s && s.enabled !== false);
+  function tabItems() {
+    if (state.tab === "main") {
+      const season = seasonList[state.slide];
+      if (season && season.category) {
+        const list = items.filter(i => (i.category || "") === season.category);
+        if (list.length) return list;
+      }
+      return items;
+    }
+    const cat = state.tab.slice(4);
+    return items.filter(i => (i.category || "").trim() === cat);
+  }
+  function renderHero() {
+    if (state.tab !== "main" || !seasonList.length) { heroEl.classList.add("hidden"); heroEl.innerHTML = ""; return; }
+    heroEl.classList.remove("hidden");
+    heroEl.innerHTML = `
+      <div class="rich-hero-track" style="transform:translateX(-${state.slide * 100}%)">
+        ${seasonList.map(s => `<section class="rich-slide${s.imageUrl ? "" : " no-photo"}" data-rich-slide="${esc(s.id)}" ${s.category ? `title="${esc(s.category)}を見る"` : ""}>
+          ${s.imageUrl ? `<img src="${esc(s.imageUrl)}" alt="">` : ""}
+          <div class="rich-slide-text">
+            <span class="rich-season-name">${esc(s.name || "おすすめ")}</span>
+            <h2>${esc(s.heading || s.name || siteName || "おすすめ")}</h2>
+            ${s.body ? `<p>${esc(s.body)}</p>` : ""}
+          </div>
+        </section>`).join("")}
+      </div>
+      ${seasonList.length > 1 ? `<button type="button" class="rich-hero-arrow prev" data-rich-hero-prev aria-label="前の画像">‹</button>
+      <button type="button" class="rich-hero-arrow next" data-rich-hero-next aria-label="次の画像">›</button>
+      <div class="rich-hero-dots">${seasonList.map((_, n) => `<i class="${n === state.slide ? "on" : ""}"></i>`).join("")}</div>` : ""}`;
+    const move = d => {
+      state.slide = (state.slide + d + seasonList.length) % seasonList.length;
+      state.page = 0;
+      renderHero(); renderGrid();
+    };
+    const hp = heroEl.querySelector("[data-rich-hero-prev]");
+    const hn = heroEl.querySelector("[data-rich-hero-next]");
+    if (hp) hp.onclick = () => move(-1);
+    if (hn) hn.onclick = () => move(1);
+    heroEl.querySelectorAll("[data-rich-slide]").forEach((el, n) => {
+      el.onclick = () => {
+        const s = seasonList[n];
+        if (s && s.category === "メイン") selectTab("main");
+        else if (s && s.category && tabs.some(t => t.id === "cat:" + s.category)) selectTab("cat:" + s.category);
+      };
+    });
+    // 横引きでも左右に動く（スクラブではなく、引いたら次・前へ切り替わる）
+    let startX = null;
+    heroEl.ontouchstart = e => { startX = e.touches[0].clientX; };
+    heroEl.ontouchend = e => {
+      if (startX === null || seasonList.length < 2) return;
+      const dx = e.changedTouches[0].clientX - startX;
+      startX = null;
+      if (Math.abs(dx) > 48) move(dx < 0 ? 1 : -1);
+    };
+  }
+  function renderGrid() {
+    const list = tabItems();
+    const pages = Math.max(1, Math.ceil(list.length / RICH_PAGE_SIZE));
+    state.page = Math.min(state.page, pages - 1);
+    const pageItems = list.slice(state.page * RICH_PAGE_SIZE, (state.page + 1) * RICH_PAGE_SIZE);
+    gridEl.innerHTML = pageItems.length
+      ? pageItems.map(i => richItemHtml(i, items, preview)).join("")
+      : `<p class="muted">メニューは準備中です。</p>`;
+    pageNoEl.textContent = pages > 1 ? `${state.page + 1} / ${pages} ページ` : "";
+    prevBtn.disabled = state.page <= 0;
+    nextBtn.disabled = state.page >= pages - 1;
+    prevBtn.classList.toggle("hidden", pages <= 1);
+    nextBtn.classList.toggle("hidden", pages <= 1);
+    bindQty(gridEl);
+    refreshQty();
+  }
+  function bindQty(scope) {
+    scope.querySelectorAll(preview ? "[data-pv-inc]" : "[data-inc]").forEach(b => b.onclick = () => {
+      const id = preview ? b.dataset.pvInc : b.dataset.inc;
+      cart.set(id, (cart.get(id) || 0) + 1);
+      if (onQtyChange) onQtyChange();
+    });
+    scope.querySelectorAll(preview ? "[data-pv-dec]" : "[data-dec]").forEach(b => b.onclick = () => {
+      const id = preview ? b.dataset.pvDec : b.dataset.dec;
+      const q = (cart.get(id) || 0) - 1;
+      q <= 0 ? cart.delete(id) : cart.set(id, q);
+      if (onQtyChange) onQtyChange();
+    });
+  }
+  function refreshQty() {
+    host.querySelectorAll(preview ? "[data-pvq-for]" : "[data-qty-for]").forEach(el => {
+      el.textContent = cart.get(preview ? el.dataset.pvqFor : el.dataset.qtyFor) || 0;
+    });
+    let count = 0, total = 0;
+    for (const [id, qty] of cart) {
+      count += qty;
+      total += ((items.find(i => i.id === id) || {}).price || 0) * qty;
+    }
+    const countEl = host.querySelector("[data-rich-cart-count]");
+    if (countEl) countEl.textContent = String(count);
+    const totalEl = host.querySelector("[data-rich-cart-total]");
+    if (totalEl) totalEl.textContent = yen(total);
+    const linesEl = host.querySelector("[data-rich-cart-lines]");
+    if (linesEl) {
+      linesEl.innerHTML = cart.size ? [...cart].map(([id, qty]) => {
+        const item = items.find(i => i.id === id) || { name: id, price: 0 };
+        const btns = preview
+          ? `<div class="qty"><button class="ghost" data-pv-dec="${id}">−</button><span class="n" data-pvq-for="${id}">${qty}</span><button data-pv-inc="${id}">＋</button></div>`
+          : `<div class="qty"><button class="ghost" data-dec="${id}">−</button><span class="n" data-qty-for="${id}">${qty}</span><button data-inc="${id}">＋</button></div>`;
+        return `<div class="rich-cart-line"><span class="nm">${esc(item.name)}</span>${btns}<span class="amt">${yen(item.price * qty)}</span></div>`;
+      }).join("") : `<p class="muted">まだ選んでいません。メニューから選んでください。</p>`;
+      bindQty(linesEl);
+    }
+  }
+  function selectTab(tabId) {
+    state.tab = tabId;
+    state.page = 0;
+    host.querySelectorAll("[data-rich-tab]").forEach(b => {
+      const on = b.dataset.richTab === tabId;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+    showCart(false);
+    renderHero(); renderGrid();
+  }
+  function showCart(open) {
+    state.cartOpen = open;
+    host.querySelector("[data-rich-menu-view]").classList.toggle("hidden", open);
+    host.querySelector("[data-rich-cart-view]").classList.toggle("hidden", !open);
+    if (open) refreshQty();
+    window.scrollTo(0, 0);
+  }
+  host.querySelectorAll("[data-rich-tab]").forEach(b => b.onclick = () => selectTab(b.dataset.richTab));
+  host.querySelector("[data-rich-cart-open]").onclick = () => showCart(true);
+  host.querySelector("[data-rich-cart-back]").onclick = () => showCart(false);
+  prevBtn.onclick = () => { if (state.page > 0) { state.page -= 1; renderGrid(); } };
+  nextBtn.onclick = () => { state.page += 1; renderGrid(); };
+  renderHero(); renderGrid(); refreshQty();
+  // 季節・期間の画像は自動で左右に動く（メイン画面の間だけ）
+  if (seasonList.length > 1) {
+    const timer = setInterval(() => {
+      if (!host.isConnected) { clearInterval(timer); return; }
+      if (state.tab !== "main" || state.cartOpen || document.hidden) return;
+      state.slide = (state.slide + 1) % seasonList.length;
+      state.page = 0;
+      renderHero(); renderGrid();
+    }, 5000);
+  }
+  return { refresh: refreshQty, showCart, selectTab,
+    note: () => (host.querySelector("[data-rich-note]") || {}).value || "",
+    submitBtn: host.querySelector("[data-rich-submit]"),
+    doneEl: host.querySelector("[data-rich-done]") };
+}
+
 /* ---------- 所有者プレビュー（コンソールから。下書き・OFF・メニューなしでも見える） ---------- */
 // サンプルメニューは料理写真付き（public/shop-sample/ の生成写真。外部URL依存なし）。
 // モバイルオーダーとPOSレジのプレビューで同じ品目・同じ写真を使う。
@@ -1189,13 +1481,13 @@ const SAMPLE_FOOD_PHOTOS = {
   plate: "/shop-sample/plate.jpg",
 };
 const PREVIEW_SAMPLE_ITEMS = [
-  { id: "sample-1", name: "ラーメン（サンプル）", price: 800, available: true, sampleKind: "ramen", imageUrl: SAMPLE_FOOD_PHOTOS.ramen,
+  { id: "sample-1", name: "ラーメン（サンプル）", category: "麺類", price: 800, available: true, sampleKind: "ramen", imageUrl: SAMPLE_FOOD_PHOTOS.ramen,
     lottery: { style: "instant", chance: 10, prizeItemId: null, prizeText: "味玉", prizeName: "" } },
-  { id: "sample-2", name: "餃子（サンプル）", price: 400, available: true, sampleKind: "gyoza", imageUrl: SAMPLE_FOOD_PHOTOS.gyoza,
+  { id: "sample-2", name: "餃子（サンプル）", category: "一品", price: 400, available: true, sampleKind: "gyoza", imageUrl: SAMPLE_FOOD_PHOTOS.gyoza,
     lottery: { style: "gacha", trigger: "visit", chance: 20, prizeItemId: null, prizeText: "ドリンク", prizeName: "" } },
-  { id: "sample-3", name: "チャーハン（サンプル）", price: 900, available: true, sampleKind: "chahan", imageUrl: SAMPLE_FOOD_PHOTOS.chahan,
+  { id: "sample-3", name: "チャーハン（サンプル）", category: "ご飯もの", price: 900, available: true, sampleKind: "chahan", imageUrl: SAMPLE_FOOD_PHOTOS.chahan,
     coupon: { text: "次回ドリンク無料", trigger: "both", validFrom: null, validUntil: null } },
-  { id: "sample-4", name: "ドリンク（サンプル）", price: 300, available: true, sampleKind: "drink", imageUrl: SAMPLE_FOOD_PHOTOS.drink },
+  { id: "sample-4", name: "ドリンク（サンプル）", category: "ドリンク", price: 300, available: true, sampleKind: "drink", imageUrl: SAMPLE_FOOD_PHOTOS.drink },
 ];
 function sampleFoodKind(item) {
   return item.sampleKind || (/ラーメン|麺/.test(item.name || "") ? "ramen"
@@ -1368,10 +1660,31 @@ async function renderPreview() {
           <p class="muted" id="pvVisitDone"></p>
         </div>` : "";
     const pvMenuPages = Array.isArray(settings.menuPages) ? settings.menuPages : [];
+    // リッチスタイルのプレビュー。保存済み設定か、画面編集で選んでいる形（style=）で出す。
+    // 季節・期間が未設定なら見本の季節、メニューがサンプルならファミレス風の品目で見せる。
+    const pvRich = (params.get("style") || settings.orderStyle) === "rich";
+    document.body.dataset.orderStyle = pvRich ? "rich" : "standard";
+    const pvRichItems = pvRich && sampleMenu ? [
+      ["ハンバーグステーキ", "メイン", 1180, "plate"], ["チキン南蛮定食", "メイン", 980, "plate"],
+      ["海老フライ定食", "メイン", 1280, "plate"], ["唐揚げ定食", "メイン", 880, "plate"],
+      ["オムライス", "ご飯もの", 980, "chahan"], ["チャーハン", "ご飯もの", 850, "chahan"],
+      ["カツカレー", "ご飯もの", 1080, "chahan"], ["親子丼", "ご飯もの", 780, "chahan"],
+      ["ナポリタン", "パスタ", 880, "ramen"], ["明太子パスタ", "パスタ", 980, "ramen"],
+      ["カルボナーラ", "パスタ", 1080, "ramen"], ["ペペロンチーノ", "パスタ", 850, "ramen"],
+      ["餃子", "一品", 400, "gyoza"], ["ポテトフライ", "一品", 380, "plate"],
+      ["ドリンクバー", "ドリンク", 300, "drink"], ["アイスコーヒー", "ドリンク", 350, "drink"],
+    ].map(([name, category, price, kind], n) => ({ id: "rich-sample-" + n, name: name + "（サンプル）",
+      category, price, available: true, sampleKind: kind, imageUrl: SAMPLE_FOOD_PHOTOS[kind] })) : items;
+    const pvSeasons = ((settings.richMenu || {}).seasons || []).filter(x => x.enabled !== false);
+    const pvRichSeasons = pvSeasons.length ? pvSeasons : [
+      { id: "sample-spring", name: "春のおすすめ", heading: "春の新メニュー", body: "季節の食材を使った期間限定メニューです。", imageUrl: SAMPLE_FOOD_PHOTOS.plate, category: "メイン", enabled: true },
+      { id: "sample-summer", name: "夏のおすすめ", heading: "夏はさっぱりと", body: "冷たい麺とドリンクでどうぞ。", imageUrl: SAMPLE_FOOD_PHOTOS.drink, category: "ドリンク", enabled: true },
+    ];
     $("app").innerHTML = previewBanner(sampleNote) + `
-      ${pvMenuPages.length ? `<div id="menuBookSwitch">${menuBookSwitchHtml("menu")}</div>
+      ${pvRich ? `<div id="richView">${richHtml({ items: pvRichItems, seasons: pvRichSeasons, siteName, preview: true })}</div>` : ""}
+      ${!pvRich && pvMenuPages.length ? `<div id="menuBookSwitch">${menuBookSwitchHtml("menu")}</div>
       <div id="menuBookView">${menuBookHtml(pvMenuPages, items, siteName, true)}</div>` : ""}
-      <div id="menuView"${pvMenuPages.length ? ' class="hidden"' : ""}>
+      <div id="menuView"${!pvRich && pvMenuPages.length ? ' class="hidden"' : ""}>
         <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount">${yen(sampleTotal)}</span>
           <span class="grow"></span><button class="ghost" id="historyBtn">注文履歴</button>
@@ -1384,13 +1697,13 @@ async function renderPreview() {
           <p class="muted">押すとキッチンディスプレイ・配膳・レジ・店員画面の全てに出て、音・バイブで知らせます。出す種類はサイト設定「席とモバイルオーダー」で選べます。</p>
           <p class="muted" id="pvCallDone"></p>
         </div>` : ""}
-        <div class="card"><h2>メニュー</h2>${previewMenuGrid(items, "pvq")}</div>
+        ${pvRich ? "" : `<div class="card"><h2>メニュー</h2>${previewMenuGrid(items, "pvq")}</div>
         <div class="card">
           <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="pvTotal">¥0</span></div>
           <label>備考（任意）</label><input maxlength="200" placeholder="例: 辛さ控えめで">
           <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する（プレビュー）</button></div>
           <p class="muted" id="pvDone"></p>
-        </div>
+        </div>`}
       </div>
       <div id="historyView" class="hidden">
         <div class="card">
@@ -1399,8 +1712,16 @@ async function renderPreview() {
           <p class="muted">プレビューではサンプル注文を表示しています。お会計が済むとここにレシートが出ます。</p></div>
         </div>
       </div>`;
-    bindPreviewCart(items, "pvq", "pvTotal");
-    if (pvMenuPages.length) {
+    let pvRichApi = null;
+    if (pvRich) {
+      const pvCart = new Map();
+      pvRichApi = bindRich($("richView"), { items: pvRichItems, seasons: pvRichSeasons, siteName,
+        preview: true, cart: pvCart, onQtyChange: () => pvRichApi && pvRichApi.refresh() });
+      pvRichApi.submitBtn.onclick = () => { pvRichApi.doneEl.textContent = "プレビューなので確定しません。公開してお店機能をONにすると受け付けます。"; };
+    } else {
+      bindPreviewCart(items, "pvq", "pvTotal");
+    }
+    if (!pvRich && pvMenuPages.length) {
       const showBook = view => {
         $("menuBookView").classList.toggle("hidden", view !== "menu");
         $("menuView").classList.toggle("hidden", view !== "order");
@@ -1413,9 +1734,9 @@ async function renderPreview() {
     }
     document.querySelectorAll("[data-pv-call]").forEach(b => b.onclick = () => pvMsg("pvCallDone"));
     if ($("pvClaimVisit")) $("pvClaimVisit").onclick = () => pvMsg("pvVisitDone");
-    $("submitOrder").onclick = () => pvMsg("pvDone");
-    $("historyBtn").onclick = () => { $("menuView").classList.add("hidden"); $("historyView").classList.remove("hidden"); window.scrollTo(0, 0); };
-    $("historyBackBtn").onclick = () => { $("historyView").classList.add("hidden"); $("menuView").classList.remove("hidden"); window.scrollTo(0, 0); };
+    if ($("submitOrder")) $("submitOrder").onclick = () => pvMsg("pvDone");
+    $("historyBtn").onclick = () => { if ($("richView")) $("richView").classList.add("hidden"); $("menuView").classList.add("hidden"); $("historyView").classList.remove("hidden"); window.scrollTo(0, 0); };
+    $("historyBackBtn").onclick = () => { $("historyView").classList.add("hidden"); if ($("richView")) $("richView").classList.remove("hidden"); $("menuView").classList.remove("hidden"); window.scrollTo(0, 0); };
     return;
   }
 
@@ -1851,12 +2172,17 @@ async function renderOrder() {
     $("headSub").textContent = data.siteName + (seat ? ` ・ ${seat.name}` : "");
     const cart = new Map();
     const menuPages = data.menuPages || [];
+    // リッチスタイル: 上にタブと注文一覧、メインは季節・期間の画像が左右に動き、
+    // メニューは2列×3段を矢印でめくる。注文・会計・キッチンの仕組みは従来どおり。
+    const rich = data.orderStyle === "rich";
+    document.body.dataset.orderStyle = rich ? "rich" : "standard";
     // メニュー画面には小さな合計表示＋注文履歴ボタン。履歴は別画面に切り替えて見る。
     // メニューページ（オプション）がある店は、表紙からタップでめくって注文ページへ入る。
     $("app").innerHTML = `
-      ${menuPages.length ? `<div id="menuBookSwitch">${menuBookSwitchHtml("menu")}</div>
+      ${rich ? `<div id="richView">${richHtml({ items: data.items, seasons: (data.richMenu || {}).seasons || [], siteName: data.siteName })}</div>` : ""}
+      ${!rich && menuPages.length ? `<div id="menuBookSwitch">${menuBookSwitchHtml("menu")}</div>
       <div id="menuBookView">${menuBookHtml(menuPages, data.items, data.siteName)}</div>` : ""}
-      <div id="menuView"${menuPages.length ? ' class="hidden"' : ""}>
+      <div id="menuView"${!rich && menuPages.length ? ' class="hidden"' : ""}>
         <div class="card order-summary">
           <span class="label">現在の合計</span><span class="amount" id="seatTotal">¥0</span>
           <span class="cart-note" id="cartNote"></span><span class="grow"></span>
@@ -1865,13 +2191,13 @@ async function renderOrder() {
         <div id="stampStatus"></div>
         <div id="staffCallBox"></div>
         <div id="visitFun"></div>
-        <div class="card"><h2>メニュー</h2><div class="menu-grid" id="menuGrid"></div></div>
+        ${rich ? "" : `<div class="card"><h2>メニュー</h2><div class="menu-grid" id="menuGrid"></div></div>
         <div class="card">
-          <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="cartTotal">¥0</span></div>
+          <div class="row"><span class="grow muted">お会計はレジでお願いします（注文時は決済されません）</span><span class="total" id="cartTotal">¥0</span></div>`}
           <label>備考（任意）</label><input id="orderNote" maxlength="200" placeholder="例: 辛さ控えめで">
           <div class="row" style="margin-top:14px"><button class="orange grow" id="submitOrder">注文する</button></div>
           <p class="muted" id="orderDone"></p>
-        </div>
+        ${rich ? "" : "</div>"}
       </div>
       <div id="historyView" class="hidden">
         <div class="card">
@@ -1881,6 +2207,7 @@ async function renderOrder() {
         <div id="customerReceipt"></div>
       </div>`;
     const showView = history => {
+      if ($("richView")) $("richView").classList.toggle("hidden", history);
       $("menuView").classList.toggle("hidden", history);
       $("historyView").classList.toggle("hidden", !history);
       window.scrollTo(0, 0);
@@ -1888,7 +2215,7 @@ async function renderOrder() {
     $("historyBtn").onclick = () => { showView(true); loadSeatStatus(); };
     $("historyBackBtn").onclick = () => showView(false);
     const grid = $("menuGrid");
-    grid.innerHTML = data.items.length ? data.items.map(i => `
+    if (grid) grid.innerHTML = data.items.length ? data.items.map(i => `
       <div class="menu-item">${menuItemImage(i)}<div class="nm">${esc(i.name)}</div>${funBadges(i, data.items)}<div class="pr">${yen(i.price)}${i.unit ? `／${esc(i.unit)}` : ""}</div>
       <div class="qty"><button class="ghost" data-dec="${i.id}">−</button><span class="n" id="qty-${i.id}" data-qty-for="${i.id}">0</span><button data-inc="${i.id}">＋</button></div></div>`).join("")
       : `<p class="muted">メニューは準備中です。</p>`;
@@ -1897,13 +2224,16 @@ async function renderOrder() {
       let total = 0;
       for (const [id, qty] of cart) { total += priceOf(id) * qty; }
       document.querySelectorAll("[data-qty-for]").forEach(el => { el.textContent = cart.get(el.dataset.qtyFor) || 0; });
-      $("cartTotal").textContent = yen(total);
-      $("cartNote").textContent = total > 0 ? `選択中 ${yen(total)}` : "";
+      if ($("cartTotal")) $("cartTotal").textContent = yen(total);
+      if ($("cartNote")) $("cartNote").textContent = total > 0 ? `選択中 ${yen(total)}` : "";
+      if (richApi) richApi.refresh();
     };
+    const richApi = rich ? bindRich($("richView"), { items: data.items,
+      seasons: (data.richMenu || {}).seasons || [], siteName: data.siteName, cart, onQtyChange: refresh }) : null;
     document.querySelectorAll("#menuView [data-inc], #menuBookView [data-inc]").forEach(b => b.onclick = () => { cart.set(b.dataset.inc, (cart.get(b.dataset.inc) || 0) + 1); refresh(); });
     document.querySelectorAll("#menuView [data-dec], #menuBookView [data-dec]").forEach(b => b.onclick = () => { const q = (cart.get(b.dataset.dec) || 0) - 1; q <= 0 ? cart.delete(b.dataset.dec) : cart.set(b.dataset.dec, q); refresh(); });
     // メニューページ／注文ページの切り替え（右上）。最後のページをタップすると注文ページへ
-    if (menuPages.length) {
+    if (!rich && menuPages.length) {
       const showBook = view => {
         $("menuBookView").classList.toggle("hidden", view !== "menu");
         $("menuView").classList.toggle("hidden", view !== "order");
@@ -2019,16 +2349,18 @@ async function renderOrder() {
     loadStampStatus();
     loadSeatStatus();
     setInterval(loadSeatStatus, 5000);
-    $("submitOrder").onclick = async () => {
+    const submitBtn = rich ? richApi.submitBtn : $("submitOrder");
+    const doneEl = rich ? richApi.doneEl : $("orderDone");
+    submitBtn.onclick = async () => {
       clearErr();
       if (!seat) return showErr(new Error("席のQRコードから開いてください。"));
       if (!cart.size) return showErr(new Error("商品を選んでください。"));
-      $("submitOrder").disabled = true;
+      submitBtn.disabled = true;
       try {
-        const placed = await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })), ...stampCreds() } });
+        const placed = await publicApi("orders", { method: "POST", body: { seatId: seat.id, note: rich ? richApi.note() : $("orderNote").value, items: [...cart].map(([itemId, qty]) => ({ itemId, qty })), ...stampCreds() } });
         cart.clear(); refresh();
         if (!sessionStorage.getItem(orderedKey)) sessionStorage.setItem(orderedKey, String(Date.now()));
-        $("orderDone").textContent = "ご注文を受け付けました。現在の合計は上に出ています。詳しくは「注文履歴」で見られます。お会計はレジでお願いします。";
+        doneEl.textContent = "ご注文を受け付けました。現在の合計は上に出ています。詳しくは「注文履歴」で見られます。お会計はレジでお願いします。";
         // 当たり（その場判定）: 当たった分を大きく出す。サービス品は明細に0円で入っている。
         const wins = (placed.lottery || []).filter(d => d.revealed && d.result === "win");
         const banners = wins.map(d =>
@@ -2036,7 +2368,8 @@ async function renderOrder() {
           .concat((placed.coupons || []).map(c =>
             `<div class="coupon-win">🎟 クーポンが付きました！ ${esc(c.text)}<br><span style="font-size:13px;font-weight:700">注文履歴に残っています。お店で見せてください</span></div>`));
         const stampHtml = stampAwardedHtml(placed.stamp);
-        if (banners.length || stampHtml) $("orderDone").innerHTML = banners.join("") + stampHtml;
+        if (banners.length || stampHtml) doneEl.innerHTML = banners.join("") + stampHtml;
+        if (rich) richApi.showCart(true);
         loadStampStatus();
         loadSeatStatus();
         // ガチャ: 注文後に1回ずつ回してもらう。結果はサーバーで決まっていて回すまで伏せてある。
@@ -2046,7 +2379,7 @@ async function renderOrder() {
           loadSeatStatus();
         }
       } catch (e) { showErr(e); }
-      $("submitOrder").disabled = false;
+      submitBtn.disabled = false;
     };
   } catch (e) { showErr(e); }
 }

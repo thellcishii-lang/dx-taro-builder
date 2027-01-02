@@ -336,6 +336,11 @@ const DEFAULT_SETTINGS = {
   // ページは見せ方（見出し・写真・出すカテゴリー）だけを持つ。契約ゲートは stamp.js の menu 機能。
   menuPagesEnabled: true,
   menuPages: [],
+  // モバイルオーダーのスタイル: standard=今の形 / rich=リッチスタイル（店のタブレット想定。
+  // 上にタブ、メインは季節・期間の画像が左右に動き、メニューは2列×3段を矢印でめくる）。
+  // リッチはベースで、色・配置・customCss の自由変形はその上に重なる。
+  orderStyle: "standard",
+  richMenu: { activeSeasonId: "", seasons: [] },
   atariEnabled: false, // 当たり（注文したその場で結果）
   gachaEnabled: false, // ガチャ（注文後に回して結果）
   couponEnabled: false, // クーポン（頼んだお客さんに付く）
@@ -813,6 +818,107 @@ function publicMenuPages(settings, entitled) {
   return resolveMenuPages(settings);
 }
 
+// モバイルオーダーのスタイル。standard=今の形、rich=リッチスタイル（ファミレスの
+// メニュー表の形）。リッチはベースで、そこから色・配置・customCss で自由変形する。
+const ORDER_STYLES = [
+  { id: "standard", name: "スタンダードスタイル", note: "今の形。メニューを一覧で並べる" },
+  { id: "rich", name: "リッチスタイル", note: "店のタブレット想定。上にタブ、メインは季節・期間の画像が左右に動き、メニューは2列×3段を矢印でめくる" },
+];
+const RICH_SEASONS_MAX = 12;
+// 季節・期間の月日（"03-01" 形式）。年をまたぐ期間（12-01〜02-28）も可。
+function isValidMonthDay(v) {
+  if (typeof v !== "string" || !/^\d{2}-\d{2}$/.test(v)) return false;
+  const [m, d] = v.split("-").map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(2024, m - 1, d));
+  return dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+function validateRichMenu(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["リッチスタイルの設定（richMenu）は { activeSeasonId?, seasons } の形で送ってください。"] };
+  }
+  const errors = [];
+  const rawSeasons = input.seasons === undefined ? [] : input.seasons;
+  if (!Array.isArray(rawSeasons) || rawSeasons.length > RICH_SEASONS_MAX) {
+    return { ok: false, errors: [`季節・期間（richMenu.seasons）は0〜${RICH_SEASONS_MAX}件の配列で送ってください。`] };
+  }
+  const seasons = []; const ids = new Set();
+  rawSeasons.forEach((raw, i) => {
+    const r = raw && typeof raw === "object" ? raw : {};
+    let id = typeof r.id === "string" ? r.id.trim() : "";
+    if (!id) id = `season${i + 1}`;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { errors.push(`季節・期間のID（id）は英数字・-・_ で40字までです（${i + 1}件目）。`); return; }
+    if (ids.has(id)) { errors.push(`季節・期間のID「${id}」が重複しています。`); return; }
+    const text = (v, max, label) => {
+      if (v === undefined || v === null) return "";
+      if (typeof v !== "string" || v.length > max) { errors.push(`季節・期間の${label}は${max}字までの文字列で送ってください（${i + 1}件目）。`); return null; }
+      return v.trim();
+    };
+    const name = text(r.name, 40, "名前");
+    const heading = text(r.heading, 60, "見出し");
+    const body = text(r.body, 300, "説明");
+    const category = text(r.category, 50, "カテゴリー");
+    let imageUrl = "";
+    if (r.imageUrl !== undefined && r.imageUrl !== null && r.imageUrl !== "") {
+      if (typeof r.imageUrl !== "string" || r.imageUrl.length > 2000 || !/^(https:\/\/|\/)/.test(r.imageUrl)) {
+        errors.push(`季節・期間の画像（imageUrl）は https:// で始まるURLか / で始まるパスで送ってください（${i + 1}件目）。`); return;
+      }
+      imageUrl = r.imageUrl.trim();
+    }
+    const from = r.from === undefined || r.from === null ? "" : r.from;
+    const to = r.to === undefined || r.to === null ? "" : r.to;
+    if ((from && !isValidMonthDay(from)) || (to && !isValidMonthDay(to))) {
+      errors.push(`季節・期間の開始・終了（from / to）は "03-01" 形式の月日で送ってください（${i + 1}件目。空で常時）。`); return;
+    }
+    if ([name, heading, body, category].some(v => v === null)) return;
+    ids.add(id);
+    seasons.push({ id, name: name || `季節${i + 1}`, heading, body, imageUrl, category,
+      from: from || "", to: to || "", enabled: r.enabled !== false });
+  });
+  let activeSeasonId = "";
+  if (input.activeSeasonId !== undefined && input.activeSeasonId !== null && input.activeSeasonId !== "") {
+    if (typeof input.activeSeasonId !== "string" || !ids.has(input.activeSeasonId)) {
+      errors.push("今出す季節・期間（richMenu.activeSeasonId）は seasons の id のどれか（空で期間どおり）で送ってください。");
+    } else activeSeasonId = input.activeSeasonId;
+  }
+  return { ok: !errors.length, value: { activeSeasonId, seasons }, errors };
+}
+function resolveRichMenu(settings) {
+  const raw = settings && settings.richMenu;
+  if (!raw || typeof raw !== "object") return { activeSeasonId: "", seasons: [] };
+  const v = validateRichMenu(raw);
+  return v.ok ? v.value : { activeSeasonId: "", seasons: [] };
+}
+function resolveOrderStyle(settings) {
+  return settings && settings.orderStyle === "rich" ? "rich" : "standard";
+}
+// その月日（"MM-DD"）が季節・期間の中か。from/to が空なら常時。年またぎ可。
+function richSeasonActive(season, monthDay) {
+  if (!season || season.enabled === false) return false;
+  const from = season.from || "", to = season.to || "";
+  if (!from && !to) return true;
+  if (from && to) return from <= to ? (monthDay >= from && monthDay <= to) : (monthDay >= from || monthDay <= to);
+  if (from) return monthDay >= from;
+  return monthDay <= to;
+}
+// 今メインに出す季節・期間。手動で「今出す」が選ばれていればそれだけ、
+// 無ければ期間中のもの全部（左右に動くスライドになる）。
+function currentRichSeasons(settings, today) {
+  const rich = resolveRichMenu(settings);
+  const enabled = rich.seasons.filter(s => s.enabled !== false);
+  if (rich.activeSeasonId) {
+    const picked = enabled.find(s => s.id === rich.activeSeasonId);
+    if (picked) return [picked];
+  }
+  const md = String(today || todayJst()).slice(5, 10);
+  return enabled.filter(s => richSeasonActive(s, md));
+}
+// お客さん画面に出す分。スタンダードの間は季節を出さない。
+function publicRichMenu(settings, today) {
+  const style = resolveOrderStyle(settings);
+  return { style, seasons: style === "rich" ? currentRichSeasons(settings, today) : [] };
+}
+
 
 // 画像・動画の使用量はサイト側とメニューページ側で合算して見る。
 // 上限は現行のまま（画像1サイト50枚・動画1サイト10件。新しい上限値はここで決めない）。
@@ -1273,6 +1379,15 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else out.menuPages = v.value;
   }
+  if (b.orderStyle !== undefined) {
+    if (!ORDER_STYLES.some(t => t.id === b.orderStyle)) errors.push(`orderStyle は ${ORDER_STYLES.map(t => t.id).join(" / ")} のどれかで送ってください。`);
+    else out.orderStyle = b.orderStyle;
+  }
+  if (b.richMenu !== undefined) {
+    const v = validateRichMenu(b.richMenu);
+    if (!v.ok) errors.push(...v.errors);
+    else out.richMenu = v.value;
+  }
   for (const f of ["atariEnabled", "gachaEnabled", "couponEnabled", "smsAuthEnabled", "squareEnabled"]) {
     if (b[f] === undefined) continue;
     if (typeof b[f] !== "boolean") errors.push(`${f} は true / false で送ってください。`);
@@ -1313,7 +1428,7 @@ function validateSettings(body, currentSettings) {
     if (!v.ok) errors.push(...v.errors);
     else Object.assign(out, v.value);
   }
-  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / closedWeekdays / closedDates / courses / courseSelectionEnabled / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / squareEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / pushDesign / customerDesign / posterDesign / stampDailyLimit / stampTriggers / couponRules / couponKinds / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
+  if (!Object.keys(out).length && !errors.length) errors.push("enabled / seats / tables / staffMembers / closedWeekdays / closedDates / courses / courseSelectionEnabled / reservationWindows / reservationSlots / seatsPerSlot / orderTheme / posTheme / orderLayout / posLayout / customCss / staffCallEnabled / staffCallKinds / itemTable / menuPagesEnabled / menuPages / orderStyle / richMenu / atariEnabled / gachaEnabled / couponEnabled / smsAuthEnabled / squareEnabled / cardWidthMm / cardHeightMm / cardTheme / cardMessage / cardShowShopName / cardShowSeatName / cardQrSize / stampEnabled / chatEnabled / chatSiteWidgetEnabled / chatWidgetLabel / chatAiMode / stampGoal / stampRewardText / stampCouponValidDays / stampDesign / pushDesign / customerDesign / posterDesign / stampDailyLimit / stampTriggers / couponRules / couponKinds / weatherLat / weatherLng / weatherPlaceLabel のどれかを送ってください。");
   return { ok: !errors.length, value: out, errors };
 }
 
@@ -1920,6 +2035,7 @@ module.exports = {
   resolveStaffCall, publicStaffCall, validateStaffCallRequest,
   ITEM_TABLE_COLUMNS, BASE_ITEM_TABLE, validateItemTable, resolveItemTable,
   MENU_PAGE_BASES, MENU_PAGES_MAX, validateMenuPages, resolveMenuPages, publicMenuPages, summarizeMediaUsage,
+  ORDER_STYLES, RICH_SEASONS_MAX, isValidMonthDay, validateRichMenu, resolveRichMenu, resolveOrderStyle, richSeasonActive, currentRichSeasons, publicRichMenu,
   FUN_TRIGGERS, validateTrigger, resolveTrigger, triggerMatches,
   VISIT_FUN_TTL_MS, visitFunOffers, buildVisitFun, isVisitFunActive,
   ORDER_THEMES, POS_THEMES, ORDER_LAYOUTS, POS_LAYOUTS, KITCHEN_THEMES, KITCHEN_LAYOUTS, SCREEN_BASES, CUSTOM_CSS_MAX, validateCustomCss, resolveTheme, resolveLayout, defaultLayoutFor,
