@@ -17,7 +17,7 @@ test("大きいプレビューは1行ヘッダーで道具が一番右", () => {
   // 行の中の順: 見出し → ページボタン → 現在ページ名 → 道具（右端）
   const order = ["<h2>大きいプレビュー</h2>", 'id="largePageToggle"', 'id="largePreviewTitle"',
     'class="large-spacer"', 'id="pickHint"', 'class="large-tools"',
-    'id="pickModeBtn"', 'id="rangeModeBtn"', 'id="colorModeBtn"', 'id="closeLargePreviewBtn"'];
+    'id="pickModeBtn"', 'id="rangeModeBtn"', 'id="shapeToolsToggle"', 'id="colorModeBtn"', 'id="closeLargePreviewBtn"'];
   let prev = rowAt;
   for (const token of order) {
     const at = bar.indexOf(token);
@@ -38,6 +38,33 @@ test("ページ一覧は既定で閉じたアコーディオン", () => {
   assert.ok(index.includes('if(b.closest("#largePageTree")) setLargePageTreeOpen(false);'));
   const open = index.slice(index.indexOf("function openLargePreview()"), index.indexOf("function closeLargePreview()"));
   assert.ok(open.includes("setLargePageTreeOpen(false);"));
+});
+
+test("図形系3つは「図形」ボタンのアコーディオンで下に落ちる", () => {
+  const bar = index.slice(index.indexOf('<div class="large-bar">'), index.indexOf('<div class="large-stage"'));
+  const row = bar.slice(bar.indexOf('class="large-bar-row"'), bar.indexOf('id="largeShapeTools"'));
+  // 上部の行には図形系を並べず「図形」ボタンだけ
+  assert.ok(row.includes('id="shapeToolsToggle" aria-expanded="false" aria-controls="largeShapeTools"'));
+  for (const id of ["sketchModeBtn", "sketchClearBtn", "shapeModeBtn", "threeDModeBtn"]) {
+    assert.ok(!row.includes(`id="${id}"`), id + " は上部に無い");
+  }
+  // アコーディオンの中にスケッチ・図形変形・3D変形（とスケッチを消す）
+  const panel = bar.slice(bar.indexOf('id="largeShapeTools"'), bar.indexOf('id="largePageTree"'));
+  assert.ok(bar.includes('class="large-shape-tools hidden" id="largeShapeTools"'));
+  const order = ['id="sketchModeBtn"', 'id="sketchClearBtn"', 'id="shapeModeBtn"', 'id="threeDModeBtn"'];
+  let prev = -1;
+  for (const token of order) {
+    const at = panel.indexOf(token);
+    assert.ok(at > prev, token);
+    prev = at;
+  }
+  // 既定は閉。ボタンで開閉し、道具を使い始めたら開いて止めるボタンが見える
+  assert.ok(index.includes("let largeShapeToolsOpen = false;"));
+  assert.ok(index.includes('$("shapeToolsToggle").onclick = () => setLargeShapeToolsOpen(!largeShapeToolsOpen);'));
+  assert.equal((index.match(/if\(on\) setLargeShapeToolsOpen\(true\); else refreshShapeToolsButton\(\);/g) || []).length, 3);
+  // 使用中は「図形」ボタン自体が橙になる
+  assert.ok(index.includes("const active = sketchMode || shapeMode || threeDMode;"));
+  assert.ok(/\.large-shape-tools\{[^}]*justify-content:flex-end;/.test(index));
 });
 
 test("ツリーは分岐線つきで階層が目視できる", () => {

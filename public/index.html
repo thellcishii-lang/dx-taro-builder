@@ -142,6 +142,10 @@
   #pickHint{ flex:0 1 auto; min-width:0; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* ページツリー（Firestoreのツリーのように分岐が線で見える） */
   .large-page-tree{ border-top:1px solid var(--line); background:#fbfcfe; padding:8px 14px 10px; max-height:min(46vh,430px); overflow:auto; }
+  /* 図形系（スケッチ・図形変形・3D変形）は上部に並べず「図形」ボタンの
+     アコーディオンで下に落とす。閉じている間はプレビューの見える範囲が最大。 */
+  .large-shape-tools{ border-top:1px solid var(--line); background:#fbfcfe; padding:5px 12px; display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+  .large-shape-tools button{ flex:none; white-space:nowrap; }
   .lp-tree, .lp-tree ul{ list-style:none; margin:0; padding:0; }
   .lp-tree{ max-width:760px; }
   .lp-tree ul{ margin-left:13px; padding-left:15px; position:relative; }
@@ -156,7 +160,8 @@
     .large-bar h2{ display:none; }
     #largePreviewTitle{ display:none; }
     .large-tools{ gap:4px; flex-wrap:wrap; justify-content:flex-end; margin-left:auto; }
-    .large-tools button, #largePageToggle{ padding:4px 6px; font-size:12px; }
+    .large-tools button, .large-shape-tools button, #largePageToggle{ padding:4px 6px; font-size:12px; }
+    .large-shape-tools{ padding:5px 8px; gap:4px; }
     .device-switch button{ padding:4px 7px; font-size:12px; }
   }
   .preview-updated{ display:none; flex:none; white-space:nowrap; font-size:12px; font-weight:800; color:#0f766e; background:#e6f4f1; border-radius:99px; padding:3px 10px; opacity:0; transition:opacity .3s; pointer-events:none; }
@@ -3089,14 +3094,17 @@
         </span>
         <button class="ghost small" id="pickModeBtn" aria-pressed="false">場所指定</button>
         <button class="ghost small" id="rangeModeBtn" aria-pressed="false">自由範囲指定</button>
-        <button class="ghost small" id="sketchModeBtn" aria-pressed="false">スケッチ</button>
-        <button class="ghost small hidden" id="sketchClearBtn">スケッチを消す</button>
-        <button class="ghost small" id="shapeModeBtn" aria-pressed="false">図形変形</button>
-        <button class="ghost small" id="threeDModeBtn" aria-pressed="false">3D変形</button>
+        <button class="ghost small" id="shapeToolsToggle" aria-expanded="false" aria-controls="largeShapeTools">図形 ▾</button>
         <button class="ghost small" id="colorModeBtn" aria-pressed="false" title="ダブルクリックで元の場所に戻ります">カラー</button>
         <button type="button" class="ghost small" id="reloadLargePreviewBtn" title="最新の内容でプレビューを読み込み直します">↻ 再読み込み</button>
         <button class="small" id="closeLargePreviewBtn">閉じる</button>
       </div>
+    </div>
+    <div class="large-shape-tools hidden" id="largeShapeTools" aria-label="図形の道具">
+      <button class="ghost small" id="sketchModeBtn" aria-pressed="false">スケッチ</button>
+      <button class="ghost small hidden" id="sketchClearBtn">スケッチを消す</button>
+      <button class="ghost small" id="shapeModeBtn" aria-pressed="false">図形変形</button>
+      <button class="ghost small" id="threeDModeBtn" aria-pressed="false">3D変形</button>
     </div>
     <div class="large-page-tree hidden" id="largePageTree" aria-label="ページ一覧"></div>
   </div>
@@ -3311,6 +3319,7 @@ let pendingFrameRestore = {}; // frameId -> {x,y} 自動更新時に戻すスク
 let previewUpdatedTimer = null;
 let expandedTreePaths = null; // null = 全部開いている
 let largePageTreeOpen = false; // 大きいプレビューのページ一覧アコーディオン（既定は閉）
+let largeShapeToolsOpen = false; // 図形系（スケッチ・図形変形・3D変形）のアコーディオン（既定は閉）
 // 上部ヘッダーの自動開閉: 下へスクロールで上へ仕舞われ、一番上／上スクロールで戻る。
 // 大きいプレビュー中は本体がスクロールしないので、iframe内のスクロール通知で判定する。
 // プレビューの道具バーは仕舞わない。
@@ -10675,6 +10684,21 @@ function setLargePageTreeOpen(open){
   btn.setAttribute("aria-expanded", String(largePageTreeOpen));
   btn.textContent = `ページ${currentPages.length ? `（${currentPages.length}）` : ""} ${largePageTreeOpen ? "▴" : "▾"}`;
 }
+// 図形系は「図形」ボタンでアコーディオン展開する。どれかを使っている間は
+// ボタン自体を橙にして、閉じていても使用中が分かる形にする。
+function refreshShapeToolsButton(){
+  const btn = $("shapeToolsToggle");
+  if(!btn) return;
+  const active = sketchMode || shapeMode || threeDMode;
+  btn.className = (active ? "orange" : "ghost") + " small";
+  btn.setAttribute("aria-expanded", String(largeShapeToolsOpen));
+  btn.textContent = `図形 ${largeShapeToolsOpen ? "▴" : "▾"}`;
+}
+function setLargeShapeToolsOpen(open){
+  largeShapeToolsOpen = !!open;
+  $("largeShapeTools").classList.toggle("hidden", !largeShapeToolsOpen);
+  refreshShapeToolsButton();
+}
 function renderLargePageTree(root){
   let rows = "";
   if(root.page){
@@ -13715,6 +13739,8 @@ function setSketchMode(on){
   $("sketchModeBtn").setAttribute("aria-pressed", String(on));
   $("sketchLayerLarge").classList.toggle("active", on);
   if(on) setPreviewMsgNote("スケッチ中です。まるや線を書いて伝えられます。終わったらスケッチを押して戻ります");
+  // AIから道具を切り替えられた時も、止めるボタンが見えるよう開いておく
+  if(on) setLargeShapeToolsOpen(true); else refreshShapeToolsButton();
   renderSketch();
 }
 function clearSketch(){
@@ -14283,6 +14309,7 @@ function setShapeMode(on){
   if(on) setPreviewMsgNote(shapeTarget || elementSelection.length
     ? "図形変形中です。角・辺・丸み・回転の印を引っぱって形を変えられます。辺の印を横にずらすと接点が動き、中を掴むと移動します。終わったら図形変形を押して戻ります"
     : "図形変形中です。変えたい図形かスケッチの線を押すと周りに印が出ます。辺の印を横にずらすと接点が動き、中を掴むと移動します");
+  if(on) setLargeShapeToolsOpen(true); else refreshShapeToolsButton();
   schedulePreviewStateWrite();
 }
 function stopShapeTarget(){
@@ -14395,6 +14422,7 @@ function setThreeDMode(on){
   if(on) setPreviewMsgNote(threeDTarget || elementSelection.length
     ? "3D変形中です。上の丸い印を横に引っぱると左右回転、縦に引っぱると上下回転、斜めなら両方変わります。角は大きさ、辺は幅だけ・高さだけ、中を掴むと移動します。終わったら3D変形を押して戻ります"
     : "3D変形中です。変えたい立体を押すと周りに印が出ます。上の丸い印を横に引っぱると左右回転、縦に引っぱると上下回転します。中を掴むと移動します");
+  if(on) setLargeShapeToolsOpen(true); else refreshShapeToolsButton();
   schedulePreviewStateWrite();
 }
 function stopThreeDTarget(){
@@ -15237,6 +15265,8 @@ function openLargePreview(){
   showHeader(); // 開いたときは上部ヘッダーを出す
   headerAutoHideY.large = 0;
   setLargePageTreeOpen(false);
+  // 図形系を使っている最中に開き直したら、止めるボタンが見えるよう開いておく
+  setLargeShapeToolsOpen(sketchMode || shapeMode || threeDMode);
   // 開くたびにサイト本来の色から始める。前回の試し色は表示にも共有状態にも残さない。
   resetTrialAppearance();
   $("largePreview").classList.remove("hidden");
@@ -15257,6 +15287,7 @@ function closeLargePreview(){
   showHeader();
   headerAutoHideY.window = window.scrollY;
   setLargePageTreeOpen(false);
+  setLargeShapeToolsOpen(false);
   $("largePreview").classList.add("hidden");
   document.body.style.overflow = "";
   setPickMode(false);
@@ -15269,10 +15300,12 @@ $("openLargePreviewBtn").onclick = openLargePreview;
 $("reloadPreviewBtn").onclick = reloadPreview;
 $("reloadLargePreviewBtn").onclick = reloadPreview;
 $("largePageToggle").onclick = () => setLargePageTreeOpen(!largePageTreeOpen);
+$("shapeToolsToggle").onclick = () => setLargeShapeToolsOpen(!largeShapeToolsOpen);
 $("closeLargePreviewBtn").onclick = closeLargePreview;
 document.addEventListener("keydown", e => {
   if(e.key === "Escape" && libraryPopupOpen()) closeLibraryPopup();
   else if(e.key === "Escape" && largePreviewOpen && largePageTreeOpen) setLargePageTreeOpen(false);
+  else if(e.key === "Escape" && largePreviewOpen && largeShapeToolsOpen) setLargeShapeToolsOpen(false);
   else if(e.key === "Escape" && largePreviewOpen) closeLargePreview();
 });
 
