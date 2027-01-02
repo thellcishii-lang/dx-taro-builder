@@ -16,7 +16,7 @@ test("お客さん画面編集: 左に見本・見本タイル・色見本・画
   for (const needle of ["customerPreview", "phone-frame", "customerMainTypeTiles",
     "data-customer-preview-mode", "data-choice-for=\"customerIconShape\"",
     "data-swatches-for=\"customerBg\"", "data-swatches-for=\"customerAccent\"",
-    "data-image-picker=\"customerHomeIcon\"", "data-image-picker=\"customerSplashImage\"",
+    "data-image-picker=\"customerHomeIcon\"", "customerSplashImagesEditor",
     "data-image-picker=\"pushDesignImage\"", "AIに頼んでデザインさせる",
     "お客さん画面をうちの店らしくデザインして"]) {
     assert.ok(s.includes(needle), needle);

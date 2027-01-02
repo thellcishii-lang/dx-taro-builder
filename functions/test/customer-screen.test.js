@@ -103,3 +103,45 @@ test("クーポンタイルの並びと誕生日・記念日のまとめ", () =>
   assert.deepEqual(couponHeads, ["ウェルカム", "毎日ログイン達成", "通常", "連続", "ステップアップ",
     "特別達成", "ランダム登場ガチャ", "雨の日", "誕生日と記念日", "紹介", "予約クーポン", "予約配信クーポン", "休眠復活"]);
 });
+
+test("立ち上げ画面: 全画面スクラブ画像5枚まで・旧1枚と互換", () => {
+  const five = [1, 2, 3, 4, 5].map(n => `https://example.com/${n}.jpg`);
+  const ok = stamp.validateCustomerDesign({ splashImages: five }, null);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.value.splashImages, five);
+  assert.equal(ok.value.splashImageUrl, five[0], "1枚目が旧形式にも入る");
+  assert.equal(stamp.validateCustomerDesign({ splashImages: [...five, five[0]] }, null).ok, false, "6枚は不可");
+  assert.equal(stamp.validateCustomerDesign({ splashImages: ["javascript:x"] }, null).ok, false);
+  assert.equal(stamp.validateCustomerDesign({ splashImages: "x" }, null).ok, false);
+  // 旧形式（1枚だけ）で送るとスクラブもその1枚になる
+  const legacy = stamp.validateCustomerDesign({ splashImageUrl: five[1] }, { splashImages: five });
+  assert.deepEqual(legacy.value.splashImages, [five[1]]);
+  // 空配列で画像なし
+  const cleared = stamp.validateCustomerDesign({ splashImages: [] }, { splashImages: five });
+  assert.deepEqual(cleared.value.splashImages, []);
+  assert.equal(cleared.value.splashImageUrl, "");
+  // 旧保存データ（splashImageUrlだけ）は1枚のスクラブとして読める
+  assert.deepEqual(stamp.resolveCustomerDesign({ splashImageUrl: five[2] }).splashImages, [five[2]]);
+  assert.deepEqual(stamp.resolveCustomerDesign({}).splashImages, []);
+  assert.deepEqual(stamp.resolveCustomerDesign({ splashImages: [...five, five[0], "x"] }).splashImages, five);
+});
+
+test("立ち上げ画面: お客さん画面・モバイルオーダー・管理画面見本で共用スクラブ", () => {
+  const scrub = fs.readFileSync(path.join(__dirname, "../../public/splash-scrub.js"), "utf8");
+  for (const needle of ["DxSplashScrub", "rotateY", "タップでメイン画面へ", "pointermove", "slice(0, 5)"]) {
+    assert.ok(scrub.includes(needle), needle);
+  }
+  const stampHtml = fs.readFileSync(path.join(__dirname, "../../public/stamp.html"), "utf8");
+  assert.ok(stampHtml.includes("/splash-scrub.js"));
+  assert.ok(stampHtml.includes("DxSplashScrub.mount"));
+  assert.ok(stampHtml.includes("cd.splashImages"));
+  const shopHtml = fs.readFileSync(path.join(__dirname, "../../public/shop.html"), "utf8");
+  assert.ok(shopHtml.includes("/splash-scrub.js"));
+  assert.ok(shopHtml.includes("showOrderSplash(data.customerDesign, data.siteName)"), "モバイルオーダーのトップに出る");
+  assert.ok(shopHtml.includes('mode !== "order"'), "店員・レジ画面には出さない");
+  const admin = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+  for (const needle of ["customerSplashImagesEditor", "renderCustomerSplashImagesEditor",
+    "data-splash-move", "data-splash-remove", "data-splash-pick", "splashImages: customerSplashImages"]) {
+    assert.ok(admin.includes(needle), needle);
+  }
+});

@@ -19,10 +19,10 @@
   body.theme-colorful{--bg:#fff4e0}
   .wrap{max-width:560px;margin:0 auto;padding:14px 16px 48px}
   /* 立ち上げ画面 */
-  #splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:var(--bg);transition:opacity .5s}
-  #splash.gone{opacity:0;pointer-events:none}
-  #splash img{max-width:72%;max-height:46vh;border-radius:24px;object-fit:cover}
-  #splash .splashText{font-size:24px;font-weight:900;text-align:center;padding:0 20px}
+  /* 立ち上げ画面: 全画面スクラブ画像（最大5枚・フェード・タップでメイン画面へ）。
+     中身は splash-scrub.js（モバイルオーダーと共用）が描く */
+  #splash{position:fixed;inset:0;z-index:50;background:var(--bg)}
+  #splash.gone{display:none}
   /* ヘッダー: 左上にお店アイコン＋店名、右に更新ボタン */
   header{display:flex;align-items:center;gap:10px;padding:6px 0 12px}
   #shopIcon{width:44px;height:44px;border-radius:12px;object-fit:cover;background:var(--card);border:1px solid var(--line)}
@@ -126,7 +126,8 @@
 </style>
 </head>
 <body>
-<div id="splash"><img id="splashImg" class="hidden" alt=""><div class="splashText" id="splashText">読み込んでいます…</div></div>
+<div id="splash"></div>
+<script src="/splash-scrub.js"></script>
 <div class="wrap">
   <header>
     <img id="shopIcon" alt="">
@@ -291,6 +292,7 @@ let shop = null;
 let lastState = null;
 let profile = null;
 let loginInfo = { streak: 0, count: 0 };
+let splashShown = false;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>\"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -420,11 +422,20 @@ function render(shopData, state, offers) {
   manifest.rel = "manifest";
   manifest.href = `/shop-api/public/${encodeURIComponent(siteId)}/stamp-manifest`;
   document.head.appendChild(manifest);
-  // 立ち上げ画面
-  $("splash").style.background = cd.splashBackgroundColor || cd.backgroundColor || "#fffaf3";
-  if (cd.splashImageUrl) { $("splashImg").src = cd.splashImageUrl; $("splashImg").classList.remove("hidden"); }
-  $("splashText").textContent = cd.splashText || shop.siteName || "";
-  setTimeout(() => $("splash").classList.add("gone"), 900);
+  // 立ち上げ画面（最初の1回だけ）。全画面スクラブ画像を最大5枚フェードで切り替え、
+  // 最後はフェードしながらメイン画面へ。タップするとすぐにメイン画面へ切り替わる。
+  if (!splashShown) {
+    splashShown = true;
+    const splashImages = (Array.isArray(cd.splashImages) && cd.splashImages.length)
+      ? cd.splashImages : (cd.splashImageUrl ? [cd.splashImageUrl] : []);
+    DxSplashScrub.mount($("splash"), {
+      images: splashImages,
+      text: cd.splashText || shop.siteName || "",
+      backgroundColor: cd.splashBackgroundColor || cd.backgroundColor || "#fffaf3",
+      color: cd.textColor || "#222222",
+      onDone: () => setTimeout(() => $("splash").classList.add("gone"), 600),
+    });
+  }
   const heroUrl = pd.imageUrl || cd.splashImageUrl || cd.homeIconUrl;
   if (heroUrl && form === "photo") { $("pushHero").src = heroUrl; $("pushHero").classList.remove("hidden"); }
   else $("pushHero").classList.add("hidden");

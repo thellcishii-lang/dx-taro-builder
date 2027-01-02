@@ -646,6 +646,11 @@ exports.shop = onRequest({ region: "asia-northeast1", secrets: [STRIPE_SECRET_KE
           // メニューページはオプション。未契約（準備中）の間はお客さん画面に出さない
           menuPages: shop.publicMenuPages(settings, features.menu),
           staffCall: shop.publicStaffCall(settings),
+          // モバイルオーダーの立ち上げ・トップの全画面スクラブ（お客さん画面と共用設定）
+          customerDesign: (() => { const cd = stampLib.resolveCustomerDesign(settings.customerDesign);
+            return { splashImages: cd.splashImages, splashImageUrl: cd.splashImageUrl,
+              splashText: cd.splashText, splashBackgroundColor: cd.splashBackgroundColor,
+              backgroundColor: cd.backgroundColor, textColor: cd.textColor }; })(),
           funFeatures: { atariEnabled: funFeatures.atari, gachaEnabled: funFeatures.gacha, couponEnabled: funFeatures.coupon,
             stampOrderItem: !!(stampOn && stampTrg.orderItem) },
           theme: { orderTheme: settings.orderTheme, orderLayout: settings.orderLayout, orderPhoneTheme: settings.orderPhoneTheme, orderPhoneLayout: settings.orderPhoneLayout, orderTabletTheme: settings.orderTabletTheme, orderTabletLayout: settings.orderTabletLayout, kitchenTheme: settings.kitchenTheme, kitchenLayout: settings.kitchenLayout, customCss: settings.customCss } });

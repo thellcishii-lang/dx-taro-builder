@@ -475,7 +475,8 @@ const DEFAULT_STAMP_SETTINGS = {
   // メインはモバイルオーダーと同じく色3種×形3種＝9種類から選ぶ。
   customerDesign: {
     homeIconUrl: "", // ホーム画面アイコン画像（空で既定アイコン）
-    splashImageUrl: "", // 立ち上げ画面の画像（任意）
+    splashImageUrl: "", // 立ち上げ画面の画像1枚目（旧形式互換。splashImages[0] と同じ）
+    splashImages: [], // 立ち上げ画面の全画面スクラブ画像（最大5枚。フェードしながら切り替わり、最後はメイン画面へ）
     splashText: "", // 立ち上げ画面の文言（空で店名）
     splashBackgroundColor: "#fffaf3",
     mainType: "simple-standard", // 色(simple/dark/colorful)×形(standard/photo/big)
@@ -656,7 +657,7 @@ const CUSTOMER_MAIN_TYPES = [
 ];
 function validateCustomerDesign(input, current) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { ok: false, errors: ["お客さん画面デザイン（customerDesign）は { homeIconUrl?, splashImageUrl?, splashText?, splashBackgroundColor?, mainType?, iconShape?, iconColorMode?, backgroundColor?, textColor?, accentColor?, birthdayMessage? } の形で送ってください。"] };
+    return { ok: false, errors: ["お客さん画面デザイン（customerDesign）は { homeIconUrl?, splashImageUrl?, splashImages?（全画面スクラブ画像・最大5枚のURL配列）, splashText?, splashBackgroundColor?, mainType?, iconShape?, iconColorMode?, backgroundColor?, textColor?, accentColor?, birthdayMessage? } の形で送ってください。"] };
   }
   const out = { ...resolveCustomerDesign(current) }; const errors = [];
   for (const field of ["homeIconUrl", "splashImageUrl"]) {
@@ -664,6 +665,18 @@ function validateCustomerDesign(input, current) {
     if (input[field] === null || input[field] === "") out[field] = "";
     else if (!isHttpUrlOrPath(input[field])) errors.push(`お客さん画面の画像（customerDesign.${field}）は https:// か / で始まるURLで送ってください（空文字で画像なし）。`);
     else out[field] = input[field];
+  }
+  if (input.splashImages !== undefined) {
+    if (!Array.isArray(input.splashImages) || input.splashImages.length > 5
+        || input.splashImages.some(v => !isHttpUrlOrPath(v))) {
+      errors.push("立ち上げ画面のスクラブ画像（customerDesign.splashImages）は https:// か / で始まるURLを最大5枚の配列で送ってください（空配列で画像なし）。");
+    } else {
+      out.splashImages = [...input.splashImages];
+      out.splashImageUrl = out.splashImages[0] || "";
+    }
+  } else if (input.splashImageUrl !== undefined && !errors.length) {
+    // 旧形式（1枚だけ）で送られたら、スクラブ画像もその1枚に合わせる
+    out.splashImages = out.splashImageUrl ? [out.splashImageUrl] : [];
   }
   if (input.splashText !== undefined) {
     if (typeof input.splashText !== "string" || input.splashText.trim().length > 60) {
@@ -701,9 +714,13 @@ function resolveCustomerDesign(design) {
   const d = design && typeof design === "object" ? design : {};
   const def = DEFAULT_STAMP_SETTINGS.customerDesign;
   const color = (v, fallback) => (COLOR_RE.test(v || "") ? v.toLowerCase() : fallback);
+  const splashImages = (Array.isArray(d.splashImages)
+    ? d.splashImages.filter(isHttpUrlOrPath).slice(0, 5)
+    : (isHttpUrlOrPath(d.splashImageUrl) ? [d.splashImageUrl] : []));
   return {
     homeIconUrl: isHttpUrlOrPath(d.homeIconUrl) ? d.homeIconUrl : "",
-    splashImageUrl: isHttpUrlOrPath(d.splashImageUrl) ? d.splashImageUrl : "",
+    splashImageUrl: splashImages[0] || "",
+    splashImages,
     splashText: typeof d.splashText === "string" ? d.splashText.trim().slice(0, 60) : def.splashText,
     splashBackgroundColor: color(d.splashBackgroundColor, def.splashBackgroundColor),
     mainType: CUSTOMER_MAIN_TYPES.includes(d.mainType) ? d.mainType : def.mainType,

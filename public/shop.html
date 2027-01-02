@@ -367,6 +367,10 @@
     body[data-mode="order"][data-layout="big"] .menu-grid, body[data-mode="staff"][data-layout="big"] .menu-grid{ grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); }
     body[data-mode="serve"] .kitchen-lines{ display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:8px; }
   }
+  /* 立ち上げ画面（モバイルオーダーのトップ）: 全画面スクラブ画像。
+     中身は splash-scrub.js（お客さん画面と共用）が描く */
+  #orderSplash{ position:fixed; inset:0; z-index:80; background:#fffaf3; }
+  #orderSplash.gone{ display:none; }
   @media print{
     body *{ visibility:hidden; }
     #printArea, #printArea *{ visibility:visible; }
@@ -388,6 +392,8 @@
 <script src="/i18n.js?v=20261227e" defer></script>
 </head>
 <body>
+<div id="orderSplash" class="hidden"></div>
+<script src="/splash-scrub.js"></script>
 <header><h1 id="headTitle">お店機能</h1><span class="sub" id="headSub"></span><span class="grow"></span><span class="sub" id="headUser"></span></header>
 <main>
   <section id="loginView" class="card hidden" style="max-width:420px;margin:8vh auto 0">
@@ -636,6 +642,27 @@ function applyScreenDesign(src) {
 // プレビュー切替中（色・配置を試している間）は上書きしない。
 let lastDesignSource = null;
 const applyScreenDesignTracked = (src) => { lastDesignSource = src; applyScreenDesign(src); };
+// モバイルオーダーの立ち上げ・トップにも、お客さん画面と同じ全画面スクラブを出す。
+// 画像が入っている店だけ（最大5枚）。フェードで切り替わり、最後はフェードしながら
+// メニューへ。タップするとすぐにメニューへ切り替わる。オススメを見せる所にも使える。
+let orderSplashShown = false;
+function showOrderSplash(customerDesign, siteName) {
+  if (orderSplashShown || mode !== "order" || !window.DxSplashScrub) return;
+  const cd = customerDesign || {};
+  const images = (Array.isArray(cd.splashImages) && cd.splashImages.length)
+    ? cd.splashImages : (cd.splashImageUrl ? [cd.splashImageUrl] : []);
+  if (!images.length) return;
+  orderSplashShown = true;
+  const host = $("orderSplash");
+  host.classList.remove("hidden");
+  DxSplashScrub.mount(host, {
+    images,
+    text: cd.splashText || siteName || "",
+    backgroundColor: cd.splashBackgroundColor || cd.backgroundColor || "#fffaf3",
+    color: cd.textColor || "#222222",
+    onDone: () => setTimeout(() => host.classList.add("gone"), 600),
+  });
+}
 window.addEventListener("resize", () => {
   if (!lastDesignSource || previewThemeOverride || previewLayoutOverride) return;
   if (mode !== "order" && mode !== "staff" && mode !== "serve") return;
@@ -1316,6 +1343,7 @@ async function renderPreview() {
     settings.customCss, previewLayoutOverride || params.get("layout") || design.layout);
   const seat = (settings.seats || []).find(x => x.id === seatParam) || (settings.seats || [])[0] || null;
   $("headSub").textContent = siteName + ((mode === "order" || mode === "staff") && seat ? ` ・ ${seat.name}` : "");
+  if (mode === "order") showOrderSplash(settings.customerDesign, siteName);
   const sampleNote = sampleMenu ? "メニューが未登録のためサンプルメニューを表示しています。" : "";
   const pvMsg = id => { const el = $(id); if (el) el.textContent = "プレビューなので確定しません。公開してお店機能をONにすると受け付けます。"; };
 
@@ -1722,6 +1750,7 @@ async function renderTestOrder() {
   try {
     const { settings, siteName, siteStatus } = await ownerApi("settings");
     applyScreenDesignTracked(settings);
+    showOrderSplash(settings.customerDesign, siteName);
     setFunFeatures(settings);
     const items = (await ownerApi("items")).items.filter(i => i.available);
     const seats = settings.seats || [];
@@ -1813,6 +1842,7 @@ async function renderOrder() {
   try {
     const data = await publicApi("menu");
     if (data.theme) applyScreenDesignTracked(data.theme);
+    showOrderSplash(data.customerDesign, data.siteName);
     setFunFeatures(data.funFeatures);
     // 登録席、または番号席（n1〜n9999。お店が番号でQRを幾つでも出せる）
     const numSeat = /^n(\d{1,4})$/.test(seatParam) && parseInt(seatParam.slice(1), 10) >= 1
