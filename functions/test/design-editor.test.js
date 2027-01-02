@@ -61,3 +61,33 @@ test("デザイン編集の共通部品: 選ぶと見本がその場で変わる
     assert.ok(html.includes(needle), needle);
   }
 });
+
+test("スタンプカード編集: 左に見本・色見本・画像選び・チップ選択で、プルダウンとURL入力が無い", () => {
+  const s = section("shopStampSettingsSection", "shopQrCodeSection");
+  for (const needle of ["stampPreview", "phone-frame",
+    "data-number-chips-for=\"stampGoal\"", "data-choice-for=\"stampGoalMode\"",
+    "data-swatches-for=\"stampColor\"", "data-image-picker=\"stampImageUrl\"",
+    "data-choice-for=\"stampTrigReservationTiming\"",
+    "data-choice-for=\"stampTrigAmountMode\"", "data-choice-for=\"stampTrigAmountSource\"",
+    "data-number-chips-for=\"stampCouponValidDays\"", "trigger-card",
+    "AIに頼んで作らせる", "スタンプカードをうちの店らしく作って"]) {
+    assert.ok(s.includes(needle), needle);
+  }
+  assert.ok(!s.includes("<select"), "プルダウンが残っていない");
+  assert.ok(!s.includes("画像URL"), "URL入力が残っていない");
+  assert.ok(!s.includes("https://…"), "URL入力欄が残っていない");
+  // 保存形式の置き場所（既存ID）は維持する
+  for (const id of ["stampToggle", "stampGoal", "stampGoalMode", "stampKindUnit",
+    "stampRewardText", "stampColor", "stampText", "stampTitle", "stampImageUrl",
+    "stampCouponValidDays", "stampTrigQr", "stampTrigOrder", "stampTrigOrderItem",
+    "stampTrigReservation", "stampTrigReservationTiming", "stampTrigCheckout",
+    "stampTrigAmount", "stampTrigAmountYen", "stampTrigAmountMode",
+    "stampTrigAmountCount", "stampTrigAmountSource", "stampDailyLimit",
+    "stampKinds", "stampTrigKinds", "stampSaveBtn", "stampMsg"]) {
+    assert.ok(s.includes(`id="${id}"`), id);
+  }
+  for (const needle of ["renderStampPreview", "syncStampEditor", "stampGuideFromInputs",
+    "data-stamp-trig-kind-choice", "syncStampEditor();"]) {
+    assert.ok(html.includes(needle), needle);
+  }
+});

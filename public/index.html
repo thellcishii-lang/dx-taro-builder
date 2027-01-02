@@ -784,6 +784,47 @@
   .cpv-notice-in p{ font-size:13.5px; line-height:1.75; margin:8px 0 14px; }
   .cpv-notice-btn{ display:block; text-align:center; color:#fff; font-weight:900; font-size:15px;
     padding:14px; border-radius:14px; box-shadow:0 12px 24px rgba(90,70,50,.20); }
+  /* スタンプカード見本（お客さん画面 stamp.html のカードと同じ見た目） */
+  .spv{ height:100%; overflow-y:auto; padding:16px 16px 20px; scrollbar-width:none; }
+  .spv::-webkit-scrollbar{ display:none; }
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; }
+  .spv-card{ background:#fff; border:1px solid rgba(0,0,0,.04); border-radius:18px; padding:16px;
+    margin-top:14px; box-shadow:0 14px 30px rgba(90,70,50,.12),0 3px 8px rgba(90,70,50,.07); }
+  .spv.dark .spv-card{ background:#22242a; color:#f2f0ea; border:1px solid rgba(255,255,255,.20);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 18px 34px rgba(0,0,0,.55); }
+  .spv-title{ font-size:17px; font-weight:900; margin:0; }
+  .spv-today{ font-size:13px; font-weight:800; margin:6px 0 0; }
+  .spv-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:14px 0; }
+  .spv-slot{ aspect-ratio:1; border:2px dashed #e5e0d8; border-radius:50%; display:flex;
+    align-items:center; justify-content:center; color:#cbb; font-size:13px; position:relative;
+    overflow:hidden; background:#fff; }
+  .spv.dark .spv-slot{ background:#17181c; border-color:#33363e; }
+  .spv-slot.on{ font-weight:900; font-size:19px; transform:rotate(-8deg); border-style:solid; }
+  .spv-slot img{ width:100%; height:100%; object-fit:cover; }
+  .spv-slot .kind{ position:absolute; bottom:2px; left:1px; right:1px; font-size:8px; font-weight:700;
+    line-height:1.15; text-align:center; transform:rotate(8deg); }
+  .spv-slot.on.has-kind{ font-size:15px; padding-bottom:13px; }
+  .spv-reward{ font-size:15.5px; font-weight:800; line-height:1.6; margin:0; }
+  .spv-progress{ font-size:12.5px; opacity:.7; line-height:1.7; margin:6px 0 0; }
+  .spv-guide{ font-size:12px; opacity:.75; line-height:1.9; margin:10px 0 0; }
+  .mini-stamp-dots{ display:flex; gap:4px; justify-content:center; margin-bottom:8px; }
+  .mini-stamp-dots i{ width:17px; height:17px; border-radius:50%; border:2px solid #c0392b;
+    background:#f9e2dc; box-shadow:0 3px 7px rgba(90,70,50,.22); }
+  .mini-stamp-dots i.off{ border:2px dashed #d8cfc2; background:#fff; box-shadow:none; }
+  .trigger-cards{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .trigger-card{ display:flex; gap:10px; align-items:flex-start; margin:0; padding:13px 14px;
+    border:2px solid var(--line); border-radius:14px; background:#fff; cursor:pointer;
+    box-shadow:0 8px 18px rgba(90,70,50,.08); }
+  .trigger-card input{ width:20px; height:20px; flex:none; margin:2px 0 0; accent-color:#f97316; }
+  .trigger-card b{ display:block; font-size:14.5px; line-height:1.45; }
+  .trigger-card small{ display:block; font-size:11.5px; font-weight:700; color:var(--muted,#667);
+    line-height:1.6; margin-top:2px; }
+  .trigger-card:has(input:checked){ border-color:#f97316; background:#fff7ed;
+    box-shadow:0 0 0 2px rgba(249,115,22,.22),0 10px 22px rgba(90,70,50,.12); }
+  .trig-kind-row{ margin:0 0 12px; }
+  .trig-kind-row > b{ display:block; font-size:13.5px; margin:0 0 6px; }
+  .chip-row.small button{ padding:7px 12px; font-size:12.5px; }
+  @media (max-width:640px){ .trigger-cards{ grid-template-columns:1fr; } }
   .design-controls{ min-width:0; }
   .design-group{ border-top:1px solid var(--line); padding:16px 0 4px; margin-top:16px; }
   .design-group:first-child{ border-top:0; margin-top:0; padding-top:0; }
@@ -2190,68 +2231,128 @@
       <div id="stampBody" class="hidden">
       <div class="shop-section" id="shopStampSettingsSection">
         <h3>スタンプカード</h3>
-          <div id="stampOnlyBlock">
+        <div id="stampOnlyBlock">
+          <p class="muted">お客さんのスマホに出るスタンプカードです。左の見本を見ながら選ぶだけです。保存するまでお客さんには出ません。</p>
           <div class="shop-fun-btns">
             <button type="button" class="shop-fun-btn" id="stampToggle" aria-pressed="false">🥟 スタンプ機能をつける<span class="state">オフ</span></button>
           </div>
-          <div class="terminal-grid" style="margin-top:12px">
-            <div><label for="stampGoal">集める数</label><input id="stampGoal" type="number" min="2" max="60" step="1"></div>
-            <div><label for="stampGoalMode">目標の数え方</label>
-              <select id="stampGoalMode" style="width:100%">
-                <option value="count">個数で達成</option>
-                <option value="kinds">全種類そろえたら制覇</option>
-                <option value="both">個数も制覇も両方</option>
-              </select></div>
-            <div><label for="stampKindUnit">種類の数え方（例: か国）</label><input id="stampKindUnit" type="text" maxlength="10" placeholder="例: か国"></div>
-            <div><label for="stampRewardText">特典</label><input id="stampRewardText" type="text" maxlength="100" placeholder="例: 好きな餃子1皿無料"></div>
-            <div><label for="stampColor">スタンプの色</label><input id="stampColor" type="color"></div>
-            <div><label for="stampText">スタンプの中の文字</label><input id="stampText" type="text" maxlength="6" placeholder="例: 済"></div>
-            <div><label for="stampTitle">お客さん画面の見出し</label><input id="stampTitle" type="text" maxlength="40" placeholder="例: 餃子パスポート"></div>
-            <div><label for="stampImageUrl">スタンプ画像URL（任意）</label><input id="stampImageUrl" type="text" placeholder="https://…（空で文字スタンプ）"></div>
-            <div><label for="stampCouponValidDays">クーポンの有効日数（クーポン契約時）</label><input id="stampCouponValidDays" type="number" min="1" max="365" step="1"></div>
+          <input type="hidden" id="stampGoalMode" value="count">
+          <input type="hidden" id="stampImageUrl">
+          <input type="hidden" id="stampTrigReservationTiming" value="booked">
+          <input type="hidden" id="stampTrigAmountMode" value="threshold">
+          <input type="hidden" id="stampTrigAmountSource" value="both">
+          <div class="design-editor">
+            <div class="design-preview-col">
+              <div class="phone-frame"><div id="stampPreview"></div></div>
+              <p class="muted design-preview-note">左の見本がお客さんに見えるスタンプカードです。選ぶとその場で変わります。丸の中は押された見本です。</p>
+            </div>
+            <div class="design-controls">
+              <div class="ai-design-box">
+                <h4>AIに頼んで作らせる</h4>
+                <p class="design-note" style="margin-bottom:0">あなたのAIに、こう頼んでください。集める数・特典・押されるきっかけ・色や写真も含めて変えてもらえます。</p>
+                <div class="ai-design-phrase">「スタンプカードをうちの店らしく作って」</div>
+                <button type="button" class="small ghost" data-ai-phrase="スタンプカードをうちの店らしく作って">文言をコピー</button>
+                <span class="muted" data-ai-phrase-msg></span>
+              </div>
+              <div class="design-group">
+                <h4>1. 何個集めたら特典か</h4>
+                <p class="design-note">集める数を押すと、左の丸の数が変わります。特典はカードの下に出ます。</p>
+                <div class="chip-row" data-number-chips-for="stampGoal" role="group" aria-label="集める数">
+                  <button type="button" data-number-value="5">5個</button>
+                  <button type="button" data-number-value="8">8個</button>
+                  <button type="button" data-number-value="10">10個</button>
+                  <button type="button" data-number-value="12">12個</button>
+                  <button type="button" data-number-value="15">15個</button>
+                  <button type="button" data-number-value="20">20個</button>
+                </div>
+                <div class="design-text-grid" style="margin-top:12px">
+                  <div><label for="stampGoal">集める数（2〜60個）</label><input id="stampGoal" type="number" min="2" max="60" step="1" style="width:100%"></div>
+                  <div><label for="stampRewardText">特典（集めたらもらえるもの）</label><input id="stampRewardText" type="text" maxlength="100" placeholder="例: 好きな餃子1皿無料" style="width:100%"></div>
+                </div>
+                <p class="design-note" style="margin-top:14px">数え方です。種類を入れると、日替わりや商品ごとに違うスタンプを押せます。</p>
+                <div class="choice-tiles cols3" data-choice-for="stampGoalMode" role="group" aria-label="目標の数え方">
+                  <button type="button" class="choice-tile" data-choice-value="count" aria-pressed="true"><span class="mini-stamp-dots"><i></i><i></i><i></i><i></i><i class="off"></i><i class="off"></i></span><b>個数で達成</b><span>決めた数だけ集める</span></button>
+                  <button type="button" class="choice-tile" data-choice-value="kinds" aria-pressed="false"><span class="mini-stamp-dots"><i></i><i></i><i></i><i class="off"></i></span><b>全種類そろえたら制覇</b><span>同じ種類は数えない</span></button>
+                  <button type="button" class="choice-tile" data-choice-value="both" aria-pressed="false"><span class="mini-stamp-dots"><i></i><i></i><i></i><i></i><i class="off"></i></span><b>個数も制覇も両方</b><span>どちらでも特典</span></button>
+                </div>
+                <div class="design-text-grid" style="margin-top:12px">
+                  <div class="wide"><label for="stampKinds">スタンプの種類（任意・1行に1種類。複数入れると日替わりで回ります）</label>
+                  <textarea id="stampKinds" rows="4" placeholder="例:&#10;ネパール モモ&#10;モンゴル ボーズ&#10;コロンビア エンパナーダ" style="width:100%"></textarea></div>
+                  <div><label for="stampKindUnit">種類の数え方（例: か国）</label><input id="stampKindUnit" type="text" maxlength="10" placeholder="例: か国" style="width:100%"></div>
+                </div>
+                <p class="design-note">商品ごとに押す種類は、お店機能の商品一覧の「スタンプ対象」の下で選べます（例: ボーズ→モンゴル、モモ→ネパール）。種類ごとに色や文字を変えたい時や、全商品への割り当てはAIに頼んでください。</p>
+              </div>
+              <div class="design-group">
+                <h4>2. スタンプの見た目</h4>
+                <p class="design-note">見出しはカードの上、文字は押された丸の中に出ます。写真を選ぶと丸の中が写真になります。</p>
+                <div class="design-text-grid">
+                  <div><label for="stampTitle">カードの見出し（いちばん上）</label><input id="stampTitle" type="text" maxlength="40" placeholder="例: 餃子パスポート" style="width:100%"></div>
+                  <div><label for="stampText">スタンプの中の文字（丸の中）</label><input id="stampText" type="text" maxlength="6" placeholder="例: 済" style="width:100%"></div>
+                </div>
+                <p class="design-note" style="margin-top:12px">色見本から選ぶか、右の色の箱で好きな色を作れます。</p>
+                <div class="color-row"><b>スタンプの色</b><div class="swatches" data-swatches-for="stampColor"></div><input type="color" class="color-picker" id="stampColor" aria-label="スタンプの色"></div>
+                <div class="image-picker" data-image-picker="stampImageUrl" data-empty-label="文字スタンプ" data-clear-label="文字スタンプに戻す"></div>
+              </div>
+              <div class="design-group">
+                <h4>3. 押されるきっかけ（組み合わせ自由）</h4>
+                <p class="design-note">押したい所を押してオンにします。左の見本の下に、お客さんへの案内として出ます。注文・予約・会計で押すには、お客さんが先にスタンプ帳を持っていること（店頭QRを1回読み取っていること）が要ります。</p>
+                <div class="trigger-cards">
+                  <label class="trigger-card"><input type="checkbox" id="stampTrigQr"><span><b>店頭QRを読み取る</b><small>来店して読み取ると1個（1日1回まで）</small></span></label>
+                  <label class="trigger-card"><input type="checkbox" id="stampTrigOrder"><span><b>モバイルオーダーで注文する</b><small>1注文で1個。お会計で確定します</small></span></label>
+                  <label class="trigger-card"><input type="checkbox" id="stampTrigOrderItem"><span><b>スタンプ対象の商品を頼む</b><small>頼んだ数だけ。対象はお店機能の商品一覧で指定</small></span></label>
+                  <label class="trigger-card"><input type="checkbox" id="stampTrigReservation"><span><b>予約・来店で押す</b><small>予約か来店のどちらで押すか選べます</small></span></label>
+                  <label class="trigger-card"><input type="checkbox" id="stampTrigCheckout"><span><b>お会計で押す</b><small>1会計で1個</small></span></label>
+                  <label class="trigger-card"><input type="checkbox" id="stampTrigAmount"><span><b>金額条件で押す</b><small>いくら以上・いくらごとに何個か選べます</small></span></label>
+                </div>
+                <div data-trigger-detail="reservation">
+                  <p class="design-note" style="margin-top:14px">予約・来店は、どちらで押しますか。</p>
+                  <div class="chip-row" data-choice-for="stampTrigReservationTiming" role="group" aria-label="予約・来店のタイミング">
+                    <button type="button" data-choice-value="booked" aria-pressed="true">予約が入った時<small>来店で確定します</small></button>
+                    <button type="button" data-choice-value="arrived" aria-pressed="false">来店した時</button>
+                  </div>
+                </div>
+                <div data-trigger-detail="amount">
+                  <p class="design-note" style="margin-top:14px">金額条件です。左の見本の案内も変わります。</p>
+                  <div class="design-text-grid">
+                    <div><label for="stampTrigAmountYen">金額（円）</label><input id="stampTrigAmountYen" type="number" min="1" max="1000000" step="1" style="width:100%"></div>
+                    <div><label for="stampTrigAmountCount">以上で押す数（個）</label><input id="stampTrigAmountCount" type="number" min="1" max="999" step="1" style="width:100%"></div>
+                  </div>
+                  <div class="chip-row" data-choice-for="stampTrigAmountMode" role="group" aria-label="金額の数え方" style="margin-top:10px">
+                    <button type="button" data-choice-value="threshold" aria-pressed="true">◯円以上で◯個</button>
+                    <button type="button" data-choice-value="per" aria-pressed="false">◯円ごとに1個</button>
+                  </div>
+                  <div class="chip-row" data-choice-for="stampTrigAmountSource" role="group" aria-label="金額を見る時" style="margin-top:8px">
+                    <button type="button" data-choice-value="both" aria-pressed="true">注文と会計の両方</button>
+                    <button type="button" data-choice-value="order" aria-pressed="false">注文の時だけ</button>
+                    <button type="button" data-choice-value="checkout" aria-pressed="false">会計の時だけ</button>
+                  </div>
+                </div>
+                <div class="design-text-grid" style="margin-top:14px">
+                  <div><label for="stampDailyLimit">1日の上限（個・大きくするとその日に制覇も可）</label><input id="stampDailyLimit" type="number" min="1" max="999" step="1" style="width:100%"></div>
+                </div>
+                <div id="stampTrigKinds" style="margin-top:14px"></div>
+              </div>
+              <div class="design-group">
+                <h4>4. 特典クーポンの有効期限</h4>
+                <p class="design-note">集め終わると特典クーポンが出ます（クーポン契約時）。何日使えるかを選んでください。左の見本の下にも出ます。</p>
+                <div class="chip-row" data-number-chips-for="stampCouponValidDays" role="group" aria-label="クーポンの有効日数">
+                  <button type="button" data-number-value="30">30日</button>
+                  <button type="button" data-number-value="60">60日</button>
+                  <button type="button" data-number-value="90">90日</button>
+                  <button type="button" data-number-value="180">180日</button>
+                  <button type="button" data-number-value="365">365日</button>
+                </div>
+                <div class="design-text-grid" style="margin-top:12px">
+                  <div><label for="stampCouponValidDays">クーポンの有効日数（1〜365日）</label><input id="stampCouponValidDays" type="number" min="1" max="365" step="1" style="width:100%"></div>
+                </div>
+              </div>
+              <div class="row" style="margin-top:16px">
+                <button type="button" class="orange" id="stampSaveBtn">スタンプ設定を保存</button>
+                <span class="muted" id="stampMsg"></span>
+              </div>
+            </div>
           </div>
-          <h4 style="margin:16px 0 4px">押されるきっかけ（組み合わせ自由）</h4>
-          <p class="muted">AIに言葉で頼んでも組み合わせられます。ここは確認・微調整用です。注文・予約・会計で押すには、お客さんが先にスタンプ帳を持っていること（店頭QRを1回読み取っていること）が要ります。</p>
-          <div style="display:grid;gap:8px;margin-top:8px">
-            <label><input type="checkbox" id="stampTrigQr"> 店頭QRを読み取る（1日1回まで）</label>
-            <label><input type="checkbox" id="stampTrigOrder"> モバイルオーダーで注文する（1注文で1個）</label>
-            <label><input type="checkbox" id="stampTrigOrderItem"> スタンプ対象の商品を頼む（頼んだ数だけ。対象はお店機能の商品一覧で指定）</label>
-            <label><input type="checkbox" id="stampTrigReservation"> 予約・来店で押す
-              <select id="stampTrigReservationTiming" style="margin-left:8px">
-                <option value="booked">予約が入った時</option>
-                <option value="arrived">来店した時</option>
-              </select></label>
-            <label><input type="checkbox" id="stampTrigCheckout"> お会計で押す（1会計で1個）</label>
-            <label><input type="checkbox" id="stampTrigAmount"> 金額条件で押す</label>
-          </div>
-          <div class="terminal-grid" style="margin-top:8px">
-            <div><label for="stampTrigAmountYen">金額（円）</label><input id="stampTrigAmountYen" type="number" min="1" max="1000000" step="1"></div>
-            <div><label for="stampTrigAmountMode">数え方</label>
-              <select id="stampTrigAmountMode" style="width:100%">
-                <option value="threshold">◯円以上で◯個</option>
-                <option value="per">◯円ごとに1個</option>
-              </select></div>
-            <div><label for="stampTrigAmountCount">以上で押す数</label><input id="stampTrigAmountCount" type="number" min="1" max="999" step="1"></div>
-            <div><label for="stampTrigAmountSource">金額を見る時</label>
-              <select id="stampTrigAmountSource" style="width:100%">
-                <option value="both">注文と会計の両方</option>
-                <option value="order">注文の時だけ</option>
-                <option value="checkout">会計の時だけ</option>
-              </select></div>
-            <div><label for="stampDailyLimit">1日の上限（個・大きくするとその日に制覇も可）</label><input id="stampDailyLimit" type="number" min="1" max="999" step="1"></div>
-          </div>
-          <div id="stampTrigKinds" style="margin-top:10px"></div>
-          <div style="margin-top:10px">
-            <label for="stampKinds">スタンプの種類（任意・1行に1種類。複数入れると日替わりで回ります）</label>
-            <textarea id="stampKinds" rows="4" placeholder="例:&#10;ネパール モモ&#10;モンゴル ボーズ&#10;コロンビア エンパナーダ" style="width:100%"></textarea>
-            <p class="muted">商品ごとに押す種類は、お店機能の商品一覧の「スタンプ対象」の下で選べます（例: ボーズ→モンゴル、モモ→ネパール）。全種類そろえたら制覇、にもできます。種類ごとに色や文字を変えたい時や、全商品への割り当てはAIに頼んでください。</p>
-          </div>
-          <div class="row" style="margin-top:8px">
-            <button type="button" class="orange" id="stampSaveBtn">スタンプ設定を保存</button>
-            <span class="muted" id="stampMsg"></span>
-          </div>
-          </div>
-          </div>
+        </div>
       </div>
       <div class="shop-section" id="shopQrCodeSection">
         <h3>QRコード</h3>
@@ -8250,6 +8351,116 @@ function renderCustomerPreview(){
       <div class="cpv-icon"><i style="background:${color}">${face}${i === 1 ? `<em>2</em>` : ""}</i>${escapeHtml(label)}</div>`).join("")}
     </div></div>`;
 }
+// スタンプカード見本: お客さん画面（stamp.html）のカードと同じ見た目で、
+// 設定を変えるとその場で変わる。保存形式・押印の仕組みは従来どおり。
+function stampKindLabelsFromInputs(){
+  return $("stampKinds").value.split("\n").map(x => x.trim()).filter(Boolean);
+}
+function stampGuideFromInputs(){
+  // お客さん画面の案内（サーバーの stampTriggerGuide）と同じ文言・同じ順番
+  const guide = [];
+  if($("stampTrigQr").checked) guide.push("店頭のQRコードをスマホで読み取る");
+  if($("stampTrigOrderItem").checked) guide.push("スタンプ対象の商品をモバイルオーダーで頼む（頼んだ数だけ押されます）");
+  if($("stampTrigOrder").checked) guide.push("モバイルオーダーで注文する");
+  if($("stampTrigReservation").checked) guide.push($("stampTrigReservationTiming").value === "arrived" ? "予約して来店する" : "予約する");
+  if($("stampTrigCheckout").checked) guide.push("お会計をする");
+  if($("stampTrigAmount").checked){
+    const yen = parseInt($("stampTrigAmountYen").value, 10) || 0;
+    const when = $("stampTrigAmountSource").value === "order" ? "注文"
+      : $("stampTrigAmountSource").value === "checkout" ? "お会計" : "注文・お会計";
+    guide.push($("stampTrigAmountMode").value === "per"
+      ? `${when}が${yen.toLocaleString()}円ごとに1個`
+      : `${when}が${yen.toLocaleString()}円以上で${parseInt($("stampTrigAmountCount").value, 10) || 1}個`);
+  }
+  if($("stampTrigOrder").checked || $("stampTrigOrderItem").checked
+    || ($("stampTrigAmount").checked && $("stampTrigAmountSource").value !== "checkout"))
+    guide.push("注文で押された分は仮押印です。お会計が済むと確定します");
+  if($("stampTrigReservation").checked && $("stampTrigReservationTiming").value !== "arrived")
+    guide.push("予約で押された分は仮押印です。来店すると確定します");
+  const kinds = stampKindLabelsFromInputs();
+  const mode = $("stampGoalMode").value;
+  if((mode === "kinds" || mode === "both") && kinds.length)
+    guide.push(`全${kinds.length}${$("stampKindUnit").value.trim() || "種類"}そろえると制覇です（同じ種類を重ねても数えません）`);
+  if(guide.length) guide.push(`1日に押せるのは${parseInt($("stampDailyLimit").value, 10) || 1}個までです`);
+  return guide;
+}
+function renderStampPreview(){
+  const host = $("stampPreview");
+  if(!host || !$("stampGoal")) return;
+  const shopName = (stampData && stampData.siteName) || (currentSite && currentSite.name) || "お店";
+  const cd = (stampData && stampData.settings && stampData.settings.customerDesign) || {};
+  const dark = String(cd.mainType || "").startsWith("dark");
+  const bg = dark ? "#17181c" : (cd.backgroundColor || "#fffaf3");
+  const ink = dark ? "#f2f0ea" : (cd.textColor || "#222222");
+  const homeIcon = $("customerHomeIcon") ? $("customerHomeIcon").value.trim() : (cd.homeIconUrl || "");
+  const goal = Math.min(60, Math.max(2, parseInt($("stampGoal").value, 10) || 12));
+  const mode = $("stampGoalMode").value;
+  const kinds = stampKindLabelsFromInputs();
+  const kindsMode = (mode === "kinds" || mode === "both") && kinds.length > 0;
+  const unit = $("stampKindUnit").value.trim() || "種類";
+  const color = $("stampColor").value || "#c0392b";
+  const text = $("stampText").value.trim() || "済";
+  const imageUrl = $("stampImageUrl").value.trim();
+  const reward = $("stampRewardText").value.trim() || "特典";
+  const validDays = parseInt($("stampCouponValidDays").value, 10) || 60;
+  const slotOn = (label) => `<div class="spv-slot on${label ? " has-kind" : ""}" style="border-color:${escapeHtml(color)};color:${escapeHtml(color)}">`
+    + (imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="">` : escapeHtml(text))
+    + (label ? `<span class="kind" style="color:${escapeHtml(color)}">${escapeHtml(label)}</span>` : "") + `</div>`;
+  let slots = "", progress = "";
+  if(kindsMode){
+    const filled = Math.min(kinds.length - 1, Math.max(1, Math.floor(kinds.length / 2)));
+    slots = kinds.map((label, i) => i < filled ? slotOn(label)
+      : `<div class="spv-slot"><span class="kind" style="color:#b9a">${escapeHtml(label)}</span></div>`).join("");
+    progress = `あと${kinds.length - filled}${escapeHtml(unit)}で制覇！（${filled} / ${kinds.length} ${escapeHtml(unit)}）`;
+  }else{
+    const filled = Math.min(goal - 1, Math.max(1, Math.floor(goal / 3)));
+    slots = Array.from({ length: goal }, (_, i) => i < filled ? slotOn("") : `<div class="spv-slot">${i + 1}</div>`).join("");
+    progress = `いま ${filled} / ${goal} 個`;
+  }
+  const rewardLine = kindsMode
+    ? (mode === "both" ? `全${kinds.length}${escapeHtml(unit)}そろえると制覇！${goal}個でも達成。「${escapeHtml(reward)}」`
+      : `全${kinds.length}${escapeHtml(unit)}そろえると制覇！「${escapeHtml(reward)}」`)
+    : `${goal}個集めると「${escapeHtml(reward)}」`;
+  const guide = stampGuideFromInputs();
+  host.innerHTML = `<div class="spv ${dark ? "dark" : ""}" style="background:${escapeHtml(bg)};color:${escapeHtml(ink)}">
+    <div class="cpv-head">
+      <img src="${escapeHtml(homeIcon || "/apple-touch-icon.png")}" alt="">
+      <div class="cpv-shop"><b>${escapeHtml(shopName)}</b><span>店名をタップでお店のサイト</span></div>
+      <div class="cpv-refresh">↻</div>
+    </div>
+    <div class="spv-card">
+      <p class="spv-title">${escapeHtml($("stampTitle").value.trim() || "スタンプカード")}</p>
+      ${kinds.length ? `<p class="spv-today" style="color:${escapeHtml(color)}">今日のスタンプ: ${escapeHtml(kinds[0])}</p>` : ""}
+      <div class="spv-grid">${slots}</div>
+      <p class="spv-reward">${rewardLine}</p>
+      <p class="spv-progress">${progress}（見本の進み具合です）<br>特典クーポンは${validDays}日使えます。</p>
+      ${guide.length ? `<p class="spv-guide">${guide.map(g => `・${escapeHtml(g)}`).join("<br>")}</p>`
+        : `<p class="spv-guide">押されるきっかけがまだ選ばれていません。</p>`}
+    </div></div>`;
+}
+function syncStampTrigKindChips(){
+  document.querySelectorAll("[data-stamp-trig-kind]").forEach(input => {
+    document.querySelectorAll(`[data-stamp-trig-kind-choice="${input.dataset.stampTrigKind}"]`)
+      .forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kindValue === input.value)));
+  });
+}
+function syncStampEditor(){
+  syncDesignChoices();
+  syncDesignSwatches();
+  document.querySelectorAll("[data-number-chips-for]").forEach(host => {
+    const input = $(host.dataset.numberChipsFor);
+    if(!input) return;
+    host.querySelectorAll("[data-number-value]").forEach(b =>
+      b.setAttribute("aria-pressed", String(b.dataset.numberValue === input.value)));
+  });
+  const reservationDetail = document.querySelector('[data-trigger-detail="reservation"]');
+  if(reservationDetail) reservationDetail.classList.toggle("hidden", !$("stampTrigReservation").checked);
+  const amountDetail = document.querySelector('[data-trigger-detail="amount"]');
+  if(amountDetail) amountDetail.classList.toggle("hidden", !$("stampTrigAmount").checked);
+  const amountCount = $("stampTrigAmountCount");
+  if(amountCount) amountCount.closest("div").classList.toggle("hidden", $("stampTrigAmountMode").value === "per");
+  renderStampPreview();
+}
 function syncCustomerEditor(){
   renderCustomerMainTypeTiles();
   syncDesignChoices();
@@ -8290,6 +8501,29 @@ function initDesignEditors(){
     syncDesignSwatches();
     renderCustomerPreview();
   });
+  document.querySelectorAll("[data-number-chips-for]").forEach(host => {
+    host.querySelectorAll("[data-number-value]").forEach(b => b.onclick = () => {
+      const input = $(host.dataset.numberChipsFor);
+      if(!input) return;
+      input.value = b.dataset.numberValue;
+      designFieldChanged(input);
+    });
+  });
+  const stampSection = $("shopStampSettingsSection");
+  if(stampSection){
+    stampSection.addEventListener("input", syncStampEditor);
+    stampSection.addEventListener("change", syncStampEditor);
+    // きっかけごとに押す種類（種類がある時だけ出るチップ）
+    stampSection.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-stamp-trig-kind-choice]");
+      if(!b) return;
+      const input = document.querySelector(`[data-stamp-trig-kind="${b.dataset.stampTrigKindChoice}"]`);
+      if(!input) return;
+      input.value = b.dataset.kindValue;
+      designFieldChanged(input);
+      syncStampTrigKindChips();
+    });
+  }
   const posterBlock = $("posterBlock");
   if(posterBlock) posterBlock.addEventListener("input", syncDesignSwatches);
   document.querySelectorAll("[data-ai-phrase]").forEach(b => b.onclick = async () => {
@@ -8550,15 +8784,20 @@ function renderStampSection(){
   $("stampTrigAmountCount").value = trg.amountCount || 1;
   $("stampTrigAmountSource").value = trg.amountSource || "both";
   $("stampDailyLimit").value = st.stampDailyLimit || 1;
-  const kindOpts = sel => `<option value="">日替わりの種類</option>` + (st.stampDesign.kinds || [])
-    .map(k => `<option value="${escapeHtml(k.id)}"${sel === k.id ? " selected" : ""}>${escapeHtml(k.label)}</option>`).join("");
   const trigLabels = { qr: "店頭QR", order: "注文", orderItem: "対象商品", reservation: "予約・来店", checkout: "会計", amount: "金額条件" };
   $("stampTrigKinds").innerHTML = (st.stampDesign.kinds || []).length
-    ? `<p class="muted" style="margin:0 0 6px">きっかけごとに押す種類（空欄は日替わり）</p><div class="terminal-grid">`
-      + Object.entries(trigLabels).map(([key, label]) =>
-        `<div><label>${label}</label><select data-stamp-trig-kind="${key}" style="width:100%">${kindOpts((trg.kinds || {})[key] || "")}</select></div>`).join("")
-      + `</div>`
+    ? `<p class="design-note" style="margin:0 0 10px">きっかけごとに押す種類です。「日替わりの種類」は、その日の種類が押されます。</p>`
+      + Object.entries(trigLabels).map(([key, label]) => {
+        const sel = (trg.kinds || {})[key] || "";
+        const chips = [{ id: "", label: "日替わりの種類" }, ...(st.stampDesign.kinds || [])]
+          .map(k => `<button type="button" data-stamp-trig-kind-choice="${key}" data-kind-value="${escapeHtml(k.id)}" aria-pressed="${sel === k.id}">${escapeHtml(k.label)}</button>`).join("");
+        return `<div class="trig-kind-row"><b>${label}で押す種類</b>`
+          + `<input type="hidden" data-stamp-trig-kind="${key}" value="${escapeHtml(sel)}">`
+          + `<div class="chip-row small" role="group" aria-label="${label}で押す種類">${chips}</div></div>`;
+      }).join("")
     : "";
+  syncDesignImagePickers();
+  syncStampEditor();
   $("stampQrRow").innerHTML =
     stampQrHtml("店頭QR（印刷用）", d.codes.printUrl, "貼っておく用。作り直すまで使えます。")
     + stampQrHtml("その場用QR（今日だけ）", d.codes.dailyUrl, `${d.codes.dailyDate} だけ有効。画面表示用。`);
