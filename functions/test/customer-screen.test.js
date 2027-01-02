@@ -69,7 +69,7 @@ test("誕生日・記念日の案内文はクーポン設定の所にある", ()
   const html = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
   assert.ok(!html.includes('id="customerBirthdayMessage"'), "お客さん画面編集に案内文が残っていない");
   assert.ok(html.includes("誕生日・記念日の案内文（マイページに出ます）"));
-  assert.ok(html.includes('kind === "birthday" || kind === "anniversary"'));
+  assert.ok(html.includes('data-coupon-field="birthdayAnniversary:birthdayMessage"'));
 });
 
 test("お客さん画面: 淡いアイコン・浮かせる・戻るボタン", () => {
@@ -78,4 +78,22 @@ test("お客さん画面: 淡いアイコン・浮かせる・戻るボタン", 
     assert.ok(html.includes(needle), needle);
   }
   assert.ok(!html.includes('color: "#c0392b"'), "原色アイコンが残っていない");
+});
+
+test("クーポンタイルの並びと誕生日・記念日のまとめ", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../../public/index.html"), "utf8");
+  const m = html.match(/const couponTiles = \[([\s\S]*?)\];/);
+  assert.ok(m, "couponTiles がある");
+  const tiles = [...m[1].matchAll(/"([A-Za-z]+)"/g)].map(x => x[1]);
+  assert.deepEqual(tiles, ["welcome", "dailyLogin", "normal", "streak", "stepup", "achievement",
+    "gacha", "rainy", "birthdayAnniversary", "referral", "reservation", "scheduled", "dormant"]);
+  // まとめタイルの中に誕生日・記念日両方の設定があり、保存も両方分
+  assert.ok(html.includes('sub("birthday")') && html.includes('sub("anniversary")'));
+  assert.ok(html.includes('data-coupon-save="birthdayAnniversary"'));
+  assert.ok(html.includes('["birthday", "anniversary"].map'));
+  const help = fs.readFileSync(path.join(__dirname, "../../public/options-help.html"), "utf8");
+  const heads = [...help.matchAll(/<h3>([^<]+)<\/h3>/g)].map(x => x[1]);
+  const couponHeads = heads.slice(heads.indexOf("ウェルカム"), heads.indexOf("休眠復活") + 1);
+  assert.deepEqual(couponHeads, ["ウェルカム", "毎日ログイン達成", "通常", "連続", "ステップアップ",
+    "特別達成", "ランダム登場ガチャ", "雨の日", "誕生日と記念日", "紹介", "予約クーポン", "予約配信クーポン", "休眠復活"]);
 });

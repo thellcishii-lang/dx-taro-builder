@@ -8580,16 +8580,17 @@ function renderStampSection(){
         <span class="muted">${m.successCount}/${m.targetCount}件・${escapeHtml(String(m.createdAt || "").slice(0, 16).replace("T", " "))}</span></div>`).join("")
     : "";
   // クーポン14種（12種＋予約配信＋ランダム登場ガチャ）はオン／オフでは済まない。
-  // 種類ごとにタイルを出し、選んだ種類の設定画面だけが下に出る形にする。
-  const couponKindNames = { welcome: "ウェルカム", stepup: "ステップアップ", streak: "連続",
-    achievement: "特別達成", normal: "通常", dormant: "休眠復活", dailyLogin: "毎日ログイン達成",
-    birthday: "誕生日", anniversary: "記念日", referral: "紹介", reservation: "予約", rainy: "雨の日",
-    scheduled: "予約配信", gacha: "ランダム登場ガチャ" };
-  const couponKindNotes = { welcome: "初回登録・初来店時", stepup: "スタンプが進むごとに段階的に",
-    streak: "連続来店で", achievement: "目標達成・制覇で", normal: "店が自由に発行・配布",
-    dormant: "しばらく来ていない人へ", dailyLogin: "連続日数／ログイン回数の達成で", birthday: "誕生日に年1回", anniversary: "記念日に年1回",
-    referral: "紹介した人・された人の両方へ", reservation: "予約・来店で", rainy: "雨の日に開いた人へ",
-    scheduled: "日時を決めて全員へ", gacha: "平均間隔でランダム登場・上限で必ず登場" };
+  // タイルは13枚（誕生日と記念日は1枚にまとめ、中で両方設定する）。選んだタイルの設定画面だけが下に出る形にする。
+  const couponKindNames = { welcome: "ウェルカム", dailyLogin: "毎日ログイン達成", normal: "通常",
+    streak: "連続", stepup: "ステップアップ", achievement: "特別達成", gacha: "ランダム登場ガチャ",
+    rainy: "雨の日", birthday: "誕生日", anniversary: "記念日", referral: "紹介",
+    reservation: "予約", scheduled: "予約配信", dormant: "休眠復活" };
+  const couponKindNotes = { welcome: "初回登録・初来店時", dailyLogin: "連続日数／ログイン回数の達成で",
+    normal: "店が自由に発行・配布", streak: "連続来店で", stepup: "スタンプが進むごとに段階的に",
+    achievement: "目標達成・制覇で", gacha: "平均間隔でランダム登場・上限で必ず登場",
+    rainy: "雨の日に開いた人へ", birthday: "誕生日に年1回", anniversary: "記念日に年1回",
+    referral: "紹介した人・された人の両方へ", reservation: "予約・来店で",
+    scheduled: "日時を決めて全員へ", dormant: "しばらく来ていない人へ" };
   const couponKindHow = {
     welcome: "初めて登録したお客さんに、その場で1枚発行されます。",
     stepup: "スタンプが設定した個数進むごとに発行されます（例: 5個ごとなら5個・10個・15個…）。",
@@ -8639,8 +8640,6 @@ function renderStampSection(){
       numField(kind, "everyDays", "平均何日に1回登場するか", rule.everyDays || 5, 1, 90)
       + numField(kind, "maxGapDays", "長く出ない時、何ログイン日目に必ず登場するか", rule.maxGapDays || 15, 1, 365)
       + numField(kind, "winChance", "当選確率（%）", rule.winChance || 50, 1, 100);
-    if(kind === "birthday" || kind === "anniversary") extra =
-      `<div style="grid-column:1/-1"><label>誕生日・記念日の案内文（マイページに出ます）</label><textarea rows="2" maxlength="120" data-coupon-field="${kind}:birthdayMessage" style="width:100%">${escapeHtml(cd.birthdayMessage || "お誕生日もしくは記念日をご登録頂くとささやかな特典を差し上げております")}</textarea></div>`;
     if(kind === "rainy") extra =
       `<div><label>店の所在地（市区町村名）</label><input type="text" value="${escapeHtml(st.weatherPlaceLabel || "")}" data-coupon-field="${kind}:weatherPlaceLabel" style="width:100%" placeholder="例: 東京都千代田区"></div>`
       + `<div><label>緯度</label><input type="number" step="0.0001" value="${st.weatherLat ?? ""}" data-coupon-field="${kind}:weatherLat" style="width:100%" placeholder="例: 35.68"></div>`
@@ -8685,12 +8684,49 @@ function renderStampSection(){
       </div>
     </div>`;
   };
-  const couponKinds13 = Object.keys(couponKindNames);
-  $("couponTileNav").innerHTML = couponKinds13.map(kind => {
-    const on = kindOn[kind] !== false;
-    return `<button type="button" class="coupon-tile-btn" data-coupon-tile="${kind}" role="tab" aria-selected="false">${escapeHtml(couponKindNames[kind])}<small>${escapeHtml(couponKindNotes[kind] || "")}・${on ? "オン" : "オフ"}</small></button>`;
+  // タイルの並び: ウェルカム／毎日ログイン達成／通常／連続／ステップアップ／特別達成／
+  // ランダム登場ガチャ／雨の日／誕生日と記念日／紹介／予約／予約配信／休眠復活
+  const couponTiles = ["welcome", "dailyLogin", "normal", "streak", "stepup", "achievement",
+    "gacha", "rainy", "birthdayAnniversary", "referral", "reservation", "scheduled", "dormant"];
+  const birthdayAnniversaryPanelHtml = () => {
+    const sub = (kind) => {
+      const on = kindOn[kind] !== false;
+      const rulesOfKind = allRules.filter(r => r.kind === kind);
+      const rule = rulesOfKind[0] || {};
+      return `<h5 style="margin:16px 0 6px">${escapeHtml(couponKindNames[kind])}クーポン</h5>
+      <p class="muted" style="margin-top:0">${escapeHtml(couponKindHow[kind] || "")}</p>
+      <div class="shop-fun-btns">
+        <button type="button" class="shop-fun-btn${on ? " active" : ""}" data-coupon-onoff="${kind}" aria-pressed="${on}">${escapeHtml(couponKindNames[kind])}クーポンを使う<span class="state">${on ? "オン" : "オフ"}</span></button>
+      </div>
+      <div class="terminal-grid" style="margin-top:12px">
+        <div><label>クーポンの内容</label><input type="text" maxlength="100" value="${escapeHtml(rule.text || couponKindDefaultText[kind] || "")}" data-coupon-field="${kind}:text" style="width:100%" placeholder="例: ドリンク1杯無料"></div>
+        ${numField(kind, "validDays", "有効日数", rule.validDays || st.stampCouponValidDays || 60, 1, 365)}
+      </div>
+      ${rulesOfKind.length > 1 ? `<p class="muted">この種類はAIで${rulesOfKind.length}件の組み合わせが入っています。ここで変えられるのは1件目で、残りはそのまま残ります。</p>` : ""}`;
+    };
+    return `<div class="coupon-kind-panel" id="couponPanel-birthdayAnniversary" data-coupon-panel="birthdayAnniversary">
+      <h4>誕生日と記念日クーポン</h4>
+      ${sub("birthday")}
+      ${sub("anniversary")}
+      <div class="terminal-grid" style="margin-top:16px">
+        <div style="grid-column:1/-1"><label>誕生日・記念日の案内文（マイページに出ます）</label><textarea rows="2" maxlength="120" data-coupon-field="birthdayAnniversary:birthdayMessage" style="width:100%">${escapeHtml(cd.birthdayMessage || "お誕生日もしくは記念日をご登録頂くとささやかな特典を差し上げております")}</textarea></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="orange" data-coupon-save="birthdayAnniversary">この設定を保存</button>
+        <span class="muted" data-coupon-msg="birthdayAnniversary" role="status"></span>
+      </div>
+    </div>`;
+  };
+  $("couponTileNav").innerHTML = couponTiles.map(tile => {
+    if(tile === "birthdayAnniversary"){
+      const b = kindOn.birthday !== false, a = kindOn.anniversary !== false;
+      return `<button type="button" class="coupon-tile-btn" data-coupon-tile="${tile}" role="tab" aria-selected="false">誕生日と記念日<small>誕生日・記念日に年1回・誕生日${b ? "オン" : "オフ"}／記念日${a ? "オン" : "オフ"}</small></button>`;
+    }
+    const on = kindOn[tile] !== false;
+    return `<button type="button" class="coupon-tile-btn" data-coupon-tile="${tile}" role="tab" aria-selected="false">${escapeHtml(couponKindNames[tile])}<small>${escapeHtml(couponKindNotes[tile] || "")}・${on ? "オン" : "オフ"}</small></button>`;
   }).join("");
-  $("couponKindPanels").innerHTML = couponKinds13.map(couponPanelHtml).join("");
+  $("couponKindPanels").innerHTML = couponTiles.map(tile =>
+    tile === "birthdayAnniversary" ? birthdayAnniversaryPanelHtml() : couponPanelHtml(tile)).join("");
   const selectCouponKind = (kind) => {
     document.querySelectorAll("[data-coupon-tile]").forEach(btn => {
       const on = btn.dataset.couponTile === kind;
@@ -8706,7 +8742,8 @@ function renderStampSection(){
   let initialCouponKind = "welcome";
   try{
     const saved = localStorage.getItem("dx-coupon-kind");
-    if(couponKinds13.includes(saved)) initialCouponKind = saved;
+    const savedTile = (saved === "birthday" || saved === "anniversary") ? "birthdayAnniversary" : saved;
+    if(couponTiles.includes(savedTile)) initialCouponKind = savedTile;
   }catch(_){}
   selectCouponKind(initialCouponKind);
   const couponField = (kind, name) =>
@@ -8729,7 +8766,19 @@ function renderStampSection(){
     btn.disabled = true;
     try{
       const body = {};
-      if(kind === "scheduled"){
+      if(kind === "birthdayAnniversary"){
+        // 誕生日と記念日は1つのタイルで両方保存する（ルールは種類ごとに今までどおり）
+        const rules = ["birthday", "anniversary"].map(k => {
+          const prev = (stampData.settings.couponRules || []).filter(r => r.kind === k)[0] || {};
+          return { id: prev.id || `${k}1`, kind: k, enabled: true,
+            text: couponField(k, "text").value.trim(),
+            validDays: parseInt(couponField(k, "validDays").value, 10) };
+        });
+        const others = (stampData.settings.couponRules || [])
+          .filter(r => !rules.some(rule => r.kind === rule.kind && r.id === rule.id));
+        body.couponRules = [...others, ...rules];
+        body.customerDesign = { birthdayMessage: couponField(kind, "birthdayMessage").value.trim() };
+      }else if(kind === "scheduled"){
         // 予約配信はルールではなく予約そのもので持つ。ここではオン／オフだけ保存する
         body.couponKinds = { scheduled: ((stampData.settings.couponKinds || {}).scheduled) !== false };
       }else{
@@ -8748,9 +8797,6 @@ function renderStampSection(){
         const others = (stampData.settings.couponRules || [])
           .filter(r => !(r.kind === kind && r.id === rule.id));
         body.couponRules = [...others, rule];
-      }
-      if(kind === "birthday" || kind === "anniversary"){
-        body.customerDesign = { birthdayMessage: couponField(kind, "birthdayMessage").value.trim() };
       }
       if(kind === "rainy"){
         const lat = parseFloat(couponField(kind, "weatherLat").value);
